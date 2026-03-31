@@ -1,0 +1,1080 @@
+#include "pp_parser_stmt.h"
+#include "pp_parser_expr.h"
+
+static void pp_skip_excluded(struct pp_parser *ctx)
+{
+    int depth = 0;
+    struct pp_token token;
+
+    while (pp_parser_lex(ctx, &token)) {
+        if (!token.newline)
+            continue;
+
+        if (!pp_token_is(&token, PP_HASH))
+            continue;
+
+        pp_parser_lex(ctx, &token);
+
+        switch (token.kind) {
+        case PP_IF:
+        case PP_IFDEF:
+        case PP_IFNDEF:
+            depth++;
+            pp_parser_push_conditional(ctx, token.Loc);
+            pp_parser_skip(ctx, &token);
+            break;
+
+        case PP_ELIF:
+            if (depth > 0) {
+                pp_parser_skip(ctx, &token);
+                break;
+            }
+            pp_parser_elif(ctx, &token);
+            return;
+
+        case PP_ELIFDEF:
+            if (depth > 0) {
+                pp_parser_skip(ctx, &token);
+                break;
+            }
+            pp_parser_elifdef(ctx, &token);
+            return;
+
+        case PP_ELIFNDEF:
+            if (depth > 0) {
+                pp_parser_skip(ctx, &token);
+                break;
+            }
+            pp_parser_elifndef(ctx, &token);
+            return;
+
+        case PP_ELSE:
+            if (depth > 0) {
+                pp_parser_skip(ctx, &token);
+                break;
+            }
+            pp_parser_else(ctx, &token);
+            return;
+
+        case PP_ENDIF:
+            if (depth > 0) {
+                depth--;
+                pp_parser_pop_conditional(ctx);
+                pp_parser_skip(ctx, &token);
+                break;
+            }
+            pp_parser_endif(ctx, &token);
+            return;
+
+        default:
+            pp_parser_skip(ctx, &token);
+            break;
+        }
+    }
+}
+
+void pp_parser_if(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct pp_cond *info = pp_parser_push_conditional(ctx, directive->Loc);
+
+    struct pp_token token;
+    struct mpi cond = pp_parser_expr(ctx, &token);
+
+    if (!pp_token_is(&token, PP_EOL)) {
+        report_error(ctx->report, token.Loc, "expected end of line in preprocessor expression");
+        pp_parser_skip(ctx, &token);
+    }
+
+    info->cond_taken = mpi_sign(cond);
+
+    if (!info->cond_taken)
+        pp_skip_excluded(ctx);
+}
+
+void pp_parser_ifdef(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct pp_cond *info = pp_parser_push_conditional(ctx, directive->Loc);
+
+    struct pp_token ident;
+    if (!pp_parser_lex(ctx, &ident) || pp_token_is(&ident, PP_EOL)) {
+        report_error(ctx->report, directive->Loc, "macro name missing");
+        return;
+    }
+
+    if (!pp_token_is(&ident, PP_IDENT)) {
+        report_error(ctx->report, ident.Loc, "macro name must be an identifier");
+        pp_skip_excluded(ctx);
+        return;
+    }
+
+    struct pp_token token;
+    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
+        report_error(ctx->report, token.Loc, "extra tokens at end of #ifdef directive");
+        pp_skip_excluded(ctx);
+        return;
+    }
+
+    bool cond = macro_get(&ctx->macros, ident.lexeme);
+    info->cond_taken = cond;
+
+    if (!cond)
+        pp_skip_excluded(ctx);
+}
+
+void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct pp_cond *info = pp_parser_push_conditional(ctx, directive->Loc);
+
+    struct pp_token ident;
+    if (!pp_parser_lex(ctx, &ident) || pp_token_is(&ident, PP_EOL)) {
+        report_error(ctx->report, directive->Loc, "macro name missing");
+        return;
+    }
+
+    if (!pp_token_is(&ident, PP_IDENT)) {
+        report_error(ctx->report, ident.Loc, "macro name must be an identifier");
+        pp_skip_excluded(ctx);
+        return;
+    }
+
+    struct pp_token token;
+    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
+        report_error(ctx->report, token.Loc, "extra tokens at end of #ifndef directive");
+        pp_skip_excluded(ctx);
+        return;
+    }
+
+    bool cond = !macro_get(&ctx->macros, ident.lexeme);
+    info->cond_taken = cond;
+
+    if (!cond)
+        pp_skip_excluded(ctx);
+}
+
+void pp_parser_elif(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct pp_cond *info = ctx->cond;
+    if (!info || info->else_exist) {
+        report_error(ctx->report, directive->Loc, "#elif without #if");
+        pp_parser_skip(ctx, directive);
+        return;
+    }
+
+    info->elif_exist = true;
+
+    struct pp_token token;
+    struct mpi cond = pp_parser_expr(ctx, &token);
+
+    if (!pp_token_is(&token, PP_EOL)) {
+        report_error(ctx->report, token.Loc, "expected end of line in preprocessor expression");
+        pp_parser_skip(ctx, &token);
+    }
+
+    if (!mpi_sign(cond) || info->cond_taken)
+        pp_skip_excluded(ctx);
+
+    info->cond_taken |= mpi_sign(cond);
+}
+
+void pp_parser_elifdef(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct pp_cond *info = ctx->cond;
+    if (!info || info->else_exist) {
+        report_error(ctx->report, directive->Loc, "#elifdef without #if");
+        pp_parser_skip(ctx, directive);
+        return;
+    }
+
+    info->elif_exist = true;
+
+    struct pp_token ident;
+    if (!pp_parser_lex(ctx, &ident) || pp_token_is(&ident, PP_EOL)) {
+        report_error(ctx->report, directive->Loc, "macro name missing");
+        return;
+    }
+
+    if (!pp_token_is(&ident, PP_IDENT)) {
+        report_error(ctx->report, ident.Loc, "macro name must be an identifier");
+        pp_skip_excluded(ctx);
+        return;
+    }
+
+    struct pp_token token;
+    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
+        report_error(ctx->report, token.Loc, "extra tokens at end of #ifdef directive");
+        pp_skip_excluded(ctx);
+        return;
+    }
+
+    bool cond = macro_get(&ctx->macros, ident.lexeme);
+    if (!cond || info->cond_taken)
+        pp_skip_excluded(ctx);
+
+    info->cond_taken |= cond;
+}
+
+void pp_parser_elifndef(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct pp_cond *info = ctx->cond;
+    if (!info || info->else_exist) {
+        report_error(ctx->report, directive->Loc, "#elifndef without #if");
+        pp_parser_skip(ctx, directive);
+        return;
+    }
+
+    info->elif_exist = true;
+
+    struct pp_token ident;
+    if (!pp_parser_lex(ctx, &ident) || pp_token_is(&ident, PP_EOL)) {
+        report_error(ctx->report, directive->Loc, "macro name missing");
+        return;
+    }
+
+    if (!pp_token_is(&ident, PP_IDENT)) {
+        report_error(ctx->report, ident.Loc, "macro name must be an identifier");
+        pp_skip_excluded(ctx);
+        return;
+    }
+
+    struct pp_token token;
+    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
+        report_error(ctx->report, token.Loc, "extra tokens at end of #ifdef directive");
+        pp_skip_excluded(ctx);
+        return;
+    }
+
+    bool cond = !macro_get(&ctx->macros, ident.lexeme);
+    if (!cond || info->cond_taken)
+        pp_skip_excluded(ctx);
+
+    info->cond_taken |= cond;
+}
+
+void pp_parser_else(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct pp_cond *info = ctx->cond;
+    if (!info || info->else_exist) {
+        report_error(ctx->report, directive->Loc, "#else without #if");
+        pp_parser_skip(ctx, directive);
+        return;
+    }
+
+    struct pp_token token;
+    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
+        report_warning(ctx->report, token.Loc, "extra tokens at end of #else directive");
+        pp_parser_skip(ctx, &token);
+    }
+
+    info->else_exist = true;
+    if (info->cond_taken) {
+        pp_skip_excluded(ctx);
+        return;
+    }
+
+    info->cond_taken = true;
+}
+
+void pp_parser_endif(struct pp_parser *ctx, struct pp_token *directive)
+{
+    if (!ctx->cond) {
+        report_error(ctx->report, directive->Loc, "#endif without #if");
+        return;
+    }
+
+    pp_parser_pop_conditional(ctx);
+
+    struct pp_token token;
+    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
+        report_warning(ctx->report, token.Loc, "extra tokens at end of #endif directive");
+        pp_parser_skip(ctx, &token);
+    }
+}
+
+bool pp_parser_header(struct pp_parser *ctx, struct pp_token *token, struct sv *header, bool *is_system)
+{
+    if (!pp_parser_expand(ctx, token)) {
+        report_error(ctx->report, token->Loc, "expected \"FILENAME\" or <FILENAME>");
+        return false;
+    }
+
+    switch (token->kind) {
+    case PP_STRING: {
+        *is_system = false;
+        struct sv lexeme = token->lexeme;
+        *header = sv_substr(lexeme, 1, lexeme.size - 2);
+        break;
+    }
+
+    case PP_LESS: {
+        *is_system = true;
+
+        *header = sv("");
+        while (true) {
+            if (!pp_parser_lex(ctx, token) || pp_token_is(token, PP_EOL)) {
+                report_error(ctx->report, token->Loc, "expected '>'");
+                return false;
+            }
+
+            if (pp_token_is(token, PP_GREATER))
+                break;
+
+            *header = sv_strcat(&ctx->arena, *header, token->lexeme);
+            pp_parser_expand_token(ctx, token);
+        }
+        break;
+    }
+
+    default:
+        report_error(ctx->report, token->Loc, "expected \"FILENAME\" or <FILENAME>");
+        return false;
+    }
+
+    return true;
+}
+
+void pp_parser_include(struct pp_parser *ctx, struct pp_token *directive, bool include_next)
+{
+    struct sv filename;
+    bool is_system = false;
+
+    struct pp_token token;
+    if (!pp_parser_header(ctx, &token, &filename, &is_system)) {
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    struct pp_token extra;
+    if (pp_parser_expand(ctx, &extra) && !pp_token_is(&extra, PP_EOL)) {
+        report_warning(ctx->report, extra.Loc, "extra tokens at end of #include directive");
+        pp_parser_skip(ctx, &extra);
+    }
+
+    const char *path = source_map_fullpath(ctx->source_map, filename, directive->Loc, is_system, include_next);
+    if (!path) {
+        report_error(ctx->report, directive->Loc, "'%S' file not found", filename);
+        return;
+    }
+
+    struct source *source = source_from(ctx->source_map, path);
+    if (!source) {
+        report_error(ctx->report, directive->Loc, "'%S' file not found", filename);
+        return;
+    }
+
+    struct pp_lexer *lexer = arena_bump(&ctx->arena, sizeof *lexer);
+    pp_lexer_init(lexer, ctx->report, source);
+    pp_parser_push_include_stream(ctx, &lexer->stream);
+}
+
+bool pp_parser_balanced(struct pp_parser *ctx, struct pp_token *token, struct list_head *tokens)
+{
+    int depth = 0;
+
+    while (pp_parser_lex(ctx, token)) {
+        switch (token->kind) {
+        case PP_L_PAREN:
+            depth++;
+            break;
+
+        case PP_R_PAREN:
+            if (depth == 0)
+                return true;
+
+            depth--;
+            break;
+
+        case PP_EOL:
+            report_error(ctx->report, token->Loc, "expected ')'");
+            pp_parser_skip(ctx, token);
+            return false;
+
+        default:
+            break;
+        }
+
+        struct pp_token *new = pp_token_dup(&ctx->arena, token);
+        list_add_tail(&new->node, tokens);
+    }
+
+    report_error(ctx->report, token->Loc, "expected ')'");
+    pp_parser_skip(ctx, token);
+    return false;
+}
+
+bool pp_parser_limit(struct pp_parser *ctx, struct pp_token *token, struct pp_embed_params *params)
+{
+    if (params->has_limit) {
+        report_error(ctx->report, token->Loc, "cannot specify parameter 'limit' twice in the same '#embed' directive");
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    if (!pp_parser_expand(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
+        report_error(ctx->report, token->Loc, "expected '('");
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    if (!pp_parser_expand(ctx, token) || pp_token_is(token, PP_EOL) || pp_token_is(token, PP_R_PAREN)) {
+        report_error(ctx->report, token->Loc, "expected value in expression");
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    pp_parser_unwind(ctx, token);
+
+    struct mpi num_limits = pp_parser_expr(ctx, token);
+    if (mpi_sign(num_limits) < 0) {
+        report_error(ctx->report, token->Loc, "invalid value '%I'; must be positive", num_limits);
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    params->num_limits = mpi_u64(num_limits);
+
+    if (!pp_token_is(token, PP_R_PAREN)) {
+        report_error(ctx->report, token->Loc, "expected ')'");
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    params->has_limit = true;
+    return true;
+}
+
+bool pp_parser_prefix(struct pp_parser *ctx, struct pp_token *token, struct pp_embed_params *params)
+{
+    if (params->has_prefix) {
+        report_error(ctx->report, token->Loc, "cannot specify parameter 'prefix' twice in the same '#embed' directive");
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    if (!pp_parser_expand(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
+        report_error(ctx->report, token->Loc, "expected '('");
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    if (!pp_parser_balanced(ctx, token, &params->prefix_tokens))
+        return false;
+
+    params->has_prefix = true;
+    return true;
+}
+
+bool pp_parser_suffix(struct pp_parser *ctx, struct pp_token *token, struct pp_embed_params *params)
+{
+    if (params->has_suffix) {
+        report_error(ctx->report, token->Loc, "cannot specify parameter 'suffix' twice in the same '#embed' directive");
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    if (!pp_parser_expand(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
+        report_error(ctx->report, token->Loc, "expected '('");
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    if (!pp_parser_balanced(ctx, token, &params->suffix_tokens))
+        return false;
+
+    params->has_suffix = true;
+    return true;
+}
+
+bool pp_parser_if_empty(struct pp_parser *ctx, struct pp_token *token, struct pp_embed_params *params)
+{
+    if (params->has_if_empty) {
+        report_error(ctx->report, token->Loc,
+                     "cannot specify parameter 'if_empty' twice in the same '#embed' directive");
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    if (!pp_parser_expand(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
+        report_error(ctx->report, token->Loc, "expected '('");
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    if (!pp_parser_balanced(ctx, token, &params->if_empty_tokens))
+        return false;
+
+    params->has_if_empty = true;
+    return true;
+}
+
+static void pp_parser_embed_ident(struct pp_parser *ctx, struct pp_token *token)
+{
+    struct sv name = token->lexeme;
+    pp_parser_expand(ctx, token);
+
+    if (pp_token_is(token, PP_COLON_COLON)) {
+        if (!pp_parser_expand(ctx, token) || !pp_token_is(token, PP_IDENT)) {
+            report_error(ctx->report, token->Loc, "expected identifier");
+            return;
+        }
+
+        name = sv_strcat(&ctx->arena, name, sv("::"));
+        name = sv_strcat(&ctx->arena, name, token->lexeme);
+
+        pp_parser_expand(ctx, token);
+    }
+
+    if (pp_token_is(token, PP_L_PAREN)) {
+        LIST_HEAD(tokens);
+        if (!pp_parser_balanced(ctx, token, &tokens))
+            return;
+    }
+
+    report_error(ctx->report, token->Loc, "unknown embed preprocessor parameter '%S'", name);
+}
+
+bool pp_parser_embed_params(struct pp_parser *ctx, struct pp_token *token, struct pp_embed_params *params)
+{
+    while (true) {
+        pp_parser_expand(ctx, token);
+
+        switch (token->kind) {
+        case PP_EOL:
+        case PP_R_PAREN:
+            return true;
+
+        case PP_LIMIT:
+            if (pp_parser_limit(ctx, token, params))
+                continue;
+
+            return false;
+
+        case PP_PREFIX:
+            if (pp_parser_prefix(ctx, token, params))
+                continue;
+
+            return false;
+
+        case PP_SUFFIX:
+            if (pp_parser_suffix(ctx, token, params))
+                continue;
+
+            return false;
+
+        case PP_IF_EMPTY:
+            if (pp_parser_if_empty(ctx, token, params))
+                continue;
+
+            return false;
+
+        case PP_IDENT: {
+            pp_parser_embed_ident(ctx, token);
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+
+        default:
+            report_error(ctx->report, token->Loc, "expected identifier");
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+    }
+}
+
+void pp_parser_embed(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct sv filename;
+    bool is_system = false;
+
+    struct pp_token token;
+    if (!pp_parser_header(ctx, &token, &filename, &is_system)) {
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    struct pp_embed_params *params = arena_bump(&ctx->arena, sizeof *params);
+    pp_embed_params_init(params);
+
+    if (!pp_parser_embed_params(ctx, &token, params))
+        return;
+
+    if (pp_token_is(&token, PP_R_PAREN)) {
+        report_error(ctx->report, token.Loc, "expected identifier");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    const char *path = source_map_fullpath(ctx->source_map, filename, directive->Loc, is_system, false);
+    if (!path) {
+        report_error(ctx->report, directive->Loc, "'%S' file not found", filename);
+        return;
+    }
+
+    size_t num_bytes = params->has_limit ? params->num_limits : zu(-1);
+    struct source *source = source_from_binary(ctx->source_map, path, num_bytes);
+
+    if (!source) {
+        report_error(ctx->report, directive->Loc, "'%S' file not found", filename);
+        return;
+    }
+
+    struct pp_embed *embed = arena_bump(&ctx->arena, sizeof *embed);
+    pp_embed_init(embed, ctx->report, source, params);
+    pp_parser_push_stream(ctx, &embed->stream);
+}
+
+static bool pp_parser_params(struct pp_parser *ctx, struct pp_token *token, struct fn_macro *fn)
+{
+    if (!pp_parser_lex(ctx, token) || pp_token_is(token, PP_EOL)) {
+        report_error(ctx->report, token->Loc, "missing ')' in macro parameter list");
+        return false;
+    }
+
+    if (pp_token_is(token, PP_R_PAREN))
+        return true;
+
+    while (true) {
+        if (pp_token_is(token, PP_ELLIPSIS)) {
+            if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
+                report_error(ctx->report, token->Loc, "missing ')' in macro parameter list");
+                return false;
+            }
+
+            fn->va_args = sv("__VA_ARGS__");
+            return true;
+        }
+
+        if (!pp_token_is(token, PP_IDENT)) {
+            if (pp_token_is(token, PP_EOL)) {
+                report_error(ctx->report, token->Loc, "missing ')' in macro parameter list");
+            } else if (list_empty(&fn->params)) {
+                report_error(ctx->report, token->Loc, "invalid token in macro parameter list");
+            } else if (pp_token_is(token, PP_R_PAREN)) {
+                report_error(ctx->report, token->Loc, "expected identifier in macro parameter list");
+            } else {
+                report_error(ctx->report, token->Loc, "expected comma in macro parameter list");
+            }
+            return false;
+        }
+
+        if (fn_macro_exist(fn, token->lexeme)) {
+            report_error(ctx->report, token->Loc, "duplicate macro parameter name '%S'", token->lexeme);
+            return false;
+        }
+
+        struct pp_token *new = pp_token_dup(&ctx->arena, token);
+        list_add_tail(&new->node, &fn->params);
+
+        if (!pp_parser_lex(ctx, token) || pp_token_is(token, PP_EOL)) {
+            report_error(ctx->report, token->Loc, "expected comma in macro parameter list");
+            return false;
+        }
+
+        if (pp_token_is(token, PP_ELLIPSIS)) {
+            if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
+                report_error(ctx->report, token->Loc, "missing ')' in macro parameter list");
+                return false;
+            }
+
+            fn->va_args = new->lexeme;
+            return true;
+        }
+
+        if (pp_token_is(token, PP_R_PAREN))
+            return true;
+
+        if (!pp_token_is(token, PP_COMMA)) {
+            report_error(ctx->report, token->Loc, "expected comma in macro parameter list");
+            return false;
+        }
+
+        if (!pp_parser_lex(ctx, token) || pp_token_is(token, PP_EOL)) {
+            report_error(ctx->report, token->Loc, "missing ')' in macro parameter list");
+            return false;
+        }
+    }
+}
+
+static bool validate_fn_replacement(struct pp_parser *ctx, struct fn_macro *fn)
+{
+    struct pp_token *it;
+    list_for_each_entry (it, &fn->tokens, node) {
+        if (pp_token_is(it, PP_HASH)) {
+            struct pp_token *next = list_next_entry(it, node);
+            if (list_entry_is_head(next, &fn->tokens, node)) {
+                report_error(ctx->report, it->Loc, "'#' is not followed by a macro parameter");
+                return false;
+            }
+
+            if (!fn_macro_exist(fn, next->lexeme)) {
+                report_error(ctx->report, it->Loc, "'#' is not followed by a macro parameter");
+                return false;
+            }
+
+            continue;
+        }
+
+        if (pp_token_is(it, PP_VA_OPT)) {
+            struct pp_token *next = list_next_entry(it, node);
+            if (list_entry_is_head(next, &fn->tokens, node) || !pp_token_is(next, PP_L_PAREN)) {
+                report_error(ctx->report, it->Loc, "missing '(' following __VA_OPT__");
+                return false;
+            }
+
+            int depth = 0;
+            while (!list_entry_is_head(next, &fn->tokens, node)) {
+                if (pp_token_is(next, PP_L_PAREN))
+                    depth++;
+
+                if (pp_token_is(next, PP_R_PAREN)) {
+                    depth--;
+                    if (depth == 0)
+                        break;
+                }
+
+                if (pp_token_is(next, PP_VA_OPT)) {
+                    report_error(ctx->report, next->Loc,
+                                 "__VA_OPT__ cannot be nested within its own replacement tokens");
+                    return false;
+                }
+
+                next = list_next_entry(next, node);
+            }
+
+            if (list_entry_is_head(next, &fn->tokens, node)) {
+                struct pp_token *last = list_last_entry(&fn->tokens, struct pp_token, node);
+                if (pp_token_is(last, PP_IDENT)) {
+                    report_error(ctx->report, last->Loc, "missing ')' after identifier");
+                } else {
+                    report_error(ctx->report, last->Loc, "missing ')' after '%S'", last->lexeme);
+                }
+                return false;
+            }
+
+            continue;
+        }
+    }
+
+    return true;
+}
+
+static inline bool macro_is_variadic(struct macro *m)
+{
+    if (m->kind != MACRO_FUNC)
+        return false;
+
+    auto fn = container_of(m, struct fn_macro, macro);
+    return !sv_empty(fn->va_args);
+}
+
+static bool pp_parser_replacement(struct pp_parser *ctx, struct pp_token *token, struct macro *m)
+{
+    while (!pp_token_is(token, PP_EOL)) {
+        bool variadic = macro_is_variadic(m);
+        if (!variadic && pp_token_is(token, PP_VA_OPT))
+            report_warning(ctx->report, token->Loc, "__VA_OPT__ can only appear in the expansion of a variadic macro");
+
+        if (!variadic && pp_token_is(token, PP_VA_ARGS))
+            report_warning(ctx->report, token->Loc,
+                           "__VA_ARGS__ can only appear in the expansion of a C99 variadic macro");
+
+        struct pp_token *new = pp_token_dup(&ctx->arena, token);
+        list_add_tail(&new->node, &m->tokens);
+
+        if (!pp_parser_lex(ctx, token))
+            break;
+    }
+
+    if (!list_empty(&m->tokens)) {
+        struct pp_token *first = list_first_entry(&m->tokens, struct pp_token, node);
+        if (pp_token_is(first, PP_HASH_HASH)) {
+            report_error(ctx->report, first->Loc, "'##' cannot appear at start of macro expansion");
+            return false;
+        }
+
+        struct pp_token *last = list_last_entry(&m->tokens, struct pp_token, node);
+        if (pp_token_is(last, PP_HASH_HASH)) {
+            report_error(ctx->report, last->Loc, "'##' cannot appear at end of macro expansion");
+            return false;
+        }
+
+        if (m->kind == MACRO_FUNC) {
+            auto fn = container_of(m, struct fn_macro, macro);
+            return validate_fn_replacement(ctx, fn);
+        }
+    }
+
+    return true;
+}
+
+void pp_parser_define(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct pp_token ident;
+    if (!pp_parser_lex(ctx, &ident) || pp_token_is(&ident, PP_EOL)) {
+        report_error(ctx->report, directive->Loc, "macro name missing");
+        return;
+    }
+
+    if (!pp_token_is(&ident, PP_IDENT)) {
+        report_error(ctx->report, ident.Loc, "macro name must be an identifier");
+        pp_parser_skip(ctx, &ident);
+        return;
+    }
+
+    struct pp_token token;
+    pp_parser_lex(ctx, &token);
+
+    if (pp_token_is(&ident, PP_TRUE) || pp_token_is(&ident, PP_FALSE)) {
+        report_warning(ctx->report, ident.Loc, "keyword is hidden by macro definition");
+    }
+
+    struct macro *new;
+    if (!token.space && pp_token_is(&token, PP_L_PAREN)) {
+        struct fn_macro *fn = arena_bump(&ctx->arena, sizeof *fn);
+        fn_macro_init(fn, ident.lexeme);
+
+        if (!pp_parser_params(ctx, &token, fn)) {
+            pp_parser_skip(ctx, &token);
+            return;
+        }
+
+        new = &fn->macro;
+        pp_parser_lex(ctx, &token);
+    } else {
+        new = arena_bump(&ctx->arena, sizeof *new);
+        macro_init(new, ident.lexeme);
+
+        if (!token.space && !pp_token_is(&token, PP_EOL)) {
+            report_warning(ctx->report, token.Loc, "ISO C99 requires whitespace after the macro name");
+            pp_parser_skip(ctx, &token);
+        }
+    }
+
+    if (!pp_parser_replacement(ctx, &token, new)) {
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    struct macro *macro = macro_put(&ctx->macros, new);
+    if (!macro)
+        return;
+
+    if (macro->is_builtin) {
+        report_warning(ctx->report, ident.Loc, "redefining builtin macro");
+    } else if (!macro_equals(macro, new)) {
+        report_warning(ctx->report, ident.Loc, "'%S' macro redefined", ident.lexeme);
+    }
+}
+
+void pp_parser_undef(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct pp_token ident;
+    if (!pp_parser_lex(ctx, &ident) || pp_token_is(&ident, PP_EOL)) {
+        report_error(ctx->report, directive->Loc, "macro name missing");
+        return;
+    }
+
+    if (!pp_token_is(&ident, PP_IDENT)) {
+        report_error(ctx->report, ident.Loc, "macro name must be an identifier");
+        pp_parser_skip(ctx, &ident);
+        return;
+    }
+
+    struct macro *macro = macro_get(&ctx->macros, ident.lexeme);
+    if (macro) {
+        if (macro->is_builtin) {
+            report_warning(ctx->report, ident.Loc, "undefining builtin macro");
+        }
+
+        rb_erase(&macro->rb_node, &ctx->macros);
+    }
+}
+
+void pp_parser_line(struct pp_parser *ctx, struct pp_token *directive)
+{
+    auto lexer = container_of(ctx->stream, struct pp_lexer, stream);
+
+    struct pp_token token;
+    if (!pp_parser_expand(ctx, &token) || !pp_token_is(&token, PP_NUMBER)) {
+        report_error(ctx->report, directive->Loc, "#line directive requires a positive integer argument");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    struct sv suffix;
+    struct mpi lineno = svtompi(token.lexeme, &suffix, 10);
+
+    if (!sv_empty(suffix)) {
+        report_error(ctx->report, token.Loc, "#line directive requires a simple digit sequence");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    if (!mpi_sign(lineno)) {
+        report_warning(ctx->report, token.Loc, "#line directive with zero argument is a GNU extension");
+    }
+
+    struct mpi limit = mpi_new(128, false, 0, 2147483647);
+    if (mpi_cmp(lineno, limit) > 0) {
+        report_error(ctx->report, token.Loc,
+                     "C requires #line number to be less than 2147483648, allowed as extension");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    pp_lexer_lineno(lexer, mpi_u64(lineno));
+
+    if (!pp_parser_expand(ctx, &token))
+        return;
+
+    if (!pp_token_is(&token, PP_EOL)) {
+        if (!pp_token_is(&token, PP_STRING)) {
+            report_error(ctx->report, token.Loc, "invalid filename for #line directive");
+            pp_parser_skip(ctx, &token);
+            return;
+        }
+
+        struct sv lexeme = token.lexeme;
+        lexeme = sv_substr(lexeme, 1, lexeme.size - 2);
+
+        char *filename = sv_strdup(&ctx->arena, lexeme);
+        pp_lexer_filename(lexer, filename);
+
+        if (!pp_parser_expand(ctx, &token))
+            return;
+
+        if (!pp_token_is(&token, PP_EOL)) {
+            report_error(ctx->report, token.Loc, "extra tokens at end of #line directive");
+            pp_parser_skip(ctx, &token);
+            return;
+        }
+    }
+}
+
+void pp_parser_error(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct sv message = sv("");
+    while (true) {
+        struct pp_token token;
+        if (!pp_parser_lex(ctx, &token) || pp_token_is(&token, PP_EOL))
+            break;
+
+        message = sv_strcat(&ctx->arena, message, token.lexeme);
+        message = sv_strcat(&ctx->arena, message, sv(" "));
+    }
+
+    report_error(ctx->report, directive->Loc, "%S", message);
+}
+
+void pp_parser_warning(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct sv message = sv("");
+    while (true) {
+        struct pp_token token;
+        if (!pp_parser_lex(ctx, &token) || pp_token_is(&token, PP_EOL))
+            break;
+
+        message = sv_strcat(&ctx->arena, message, token.lexeme);
+        message = sv_strcat(&ctx->arena, message, sv(" "));
+    }
+
+    report_warning(ctx->report, directive->Loc, "%S", message);
+}
+
+void pp_parser_null(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct pp_token token;
+    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
+        report_error(ctx->report, token.Loc, "unexpected tokens after null directive");
+        pp_parser_skip(ctx, &token);
+    }
+}
+
+void pp_parser_pragma(struct pp_parser *ctx, struct pp_token *directive)
+{
+    pp_parser_skip(ctx, directive);
+}
+
+void pp_parser_directive(struct pp_parser *ctx)
+{
+    struct pp_token token;
+    pp_parser_lex(ctx, &token);
+
+    switch (token.kind) {
+    case PP_IF:
+        pp_parser_if(ctx, &token);
+        break;
+
+    case PP_IFDEF:
+        pp_parser_ifdef(ctx, &token);
+        break;
+
+    case PP_IFNDEF:
+        pp_parser_ifndef(ctx, &token);
+        break;
+
+    case PP_ELIF:
+        pp_parser_elif(ctx, &token);
+        break;
+
+    case PP_ELSE:
+        pp_parser_else(ctx, &token);
+        break;
+
+    case PP_ELIFDEF:
+        pp_parser_elifdef(ctx, &token);
+        break;
+
+    case PP_ELIFNDEF:
+        pp_parser_elifndef(ctx, &token);
+        break;
+
+    case PP_ENDIF:
+        pp_parser_endif(ctx, &token);
+        break;
+
+    case PP_INCLUDE:
+        pp_parser_include(ctx, &token, false);
+        break;
+
+    case PP_INCLUDE_NEXT:
+        pp_parser_include(ctx, &token, true);
+        break;
+
+    case PP_EMBED:
+        pp_parser_embed(ctx, &token);
+        break;
+
+    case PP_DEFINE:
+        pp_parser_define(ctx, &token);
+        break;
+
+    case PP_UNDEF:
+        pp_parser_undef(ctx, &token);
+        break;
+
+    case PP_LINE:
+        pp_parser_line(ctx, &token);
+        break;
+
+    case PP_ERROR:
+        pp_parser_error(ctx, &token);
+        break;
+
+    case PP_WARNING:
+        pp_parser_warning(ctx, &token);
+        break;
+
+    case PP_EOL:
+        pp_parser_null(ctx, &token);
+        break;
+
+    case PP_PRAGMA:
+        pp_parser_pragma(ctx, &token);
+        break;
+
+    default:
+        report_error(ctx->report, token.Loc, "invalid preprocessing directive");
+        pp_parser_skip(ctx, &token);
+        break;
+    }
+}

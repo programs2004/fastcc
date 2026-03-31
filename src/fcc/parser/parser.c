@@ -1,0 +1,412 @@
+#include "parser_decl.h"
+
+void InitFunctionScope(struct FunctionScope *ctx, struct FunctionDecl *fn_decl)
+{
+    ctx->fn_decl = fn_decl;
+    ctx->resolved = RB_ROOT;
+    ctx->unresolved = RB_ROOT;
+
+    if (fn_decl == nullptr) {
+        ctx->scope = nullptr;
+    }
+}
+
+static void diagnose_redefinition(struct parser *ctx, struct Decl *new, struct Decl *old)
+{
+    if (new->kind != old->kind) {
+        report_error(ctx->report, new->Loc, "redefinition of '%S' as different kind of symbol", new->symbol);
+        return;
+    }
+
+    switch (new->kind) {
+    case EnumConstantDecl:
+        report_error(ctx->report, new->Loc, "redefinition of enumerator '%S'", new->symbol);
+        return;
+
+    case FunctionDecl:
+        report_error(ctx->report, new->Loc, "conflicting types for '%S'", new->symbol);
+        return;
+
+    case ParmVarDecl:
+        report_error(ctx->report, new->Loc, "redefinition of parameter '%S'", new->symbol);
+        return;
+
+    case TypedefDecl: {
+        auto new_decl = container_of(new, struct TypedefDecl, decl);
+        auto old_decl = container_of(old, struct TypedefDecl, decl);
+
+        report_error(ctx->report, new->Loc, "typedef redefinition with different types ('%T' vs '%T')", new_decl->type,
+                     old_decl->type);
+        return;
+    }
+
+    case VarDecl: {
+        auto new_decl = container_of(new, struct VarDecl, decl);
+        auto old_decl = container_of(old, struct VarDecl, decl);
+
+        if (type_equals(ctx->ast, new_decl->type, old_decl->type)) {
+            report_error(ctx->report, new->Loc, "redefinition of '%S'", new->symbol);
+        } else {
+            report_error(ctx->report, new->Loc, "redefinition of '%S' with a different type: '%T' vs '%T'", new->symbol,
+                         new_decl->type, old_decl->type);
+        }
+        return;
+    }
+
+    default:
+        report_error(ctx->report, new->Loc, "redefinition of '%S'", new->symbol);
+        return;
+    }
+}
+
+static bool scope_put_root(struct parser *ctx, struct rb_root *root, struct Decl *node)
+{
+    struct rb_node *parent = nullptr;
+    struct rb_node **new = &root->rb_node;
+
+    while (*new) {
+        parent = *new;
+        struct Decl *data = rb_entry(*new, struct Decl, rb_node);
+
+        int c = sv_strcmp(node->symbol, data->symbol);
+        if (c < 0) {
+            new = &(*new)->rb_left;
+        } else if (c > 0) {
+            new = &(*new)->rb_right;
+        } else {
+            if (!decl_equal(ctx->ast, node, data)) {
+                diagnose_redefinition(ctx, node, data);
+                return false;
+            }
+
+            if (node->kind == VarDecl) {
+                auto new = container_of(node, struct VarDecl, decl);
+                auto old = container_of(data, struct VarDecl, decl);
+
+                bool is_extern = new->is_extern && old->is_extern;
+                if (!is_extern && ctx->fn_scope.fn_decl) {
+                    diagnose_redefinition(ctx, node, data);
+                    return false;
+                }
+
+                if (new->is_definition && old->is_definition) {
+                    if (old->expr) {
+                        new->is_definition = false;
+                    } else {
+                        old->is_definition = false;
+                    }
+                }
+
+                redecl_merge(&new->redecl, &old->redecl);
+            } else if (node->kind == FunctionDecl) {
+                auto new = container_of(node, struct FunctionDecl, decl);
+                auto old = container_of(data, struct FunctionDecl, decl);
+                redecl_merge(&new->redecl, &old->redecl);
+            } else if (node->kind == EnumDecl) {
+                auto new = container_of(node, struct EnumDecl, decl);
+                auto old = container_of(data, struct EnumDecl, decl);
+                redecl_merge(&new->redecl, &old->redecl);
+            } else if (node->kind == RecordDecl) {
+                auto new = container_of(node, struct RecordDecl, decl);
+                auto old = container_of(data, struct RecordDecl, decl);
+                redecl_merge(&new->redecl, &old->redecl);
+            }
+
+            rb_replace_node(&data->rb_node, &node->rb_node, root);
+            return true;
+        }
+    }
+
+    rb_link_node(&node->rb_node, parent, new);
+    rb_insert_color(&node->rb_node, root);
+    return true;
+}
+
+static struct Decl *scope_get_root(struct rb_root *root, struct sv symbol)
+{
+    struct rb_node *node = root->rb_node;
+    while (node) {
+        struct Decl *data = rb_entry(node, struct Decl, rb_node);
+
+        int c = sv_strcmp(symbol, data->symbol);
+        if (c < 0)
+            node = node->rb_left;
+        else if (c > 0)
+            node = node->rb_right;
+        else
+            return data;
+    }
+
+    return nullptr;
+}
+
+void parser_push(struct parser *ctx)
+{
+    struct Scope *new = arena_bump(&ctx->arena, sizeof *new);
+    new->tag = RB_ROOT;
+    new->ident = RB_ROOT;
+    new->swctx = nullptr;
+    new->jump.scope_break = false;
+    new->jump.scope_continue = false;
+
+    struct Scope *prev = ctx->fn_scope.scope;
+    new->prev = prev;
+
+    if (prev != nullptr) {
+        new->swctx = prev->swctx;
+        new->jump.scope_break = prev->jump.scope_break;
+        new->jump.scope_continue = prev->jump.scope_continue;
+    }
+
+    ctx->fn_scope.scope = new;
+}
+
+void parser_pop(struct parser *ctx)
+{
+    struct Scope *scope = ctx->fn_scope.scope;
+    ctx->fn_scope.scope = scope->prev;
+}
+
+bool parser_put(struct parser *ctx, struct sv symbol, struct Decl *decl, enum Namespace namespace)
+{
+    struct Scope *scope = ctx->fn_scope.scope;
+    switch (namespace) {
+    case NS_TAG:
+        return scope_put_root(ctx, &scope->tag, decl);
+
+    case NS_IDENT:
+        return scope_put_root(ctx, &scope->ident, decl);
+
+    case NS_LABEL_RESOLVED:
+        struct Decl *unresolved = scope_get_root(&ctx->fn_scope.unresolved, symbol);
+        if (unresolved) {
+            rb_erase(&decl->rb_node, &ctx->fn_scope.unresolved);
+        }
+
+        return scope_put_root(ctx, &ctx->fn_scope.resolved, decl);
+
+    case NS_LABEL_UNRESOLVED:
+        return scope_put_root(ctx, &ctx->fn_scope.unresolved, decl);
+
+    default:
+        unreachable();
+    }
+}
+
+struct Decl *parser_get(struct parser *ctx, struct sv symbol, enum Namespace namespace)
+{
+    switch (namespace) {
+    case NS_TAG: {
+        struct Scope *scope = ctx->fn_scope.scope;
+        while (scope) {
+            struct Decl *found = scope_get_root(&scope->tag, symbol);
+            if (found)
+                return found;
+
+            scope = scope->prev;
+        }
+
+        return nullptr;
+    }
+
+    case NS_IDENT: {
+        struct Scope *scope = ctx->fn_scope.scope;
+        while (scope) {
+            struct Decl *found = scope_get_root(&scope->ident, symbol);
+            if (found)
+                return found;
+
+            scope = scope->prev;
+        }
+
+        return nullptr;
+    }
+
+    case NS_LABEL_RESOLVED:
+        return scope_get_root(&ctx->fn_scope.resolved, symbol);
+
+    case NS_LABEL_UNRESOLVED:
+        return scope_get_root(&ctx->fn_scope.unresolved, symbol);
+
+    default:
+        unreachable();
+    }
+}
+
+static inline void builtin_fn_proto(struct parser *ctx, struct sv fn_sym, struct QualType *ret_ty, bool is_vararg,
+                                    size_t num_params, ...)
+{
+    va_list ap;
+    va_start(ap);
+
+    LIST_HEAD(attrs);
+    LIST_HEAD(params);
+    LIST_HEAD(param_tys);
+
+    for (size_t i = 0; i < num_params; i++) {
+        auto param_ty = va_arg(ap, struct QualType *);
+
+        struct Decl *param = CreateParmVarDecl(ctx->ast, BuiltinLoc, sv(""), param_ty, &attrs, false);
+        list_add_tail(&param->node, &params);
+
+        struct QualType *dup = type_dup(ctx->ast, param_ty);
+        list_add_tail(&dup->node, &param_tys);
+    }
+
+    va_end(ap);
+
+    struct QualType *func_ty = CreateFunctionProtoType(ctx->ast, ret_ty, &param_tys, is_vararg);
+    struct Decl *fn_decl =
+        CreateFunctionDecl(ctx->ast, BuiltinLoc, fn_sym, func_ty, &params, &attrs, false, true, false, false);
+    parser_put(ctx, fn_sym, fn_decl, NS_IDENT);
+}
+
+void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer, struct ASTContext *ast)
+{
+    ctx->ast = ast;
+    ctx->lexer = lexer;
+    ctx->report = report;
+
+    arena_init(&ctx->arena);
+    InitFunctionScope(&ctx->fn_scope, nullptr);
+
+    parser_push(ctx);
+
+#define VOID GetVoidType(ctx->ast)
+#define VALIST GetVaListType(ctx->ast)
+
+    builtin_fn_proto(ctx, sv("__builtin_c23_va_start"), VOID, true, 1, VALIST);
+    builtin_fn_proto(ctx, sv("__builtin_unreachable"), VOID, false, 0);
+    builtin_fn_proto(ctx, sv("__builtin_va_arg"), VOID, true, 1, VALIST);
+    builtin_fn_proto(ctx, sv("__builtin_va_copy"), VOID, false, 2, VALIST, VALIST);
+    builtin_fn_proto(ctx, sv("__builtin_va_end"), VOID, false, 1, VALIST);
+}
+
+void parser_skip(struct parser *ctx, enum StopFlags flags)
+{
+    while (true) {
+        struct token tt = ctx->lexer->current;
+        switch (tt.kind) {
+        case EOFToken:
+            return;
+
+        case LeftParenToken:
+            lexer_advance(ctx->lexer);
+            parser_skip(ctx, ConsumeAtParen);
+            break;
+
+        case LeftSquareToken:
+            lexer_advance(ctx->lexer);
+            parser_skip(ctx, ConsumeAtBracket);
+            break;
+
+        case LeftBraceToken:
+            lexer_advance(ctx->lexer);
+            parser_skip(ctx, ConsumeAtBrace);
+            break;
+
+        case SemicolonToken:
+            if (flags & StopAtSemi)
+                return;
+
+            lexer_advance(ctx->lexer);
+
+            if (flags & ConsumeAtSemi)
+                return;
+
+            break;
+
+        case CommaToken:
+            if (flags & StopAtComma)
+                return;
+
+            lexer_advance(ctx->lexer);
+
+            if (flags & ConsumeAtComma)
+                return;
+
+            break;
+
+        case RightParenToken:
+            if (flags & StopAtParen)
+                return;
+
+            lexer_advance(ctx->lexer);
+
+            if (flags & ConsumeAtParen)
+                return;
+
+            break;
+
+        case RightSquareToken:
+            if (flags & StopAtBracket)
+                return;
+
+            lexer_advance(ctx->lexer);
+
+            if (flags & ConsumeAtBracket)
+                return;
+
+            break;
+
+        case RightBraceToken:
+            if (flags & StopAtBrace)
+                return;
+
+            lexer_advance(ctx->lexer);
+
+            if (flags & ConsumeAtBrace)
+                return;
+
+            break;
+
+        default:
+            lexer_advance(ctx->lexer);
+            break;
+        }
+    }
+}
+
+static inline void builtin_typedef(struct parser *ctx, struct list_head *decls, struct sv ty_sym, struct QualType *type)
+{
+    LIST_HEAD(empty);
+
+    struct Decl *typedef_decl = CreateTypedefDecl(ctx->ast, BuiltinLoc, ty_sym, type, &empty);
+    parser_put(ctx, ty_sym, typedef_decl, NS_IDENT);
+
+    list_add_tail(&typedef_decl->node, decls);
+}
+
+struct TranslationUnitDecl *parse_translation_unit(struct parser *ctx)
+{
+    /**
+     * translation-unit:
+     *     external-declaration
+     *     translation-unit external-declaration
+     *
+     * external-declaration:
+     *     function-definition
+     *     declaration
+     */
+
+    LIST_HEAD(groups);
+    LIST_HEAD(builtins);
+
+    builtin_typedef(ctx, &builtins, sv("__int128_t"), CreateBuiltinType(ctx->ast, Int128));
+    builtin_typedef(ctx, &builtins, sv("__uint128_t"), CreateBuiltinType(ctx->ast, UInt128));
+    builtin_typedef(ctx, &builtins, sv("__builtin_va_list"), GetVaListType(ctx->ast));
+
+    struct DeclGroup *builtin = CreateDeclGroup(ctx->ast, &builtins);
+    list_add(&builtin->node, &groups);
+
+    while (!lexer_eof(ctx->lexer)) {
+        struct DeclGroup *group = parse_decl(ctx);
+        if (!group)
+            continue;
+
+        list_add_tail(&group->node, &groups);
+    }
+
+    arena_free(&ctx->arena);
+    return CreateTranslationUnitDecl(ctx->ast, BuiltinLoc, &groups);
+}

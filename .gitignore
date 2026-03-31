@@ -1,0 +1,14 @@
+.cache
+.codex
+.devcontainer
+.DS_Store
+.envrc
+.vscode
+*.dSYM
+AGENTS.md
+build
+Cargo.lock
+compile_commands.json
+docs
+target
+tools

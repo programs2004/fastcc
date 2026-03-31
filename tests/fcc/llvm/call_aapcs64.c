@@ -1,0 +1,62 @@
+// RUN: %cc -target aarch64-unknown-linux-gnu -S -emit-llvm -o - %s | FileCheck %s
+
+struct pair {
+    long a;
+    long b;
+};
+
+struct big {
+    long a;
+    long b;
+    long c;
+    long d;
+};
+
+struct hfa2d {
+    double a;
+    double b;
+};
+
+struct pair proto_aapcs64_pair(struct pair a, struct pair b)
+{
+    // CHECK-LABEL: define [2 x i64] @proto_aapcs64_pair(i64 %0, i64 %1, i64 %2, i64 %3)
+    a.a += b.a;
+    a.b += b.b;
+    return a;
+}
+
+struct big proto_aapcs64_big(struct big a, struct big b)
+{
+    // CHECK-LABEL: define void @proto_aapcs64_big(ptr sret(%struct.big) align 8 %0, ptr %1, ptr %2)
+    a.a += b.a;
+    a.b += b.b;
+    a.c += b.c;
+    a.d += b.d;
+    return a;
+}
+
+struct hfa2d proto_aapcs64_hfa(struct hfa2d a, struct hfa2d b)
+{
+    // CHECK-LABEL: define { double, double } @proto_aapcs64_hfa(double %0, double %1, double %2, double %3)
+    a.a += b.a;
+    a.b += b.b;
+    return a;
+}
+
+extern struct pair callee_pair(struct pair a, struct pair b);
+extern struct big callee_big(struct big a, struct big b);
+extern struct hfa2d callee_hfa(struct hfa2d a, struct hfa2d b);
+
+long call_aapcs64(struct pair a, struct pair b, struct big x, struct big y, struct hfa2d h1, struct hfa2d h2)
+{
+    // CHECK-LABEL: define i64 @call_aapcs64(
+    // CHECK-SAME: i64 %0, i64 %1, i64 %2, i64 %3, ptr %4, ptr %5, double %6, double %7, double %8, double %9
+    struct pair p = callee_pair(a, b);
+    struct big q = callee_big(x, y);
+    struct hfa2d h = callee_hfa(h1, h2);
+    return p.a + q.a + (long)h.a;
+
+    // CHECK: [[PAIR_CALL:%[a-z_0-9]+]] = call [2 x i64] @callee_pair(i64 {{%[a-z_0-9]+}}, i64 {{%[a-z_0-9]+}}, i64 {{%[a-z_0-9]+}}, i64 {{%[a-z_0-9]+}})
+    // CHECK: call void @callee_big(ptr {{%[a-z_0-9]+}}, ptr {{%[a-z_0-9]+}}, ptr {{%[a-z_0-9]+}})
+    // CHECK: [[HFA_CALL:%[a-z_0-9]+]] = call { double, double } @callee_hfa(double {{%[a-z_0-9]+}}, double {{%[a-z_0-9]+}}, double {{%[a-z_0-9]+}}, double {{%[a-z_0-9]+}})
+}

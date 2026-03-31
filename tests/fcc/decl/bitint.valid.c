@@ -1,0 +1,16 @@
+// RUN: %cc -fsyntax-only %s
+
+constexpr unsigned _BitInt(128) a = 314159265358979323846264338327uwb;
+constexpr unsigned _BitInt(128) b = 27182818284590452353uwb;
+
+static_assert(a + b == 314159265386162142130854790680uwb);
+static_assert(a - b == 314159265331796505561673885974uwb);
+static_assert(a * b == 235251451493565809144720867523333850391uwb);
+static_assert(a / b == 11557273497uwb);
+static_assert(a % b == 24715085367696149886uwb);
+
+static_assert((a & b) == 7496247302818989697uwb);
+static_assert((a | b) == 314159265378665894828035800983uwb);
+static_assert((a ^ b) == 314159265371169647525216811286uwb);
+static_assert(~a == 340282366606779198104395283585503873128uwb);
+static_assert(~b == 340282366920938463436191789147177759102uwb);

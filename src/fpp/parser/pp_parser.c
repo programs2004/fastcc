@@ -1,0 +1,1001 @@
+#include "pp_parser_stmt.h"
+
+#include <assert.h>
+#include <string.h>
+
+struct pp_include_frame {
+    struct pp_stream *stream;
+    struct pp_include_frame *prev;
+};
+
+void macro_init(struct macro *ctx, struct sv name)
+{
+    ctx->kind = MACRO_OBJ;
+    ctx->name = name;
+    ctx->usable = true;
+    ctx->is_builtin = false;
+    INIT_LIST_HEAD(&ctx->tokens);
+}
+
+void fn_macro_init(struct fn_macro *ctx, struct sv name)
+{
+    ctx->kind = MACRO_FUNC;
+    ctx->name = name;
+    ctx->usable = true;
+    ctx->is_builtin = false;
+    ctx->va_args = sv("");
+
+    INIT_LIST_HEAD(&ctx->tokens);
+    INIT_LIST_HEAD(&ctx->params);
+}
+
+bool fn_macro_exist(struct fn_macro *fn, struct sv name)
+{
+    struct pp_token *it;
+    list_for_each_entry (it, &fn->params, node) {
+        if (!sv_strcmp(it->lexeme, name))
+            return true;
+    }
+
+    if (!sv_strcmp(name, fn->va_args))
+        return true;
+
+    return false;
+}
+
+struct macro *macro_put(struct rb_root *map, struct macro *m)
+{
+    struct rb_node **new = &map->rb_node;
+    struct rb_node *parent = nullptr;
+
+    while (*new) {
+        struct macro *current = rb_entry(*new, struct macro, rb_node);
+        parent = *new;
+
+        int cmp = sv_strcmp(m->name, current->name);
+        if (cmp < 0)
+            new = &(*new)->rb_left;
+        else if (cmp > 0)
+            new = &(*new)->rb_right;
+        else
+            return current;
+    }
+
+    rb_link_node(&m->rb_node, parent, new);
+    rb_insert_color(&m->rb_node, map);
+
+    return nullptr;
+}
+
+struct macro *macro_get(struct rb_root *map, struct sv name)
+{
+    struct rb_node *node = map->rb_node;
+    while (node) {
+        struct macro *m = rb_entry(node, struct macro, rb_node);
+        int cmp = sv_strcmp(name, m->name);
+        if (cmp < 0)
+            node = node->rb_left;
+        else if (cmp > 0)
+            node = node->rb_right;
+        else
+            return m;
+    }
+
+    return nullptr;
+}
+
+static int fn_macro_indexof(struct fn_macro *fn, struct sv name)
+{
+    size_t i = 0;
+    struct pp_token *it;
+
+    list_for_each_entry (it, &fn->params, node) {
+        if (!sv_strcmp(it->lexeme, name))
+            return i;
+
+        i++;
+    }
+
+    return i;
+}
+
+static inline bool fn_macro_equals(struct fn_macro *a, struct fn_macro *b)
+{
+    if (list_count_nodes(&a->params) != list_count_nodes(&b->params))
+        return false;
+
+    auto i = list_first_entry(&a->tokens, struct pp_token, node);
+    auto j = list_first_entry(&b->tokens, struct pp_token, node);
+
+    while (!list_entry_is_head(i, &a->tokens, node) && !list_entry_is_head(j, &b->tokens, node)) {
+        if (fn_macro_indexof(a, i->lexeme) != fn_macro_indexof(b, j->lexeme))
+            return false;
+
+        i = list_next_entry(i, node);
+        j = list_next_entry(j, node);
+    }
+
+    return list_entry_is_head(i, &a->tokens, node) && list_entry_is_head(j, &b->tokens, node);
+}
+
+bool macro_equals(struct macro *a, struct macro *b)
+{
+    if (a->kind != b->kind)
+        return false;
+
+    if (a->kind != MACRO_FUNC)
+        return pp_tokens_equals(&a->tokens, &b->tokens);
+
+    auto fa = container_of(a, struct fn_macro, macro);
+    auto fb = container_of(b, struct fn_macro, macro);
+    return fn_macro_equals(fa, fb);
+}
+
+struct macro_arg *macro_arg_new(struct arena *arena, struct sv name)
+{
+    struct macro_arg *ctx = arena_bump(arena, sizeof *ctx);
+    ctx->name = name;
+    ctx->is_expanded = false;
+    INIT_LIST_HEAD(&ctx->unexpand);
+    INIT_LIST_HEAD(&ctx->expanded);
+    return ctx;
+}
+
+struct macro_arg *macro_args_get(struct list_head *args, struct sv name)
+{
+    struct macro_arg *it;
+    list_for_each_entry (it, args, node) {
+        if (!sv_strcmp(it->name, name))
+            return it;
+    }
+
+    return nullptr;
+}
+
+static void pp_token_concat(struct arena *arena, struct report *report, struct pp_token *token, struct pp_token *append)
+{
+    struct sv lhs = token->lexeme;
+    struct sv rhs = append->lexeme;
+
+    size_t len = lhs.size + rhs.size;
+    char *concat = arena_bump(arena, len + 1);
+
+    sv_strcpy(concat, lhs);
+    sv_strcpy(concat + lhs.size, rhs);
+
+    struct pp_lexer lexer = {
+        .report = report,
+        .source = concat,
+        .Loc = token->Loc,
+    };
+
+    struct pp_token new;
+    pp_lexer_next(&lexer, &new);
+
+    token->kind = new.kind;
+    token->lexeme = new.lexeme;
+}
+
+static bool pp_macro_stream_next(struct pp_stream *stream, struct pp_token *token)
+{
+    auto macro = container_of(stream, struct pp_macro, stream);
+    return pp_macro_next(macro, token);
+}
+
+struct pp_macro *pp_macro_new(struct driver *ctx, struct macro *macro, struct list_head *expanded)
+{
+    struct pp_macro *new = arena_bump(&ctx->arena, sizeof *new);
+
+    new->m = macro;
+    new->arena = &ctx->arena;
+    new->report = &ctx->report;
+
+    macro->usable = false;
+    pp_buffer_init(&new->buffer, expanded);
+    pp_stream_init(&new->stream, pp_macro_stream_next);
+
+    return new;
+}
+
+bool pp_macro_next(struct pp_macro *ctx, struct pp_token *token)
+{
+    if (!pp_buffer_next(&ctx->buffer, token)) {
+        ctx->m->usable = true;
+        return false;
+    }
+
+    struct pp_token hash;
+    while (pp_buffer_peek(&ctx->buffer, &hash) && pp_token_is(&hash, PP_HASH_HASH) && hash.pasting) {
+        pp_buffer_next(&ctx->buffer, &hash);
+
+        struct pp_token append;
+        pp_buffer_next(&ctx->buffer, &append);
+        pp_token_concat(ctx->arena, ctx->report, token, &append);
+    }
+
+    return true;
+}
+
+static inline struct macro *builtin_macro(struct pp_parser *ctx, struct sv macro, enum macro_kind kind)
+{
+    struct macro *new = arena_bump(&ctx->arena, sizeof *new);
+    macro_init(new, macro);
+    new->kind = kind;
+    new->is_builtin = true;
+    macro_put(&ctx->macros, new);
+    return new;
+}
+
+static inline void builtin_keyword_macro(struct pp_parser *ctx, struct sv macro)
+{
+    struct macro *new = builtin_macro(ctx, macro, MACRO_OBJ);
+    new->usable = false;
+}
+
+static void predefine_tokens(struct pp_parser *ctx, struct list_head *tokens, struct sv text)
+{
+    struct pp_lexer lexer = {
+        .space = false,
+        .newline = false,
+        .Loc = BuiltinLoc,
+        .source = sv_strdup(&ctx->arena, text),
+    };
+
+    struct pp_token token;
+    while (pp_lexer_next(&lexer, &token)) {
+        if (pp_token_is(&token, PP_EOL))
+            break;
+
+        struct pp_token *new = pp_token_dup(&ctx->arena, &token);
+        list_add_tail(&new->node, tokens);
+    }
+}
+
+static void predefine_macro(struct pp_parser *ctx, struct sv name, struct sv value, bool is_builtin)
+{
+    struct macro *new = arena_bump(&ctx->arena, sizeof *new);
+    macro_init(new, name);
+    new->is_builtin = is_builtin;
+
+    predefine_tokens(ctx, &new->tokens, value);
+    macro_put(&ctx->macros, new);
+}
+
+static void predefine_fn_macro(struct pp_parser *ctx, struct sv name, struct sv value)
+{
+    struct fn_macro *new = arena_bump(&ctx->arena, sizeof *new);
+    fn_macro_init(new, name);
+
+    new->is_builtin = true;
+    new->va_args = sv("__VA_ARGS__");
+
+    predefine_tokens(ctx, &new->tokens, value);
+    macro_put(&ctx->macros, &new->macro);
+}
+
+static inline void pp_parser_init_time(struct pp_parser *ctx)
+{
+    time_t now = time(nullptr);
+
+    struct tm tm;
+    localtime_r(&now, &tm);
+
+    static char datebuf[100];
+    strftime(datebuf, sizeof(datebuf), "\"%b %e %Y\"", &tm);
+    ctx->date = sv_from(datebuf);
+
+    static char timebuf[100];
+    strftime(timebuf, sizeof(timebuf), "\"%H:%M:%S\"", &tm);
+    ctx->time = sv_from(timebuf);
+}
+
+static inline void pp_parser_init_macro(struct pp_parser *ctx)
+{
+    ctx->macros = RB_ROOT;
+
+    builtin_macro(ctx, sv("__DATE__"), MACRO_DATE);
+    builtin_macro(ctx, sv("__FILE__"), MACRO_FILE);
+    builtin_macro(ctx, sv("__LINE__"), MACRO_LINE);
+    builtin_macro(ctx, sv("__TIME__"), MACRO_TIME);
+    builtin_macro(ctx, sv("__COUNTER__"), MACRO_COUNTER);
+    builtin_macro(ctx, sv("__TIMESTAMP__"), MACRO_TIMESTAMP);
+    builtin_macro(ctx, sv("__FILE_NAME__"), MACRO_FILE_NAME);
+    builtin_macro(ctx, sv("__BASE_FILE__"), MACRO_BASE_FILE);
+    builtin_macro(ctx, sv("__INCLUDE_LEVEL__"), MACRO_INCLUDE_LEVEL);
+
+    builtin_keyword_macro(ctx, sv("__has_c_attribute"));
+    builtin_keyword_macro(ctx, sv("__has_embed"));
+    builtin_keyword_macro(ctx, sv("__has_include"));
+    builtin_keyword_macro(ctx, sv("__has_include_next"));
+
+    predefine_macro(ctx, sv("__STDC__"), sv("1"), true);
+    predefine_macro(ctx, sv("__STDC_EMBED_NOT_FOUND__"), sv("0"), true);
+    predefine_macro(ctx, sv("__STDC_EMBED_FOUND__"), sv("1"), true);
+    predefine_macro(ctx, sv("__STDC_EMBED_EMPTY__"), sv("2"), true);
+    predefine_macro(ctx, sv("__STDC_HOSTED__"), sv("1"), true);
+    predefine_macro(ctx, sv("__STDC_UTF_16__"), sv("1"), true);
+    predefine_macro(ctx, sv("__STDC_UTF_32__"), sv("1"), true);
+    predefine_macro(ctx, sv("__STDC_VERSION__"), sv("202311L"), true);
+    predefine_macro(ctx, sv("__STDC_NO_ATOMICS__"), sv("1"), true);
+    predefine_macro(ctx, sv("__STDC_NO_COMPLEX__"), sv("1"), true);
+    predefine_macro(ctx, sv("__STDC_NO_THREADS__"), sv("1"), true);
+    predefine_macro(ctx, sv("__STDC_NO_VLA__"), sv("1"), true);
+
+    struct target target = ctx->driver->target;
+    if (target_is_x86_64(&target)) {
+        predefine_macro(ctx, sv("__amd64"), sv("1"), true);
+        predefine_macro(ctx, sv("__amd64__"), sv("1"), true);
+        predefine_macro(ctx, sv("__x86_64"), sv("1"), true);
+        predefine_macro(ctx, sv("__x86_64__"), sv("1"), true);
+    } else if (target_is_aarch64(&target)) {
+        predefine_macro(ctx, sv("__aarch64__"), sv("1"), true);
+        predefine_macro(ctx, sv("__arm64"), sv("1"), true);
+        predefine_macro(ctx, sv("__arm64__"), sv("1"), true);
+    } else {
+        unreachable();
+    }
+
+    if (target_is_linux(&target)) {
+        predefine_macro(ctx, sv("__linux"), sv("1"), true);
+        predefine_macro(ctx, sv("__linux__"), sv("1"), true);
+        predefine_macro(ctx, sv("__unix"), sv("1"), true);
+        predefine_macro(ctx, sv("__unix__"), sv("1"), true);
+    } else if (target_is_darwin(&target)) {
+        predefine_macro(ctx, sv("__APPLE__"), sv("1"), true);
+    } else {
+        unreachable();
+    }
+
+    predefine_fn_macro(ctx, sv("__asm"), sv(""));
+    predefine_fn_macro(ctx, sv("__attribute__"), sv(""));
+    predefine_fn_macro(ctx, sv("__has_builtin"), sv("0"));
+    predefine_fn_macro(ctx, sv("__has_feature"), sv("0"));
+    predefine_fn_macro(ctx, sv("__has_attribute"), sv("0"));
+
+    struct driver_define *it;
+    list_for_each_entry (it, &ctx->driver->defines, node) {
+        predefine_macro(ctx, it->name, it->value, false);
+    }
+}
+
+void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_stream *stream, const char *base_file)
+{
+    ctx->counter = 0;
+    ctx->cond = nullptr;
+    ctx->include_level = 0;
+    ctx->include_stack = nullptr;
+    ctx->base_file = base_file;
+
+    ctx->driver = driver;
+    ctx->stream = stream;
+    ctx->report = &driver->report;
+    ctx->source_map = &driver->source_map;
+
+    arena_init(&ctx->arena);
+    pp_parser_init_time(ctx);
+    pp_parser_init_macro(ctx);
+}
+
+static void pp_parser_from(struct pp_parser *new, struct pp_parser *old, struct pp_stream *stream)
+{
+    memcpy(new, old, sizeof(struct pp_parser));
+
+    new->cond = nullptr;
+    new->stream = stream;
+    arena_init(&new->arena);
+}
+
+void pp_parser_dispose(struct pp_parser *ctx)
+{
+    arena_free(&ctx->arena);
+}
+
+void pp_cond_init(struct pp_cond *info, struct pp_cond *parent, struct SrcLoc Loc)
+{
+    info->Loc = Loc;
+    info->prev = parent;
+    info->cond_taken = false;
+    info->elif_exist = false;
+    info->else_exist = false;
+}
+
+struct pp_cond *pp_parser_push_conditional(struct pp_parser *ctx, struct SrcLoc Loc)
+{
+    struct pp_cond *new = arena_bump(&ctx->arena, sizeof *new);
+    pp_cond_init(new, ctx->cond, Loc);
+    ctx->cond = new;
+    return new;
+}
+
+bool pp_parser_pop_conditional(struct pp_parser *ctx)
+{
+    struct pp_cond *top = ctx->cond;
+    if (top) {
+        ctx->cond = top->prev;
+        return true;
+    }
+
+    return false;
+}
+
+void pp_parser_preprocess(struct pp_parser *ctx)
+{
+    struct pp_token item;
+    while (pp_parser_next(ctx, &item)) {
+        if (item.newline) {
+            fputc('\n', stdout);
+        } else if (item.space) {
+            fputc(' ', stdout);
+        }
+
+        fcc_printf("%S", item.lexeme);
+    }
+
+    fputc('\n', stdout);
+}
+
+void pp_parser_skip(struct pp_parser *ctx, struct pp_token *token)
+{
+    while (!pp_token_is(token, PP_EOL)) {
+        if (!pp_parser_lex(ctx, token))
+            break;
+    }
+}
+
+void pp_parser_pragma_op(struct pp_parser *ctx, struct pp_token *token)
+{
+    if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
+        report_error(ctx->report, token->Loc, "_Pragma takes a parenthesized string literal");
+        return;
+    }
+
+    if (!pp_parser_expand(ctx, token) || !pp_token_is(token, PP_STRING)) {
+        report_error(ctx->report, token->Loc, "_Pragma takes a parenthesized string literal");
+        return;
+    }
+
+    if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
+        report_error(ctx->report, token->Loc, "_Pragma takes a parenthesized string literal");
+        return;
+    }
+}
+
+bool pp_parser_next(struct pp_parser *ctx, struct pp_token *token)
+{
+    while (pp_parser_lex(ctx, token)) {
+        if (token->newline && pp_token_is(token, PP_HASH)) {
+            pp_parser_directive(ctx);
+            continue;
+        }
+
+        if (!pp_parser_expand_token(ctx, token))
+            return false;
+
+        if (pp_token_is(token, PP_PRAGMA_OP)) {
+            pp_parser_pragma_op(ctx, token);
+            continue;
+        }
+
+        if (pp_token_is(token, PP_EOL))
+            continue;
+
+        return true;
+    }
+
+    return false;
+}
+
+void pp_parser_push_stream(struct pp_parser *ctx, struct pp_stream *new)
+{
+    new->prev = ctx->stream;
+    ctx->stream = new;
+}
+
+void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_stream *new)
+{
+    pp_parser_push_stream(ctx, new);
+
+    struct pp_include_frame *frame = arena_bump(&ctx->arena, sizeof *frame);
+    frame->stream = new;
+    frame->prev = ctx->include_stack;
+
+    ctx->include_level++;
+    ctx->include_stack = frame;
+}
+
+static inline void pp_parser_pop(struct pp_parser *ctx)
+{
+    struct pp_include_frame *top = ctx->include_stack;
+    if (top && top->stream == ctx->stream) {
+        ctx->include_level--;
+        ctx->include_stack = top->prev;
+    }
+
+    ctx->stream = ctx->stream->prev;
+}
+
+static bool pp_next_token_is(struct pp_token *token, struct list_head *head, enum pp_token_kind kind)
+{
+    if (list_is_last(&token->node, head))
+        return false;
+
+    return pp_token_is(list_next_entry(token, node), kind);
+}
+
+static bool pp_prev_token_is(struct pp_token *token, struct list_head *head, enum pp_token_kind kind)
+{
+    if (list_is_first(&token->node, head))
+        return false;
+
+    return pp_token_is(list_prev_entry(token, node), kind);
+}
+
+static void pp_tokens_apply(struct list_head *tokens, struct pp_token *template)
+{
+    if (!list_empty(tokens)) {
+        auto front = list_first_entry(tokens, struct pp_token, node);
+        front->space = template->space;
+        front->newline = template->newline;
+    }
+}
+
+static void expand_argument(struct pp_parser *ctx, struct macro_arg *arg)
+{
+    if (arg->is_expanded)
+        return;
+
+    LIST_HEAD(unexpand);
+    arg->is_expanded = true;
+
+    struct pp_token *it;
+    list_for_each_entry (it, &arg->unexpand, node) {
+        struct pp_token *dup = pp_token_dup(&ctx->arena, it);
+        list_add_tail(&dup->node, &unexpand);
+    }
+
+    struct pp_buffer buffer;
+    pp_buffer_init(&buffer, &unexpand);
+
+    struct pp_parser parser;
+    pp_parser_from(&parser, ctx, &buffer.stream);
+
+    struct pp_token token;
+    while (pp_parser_expand(&parser, &token)) {
+        struct pp_token *dup = pp_token_dup(&ctx->arena, &token);
+        dup->lexeme = sv_new(token.lexeme.size, sv_strdup(&ctx->arena, token.lexeme));
+        list_add_tail(&dup->node, &arg->expanded);
+    }
+
+    ctx->counter = parser.counter;
+    pp_parser_dispose(&parser);
+}
+
+static struct pp_token *substitute_token(struct pp_parser *ctx, struct list_head *tokens, struct pp_token *it,
+                                         struct fn_macro *fn, struct list_head *args, struct SrcLoc origin);
+
+static struct pp_token *handle_empty_expansion(struct pp_parser *ctx, struct list_head *tokens, struct fn_macro *fn,
+                                               struct pp_token *start, struct pp_token *end)
+{
+    bool paste_prev = pp_prev_token_is(start, &fn->tokens, PP_HASH_HASH);
+    bool paste_next = pp_next_token_is(end, &fn->tokens, PP_HASH_HASH);
+
+    if (paste_prev) {
+        struct pp_token *last = list_last_entry(tokens, struct pp_token, node);
+        if (pp_token_is(last, PP_HASH_HASH)) {
+            list_del(&last->node);
+        }
+    }
+
+    if (paste_next) {
+        return list_next_entry(end, node);
+    }
+
+    auto next = list_next_entry(end, node);
+    if (!list_entry_is_head(next, &fn->tokens, node)) {
+        next->space |= start->space;
+        next->newline |= start->newline;
+    }
+
+    return end;
+}
+
+static struct pp_token *handle_stringize(struct pp_parser *ctx, struct list_head *tokens, struct pp_token *tt,
+                                         struct fn_macro *fn, struct list_head *args, struct SrcLoc origin)
+{
+    struct pp_token *next = list_next_entry(tt, node);
+
+    struct macro_arg *arg = macro_args_get(args, next->lexeme);
+    assert(arg != nullptr);
+
+    struct pp_token *dup = pp_token_dup(&ctx->arena, tt);
+    list_add_tail(&dup->node, tokens);
+
+    dup->Loc = origin;
+    pp_tokens_stringfy(&ctx->arena, dup, &arg->unexpand);
+
+    return next;
+}
+
+static struct pp_token *handle_identifier(struct pp_parser *ctx, struct list_head *tokens, struct pp_token *tt,
+                                          struct fn_macro *fn, struct list_head *args, struct SrcLoc origin)
+{
+    if (!fn_macro_exist(fn, tt->lexeme)) {
+        struct pp_token *dup = pp_token_dup(&ctx->arena, tt);
+        list_add_tail(&dup->node, tokens);
+
+        dup->Loc = origin;
+        return tt;
+    }
+
+    struct macro_arg *arg = macro_args_get(args, tt->lexeme);
+    if (!arg) {
+        struct pp_token *dup = pp_token_dup(&ctx->arena, tt);
+        list_add_tail(&dup->node, tokens);
+
+        dup->Loc = origin;
+        return tt;
+    }
+
+    bool paste_prev = pp_prev_token_is(tt, &fn->tokens, PP_HASH_HASH);
+    bool paste_next = pp_next_token_is(tt, &fn->tokens, PP_HASH_HASH);
+
+    struct list_head *source = nullptr;
+    if (paste_prev || paste_next) {
+        source = &arg->unexpand;
+    } else {
+        expand_argument(ctx, arg);
+        source = &arg->expanded;
+    }
+
+    if (list_empty(source)) {
+        return handle_empty_expansion(ctx, tokens, fn, tt, tt);
+    }
+
+    auto it = list_first_entry(source, struct pp_token, node);
+
+    auto dup = pp_token_dup(&ctx->arena, it);
+    list_add_tail(&dup->node, tokens);
+
+    dup->space = tt->space;
+    dup->newline = tt->newline;
+
+    list_for_each_entry_continue (it, source, node) {
+        auto dup = pp_token_dup(&ctx->arena, it);
+        list_add_tail(&dup->node, tokens);
+    }
+
+    return tt;
+}
+
+static struct pp_token *handle_va_opt(struct pp_parser *ctx, struct list_head *tokens, struct pp_token *tt,
+                                      struct fn_macro *fn, struct list_head *args, struct SrcLoc origin)
+{
+    int depth = 1;
+    struct pp_token *lparen = list_next_entry(tt, node);
+    struct pp_token *rparen = list_next_entry(lparen, node);
+
+    while (!list_entry_is_head(rparen, &fn->tokens, node)) {
+        if (pp_token_is(rparen, PP_L_PAREN))
+            depth++;
+
+        if (pp_token_is(rparen, PP_R_PAREN)) {
+            depth--;
+            if (depth == 0)
+                break;
+        }
+
+        rparen = list_next_entry(rparen, node);
+    }
+
+    struct macro_arg *va = macro_args_get(args, fn->va_args);
+    if (list_empty(&va->unexpand)) {
+        return handle_empty_expansion(ctx, tokens, fn, tt, rparen);
+    }
+
+    LIST_HEAD(local);
+    struct pp_token *it = list_next_entry(lparen, node);
+    while (it != rparen) {
+        it = substitute_token(ctx, &local, it, fn, args, origin);
+        it = list_next_entry(it, node);
+    }
+
+    pp_tokens_apply(&local, tt);
+    list_splice_tail_init(&local, tokens);
+
+    return rparen;
+}
+
+static struct pp_token *substitute_token(struct pp_parser *ctx, struct list_head *tokens, struct pp_token *it,
+                                         struct fn_macro *fn, struct list_head *args, struct SrcLoc origin)
+{
+    if (pp_token_is(it, PP_HASH))
+        return handle_stringize(ctx, tokens, it, fn, args, origin);
+
+    if (pp_token_is(it, PP_VA_OPT))
+        return handle_va_opt(ctx, tokens, it, fn, args, origin);
+
+    if (pp_token_is(it, PP_IDENT) || pp_token_is(it, PP_VA_ARGS))
+        return handle_identifier(ctx, tokens, it, fn, args, origin);
+
+    struct pp_token *dup = pp_token_dup(&ctx->arena, it);
+    list_add_tail(&dup->node, tokens);
+
+    dup->Loc = origin;
+    dup->pasting = true;
+    return it;
+}
+
+void pp_parser_substitute(struct pp_parser *ctx, struct macro *m, struct list_head *args, struct list_head *tokens,
+                          struct SrcLoc origin)
+{
+    struct pp_token *it;
+    if (m->kind == MACRO_FUNC) {
+        auto fn = container_of(m, struct fn_macro, macro);
+        it = list_first_entry(&m->tokens, struct pp_token, node);
+
+        while (!list_entry_is_head(it, &m->tokens, node)) {
+            it = substitute_token(ctx, tokens, it, fn, args, origin);
+            it = list_next_entry(it, node);
+        }
+    } else {
+        list_for_each_entry (it, &m->tokens, node) {
+            struct pp_token *dup = pp_token_dup(&ctx->arena, it);
+            list_add_tail(&dup->node, tokens);
+            dup->Loc = origin;
+            dup->pasting = true;
+        }
+    }
+}
+
+bool pp_parser_lex(struct pp_parser *ctx, struct pp_token *token)
+{
+    while (ctx->stream) {
+        if (pp_stream_next(ctx->stream, token))
+            return true;
+
+        pp_parser_pop(ctx);
+    }
+
+    while (ctx->cond) {
+        report_error(ctx->report, ctx->cond->Loc, "unterminated conditional directive");
+        pp_parser_pop_conditional(ctx);
+    }
+
+    return false;
+}
+
+void pp_parser_unwind(struct pp_parser *ctx, struct pp_token *token)
+{
+    LIST_HEAD(tokens);
+
+    struct pp_token *dup = pp_token_dup(&ctx->arena, token);
+    list_add_tail(&dup->node, &tokens);
+
+    struct pp_buffer *new = arena_bump(&ctx->arena, sizeof *new);
+    pp_buffer_init(new, &tokens);
+
+    pp_parser_push_stream(ctx, &new->stream);
+}
+
+static struct sv fn_params_next(struct fn_macro *fn, struct list_head **it)
+{
+    if (*it == nullptr)
+        return sv("");
+
+    if (*it == &fn->params) {
+        *it = nullptr;
+        return fn->va_args;
+    }
+
+    auto param = list_entry(*it, struct pp_token, node);
+    *it = (*it)->next;
+
+    return param->lexeme;
+}
+
+static struct macro_arg *macro_arg_next(struct pp_parser *ctx, struct fn_macro *fn, struct list_head *args,
+                                        struct list_head **it)
+{
+    struct sv name = fn_params_next(fn, it);
+    if (!sv_empty(name)) {
+        struct macro_arg *arg = macro_arg_new(&ctx->arena, name);
+        list_add_tail(&arg->node, args);
+        return arg;
+    }
+
+    return nullptr;
+}
+
+static bool pp_parser_arguments(struct pp_parser *ctx, struct pp_token *ident, struct fn_macro *fn,
+                                struct list_head *args)
+{
+    int depth = 1;
+    struct pp_token token;
+
+    struct list_head *it = fn->params.next;
+    struct macro_arg *arg = macro_arg_next(ctx, fn, args, &it);
+
+    while (pp_parser_lex(ctx, &token)) {
+        if (pp_token_is(&token, PP_EOL))
+            continue;
+
+        if (pp_token_is(&token, PP_L_PAREN)) {
+            depth++;
+        } else if (pp_token_is(&token, PP_R_PAREN)) {
+            depth--;
+            if (depth == 0) {
+                if (it == &fn->params) {
+                    macro_arg_next(ctx, fn, args, &it);
+                }
+
+                if (it != nullptr) {
+                    report_error(ctx->report, ident->Loc,
+                                 "too few arguments provided to function-like macro invocation");
+                    return false;
+                }
+
+                return true;
+            }
+        } else if (pp_token_is(&token, PP_COMMA) && depth == 1) {
+            if (it != nullptr) {
+                arg = macro_arg_next(ctx, fn, args, &it);
+                continue;
+            }
+        }
+
+        if (!arg) {
+            report_error(ctx->report, ident->Loc, "too many arguments provided to function-like macro invocation");
+            pp_parser_skip(ctx, &token);
+            return false;
+        }
+
+        struct pp_token *dup = pp_token_dup(&ctx->arena, &token);
+        list_add_tail(&dup->node, &arg->unexpand);
+    }
+
+    report_error(ctx->report, ident->Loc, "unterminated function-like macro invocation");
+    return false;
+}
+
+static inline struct sv sv_itoa(struct arena *ctx, int num)
+{
+    const char *str = fcc_aprintf(ctx, "%d", num);
+    return sv_from(str);
+}
+
+static inline struct sv sv_quote(struct arena *ctx, const char *path)
+{
+    const char *str = fcc_aprintf(ctx, "\"%s\"", path);
+    return sv_from(str);
+}
+
+static inline struct sv sv_timestamp(struct arena *ctx, time_t *time)
+{
+    static const char *weekdays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    static const char *months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
+    struct tm tm;
+    localtime_r(time, &tm);
+
+    const char *month = months[tm.tm_mon];
+    const char *weekday = weekdays[tm.tm_wday];
+
+    const char *str = fcc_aprintf(ctx, "\"%s %s %2d %02d:%02d:%02d %d\"", weekday, month, tm.tm_mday, tm.tm_hour,
+                                  tm.tm_min, tm.tm_sec, tm.tm_year + 1900);
+    return sv_from(str);
+}
+
+bool pp_parser_expand(struct pp_parser *ctx, struct pp_token *token)
+{
+    return pp_parser_lex(ctx, token) && pp_parser_expand_token(ctx, token);
+}
+
+bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
+{
+    while (true) {
+        if (!pp_token_is(token, PP_IDENT))
+            return true;
+
+        struct macro *m = macro_get(&ctx->macros, token->lexeme);
+        if (!m || !m->usable)
+            return true;
+
+        struct SrcLoc Loc = token->Loc;
+        switch (m->kind) {
+        case MACRO_OBJ: {
+            LIST_HEAD(args);
+            LIST_HEAD(expanded);
+
+            pp_parser_substitute(ctx, m, &args, &expanded, Loc);
+            pp_tokens_apply(&expanded, token);
+
+            struct pp_macro *new = pp_macro_new(ctx->driver, m, &expanded);
+            pp_parser_push_stream(ctx, &new->stream);
+            break;
+        }
+
+        case MACRO_FUNC: {
+            struct pp_token paren;
+            if (!pp_parser_lex(ctx, &paren))
+                return true;
+
+            if (!pp_token_is(&paren, PP_L_PAREN)) {
+                pp_parser_unwind(ctx, &paren);
+                return true;
+            }
+
+            LIST_HEAD(args);
+            auto fn = container_of(m, struct fn_macro, macro);
+
+            if (pp_parser_arguments(ctx, token, fn, &args)) {
+                LIST_HEAD(expanded);
+
+                pp_parser_substitute(ctx, m, &args, &expanded, Loc);
+                pp_tokens_apply(&expanded, token);
+
+                struct pp_macro *new = pp_macro_new(ctx->driver, m, &expanded);
+                pp_parser_push_stream(ctx, &new->stream);
+            }
+
+            break;
+        }
+
+        case MACRO_LINE: {
+            struct sv number = sv_itoa(&ctx->arena, Loc.line);
+            pp_token_init(token, PP_NUMBER, Loc, number, false, false);
+            return true;
+        }
+
+        case MACRO_DATE:
+            pp_token_init(token, PP_STRING, Loc, ctx->date, false, false);
+            return true;
+
+        case MACRO_TIME:
+            pp_token_init(token, PP_STRING, Loc, ctx->time, false, false);
+            return true;
+
+        case MACRO_FILE: {
+            struct sv quoted = sv_quote(&ctx->arena, Loc.path);
+            pp_token_init(token, PP_STRING, Loc, quoted, false, false);
+            return true;
+        }
+
+        case MACRO_FILE_NAME: {
+            const char *path = strrchr(Loc.path, '/');
+            struct sv quoted = sv_quote(&ctx->arena, path ? path + 1 : path);
+            pp_token_init(token, PP_STRING, Loc, quoted, false, false);
+            return true;
+        }
+
+        case MACRO_BASE_FILE: {
+            struct sv quoted = sv_quote(&ctx->arena, ctx->base_file);
+            pp_token_init(token, PP_STRING, Loc, quoted, false, false);
+            return true;
+        }
+
+        case MACRO_COUNTER: {
+            struct sv number = sv_itoa(&ctx->arena, ctx->counter++);
+            pp_token_init(token, PP_NUMBER, Loc, number, false, false);
+            return true;
+        }
+
+        case MACRO_INCLUDE_LEVEL: {
+            struct sv number = sv_itoa(&ctx->arena, ctx->include_level);
+            pp_token_init(token, PP_NUMBER, Loc, number, false, false);
+            return true;
+        }
+
+        case MACRO_TIMESTAMP: {
+            struct sv real = sv_realpath(&ctx->arena, Loc.path);
+            time_t time = source_mtime(&ctx->arena, real);
+
+            struct sv quoted = sv_timestamp(&ctx->arena, &time);
+            pp_token_init(token, PP_STRING, Loc, quoted, false, false);
+            return true;
+        }
+        }
+
+        if (!pp_parser_lex(ctx, token))
+            return false;
+    }
+}

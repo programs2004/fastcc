@@ -1,0 +1,18 @@
+// RUN: not %cc -fsyntax-only %s 2>&1 | FileCheck %s --implicit-check-not="error:" --implicit-check-not="warning:"
+
+int a = 10;
+
+// CHECK: error: constexpr variable 'b' must be initialized by a constant expression
+constexpr int b = a;
+
+// CHECK: error: constexpr pointer initializer is not null
+constexpr int *c = &b;
+
+// CHECK: error: variable length array declaration not allowed at file scope
+int arr[b];
+
+// CHECK: error: expression is not an integer constant expression
+enum { A = b };
+
+// CHECK: error: static assertion expression is not an integral constant expression
+static_assert(b);

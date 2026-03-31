@@ -1,0 +1,74 @@
+#include "arena.h"
+
+#include <stdlib.h>
+
+#define BLOCK_SIZE 4096
+
+void arena_init(struct arena *ctx)
+{
+    ctx->head = nullptr;
+    ctx->offset = 0;
+}
+
+void arena_free(struct arena *ctx)
+{
+    struct block *item, *next;
+    for (item = ctx->head; item; item = next) {
+        next = item->next;
+        free(item);
+    }
+
+    arena_init(ctx);
+}
+
+static struct block *arena_push(struct arena *ctx)
+{
+    struct block *new = malloc(BLOCK_SIZE + sizeof *new);
+    if (!new)
+        exit(1);
+
+    new->next = ctx->head;
+    ctx->head = new;
+    ctx->offset = 0;
+
+    return new;
+}
+
+static void *arena_large(struct arena *ctx, size_t size)
+{
+    struct block *new = malloc(size + sizeof *new);
+    if (!new)
+        exit(1);
+
+    if (!ctx->head) {
+        new->next = nullptr;
+        ctx->head = new;
+        ctx->offset = BLOCK_SIZE;
+        return new->data;
+    }
+
+    struct block *cur = ctx->head;
+    new->next = cur->next;
+    cur->next = new;
+
+    return new->data;
+}
+
+void *arena_bump(struct arena *ctx, size_t size)
+{
+    if (size >= BLOCK_SIZE)
+        return arena_large(ctx, size);
+
+    size_t alignment = alignof(max_align_t);
+    size_t offset = aligned(ctx->offset, alignment);
+
+    if (!ctx->head || offset + size > BLOCK_SIZE) {
+        offset = 0;
+        arena_push(ctx);
+    }
+
+    void *ptr = &ctx->head->data[offset];
+    ctx->offset = offset + size;
+
+    return ptr;
+}

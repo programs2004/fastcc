@@ -1,0 +1,292 @@
+#include "ast_stmt.h"
+#include "ast_expr.h"
+#include "ast_type.h"
+
+static inline void stmt_init(struct Stmt *stmt, struct SrcLoc Loc, enum StmtClass kind)
+{
+    stmt->Loc = Loc;
+    stmt->kind = kind;
+}
+
+struct Stmt *CreateAttributedStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Stmt *Sub, struct list_head *attrs)
+{
+    struct AttributedStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, AttributedStmt);
+    new->Sub = Sub;
+    list_replace_init(attrs, &new->attrs);
+    return &new->stmt;
+}
+
+struct Stmt *CreateBreakStmt(struct ASTContext *ctx, struct JumpContext *scope, struct SrcLoc Loc)
+{
+    if (!scope->scope_break) {
+        report_error(ctx->report, Loc, "'break' statement not in loop or switch statement");
+    }
+
+    struct BreakStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, BreakStmt);
+    return &new->stmt;
+}
+
+struct Stmt *CreateCompoundStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct list_head *stmts)
+{
+    struct CompoundStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, CompoundStmt);
+    list_replace_init(stmts, &new->stmts);
+    return &new->stmt;
+}
+
+struct Stmt *CreateContinueStmt(struct ASTContext *ctx, struct JumpContext *scope, struct SrcLoc Loc)
+{
+    if (!scope->scope_continue) {
+        report_error(ctx->report, Loc, "'continue' statement not in loop statement");
+    }
+
+    struct ContinueStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, ContinueStmt);
+    return &new->stmt;
+}
+
+struct Stmt *CreateDeclStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct DeclGroup *decls)
+{
+    struct DeclStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, DeclStmt);
+    new->decls = decls;
+    return &new->stmt;
+}
+
+struct Stmt *CreateDoStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Stmt *body)
+{
+    if (!IsScalarExpr(ctx, cond)) {
+        report_error(ctx->report, cond->Loc, "statement requires expression of scalar type ('%T' invalid)", cond->type);
+    }
+
+    struct DoStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, DoStmt);
+    new->cond = cond;
+    new->body = body;
+
+    return &new->stmt;
+}
+
+struct Stmt *CreateExprStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *expr)
+{
+    struct ExprStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, ExprStmt);
+    new->expr = FunctionArrayConversion(ctx, expr);
+    return &new->stmt;
+}
+
+struct Stmt *CreateForStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Stmt *Init, struct Expr *Cond,
+                           struct Expr *Inc, struct Stmt *body)
+{
+    if (Cond && !IsScalarExpr(ctx, Cond)) {
+        report_error(ctx->report, Cond->Loc, "statement requires expression of scalar type ('%T' invalid)", Cond->type);
+    }
+
+    struct ForStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, ForStmt);
+    new->init = Init;
+    new->cond = Cond;
+    new->inc = Inc;
+    new->body = body;
+
+    return &new->stmt;
+}
+
+struct Stmt *CreateGotoStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct LabelDecl *label)
+{
+    struct GotoStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, GotoStmt);
+    new->target_decl = label;
+    return &new->stmt;
+}
+
+struct Stmt *CreateIfStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Stmt *Then,
+                          struct Stmt *Else)
+{
+    if (!IsScalarExpr(ctx, cond)) {
+        report_error(ctx->report, cond->Loc, "statement requires expression of scalar type ('%T' invalid)", cond->type);
+    }
+
+    struct IfStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, IfStmt);
+    new->cond = cond;
+    new->then_stmt = Then;
+    new->else_stmt = Else;
+
+    return &new->stmt;
+}
+
+struct Stmt *CreateLabelStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct LabelDecl *label, struct Stmt *Sub)
+{
+    struct LabelStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, LabelStmt);
+    new->decl = label;
+    new->Sub = Sub;
+    return &new->stmt;
+}
+
+struct Stmt *CreateNullStmt(struct ASTContext *ctx, struct SrcLoc Loc)
+{
+    struct NullStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, NullStmt);
+    return &new->stmt;
+}
+
+struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_decl, struct SrcLoc Loc,
+                              struct Expr *result)
+{
+    struct ReturnStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, ReturnStmt);
+    new->result = result;
+
+    auto proto_ty = type_container_of(fn_decl->type, struct FunctionProtoType);
+    struct QualType *return_ty = proto_ty->return_ty;
+
+    struct QualType *canon = type_canonical(ctx, return_ty);
+    if (IsVoidType(canon)) {
+        if (new->result == nullptr) {
+            return &new->stmt;
+        }
+
+        new->result = FunctionArrayLValueConversion(ctx, new->result);
+        struct QualType *result_ty = type_canonical(ctx, new->result->type);
+
+        if (IsVoidType(result_ty)) {
+            report_warning(ctx->report, Loc, "void function '%S' should not return void expression", fn_decl->symbol);
+        } else {
+            report_error(ctx->report, Loc, "void function '%S' should not return a value", fn_decl->symbol);
+        }
+    } else {
+        if (new->result == nullptr) {
+            report_error(ctx->report, Loc, "non-void function '%S' should return a value", fn_decl->symbol);
+            return &new->stmt;
+        }
+
+        new->result = FunctionArrayLValueConversion(ctx, new->result);
+        struct QualType *result_ty = type_canonical(ctx, new->result->type);
+
+        if (IsVoidType(result_ty)) {
+            report_error(ctx->report, Loc, "returning 'void' from a function with incompatible result type '%T'",
+                         return_ty);
+            return &new->stmt;
+        }
+
+        if (IsPointerType(result_ty) && IsIntegerType(canon) && !IsBoolType(canon)) {
+            report_error(
+                ctx->report, Loc,
+                "incompatible pointer to integer conversion returning '%T' from a function with result type '%T'",
+                result->type, return_ty);
+        }
+    }
+
+    if (IsExprDiscardsQualifiers(ctx, return_ty, new->result->type)) {
+        report_warning(ctx->report, Loc, "returning '%T' from a function with result type '%T' discards qualifiers",
+                       new->result->type, return_ty);
+    }
+
+    new->result = TryImplicitConversion(ctx, new->result, return_ty);
+    return &new->stmt;
+}
+
+struct SwitchContext *CreateSwitchContext(struct ASTContext *ctx, struct QualType *ty_cond)
+{
+    struct SwitchContext *new = arena_bump(&ctx->arena, sizeof *new);
+    new->ty_cond = ty_cond;
+    new->exist_default = false;
+    INIT_LIST_HEAD(&new->cases);
+    return new;
+}
+
+struct Stmt *CreateSwitchStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *cond,
+                              struct Stmt *body)
+{
+    if (!IsIntegerExpr(ctx, cond)) {
+        report_error(ctx->report, cond->Loc, "statement requires expression of integer type ('%T' invalid)",
+                     cond->type);
+    }
+
+    struct SwitchStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, SwitchStmt);
+    new->cond = cond;
+    new->body = body;
+    new->scope = scope;
+
+    return &new->stmt;
+}
+
+static inline struct CaseStmt *switch_lookup(struct SwitchContext *scope, struct APInt *cond)
+{
+    struct CaseStmt *it;
+    list_for_each_entry (it, &scope->cases, sw_node) {
+        if (!it->Cond_v)
+            continue;
+
+        if (!mpi_cmp(it->Cond_v->value, cond->value))
+            return it;
+    }
+
+    return nullptr;
+}
+
+struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *LHS,
+                            struct Stmt *Sub)
+{
+    struct CaseStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, CaseStmt);
+
+    new->Sub = Sub;
+    new->Cond = LHS;
+    new->Cond_v = nullptr;
+
+    if (scope == nullptr) {
+        report_error(ctx->report, Loc, "'case' statement not in switch statement");
+    } else {
+        if (!IsIntegerExpr(ctx, LHS)) {
+            report_error(ctx->report, Loc, "integer constant expression must have integer type, not '%T'", LHS->type);
+        } else {
+            new->Cond = TryImplicitConversion(ctx, LHS, scope->ty_cond);
+            new->Cond_v = eval_apint(ctx, new->Cond);
+
+            if (new->Cond_v && switch_lookup(scope, new->Cond_v)) {
+                report_error(ctx->report, Loc, "duplicate case value '%I'", new->Cond_v->value);
+            }
+        }
+
+        list_add_tail(&new->sw_node, &scope->cases);
+    }
+
+    return &new->stmt;
+}
+
+struct Stmt *CreateDefaultStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Stmt *Sub)
+{
+    struct DefaultStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, DefaultStmt);
+    new->Sub = Sub;
+
+    if (scope == nullptr) {
+        report_error(ctx->report, Loc, "'default' statement not in switch statement");
+    } else if (scope->exist_default) {
+        report_error(ctx->report, Loc, "multiple default labels in one switch");
+    } else {
+        scope->exist_default = true;
+    }
+
+    return &new->stmt;
+}
+
+struct Stmt *CreateWhileStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Stmt *body)
+{
+    if (!IsScalarExpr(ctx, cond)) {
+        report_error(ctx->report, cond->Loc, "statement requires expression of scalar type ('%T' invalid)", cond->type);
+    }
+
+    struct WhileStmt *new = arena_bump(&ctx->arena, sizeof *new);
+    stmt_init(&new->stmt, Loc, WhileStmt);
+    new->cond = cond;
+    new->body = body;
+
+    return &new->stmt;
+}

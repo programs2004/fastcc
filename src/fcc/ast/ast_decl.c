@@ -1,0 +1,1127 @@
+#include "ast_expr.h"
+#include "ast_type.h"
+
+#include <assert.h>
+#include <string.h>
+
+static struct FieldDecl *record_flexible(struct ASTContext *ctx, struct RecordDecl *record);
+
+static inline bool is_char_pointer_pointer(struct ASTContext *ctx, struct QualType *type)
+{
+    struct QualType *canon = type_canonical(ctx, type);
+    if (!IsPointerType(canon))
+        return false;
+
+    type = GetPointeeType(ctx, canon);
+    struct QualType *pointee = type_canonical(ctx, type);
+
+    if (!IsPointerType(pointee))
+        return false;
+
+    type = GetPointeeType(ctx, pointee);
+    struct QualType *elem = type_canonical(ctx, type);
+
+    return IsBuiltinClass(elem, Char);
+}
+
+struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr)
+{
+    if (attr->kind == AlignedAttr) {
+        struct AlignedAttr *new = arena_bump(&ctx->arena, sizeof *new);
+        memcpy(new, attr, sizeof *new);
+        return &new->attr;
+    }
+
+    return CreateAttr(ctx, attr->kind, attr->Loc);
+}
+
+struct Attr *CreateAttr(struct ASTContext *ctx, enum AttrClass kind, struct SrcLoc Loc)
+{
+    struct Attr *attr = arena_bump(&ctx->arena, sizeof *attr);
+    attr->kind = kind;
+    attr->Loc = Loc;
+    INIT_LIST_HEAD(&attr->node);
+    return attr;
+}
+
+struct AlignedAttr *attrs_max_aligned(struct list_head *attrs)
+{
+    struct AlignedAttr *found = nullptr;
+
+    struct Attr *it;
+    list_for_each_entry (it, attrs, node) {
+        if (it->kind != AlignedAttr)
+            continue;
+
+        auto attr = container_of(it, struct AlignedAttr, attr);
+        if (attr->is_invalid)
+            continue;
+
+        if (!found || attr->align > found->align)
+            found = attr;
+    }
+
+    return found;
+}
+
+static inline void InitAlignedAttr(struct AlignedAttr *new, struct SrcLoc Loc)
+{
+    new->kind = AlignedAttr;
+    new->Loc = Loc;
+    new->expr = nullptr;
+    new->type = nullptr;
+    new->align = 0;
+    new->is_invalid = false;
+    INIT_LIST_HEAD(&new->node);
+}
+
+static inline bool ispow2(size_t n)
+{
+    return n != 0 && (n & (n - 1)) == 0;
+}
+
+struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *expr)
+{
+    struct AlignedAttr *new = arena_bump(&ctx->arena, sizeof *new);
+    InitAlignedAttr(new, Loc);
+    new->expr = expr;
+
+    struct APValue *val = expr_evaluate(ctx, expr);
+    if (!val || !IsAPInt(val)) {
+        new->is_invalid = true;
+        report_error(ctx->report, expr->Loc, "'aligned' attribute requires integer constant");
+        return &new->attr;
+    }
+
+    auto ival = container_of(val, struct APInt, base);
+    size_t align = mpi_u64(ival->value);
+
+    if (align > 0 && !ispow2(align)) {
+        new->is_invalid = true;
+        report_error(ctx->report, Loc, "requested alignment is not a power of 2");
+        return &new->attr;
+    }
+
+    new->align = align;
+    return &new->attr;
+}
+
+struct Attr *CreateAlignedTypeAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type)
+{
+    struct AlignedAttr *new = arena_bump(&ctx->arena, sizeof *new);
+    InitAlignedAttr(new, Loc);
+    new->type = type;
+    new->align = type_alignof(ctx, type);
+    return &new->attr;
+}
+
+size_t decl_alignof(struct ASTContext *ctx, struct ValueDecl *decl)
+{
+    size_t align = type_alignof(ctx, decl->type);
+
+    struct AlignedAttr *attr = attrs_max_aligned(&decl->attrs);
+    if (!attr || attr->is_invalid)
+        return align;
+
+    size_t attr_align = attr->align;
+    return align > attr_align ? align : attr_align;
+}
+
+bool decl_equal(struct ASTContext *ctx, struct Decl *da, struct Decl *db)
+{
+    if (da->kind != db->kind)
+        return false;
+
+    switch (da->kind) {
+    case FunctionDecl: {
+        auto a = container_of(da, struct FunctionDecl, decl);
+        auto b = container_of(db, struct FunctionDecl, decl);
+        return type_compatible(ctx, a->type, b->type);
+    }
+
+    case VarDecl: {
+        auto a = container_of(da, struct VarDecl, decl);
+        auto b = container_of(db, struct VarDecl, decl);
+        return type_equals(ctx, a->type, b->type);
+    }
+
+    case TypedefDecl: {
+        auto a = container_of(da, struct TypedefDecl, decl);
+        auto b = container_of(db, struct TypedefDecl, decl);
+        return type_equals(ctx, a->type, b->type);
+    }
+
+    case EnumDecl:
+        // note: only forward declaration can be allowed
+        return true;
+
+    case RecordDecl:
+        // note: only forward declaration can be allowed
+        return true;
+
+    case EnumConstantDecl: {
+        auto a = container_of(da, struct EnumConstantDecl, decl);
+        auto b = container_of(db, struct EnumConstantDecl, decl);
+
+        if (!a->value || !b->value)
+            return false;
+
+        if (sv_strcmp(a->symbol, b->symbol))
+            return false;
+
+        return !mpi_cmp(a->value->value, b->value->value);
+    }
+
+    default:
+        return false;
+    }
+}
+
+struct DeclGroup *CreateDeclGroup(struct ASTContext *ctx, struct list_head *decls)
+{
+    struct DeclGroup *new = arena_bump(&ctx->arena, sizeof *new);
+    INIT_LIST_HEAD(&new->node);
+    list_replace_init(decls, &new->decls);
+    return new;
+}
+
+static inline void InitDecl(struct Decl *decl, struct SrcLoc Loc, enum DeclClass kind)
+{
+    decl->Loc = Loc;
+    decl->kind = kind;
+    decl->symbol = sv("");
+    INIT_LIST_HEAD(&decl->attrs);
+}
+
+static inline void InitValueDecl(struct ValueDecl *vdecl, struct SrcLoc Loc, enum DeclClass kind)
+{
+    InitDecl(&vdecl->decl, Loc, kind);
+    vdecl->type = nullptr;
+    vdecl->is_static = false;
+    vdecl->is_extern = false;
+    vdecl->is_register = false;
+    vdecl->is_referenced = false;
+}
+
+static inline void InitRedecl(struct Redecl *redecl, struct SrcLoc Loc, enum DeclClass kind, bool is_definition)
+{
+    InitValueDecl(&redecl->vdecl, Loc, kind);
+    redecl->prev = redecl;
+    redecl->is_definition = is_definition;
+}
+
+void redecl_merge(struct Redecl *redecl, struct Redecl *prev)
+{
+    redecl->prev = prev->prev;
+    prev->prev = redecl;
+}
+
+struct Redecl *redecl_definition(struct Redecl *redecl)
+{
+    if (redecl->is_definition)
+        return redecl;
+
+    struct Redecl *it = redecl->prev;
+    while (it != redecl) {
+        if (it->is_definition)
+            return it;
+
+        it = it->prev;
+    }
+
+    return redecl;
+}
+
+static inline bool apvalue_is_zero(struct APValue *value)
+{
+    if (IsAPInt(value)) {
+        auto ival = container_of(value, struct APInt, base);
+        return !mpi_sign(ival->value);
+    }
+
+    if (IsAPFloat(value)) {
+        auto fval = container_of(value, struct APFloat, base);
+        return fval->val == 0;
+    }
+
+    return false;
+}
+
+struct Decl *CreateStaticAssertDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Expr *message)
+{
+    struct StaticAssertDecl *new = arena_bump(&ctx->arena, sizeof *new);
+    InitDecl(&new->decl, Loc, StaticAssertDecl);
+
+    new->message = message;
+    new->cond = TryImplicitConversion(ctx, cond, GetBoolType(ctx));
+
+    struct APValue *val = expr_evaluate(ctx, cond);
+    if (IsAPLValue(val) || IsAPInvalid(val)) {
+        report_error(ctx->report, cond->Loc, "static assertion expression is not an integral constant expression");
+        return &new->decl;
+    }
+
+    if (!IsAPInt(val)) {
+        report_warning(ctx->report, cond->Loc, "expression is not an integer constant expression");
+    }
+
+    if (apvalue_is_zero(val)) {
+        if (!message) {
+            report_error(ctx->report, cond->Loc, "static assertion failed");
+            return &new->decl;
+        }
+
+        assert(message->kind == StringLiteral);
+        auto str = container_of(message, struct StringLiteral, expr);
+        report_error(ctx->report, message->Loc, "static assertion failed: %S", str->val);
+    }
+
+    return &new->decl;
+}
+
+static void diagnose_main_signature(struct ASTContext *ctx, struct FunctionDecl *fn_decl)
+{
+    auto proto_ty = type_container_of(fn_decl->type, struct FunctionProtoType);
+
+    if (fn_decl->is_inline) {
+        fn_decl->is_invalid = true;
+        report_error(ctx->report, fn_decl->Loc, "'main' is not allowed to be declared inline");
+    }
+
+    if (fn_decl->is_noreturn) {
+        report_warning(ctx->report, fn_decl->Loc, "'main' is not allowed to be declared _Noreturn");
+    }
+
+    if (proto_ty->is_vararg) {
+        report_warning(ctx->report, fn_decl->Loc, "'main' is not allowed to be declared variadic");
+    }
+
+    struct QualType *return_ty = type_canonical(ctx, proto_ty->return_ty);
+    if (!IsBuiltinClass(return_ty, Int)) {
+        fn_decl->is_invalid = true;
+        report_error(ctx->report, fn_decl->Loc, "'main' must return 'int'");
+    }
+
+    struct QualType *it = nullptr;
+    it = proto_next(ctx, it, proto_ty);
+
+    if (it != nullptr) {
+        struct QualType *canon = type_canonical(ctx, it);
+        if (!IsBuiltinClass(canon, Int)) {
+            fn_decl->is_invalid = true;
+            report_error(ctx->report, fn_decl->Loc, "first parameter of 'main' (argument count) must be of type 'int'");
+        }
+    }
+
+    it = it ? proto_next(ctx, it, proto_ty) : nullptr;
+    if (it != nullptr) {
+        if (!is_char_pointer_pointer(ctx, it)) {
+            fn_decl->is_invalid = true;
+            report_error(ctx->report, fn_decl->Loc,
+                         "second parameter of 'main' (argument array) must be of type 'char **'");
+        }
+    }
+
+    it = it ? proto_next(ctx, it, proto_ty) : nullptr;
+    if (it != nullptr) {
+        if (!is_char_pointer_pointer(ctx, it)) {
+            fn_decl->is_invalid = true;
+            report_error(ctx->report, fn_decl->Loc,
+                         "third parameter of 'main' (environment) must be of type 'char **'");
+        }
+    }
+
+    it = it ? proto_next(ctx, it, proto_ty) : nullptr;
+    if (it != nullptr) {
+        fn_decl->is_invalid = true;
+        report_error(ctx->report, fn_decl->Loc, "too many parameters (%zu) for 'main': must be 0, 2, or 3",
+                     proto_ty->num_params);
+    }
+}
+
+struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
+                                struct list_head *params, struct list_head *attrs, bool is_static, bool is_extern,
+                                bool is_inline, bool is_noreturn)
+{
+    struct FunctionDecl *new = arena_bump(&ctx->arena, sizeof *new);
+    InitRedecl(&new->redecl, Loc, FunctionDecl, false);
+
+    list_replace_init(attrs, &new->attrs);
+    list_replace_init(params, &new->params);
+
+    new->type = type;
+    new->body = nullptr;
+    new->symbol = symbol;
+
+    new->is_static = is_static;
+    new->is_extern = is_extern;
+    new->is_inline = is_inline;
+    new->is_noreturn = is_noreturn;
+    new->is_invalid = false;
+
+    auto proto_ty = type_container_of(type, struct FunctionProtoType);
+    if (IsAutoType(proto_ty->return_ty)) {
+        report_error(ctx->report, Loc, "'auto' not allowed in function return type");
+    }
+
+    struct QualType *return_ty = type_canonical(ctx, proto_ty->return_ty);
+    if (IsArrayType(return_ty)) {
+        new->is_invalid = true;
+        report_error(ctx->report, Loc, "function cannot return array type '%T'", proto_ty->return_ty);
+    }
+
+    if (IsFunctionProtoType(return_ty)) {
+        new->is_invalid = true;
+        report_error(ctx->report, Loc, "function cannot return function type '%T'", proto_ty->return_ty);
+    }
+
+    struct ParmVarDecl *it;
+    list_for_each_entry (it, &new->params, node) {
+        struct QualType *canon = type_canonical(ctx, it->type);
+        if (!IsVoidType(canon))
+            continue;
+
+        if (proto_ty->num_params > 0 || proto_ty->is_vararg) {
+            report_error(ctx->report, it->Loc, "'void' must be the first and only parameter if specified");
+        }
+    }
+
+    if (!sv_strcmp(symbol, sv("main"))) {
+        diagnose_main_signature(ctx, new);
+    }
+
+    return &new->decl;
+}
+
+static void diagnose_array_type(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol,
+                                struct IncompleteArrayType *arr)
+{
+    struct QualType *elem = type_canonical(ctx, arr->elem);
+    if (!IsCompleteType(ctx, elem)) {
+        report_error(ctx->report, Loc, "array has incomplete element type '%T'", arr->elem);
+    }
+
+    if (IsFunctionProtoType(elem)) {
+        if (sv_empty(symbol)) {
+            report_error(ctx->report, Loc, "'type name' declared as array of functions of type '%T'", arr->elem);
+        } else {
+            report_error(ctx->report, Loc, "'%S' declared as array of functions of type '%T'", symbol, arr->elem);
+        }
+    }
+
+    if (IsRecordType(elem)) {
+        auto record_ty = type_container_of(elem, struct RecordType);
+        if (record_flexible(ctx, record_ty->decl)) {
+            report_warning(ctx->report, Loc, "'%T' may not be used as an array element due to flexible array member",
+                           elem);
+        }
+    }
+}
+
+static inline void diagnose_decl_alignment(struct ASTContext *ctx, struct QualType *type, struct list_head *attrs)
+{
+    struct AlignedAttr *attr = attrs_max_aligned(attrs);
+    if (!attr || attr->is_invalid)
+        return;
+
+    size_t minimum = type_alignof(ctx, type);
+    if (attr->align != 0 && attr->align < minimum) {
+        report_error(ctx->report, attr->Loc, "requested alignment is less than minimum alignment of %zu for type '%T'",
+                     minimum, type);
+    }
+}
+
+struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *fn_decl, struct SrcLoc Loc, struct sv symbol,
+                           struct QualType *type, struct list_head *attrs, bool is_static, bool is_extern,
+                           bool is_register, bool is_constexpr)
+{
+    struct VarDecl *new = arena_bump(&ctx->arena, sizeof *new);
+    InitRedecl(&new->redecl, Loc, VarDecl, !is_extern);
+
+    new->type = type;
+    new->symbol = symbol;
+    new->expr = nullptr;
+    new->value = nullptr;
+
+    new->is_static = is_static;
+    new->is_extern = is_extern;
+    new->is_register = is_register;
+    new->is_constexpr = is_constexpr;
+    list_replace_init(attrs, &new->attrs);
+
+    bool is_vla = IsVariableArrayType(type);
+    if (!fn_decl && is_vla) {
+        report_error(ctx->report, Loc, "variable length array declaration not allowed at file scope");
+    }
+
+    if (is_static && is_vla) {
+        report_error(ctx->report, Loc, "variable length array declaration cannot have 'static' storage duration");
+    }
+
+    if (is_extern && is_vla) {
+        report_error(ctx->report, Loc, "variable length array declaration cannot have 'extern' linkage");
+    }
+
+    if (is_extern && !is_vla && IsVariablyModifiedType(ctx, type)) {
+        report_error(ctx->report, Loc, "variably modified type declaration cannot have 'extern' linkage");
+    }
+
+    struct QualType *canon = type_canonical(ctx, type);
+    if (IsVoidType(canon)) {
+        report_error(ctx->report, Loc, "variable has incomplete type '%T'", type);
+    }
+
+    if (IsArrayType(canon)) {
+        auto arr = type_container_of(canon, struct IncompleteArrayType);
+        diagnose_array_type(ctx, Loc, symbol, arr);
+    }
+
+    diagnose_decl_alignment(ctx, type, &new->attrs);
+    return &new->decl;
+}
+
+void VarDecl_set_init(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *expr)
+{
+    struct QualType *type = decl->type;
+    if (IsAutoType(type)) {
+        if (!expr) {
+            report_error(ctx->report, decl->Loc,
+                         "declaration of variable '%S' with deduced type 'auto' requires an initializer", decl->symbol);
+            return;
+        }
+
+        decl->type = CreateAutoType(ctx, expr->type);
+    }
+
+    struct QualType *canon = type_canonical(ctx, decl->type);
+    if (IsIncompleteArrayType(canon)) {
+        if (!expr) {
+            if (!decl->is_extern) {
+                report_error(ctx->report, decl->Loc,
+                             "definition of variable with array type needs an explicit size or an initializer");
+                return;
+            }
+        } else {
+            size_t num_elem = 0;
+            if (expr->kind == InitListExpr) {
+                auto init = container_of(expr, struct InitListExpr, expr);
+                num_elem = list_count_nodes(&init->inits);
+            } else if (expr->kind == StringLiteral) {
+                auto str = container_of(expr, struct StringLiteral, expr);
+                num_elem = str->val.size + 1;
+            } else {
+                report_error(ctx->report, expr->Loc, "array initializer must be an initializer list or string literal");
+                return;
+            }
+
+            auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
+            decl->type = CreateConstantArrayType(ctx, arr_ty->elem, num_elem, arr_ty->has_const, arr_ty->has_restrict,
+                                                 arr_ty->has_volatile);
+        }
+    }
+
+    canon = type_canonical(ctx, decl->type);
+    struct QualType *init_ty = type_unqual(ctx, decl->type);
+
+    if (expr != nullptr) {
+        if (IsArrayType(canon)) {
+            if (expr->kind != StringLiteral && expr->kind != InitListExpr) {
+                report_error(ctx->report, expr->Loc, "array initializer must be an initializer list or string literal");
+                return;
+            }
+        } else {
+            if (IsExprDiscardsQualifiers(ctx, init_ty, expr->type)) {
+                report_warning(ctx->report, expr->Loc,
+                               "initializing '%T' with an expression of type '%T' discards qualifiers", init_ty,
+                               expr->type);
+            }
+            expr = TryImplicitConversion(ctx, expr, init_ty);
+        }
+
+        if (decl->is_constexpr) {
+            struct APValue *val = expr_evaluate(ctx, expr);
+            if (IsPointerType(canon)) {
+                if (!IsAPInt(val)) {
+                    report_error(ctx->report, expr->Loc, "constexpr pointer initializer is not null");
+                } else {
+                    auto ival = container_of(val, struct APInt, base);
+                    if (mpi_sign(ival->value)) {
+                        report_error(ctx->report, expr->Loc, "constexpr pointer initializer is not null");
+                    }
+                }
+            } else if (IsAPLValue(val) || IsAPInvalid(val)) {
+                report_error(ctx->report, expr->Loc,
+                             "constexpr variable '%S' must be initialized by a constant expression", decl->symbol);
+            }
+
+            decl->value = val;
+        }
+
+        decl->expr = expr;
+        decl->is_definition = true;
+    } else if (decl->is_constexpr) {
+        report_error(ctx->report, decl->Loc, "constexpr variable '%S' must be initialized by a constant expression",
+                     decl->symbol);
+    }
+}
+
+struct Decl *CreateParmVarDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
+                               struct list_head *attrs, bool is_register)
+{
+    struct ParmVarDecl *new = arena_bump(&ctx->arena, sizeof *new);
+    InitValueDecl(&new->vdecl, Loc, ParmVarDecl);
+    list_replace_init(attrs, &new->attrs);
+
+    new->symbol = symbol;
+    new->type = type_decay(ctx, type);
+    new->is_register = is_register;
+
+    if (IsAutoType(type)) {
+        report_error(ctx->report, Loc, "'auto' not allowed in function prototype");
+    }
+
+    struct QualType *canon = type_canonical(ctx, type);
+    if (!sv_empty(symbol) && IsVoidType(canon)) {
+        report_error(ctx->report, Loc, "argument may not have 'void' type");
+    }
+
+    if (IsArrayType(canon)) {
+        auto arr = type_container_of(canon, struct IncompleteArrayType);
+        diagnose_array_type(ctx, Loc, symbol, arr);
+    }
+
+    return &new->decl;
+}
+
+struct Decl *CreateLabelDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol)
+{
+    struct LabelDecl *new = arena_bump(&ctx->arena, sizeof *new);
+    InitDecl(&new->decl, Loc, LabelDecl);
+    new->symbol = symbol;
+    return &new->decl;
+}
+
+static void ensure_enum_constant(struct ASTContext *ctx, struct list_head *enums)
+{
+    size_t i = 0;
+
+    struct Decl *it;
+    list_for_each_entry (it, enums, node) {
+        if (it->kind != EnumConstantDecl)
+            continue;
+
+        auto enum_item = container_of(it, struct EnumConstantDecl, decl);
+        if (enum_item->value) {
+            struct APInt *ival = enum_item->value;
+            i = mpi_i64(ival->value) + 1;
+            continue;
+        }
+
+        struct Expr *expr = enum_item->expr;
+        if (!expr) {
+            struct mpi value = mpi_new(type_bitsof(ctx, enum_item->type), IsSignedInteger(enum_item->type), 0, i++);
+            struct APValue *ival = CreateAPInt(ctx, value);
+            enum_item->value = container_of(ival, struct APInt, base);
+            continue;
+        }
+
+        if (expr->kind != ConstantExpr) {
+            expr = CreateConstantExpr(ctx, expr);
+            enum_item->expr = expr;
+        }
+
+        struct APInt *ival = eval_apint(ctx, expr);
+        if (!ival)
+            continue;
+
+        i = mpi_i64(ival->value) + 1;
+        enum_item->value = ival;
+        enum_item->expr = TryImplicitConversion(ctx, expr, enum_item->type);
+    }
+}
+
+bool enum_compatible(struct ASTContext *ctx, struct list_head *a, struct list_head *b)
+{
+    if (list_empty(a) || list_empty(b))
+        return true;
+
+    ensure_enum_constant(ctx, a);
+    ensure_enum_constant(ctx, b);
+
+    auto i = list_first_entry(a, struct Decl, node);
+    auto j = list_first_entry(b, struct Decl, node);
+
+    while (!list_entry_is_head(i, a, node) && !list_entry_is_head(j, b, node)) {
+        if (i->kind != EnumConstantDecl) {
+            i = list_next_entry(i, node);
+            continue;
+        }
+
+        if (j->kind != EnumConstantDecl) {
+            j = list_next_entry(j, node);
+            continue;
+        }
+
+        if (!decl_equal(ctx, i, j))
+            return false;
+
+        i = list_next_entry(i, node);
+        j = list_next_entry(j, node);
+    }
+
+    return list_entry_is_head(i, a, node) && list_entry_is_head(j, b, node);
+}
+
+struct Decl *CreateEnumDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *underlying,
+                            struct list_head *enums, struct list_head *attrs, bool is_definition)
+{
+    if (underlying) {
+        struct QualType *canon = type_canonical(ctx, underlying);
+        if (!IsIntegerType(canon)) {
+            report_error(ctx->report, Loc, "non-integral type '%T' is an invalid underlying type", underlying);
+        }
+    }
+
+    struct EnumDecl *new = arena_bump(&ctx->arena, sizeof *new);
+    InitRedecl(&new->redecl, Loc, EnumDecl, is_definition);
+
+    new->parent = nullptr;
+    new->symbol = symbol;
+    new->underlying = underlying;
+
+    list_replace_init(attrs, &new->attrs);
+    list_replace_init(enums, &new->enums);
+
+    if (!new->is_definition) {
+        report_warning(ctx->report, Loc, "ISO C forbids forward references to 'enum' types");
+    }
+
+    ensure_enum_constant(ctx, &new->enums);
+    return &new->decl;
+}
+
+struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
+                                    struct Expr *expr, struct list_head *attrs)
+{
+    struct EnumConstantDecl *new = arena_bump(&ctx->arena, sizeof *new);
+    InitValueDecl(&new->vdecl, Loc, EnumConstantDecl);
+    list_replace_init(attrs, &new->attrs);
+
+    new->symbol = symbol;
+    new->type = type;
+    new->expr = expr;
+    new->value = nullptr;
+
+    return &new->decl;
+}
+
+static inline size_t record_named_members(struct RecordDecl *record)
+{
+    size_t num_members = 0;
+    struct ValueDecl *it = nullptr;
+
+    while ((it = record_next(it, record))) {
+        if (!sv_empty(it->symbol))
+            num_members++;
+    }
+
+    return num_members;
+}
+
+static struct FieldDecl *record_flexible(struct ASTContext *ctx, struct RecordDecl *record)
+{
+    struct Redecl *redecl = redecl_definition(&record->redecl);
+    record = container_of(redecl, struct RecordDecl, redecl);
+
+    struct ValueDecl *it = record_prev(nullptr, record);
+    if (!it || it->kind != FieldDecl)
+        return nullptr;
+
+    auto field = container_of(it, struct FieldDecl, vdecl);
+    struct QualType *canon = type_canonical(ctx, field->type);
+    if (!IsIncompleteArrayType(canon))
+        return nullptr;
+
+    return field;
+}
+
+static void record_complete(struct ASTContext *ctx, struct RecordDecl *record)
+{
+    struct FieldDecl *flexible = record_flexible(ctx, record);
+
+    struct Decl *it;
+    list_for_each_entry (it, &record->fields, node) {
+        if (it->kind == RecordDecl) {
+            auto decl = container_of(it, struct RecordDecl, decl);
+            decl->parent = record;
+            continue;
+        }
+
+        if (it->kind == EnumDecl) {
+            auto decl = container_of(it, struct EnumDecl, decl);
+            decl->parent = record;
+            continue;
+        }
+
+        if (!sv_empty(it->symbol)) {
+            struct ValueDecl *found = record_lookup(record, it->symbol);
+            if (&found->decl != it) {
+                record->is_invalid = true;
+                report_error(ctx->report, it->Loc, "duplicate member '%S'", it->symbol);
+            }
+        }
+
+        if (it->kind == FieldDecl) {
+            auto field = container_of(it, struct FieldDecl, vdecl);
+            if (field->is_invalid) {
+                record->is_invalid = true;
+                continue;
+            }
+
+            field->idx_field = record->num_fields++;
+            struct QualType *canon = type_canonical(ctx, field->type);
+
+            if (IsIncompleteArrayType(canon) && field != flexible) {
+                record->is_invalid = true;
+                if (record->is_union) {
+                    report_warning(ctx->report, field->Loc,
+                                   "flexible array member '%S' in a union is a Microsoft extension", field->symbol);
+                } else {
+                    report_error(ctx->report, field->Loc,
+                                 "flexible array member '%S' with type '%T' is not at the end of struct", field->symbol,
+                                 field->type);
+                }
+            }
+        }
+    }
+
+    size_t num_members = record_named_members(record);
+    if (flexible) {
+        if (record->is_union) {
+            report_warning(ctx->report, flexible->Loc, "flexible array member '%S' in a union is a Microsoft extension",
+                           flexible->symbol);
+        } else if (num_members == 1) {
+            report_warning(ctx->report, flexible->Loc,
+                           "flexible array member '%S' in otherwise empty struct is a Microsoft extension",
+                           flexible->symbol);
+        }
+    }
+
+    if (record->num_fields > 0 && num_members == 0) {
+        report_warning(ctx->report, record->Loc, "%s without named members is a GNU extension",
+                       record->is_union ? "union" : "struct");
+    }
+}
+
+bool record_compatible(struct ASTContext *ctx, struct list_head *a, struct list_head *b)
+{
+    if (list_empty(a) || list_empty(b))
+        return true;
+
+    auto i = list_first_entry(a, struct Decl, node);
+    auto j = list_first_entry(b, struct Decl, node);
+
+    while (!list_entry_is_head(i, a, node) && !list_entry_is_head(j, b, node)) {
+        if (i->kind != FieldDecl && i->kind != IndirectFieldDecl) {
+            i = list_next_entry(i, node);
+            continue;
+        }
+
+        if (j->kind != FieldDecl && j->kind != IndirectFieldDecl) {
+            j = list_next_entry(j, node);
+            continue;
+        }
+
+        if (!decl_equal(ctx, i, j))
+            return false;
+
+        i = list_next_entry(i, node);
+        j = list_next_entry(j, node);
+    }
+
+    return list_entry_is_head(i, a, node) && list_entry_is_head(j, b, node);
+}
+
+struct FieldDecl *record_indexof(struct RecordDecl *record, size_t index)
+{
+    struct ValueDecl *it = nullptr;
+    while ((it = record_next(it, record))) {
+        if (it->kind != FieldDecl)
+            continue;
+
+        auto field = container_of(it, struct FieldDecl, vdecl);
+        if (field->idx_field == index)
+            return field;
+    }
+
+    return nullptr;
+}
+
+size_t record_offset(struct ASTContext *ctx, struct RecordDecl *record, struct FieldDecl *field)
+{
+    struct Redecl *redecl = redecl_definition(&record->redecl);
+    record = container_of(redecl, struct RecordDecl, redecl);
+
+    if (record->is_union)
+        return 0;
+
+    size_t offset = 0;
+    size_t index = field->idx_field;
+
+    struct ValueDecl *it = nullptr;
+    while ((it = record_next(it, record))) {
+        if (it->kind != FieldDecl)
+            continue;
+
+        auto field = container_of(it, struct FieldDecl, vdecl);
+        offset = aligned(offset, decl_alignof(ctx, it));
+
+        if (index == 0)
+            break;
+
+        index--;
+        offset += type_sizeof(ctx, field->type);
+    }
+
+    return offset;
+}
+
+struct ValueDecl *record_next(struct ValueDecl *field, struct RecordDecl *record)
+{
+    struct ValueDecl *it = list_prepare_entry(field, &record->fields, node);
+    list_for_each_entry_continue (it, &record->fields, node) {
+        if (it->kind == FieldDecl || it->kind == IndirectFieldDecl)
+            return it;
+    }
+
+    return nullptr;
+}
+
+struct ValueDecl *record_prev(struct ValueDecl *field, struct RecordDecl *record)
+{
+    struct ValueDecl *it = list_prepare_entry(field, &record->fields, node);
+    list_for_each_entry_continue_reverse (it, &record->fields, node) {
+        if (it->kind == FieldDecl || it->kind == IndirectFieldDecl)
+            return it;
+    }
+
+    return nullptr;
+}
+
+struct ValueDecl *record_lookup(struct RecordDecl *decl, struct sv sym_field)
+{
+    struct Redecl *redecl = redecl_definition(&decl->redecl);
+    decl = container_of(redecl, struct RecordDecl, redecl);
+
+    struct ValueDecl *it = nullptr;
+    while ((it = record_next(it, decl))) {
+        if (!sv_strcmp(it->symbol, sym_field))
+            break;
+    }
+
+    return it;
+}
+
+static bool type_contains_const(struct ASTContext *ctx, struct QualType *type)
+{
+    struct QualType *canon = type_canonical(ctx, type);
+    if (canon->is_const)
+        return true;
+
+    if (IsArrayType(canon)) {
+        struct QualType *elem_ty = GetElementType(ctx, canon);
+        return type_contains_const(ctx, elem_ty);
+    }
+
+    if (IsRecordType(canon)) {
+        auto record_ty = type_container_of(canon, struct RecordType);
+        return record_lookup_const_member(ctx, record_ty->decl);
+    }
+
+    return false;
+}
+
+struct ValueDecl *record_lookup_const_member(struct ASTContext *ctx, struct RecordDecl *record)
+{
+    struct Redecl *redecl = redecl_definition(&record->redecl);
+    auto def = container_of(redecl, struct RecordDecl, redecl);
+
+    struct ValueDecl *it = nullptr;
+    while ((it = record_next(it, def))) {
+        if (type_contains_const(ctx, it->type))
+            return it;
+    }
+
+    return nullptr;
+}
+
+struct Decl *CreateRecordDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct list_head *fields,
+                              struct list_head *attrs, bool is_union, bool is_definition)
+{
+    struct RecordDecl *new = arena_bump(&ctx->arena, sizeof *new);
+    InitRedecl(&new->redecl, Loc, RecordDecl, is_definition);
+
+    new->is_invalid = false;
+    new->is_union = is_union;
+    new->parent = nullptr;
+    new->num_fields = 0;
+    new->symbol = symbol;
+
+    list_replace_init(attrs, &new->attrs);
+    list_replace_init(fields, &new->fields);
+
+    if (new->is_definition) {
+        record_complete(ctx, new);
+    }
+
+    return &new->decl;
+}
+
+struct FieldDecl *field_canonical(struct ValueDecl *decl)
+{
+    if (decl->kind == FieldDecl)
+        return container_of(decl, struct FieldDecl, decl);
+
+    if (decl->kind == IndirectFieldDecl) {
+        auto indirect = container_of(decl, struct IndirectFieldDecl, decl);
+        return indirect->paths[indirect->num_paths - 1];
+    }
+
+    unreachable();
+}
+
+struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
+                             struct list_head *attrs, struct Expr *bit_width)
+{
+    struct FieldDecl *new = arena_bump(&ctx->arena, sizeof *new);
+    InitValueDecl(&new->vdecl, Loc, FieldDecl);
+
+    new->type = type;
+    new->symbol = symbol;
+    new->is_invalid = false;
+    new->bit_width = bit_width;
+    list_replace_init(attrs, &new->attrs);
+
+    if (IsVariablyModifiedType(ctx, type)) {
+        new->is_invalid = true;
+        report_error(ctx->report, Loc, "fields must have a constant size");
+    }
+
+    struct QualType *canon = type_canonical(ctx, type);
+    if (!IsCompleteType(ctx, type) && !IsIncompleteArrayType(canon)) {
+        new->is_invalid = true;
+        report_error(ctx->report, Loc, "field has incomplete type '%T'", type);
+    }
+
+    if (IsRecordType(canon)) {
+        auto record_ty = type_container_of(canon, struct RecordType);
+        if (record_flexible(ctx, record_ty->decl)) {
+            report_warning(ctx->report, Loc, "'%S' may not be nested in a struct due to flexible array member", symbol);
+        }
+    }
+
+    struct AlignedAttr *aligned = attrs_max_aligned(&new->attrs);
+    diagnose_decl_alignment(ctx, type, &new->attrs);
+
+    if (bit_width != nullptr) {
+        if (aligned != nullptr) {
+            new->is_invalid = true;
+            report_error(ctx->report, aligned->Loc, "'alignas' attribute cannot be applied to a bit-field");
+        }
+
+        if (!IsIntegerType(canon)) {
+            new->is_invalid = true;
+            if (sv_empty(symbol)) {
+                report_error(ctx->report, Loc, "anonymous bit-field has non-integral type '%T'", type);
+            } else {
+                report_error(ctx->report, Loc, "bit-field '%S' has non-integral type '%T'", symbol, type);
+            }
+            return &new->decl;
+        }
+
+        struct APInt *ival = eval_apint(ctx, bit_width);
+        if (!ival) {
+            new->is_invalid = true;
+            return &new->decl;
+        }
+
+        size_t bits = mpi_u64(ival->value);
+        size_t max_bits = type_bitsof(ctx, canon);
+
+        if (bits == 0 && !sv_empty(symbol)) {
+            new->is_invalid = true;
+            report_error(ctx->report, Loc, "named bit-field '%S' has zero width", symbol);
+        }
+
+        if (bits > max_bits) {
+            new->is_invalid = true;
+            if (sv_empty(symbol)) {
+                report_error(ctx->report, Loc,
+                             "width of anonymous bit-field (%zu bits) exceeds the width of its type (%zu %s)", bits,
+                             max_bits, max_bits == 1 ? "bit" : "bits");
+            } else {
+                report_error(ctx->report, Loc,
+                             "width of bit-field '%S' (%zu bits) exceeds the width of its type (%zu %s)", symbol, bits,
+                             max_bits, max_bits == 1 ? "bit" : "bits");
+            }
+        }
+    }
+
+    return &new->decl;
+}
+
+struct Decl *CreateIndirectFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct ValueDecl *indirect,
+                                     struct FieldDecl *anoy)
+{
+    struct IndirectFieldDecl *new = arena_bump(&ctx->arena, sizeof *new);
+    InitValueDecl(&new->vdecl, Loc, IndirectFieldDecl);
+
+    new->type = indirect->type;
+    new->symbol = indirect->symbol;
+
+    if (indirect->kind == FieldDecl) {
+        new->num_paths = 2;
+        new->paths = arena_bump(&ctx->arena, new->num_paths * sizeof(*new->paths));
+        new->paths[0] = anoy;
+        new->paths[1] = container_of(indirect, struct FieldDecl, decl);
+    } else {
+        assert(indirect->kind == IndirectFieldDecl);
+        auto idecl = container_of(indirect, struct IndirectFieldDecl, decl);
+
+        new->num_paths = idecl->num_paths + 1;
+        new->paths = arena_bump(&ctx->arena, new->num_paths * sizeof(*new->paths));
+        new->paths[0] = anoy;
+
+        for (size_t i = 0; i < idecl->num_paths; i++) {
+            new->paths[i + 1] = idecl->paths[i];
+        }
+    }
+
+    return &new->decl;
+}
+
+struct Decl *CreateTypedefDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
+                               struct list_head *attrs)
+{
+    struct TypedefDecl *new = arena_bump(&ctx->arena, sizeof *new);
+    InitDecl(&new->decl, Loc, TypedefDecl);
+
+    new->type = type;
+    new->symbol = symbol;
+    list_replace_init(attrs, &new->attrs);
+
+    if (IsAutoType(type)) {
+        report_error(ctx->report, Loc, "'auto' not allowed in typedef");
+    }
+
+    return &new->decl;
+}
+
+struct TranslationUnitDecl *CreateTranslationUnitDecl(struct ASTContext *ctx, struct SrcLoc Loc,
+                                                      struct list_head *groups)
+{
+    struct TranslationUnitDecl *new = arena_bump(&ctx->arena, sizeof *new);
+    InitDecl(&new->decl, Loc, TranslationUnitDecl);
+    list_replace_init(groups, &new->groups);
+    return new;
+}
