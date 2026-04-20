@@ -547,10 +547,193 @@ struct ir_value *codegen_expr_as(struct codegen *ctx, struct Expr *expr, struct 
     return codegen_cast(ctx, value, expr->type, result_ty);
 }
 
-struct ir_value *codegen_expr_as_bool(struct codegen *ctx, struct Expr *expr)
+void codegen_branch_expr(struct codegen *ctx, struct Expr *base, struct ir_block *bb_true, struct ir_block *bb_false)
 {
-    struct ir_value *value = codegen_expr(ctx, expr);
-    return codegen_cast_to_bool(ctx, value, expr->type);
+    switch (base->kind) {
+    case ParenExpr: {
+        auto expr = container_of(base, struct ParenExpr, expr);
+        codegen_branch_expr(ctx, expr->Sub, bb_true, bb_false);
+        return;
+    }
+
+    case ConstantExpr: {
+        auto expr = container_of(base, struct ConstantExpr, expr);
+        codegen_branch_expr(ctx, expr->Sub, bb_true, bb_false);
+        return;
+    }
+
+    case GenericSelectionExpr: {
+        auto expr = container_of(base, struct GenericExpr, expr);
+        codegen_branch_expr(ctx, expr->selected, bb_true, bb_false);
+        return;
+    }
+
+    case UnaryExpr: {
+        auto expr = container_of(base, struct UnaryExpr, expr);
+        if (expr->opcode == UE_LNot) {
+            codegen_branch_expr(ctx, expr->Sub, bb_false, bb_true);
+            return;
+        }
+
+        break;
+    }
+
+    case BinaryExpr: {
+        auto expr = container_of(base, struct BinaryExpr, expr);
+
+        struct Expr *LHS = expr->LHS;
+        struct Expr *RHS = expr->RHS;
+        struct QualType *LT = type_canonical(ctx->ast, LHS->type);
+
+        switch (expr->opcode) {
+        case BE_Comma:
+            codegen_expr(ctx, expr->LHS);
+            codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false);
+            return;
+
+        case BE_LAnd: {
+            struct ir_block *bb_rhs = ir_block_new(ctx->builder, 0, nullptr);
+            codegen_branch_expr(ctx, expr->LHS, bb_rhs, bb_false);
+            ir_block_append(ctx->builder, bb_rhs);
+            codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false);
+            return;
+        }
+
+        case BE_LOr: {
+            struct ir_block *bb_rhs = ir_block_new(ctx->builder, 0, nullptr);
+            codegen_branch_expr(ctx, expr->LHS, bb_true, bb_rhs);
+            ir_block_append(ctx->builder, bb_rhs);
+            codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false);
+            return;
+        }
+
+        case BE_EQ: {
+            struct ir_value *v_LHS = codegen_expr(ctx, LHS);
+            struct ir_value *v_RHS = codegen_expr(ctx, RHS);
+
+            struct ir_value *cmp;
+            if (IsFloatingType(LT)) {
+                cmp = ir_fcmp_eq(ctx->builder, v_LHS, v_RHS);
+            } else {
+                cmp = ir_icmp_eq(ctx->builder, v_LHS, v_RHS);
+            }
+
+            ir_brif(ctx->builder, cmp, bb_true, bb_false, 0, nullptr, 0, nullptr);
+            return;
+        }
+
+        case BE_NE: {
+            struct ir_value *v_LHS = codegen_expr(ctx, LHS);
+            struct ir_value *v_RHS = codegen_expr(ctx, RHS);
+
+            struct ir_value *cmp;
+            if (IsFloatingType(LT)) {
+                cmp = ir_fcmp_une(ctx->builder, v_LHS, v_RHS);
+            } else {
+                cmp = ir_icmp_ne(ctx->builder, v_LHS, v_RHS);
+            }
+
+            ir_brif(ctx->builder, cmp, bb_true, bb_false, 0, nullptr, 0, nullptr);
+            return;
+        }
+
+        case BE_GT: {
+            struct ir_value *v_LHS = codegen_expr(ctx, LHS);
+            struct ir_value *v_RHS = codegen_expr(ctx, RHS);
+
+            struct ir_value *cmp;
+            if (IsFloatingType(LT)) {
+                cmp = ir_fcmp_gt(ctx->builder, v_LHS, v_RHS);
+            } else if (IsSignedInteger(LT)) {
+                cmp = ir_icmp_sgt(ctx->builder, v_LHS, v_RHS);
+            } else {
+                cmp = ir_icmp_ugt(ctx->builder, v_LHS, v_RHS);
+            }
+
+            ir_brif(ctx->builder, cmp, bb_true, bb_false, 0, nullptr, 0, nullptr);
+            return;
+        }
+
+        case BE_GE: {
+            struct ir_value *v_LHS = codegen_expr(ctx, LHS);
+            struct ir_value *v_RHS = codegen_expr(ctx, RHS);
+
+            struct ir_value *cmp;
+            if (IsFloatingType(LT)) {
+                cmp = ir_fcmp_ge(ctx->builder, v_LHS, v_RHS);
+            } else if (IsSignedInteger(LT)) {
+                cmp = ir_icmp_sge(ctx->builder, v_LHS, v_RHS);
+            } else {
+                cmp = ir_icmp_uge(ctx->builder, v_LHS, v_RHS);
+            }
+
+            ir_brif(ctx->builder, cmp, bb_true, bb_false, 0, nullptr, 0, nullptr);
+            return;
+        }
+
+        case BE_LT: {
+            struct ir_value *v_LHS = codegen_expr(ctx, LHS);
+            struct ir_value *v_RHS = codegen_expr(ctx, RHS);
+
+            struct ir_value *cmp;
+            if (IsFloatingType(LT)) {
+                cmp = ir_fcmp_lt(ctx->builder, v_LHS, v_RHS);
+            } else if (IsSignedInteger(LT)) {
+                cmp = ir_icmp_slt(ctx->builder, v_LHS, v_RHS);
+            } else {
+                cmp = ir_icmp_ult(ctx->builder, v_LHS, v_RHS);
+            }
+
+            ir_brif(ctx->builder, cmp, bb_true, bb_false, 0, nullptr, 0, nullptr);
+            return;
+        }
+
+        case BE_LE: {
+            struct ir_value *v_LHS = codegen_expr(ctx, LHS);
+            struct ir_value *v_RHS = codegen_expr(ctx, RHS);
+
+            struct ir_value *cmp;
+            if (IsFloatingType(LT)) {
+                cmp = ir_fcmp_le(ctx->builder, v_LHS, v_RHS);
+            } else if (IsSignedInteger(LT)) {
+                cmp = ir_icmp_sle(ctx->builder, v_LHS, v_RHS);
+            } else {
+                cmp = ir_icmp_ule(ctx->builder, v_LHS, v_RHS);
+            }
+
+            ir_brif(ctx->builder, cmp, bb_true, bb_false, 0, nullptr, 0, nullptr);
+            return;
+        }
+
+        default:
+            break;
+        }
+
+        break;
+    }
+
+    case ConditionalExpr: {
+        auto expr = container_of(base, struct ConditionalExpr, expr);
+
+        struct ir_block *bb_then = ir_block_new(ctx->builder, 0, nullptr);
+        struct ir_block *bb_else = ir_block_new(ctx->builder, 0, nullptr);
+        codegen_branch_expr(ctx, expr->Cond, bb_then, bb_else);
+
+        ir_block_append(ctx->builder, bb_then);
+        codegen_branch_expr(ctx, expr->LHS, bb_true, bb_false);
+
+        ir_block_append(ctx->builder, bb_else);
+        codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false);
+        return;
+    }
+
+    default:
+        break;
+    }
+
+    struct ir_value *value = codegen_expr(ctx, base);
+    struct ir_value *cond = codegen_cast_to_bool(ctx, value, base->type);
+    ir_brif(ctx->builder, cond, bb_true, bb_false, 0, nullptr, 0, nullptr);
 }
 
 static struct ir_value *codegen_unary(struct codegen *ctx, struct UnaryExpr *expr)
@@ -576,8 +759,9 @@ static struct ir_value *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
     }
 
     case UE_LNot: {
-        struct ir_value *value = codegen_expr_as_bool(ctx, expr->Sub);
-        struct ir_value *cmp = ir_icmp_eq_imm(ctx->builder, value, 0);
+        struct ir_value *value = codegen_expr(ctx, expr->Sub);
+        struct ir_value *b_value = codegen_cast_to_bool(ctx, value, expr->Sub->type);
+        struct ir_value *cmp = ir_icmp_eq_imm(ctx->builder, b_value, 0);
         return ir_uextend(ctx->builder, cmp, codegen_type(ctx, expr->type));
     }
 
@@ -644,27 +828,24 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
     if (expr->opcode == BE_LAnd || expr->opcode == BE_LOr) {
         assert(!IsVoidType(result_ty));
 
-        struct ir_type *phi_ty = codegen_type(ctx, result_ty);
-        struct ir_block *bb_rhs = ir_block_new(ctx->builder, 0, nullptr);
-        struct ir_block *bb_end = ir_block_new(ctx->builder, 1, &phi_ty);
+        struct ir_block *bb_true = ir_block_new(ctx->builder, 0, nullptr);
+        struct ir_block *bb_false = ir_block_new(ctx->builder, 0, nullptr);
+        codegen_branch_expr(ctx, &expr->expr, bb_true, bb_false);
 
-        struct ir_value *b_lhs = codegen_expr_as_bool(ctx, LHS);
-        struct ir_value *num0 = codegen_iconst_as(ctx, result_ty, mpi_iconst64(0));
-        struct ir_value *num1 = codegen_iconst_as(ctx, result_ty, mpi_iconst64(1));
+        struct ir_type *ty_bool = ir_type_i1(ctx->module);
+        struct ir_block *bb_next = ir_block_new(ctx->builder, 1, &ty_bool);
 
-        if (expr->opcode == BE_LAnd) {
-            ir_brif(ctx->builder, b_lhs, bb_rhs, bb_end, 0, nullptr, 1, &num0);
-        } else {
-            ir_brif(ctx->builder, b_lhs, bb_end, bb_rhs, 1, &num1, 0, nullptr);
-        }
+        ir_block_append(ctx->builder, bb_true);
+        struct ir_value *v_true = ir_iconst(ctx->builder, ty_bool, mpi_iconst64(1));
+        ir_br(ctx->builder, bb_next, 1, &v_true);
 
-        ir_block_append(ctx->builder, bb_rhs);
-        struct ir_value *b_rhs = codegen_expr_as_bool(ctx, RHS);
-        struct ir_value *v_rhs = ir_uextend(ctx->builder, b_rhs, phi_ty);
-        ir_br(ctx->builder, bb_end, 1, &v_rhs);
+        ir_block_append(ctx->builder, bb_false);
+        struct ir_value *v_false = ir_iconst(ctx->builder, ty_bool, mpi_iconst64(0));
+        ir_br(ctx->builder, bb_next, 1, &v_false);
 
-        ir_block_append(ctx->builder, bb_end);
-        return ir_block_param(ctx->builder, bb_end, 0);
+        ir_block_append(ctx->builder, bb_next);
+        struct ir_value *result = ir_block_param(ctx->builder, bb_next, 0);
+        return ir_uextend(ctx->builder, result, codegen_type(ctx, result_ty));
     }
 
     switch (expr->opcode) {
@@ -753,6 +934,7 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
     case BE_Rem: {
         struct ir_value *v_LHS = codegen_expr(ctx, LHS);
         struct ir_value *v_RHS = codegen_expr(ctx, RHS);
+
         if (IsSignedInteger(result_ty)) {
             return ir_srem(ctx->builder, v_LHS, v_RHS);
         } else {
@@ -787,6 +969,7 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
     case BE_Shr: {
         struct ir_value *v_LHS = codegen_expr(ctx, LHS);
         struct ir_value *v_RHS = codegen_expr_as(ctx, RHS, result_ty);
+
         if (IsSignedInteger(result_ty)) {
             return ir_sshr(ctx->builder, v_LHS, v_RHS);
         } else {
@@ -798,8 +981,13 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct ir_value *v_LHS = codegen_expr(ctx, LHS);
         struct ir_value *v_RHS = codegen_expr(ctx, RHS);
 
-        struct ir_value *cmp =
-            IsFloatingType(LT) ? ir_fcmp_eq(ctx->builder, v_LHS, v_RHS) : ir_icmp_eq(ctx->builder, v_LHS, v_RHS);
+        struct ir_value *cmp;
+        if (IsFloatingType(LT)) {
+            cmp = ir_fcmp_eq(ctx->builder, v_LHS, v_RHS);
+        } else {
+            cmp = ir_icmp_eq(ctx->builder, v_LHS, v_RHS);
+        }
+
         return ir_uextend(ctx->builder, cmp, codegen_type(ctx, result_ty));
     }
 
@@ -807,8 +995,13 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct ir_value *v_LHS = codegen_expr(ctx, LHS);
         struct ir_value *v_RHS = codegen_expr(ctx, RHS);
 
-        struct ir_value *cmp =
-            IsFloatingType(LT) ? ir_fcmp_une(ctx->builder, v_LHS, v_RHS) : ir_icmp_ne(ctx->builder, v_LHS, v_RHS);
+        struct ir_value *cmp;
+        if (IsFloatingType(LT)) {
+            cmp = ir_fcmp_une(ctx->builder, v_LHS, v_RHS);
+        } else {
+            cmp = ir_icmp_ne(ctx->builder, v_LHS, v_RHS);
+        }
+
         return ir_uextend(ctx->builder, cmp, codegen_type(ctx, result_ty));
     }
 
@@ -816,7 +1009,7 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct ir_value *v_LHS = codegen_expr(ctx, LHS);
         struct ir_value *v_RHS = codegen_expr(ctx, RHS);
 
-        struct ir_value *cmp = nullptr;
+        struct ir_value *cmp;
         if (IsFloatingType(LT)) {
             cmp = ir_fcmp_gt(ctx->builder, v_LHS, v_RHS);
         } else if (IsSignedInteger(LT)) {
@@ -832,7 +1025,7 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct ir_value *v_LHS = codegen_expr(ctx, LHS);
         struct ir_value *v_RHS = codegen_expr(ctx, RHS);
 
-        struct ir_value *cmp = nullptr;
+        struct ir_value *cmp;
         if (IsFloatingType(LT)) {
             cmp = ir_fcmp_ge(ctx->builder, v_LHS, v_RHS);
         } else if (IsSignedInteger(LT)) {
@@ -848,7 +1041,7 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct ir_value *v_LHS = codegen_expr(ctx, LHS);
         struct ir_value *v_RHS = codegen_expr(ctx, RHS);
 
-        struct ir_value *cmp = nullptr;
+        struct ir_value *cmp;
         if (IsFloatingType(LT)) {
             cmp = ir_fcmp_lt(ctx->builder, v_LHS, v_RHS);
         } else if (IsSignedInteger(LT)) {
@@ -864,7 +1057,7 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct ir_value *v_LHS = codegen_expr(ctx, LHS);
         struct ir_value *v_RHS = codegen_expr(ctx, RHS);
 
-        struct ir_value *cmp = nullptr;
+        struct ir_value *cmp;
         if (IsFloatingType(LT)) {
             cmp = ir_fcmp_le(ctx->builder, v_LHS, v_RHS);
         } else if (IsSignedInteger(LT)) {
@@ -1438,8 +1631,7 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
 
         struct ir_block *bb_next = ir_block_new(ctx->builder, !is_void, &phi_ty);
 
-        struct ir_value *cond = codegen_expr_as_bool(ctx, expr->Cond);
-        ir_brif(ctx->builder, cond, bb_then, bb_else, 0, nullptr, 0, nullptr);
+        codegen_branch_expr(ctx, expr->Cond, bb_then, bb_else);
 
         ir_block_append(ctx->builder, bb_then);
         struct ir_value *lhs = codegen_expr_as(ctx, expr->LHS, expr->type);
