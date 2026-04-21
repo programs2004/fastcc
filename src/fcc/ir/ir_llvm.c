@@ -675,7 +675,7 @@ struct ir_block *llvm_builder_block_new(struct ir_builder *ctx, size_t num_param
     struct ir_block *new = arena_bump(&module->arena, size);
 
     new->num_params = num_params;
-    new->block = LLVMAppendBasicBlockInContext(module->context, builder->fn_current, "");
+    new->block = LLVMCreateBasicBlockInContext(module->context, "");
 
     if (num_params > 0) {
         LLVMBasicBlockRef bb_saved = LLVMGetInsertBlock(builder->builder);
@@ -706,8 +706,14 @@ struct ir_value *llvm_builder_block_param(struct ir_builder *ctx, struct ir_bloc
 void llvm_builder_block_append(struct ir_builder *ctx, struct ir_block *block)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
+
+    LLVMBasicBlockRef llvm_block = llvm_block_from(block);
     if (!builder->bb_entry) {
-        builder->bb_entry = llvm_block_from(block);
+        builder->bb_entry = llvm_block;
+    }
+
+    if (LLVMGetBasicBlockParent(llvm_block) == nullptr) {
+        LLVMAppendExistingBasicBlock(builder->fn_current, llvm_block);
     }
 
     builder->bb_current = block;
@@ -889,13 +895,20 @@ void llvm_builder_store(struct ir_builder *ctx, struct ir_type *type, struct ir_
                         u64 offset)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
+    auto module = container_of(builder->module, struct llvm_module, base);
+
+    LLVMValueRef src = llvm_value_from(value);
     LLVMValueRef addr = llvm_builder_addr(builder, llvm_value_from(ptr), offset);
 
-    if (llvm_type_is_aggregate(llvm_type_from(type))) {
-        LLVMValueRef slot = LLVMBuildLoad2(builder->builder, llvm_type_from(type), llvm_value_from(value), "");
-        LLVMBuildStore(builder->builder, slot, addr);
+    LLVMTypeRef ty_store = llvm_type_from(type);
+    if (llvm_type_is_aggregate(ty_store)) {
+        LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(module->context);
+        LLVMValueRef size = LLVMConstInt(ty_i64, LLVMABISizeOfType(module->layout, ty_store), false);
+
+        unsigned align = LLVMABIAlignmentOfType(module->layout, ty_store);
+        LLVMBuildMemCpy(builder->builder, addr, align, src, align, size);
     } else {
-        LLVMBuildStore(builder->builder, llvm_value_from(value), addr);
+        LLVMBuildStore(builder->builder, src, addr);
     }
 }
 

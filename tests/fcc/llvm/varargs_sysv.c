@@ -335,8 +335,7 @@ struct pair sysv_gp2(int tag, ...)
     // CHECK: br label %[[P_END]]
     // CHECK: [[P_END]]
     // CHECK: [[P_ADDR:%[a-z_0-9]+]] = phi ptr [ [[P_REG_ADDR]], %[[P_INREG]] ], [ [[P_STACK_ADDR]], %[[P_ONSTACK]] ]
-    // CHECK: [[P_AGG:%[a-z_0-9]+]] = load %struct.pair, ptr [[P_ADDR]], align 8
-    // CHECK: store %struct.pair [[P_AGG]], ptr [[P_TMP]], align 8
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[P_TMP]], ptr align 8 [[P_ADDR]], i64 16, i1 false)
 }
 
 struct big sysv_stack(int tag, ...)
@@ -355,8 +354,7 @@ struct big sysv_stack(int tag, ...)
     // CHECK: [[S_STACK_ADDR:%[a-z_0-9]+]] = load ptr, ptr [[S_OV_PTR]], align 8
     // CHECK: [[S_NEW_STACK:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[S_STACK_ADDR]], i64 32
     // CHECK: store ptr [[S_NEW_STACK]], ptr [[S_OV_PTR]], align 8
-    // CHECK: [[S_AGG:%[a-z_0-9]+]] = load %struct.big, ptr [[S_STACK_ADDR]], align 8
-    // CHECK: store %struct.big [[S_AGG]], ptr [[S_TMP]], align 8
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[S_TMP]], ptr align 8 [[S_STACK_ADDR]], i64 32, i1 false)
 }
 
 struct mixdi sysv_mixdi(int tag, ...)
@@ -371,6 +369,8 @@ struct mixdi sysv_mixdi(int tag, ...)
     // CHECK: [[MX_RET:%[a-z_0-9]+]] = alloca %struct.mixdi, align 8
     // CHECK: [[MX_TMP:%[a-z_0-9]+]] = alloca %struct.mixdi, align 8
     // CHECK: [[MX_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list_tag], align 8
+    // CHECK: [[MX_TAG:%[a-z_0-9]+]] = alloca i32, align 4
+    // CHECK: [[MX_RETVAL_SLOT:%[a-z_0-9]+]] = alloca %struct.mixdi, align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[MX_AP]])
     // CHECK: [[MX_GP_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[MX_AP]], i64 0
     // CHECK: [[MX_GP_OFFS:%[a-z_0-9]+]] = load i32, ptr [[MX_GP_PTR]], align 4
@@ -404,9 +404,9 @@ struct mixdi sysv_mixdi(int tag, ...)
     // CHECK: br label %[[MX_END]]
     // CHECK: [[MX_END]]
     // CHECK: [[MX_ADDR:%[a-z_0-9]+]] = phi ptr [ [[MX_RET]], %[[MX_INREG]] ], [ [[MX_STACK_ADDR]], %[[MX_ONSTACK]] ]
-    // CHECK: [[MX_AGG:%[a-z_0-9]+]] = load %struct.mixdi, ptr [[MX_ADDR]], align 8
-    // CHECK: store %struct.mixdi [[MX_AGG]], ptr [[MX_TMP]], align 8
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[MX_TMP]], ptr align 8 [[MX_ADDR]], i64 16, i1 false)
     // CHECK: call void @llvm.va_end.p0(ptr [[MX_AP]])
-    // CHECK: [[MX_RETVAL:%[a-z_0-9]+]] = load { double, i64 }, ptr [[MX_TMP]], align 8
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[MX_RETVAL_SLOT]], ptr align 8 [[MX_TMP]], i64 16, i1 false)
+    // CHECK: [[MX_RETVAL:%[a-z_0-9]+]] = load { double, i64 }, ptr [[MX_RETVAL_SLOT]], align 8
     // CHECK: ret { double, i64 } [[MX_RETVAL]]
 }

@@ -228,8 +228,7 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
         codegen_put_value(ctx, it, alloca);
 
         if (var->expr) {
-            struct ir_value *init = codegen_expr(ctx, var->expr);
-            codegen_store(ctx, var->type, alloca, init);
+            codegen_store_expr(ctx, var->type, var->expr, alloca);
         }
     }
 }

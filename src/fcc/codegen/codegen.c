@@ -402,8 +402,8 @@ void codegen_return(struct codegen *ctx, struct Expr *result)
     }
 
     struct ir_value *value = codegen_expr(ctx, result);
-    if (ctx->fn_sret != nullptr) {
-        codegen_store(ctx, result->type, ctx->fn_sret, value);
+    if (ctx->fn_return != nullptr) {
+        codegen_store(ctx, result->type, ctx->fn_return, value);
         ir_return(ctx->builder, nullptr);
         return;
     }
@@ -480,7 +480,7 @@ struct ir_function *codegen_function(struct codegen *ctx, const char *name, stru
 
 static struct ir_value *codegen_call_abi(struct codegen *ctx, struct FunctionProtoType *proto_ty,
                                          struct ir_function *fn, struct ir_value *callee, size_t num_args,
-                                         struct ir_value *args[], struct ir_type *byvals[])
+                                         struct ir_value *args[], struct ir_type *byvals[], struct ir_value *dst)
 {
     struct QualType *canon = type_canonical(ctx->ast, proto_ty->return_ty);
     struct ir_type *result_ty = codegen_type(ctx, canon);
@@ -493,7 +493,7 @@ static struct ir_value *codegen_call_abi(struct codegen *ctx, struct FunctionPro
         struct ir_value **new_args = arena_bump(&ctx->arena, new_nums * sizeof(*new_args));
         struct ir_type **new_byvals = arena_bump(&ctx->arena, new_nums * sizeof(*new_byvals));
 
-        new_args[0] = ir_alloca(ctx->builder, result_ty);
+        new_args[0] = dst ? dst : ir_alloca(ctx->builder, result_ty);
         new_byvals[0] = nullptr;
 
         if (num_args > 0) {
@@ -520,19 +520,46 @@ static struct ir_value *codegen_call_abi(struct codegen *ctx, struct FunctionPro
     if (IsVoidType(canon))
         return nullptr;
 
+    if (dst != nullptr) {
+        if (IsAggregateType(canon)) {
+            bool indirect = false;
+            struct ir_type *return_ty = codegen_return_type(ctx, canon, &indirect);
+
+            assert(!indirect);
+            ir_store(ctx->builder, return_ty, dst, call_v, 0);
+        } else {
+            codegen_store(ctx, canon, dst, call_v);
+        }
+
+        return dst;
+    }
+
     return call_v;
+}
+
+void codegen_call_aggregate(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_function *fn,
+                            size_t num_args, struct ir_value *args[], struct ir_type *byvals[], struct ir_value *dst)
+{
+    codegen_call_abi(ctx, proto_ty, fn, nullptr, num_args, args, byvals, dst);
 }
 
 struct ir_value *codegen_call(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_function *fn,
                               size_t num_args, struct ir_value *args[], struct ir_type *byvals[])
 {
-    return codegen_call_abi(ctx, proto_ty, fn, nullptr, num_args, args, byvals);
+    return codegen_call_abi(ctx, proto_ty, fn, nullptr, num_args, args, byvals, nullptr);
+}
+
+void codegen_call_indirect_aggregate(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_value *callee,
+                                     size_t num_args, struct ir_value *args[], struct ir_type *byvals[],
+                                     struct ir_value *dst)
+{
+    codegen_call_abi(ctx, proto_ty, nullptr, callee, num_args, args, byvals, dst);
 }
 
 struct ir_value *codegen_call_indirect(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_value *callee,
                                        size_t num_args, struct ir_value *args[], struct ir_type *byvals[])
 {
-    return codegen_call_abi(ctx, proto_ty, nullptr, callee, num_args, args, byvals);
+    return codegen_call_abi(ctx, proto_ty, nullptr, callee, num_args, args, byvals, nullptr);
 }
 
 void loop_init(struct loop_ctx *ctx, struct ir_block *bb_break, struct ir_block *bb_cond)
@@ -561,7 +588,7 @@ void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct ir_module 
 
     ctx->module = module;
     ctx->builder = nullptr;
-    ctx->fn_sret = nullptr;
+    ctx->fn_return = nullptr;
 
     ctx->types = RB_ROOT;
     ctx->blocks = RB_ROOT;

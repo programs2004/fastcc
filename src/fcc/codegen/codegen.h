@@ -47,9 +47,9 @@ struct codegen {
     struct break_ctx *brk;
     struct ASTContext *ast;
 
-    struct ir_value *fn_sret;
     struct ir_module *module;
     struct ir_builder *builder;
+    struct ir_value *fn_return;
 
     struct rb_root types;
     struct rb_root blocks;
@@ -99,8 +99,15 @@ void codegen_return(struct codegen *ctx, struct Expr *result);
 
 struct ir_type *codegen_return_type(struct codegen *ctx, struct QualType *type, bool *indirect);
 
+void codegen_call_aggregate(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_function *fn,
+                            size_t num_args, struct ir_value *args[], struct ir_type *byvals[], struct ir_value *dst);
+
 struct ir_value *codegen_call(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_function *fn,
                               size_t num_args, struct ir_value *args[], struct ir_type *byvals[]);
+
+void codegen_call_indirect_aggregate(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_value *callee,
+                                     size_t num_args, struct ir_value *args[], struct ir_type *byvals[],
+                                     struct ir_value *dst);
 
 struct ir_value *codegen_call_indirect(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_value *callee,
                                        size_t num_args, struct ir_value *args[], struct ir_type *byvals[]);

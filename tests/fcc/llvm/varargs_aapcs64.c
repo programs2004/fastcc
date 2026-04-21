@@ -366,8 +366,7 @@ struct s2f aapcs64_hfa2(int tag, ...)
     // CHECK: br label %[[H2_END]]
     // CHECK: [[H2_END]]
     // CHECK: [[H2_ADDR:%[a-z_0-9]+]] = phi ptr [ [[H2_REG_IN]], %[[H2_REG]] ], [ [[H2_STACK_ADDR]], %[[H2_ONSTACK]] ]
-    // CHECK: [[H2_AGG:%[a-z_0-9]+]] = load %struct.s2f, ptr [[H2_ADDR]], align 4
-    // CHECK: store %struct.s2f [[H2_AGG]], ptr [[H2_TMP:%[a-z_0-9]+]], align 4
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 4 [[H2_TMP:%[a-z_0-9]+]], ptr align 4 [[H2_ADDR]], i64 8, i1 false)
 }
 
 struct s3f aapcs64_hfa3(int tag, ...)
@@ -404,8 +403,7 @@ struct s3f aapcs64_hfa3(int tag, ...)
     // CHECK: br label %[[H3_END]]
     // CHECK: [[H3_END]]
     // CHECK: [[H3_ADDR:%[a-z_0-9]+]] = phi ptr [ [[H3_REG_IN]], %[[H3_REG]] ], [ [[H3_STACK_ADDR]], %[[H3_ONSTACK]] ]
-    // CHECK: [[H3_AGG:%[a-z_0-9]+]] = load %struct.s3f, ptr [[H3_ADDR]], align 4
-    // CHECK: store %struct.s3f [[H3_AGG]], ptr [[H3_TMP:%[a-z_0-9]+]], align 4
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 4 [[H3_TMP:%[a-z_0-9]+]], ptr align 4 [[H3_ADDR]], i64 12, i1 false)
 }
 
 struct s4f aapcs64_hfa4(int tag, ...)
@@ -442,8 +440,7 @@ struct s4f aapcs64_hfa4(int tag, ...)
     // CHECK: br label %[[H4_END]]
     // CHECK: [[H4_END]]
     // CHECK: [[H4_ADDR:%[a-z_0-9]+]] = phi ptr [ [[H4_REG_IN]], %[[H4_REG]] ], [ [[H4_STACK_ADDR]], %[[H4_ONSTACK]] ]
-    // CHECK: [[H4_AGG:%[a-z_0-9]+]] = load %struct.s4f, ptr [[H4_ADDR]], align 4
-    // CHECK: store %struct.s4f [[H4_AGG]], ptr [[H4_TMP:%[a-z_0-9]+]], align 4
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 4 [[H4_TMP:%[a-z_0-9]+]], ptr align 4 [[H4_ADDR]], i64 16, i1 false)
 }
 
 struct twoi aapcs64_gp2(int tag, ...)
@@ -479,8 +476,7 @@ struct twoi aapcs64_gp2(int tag, ...)
     // CHECK: br label %[[G2_END]]
     // CHECK: [[G2_END]]
     // CHECK: [[G2_ADDR:%[a-z_0-9]+]] = phi ptr [ [[G2_REG_ADDR]], %[[G2_REG]] ], [ [[G2_STACK_ADDR]], %[[G2_ONSTACK]] ]
-    // CHECK: [[G2_AGG:%[a-z_0-9]+]] = load %struct.twoi, ptr [[G2_ADDR]], align 8
-    // CHECK: store %struct.twoi [[G2_AGG]], ptr [[G2_TMP:%[a-z_0-9]+]], align 8
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[G2_TMP:%[a-z_0-9]+]], ptr align 8 [[G2_ADDR]], i64 16, i1 false)
 }
 
 struct big aapcs64_indirect(int tag, ...)
@@ -517,8 +513,7 @@ struct big aapcs64_indirect(int tag, ...)
     // CHECK: [[IN_END]]
     // CHECK: [[IN_PTR_ADDR:%[a-z_0-9]+]] = phi ptr [ [[IN_REG_ADDR]], %[[IN_REG]] ], [ [[IN_STACK_ADDR]], %[[IN_ONSTACK]] ]
     // CHECK: [[IN_ADDR:%[a-z_0-9]+]] = load ptr, ptr [[IN_PTR_ADDR]], align 8
-    // CHECK: [[IN_AGG:%[a-z_0-9]+]] = load %struct.big, ptr [[IN_ADDR]], align 8
-    // CHECK: store %struct.big [[IN_AGG]], ptr [[IN_TMP:%[a-z_0-9]+]], align 8
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[IN_TMP:%[a-z_0-9]+]], ptr align 8 [[IN_ADDR]], i64 24, i1 false)
 }
 
 void *aapcs64_ptr(int tag, ...)
@@ -591,8 +586,7 @@ struct hfa2d aapcs64_hfa2d(int tag, ...)
     // CHECK: br label %[[D2_END]]
     // CHECK: [[D2_END]]
     // CHECK: [[D2_ADDR:%[a-z_0-9]+]] = phi ptr [ [[D2_REG_IN]], %[[D2_REG]] ], [ [[D2_STACK_ADDR]], %[[D2_ONSTACK]] ]
-    // CHECK: [[D2_AGG:%[a-z_0-9]+]] = load %struct.hfa2d, ptr [[D2_ADDR]], align 8
-    // CHECK: store %struct.hfa2d [[D2_AGG]], ptr [[D2_TMP:%[a-z_0-9]+]], align 8
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[D2_TMP:%[a-z_0-9]+]], ptr align 8 [[D2_ADDR]], i64 16, i1 false)
 }
 
 struct hfa5d aapcs64_hfa5d(int tag, ...)
@@ -629,6 +623,5 @@ struct hfa5d aapcs64_hfa5d(int tag, ...)
     // CHECK: [[D5_END]]
     // CHECK: [[D5_PTR_ADDR:%[a-z_0-9]+]] = phi ptr [ [[D5_REG_ADDR]], %[[D5_REG]] ], [ [[D5_STACK_ADDR]], %[[D5_ONSTACK]] ]
     // CHECK: [[D5_ADDR:%[a-z_0-9]+]] = load ptr, ptr [[D5_PTR_ADDR]], align 8
-    // CHECK: [[D5_AGG:%[a-z_0-9]+]] = load %struct.hfa5d, ptr [[D5_ADDR]], align 8
-    // CHECK: store %struct.hfa5d [[D5_AGG]], ptr [[D5_TMP:%[a-z_0-9]+]], align 8
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[D5_TMP:%[a-z_0-9]+]], ptr align 8 [[D5_ADDR]], i64 40, i1 false)
 }

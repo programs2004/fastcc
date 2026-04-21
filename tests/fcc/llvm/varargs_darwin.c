@@ -27,8 +27,7 @@ struct pair darwin_pair(int tag, ...)
     // CHECK: [[PAIR_STACK:%[a-z_0-9]+]] = load ptr, ptr [[PAIR_AP]], align 8
     // CHECK: [[PAIR_NEXT:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[PAIR_STACK]], i64 16
     // CHECK: store ptr [[PAIR_NEXT]], ptr [[PAIR_AP]], align 8
-    // CHECK: [[PAIR_AGG:%[a-z_0-9]+]] = load %struct.pair, ptr [[PAIR_STACK]], align 8
-    // CHECK: store %struct.pair [[PAIR_AGG]], ptr [[PAIR_TMP:%[a-z_0-9]+]], align 8
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[PAIR_TMP:%[a-z_0-9]+]], ptr align 8 [[PAIR_STACK]], i64 16, i1 false)
 }
 
 struct big darwin_big(int tag, ...)
@@ -46,6 +45,5 @@ struct big darwin_big(int tag, ...)
     // CHECK: [[BIG_NEXT:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[BIG_SLOT]], i64 8
     // CHECK: store ptr [[BIG_NEXT]], ptr [[BIG_AP]], align 8
     // CHECK: [[BIG_ADDR:%[a-z_0-9]+]] = load ptr, ptr [[BIG_SLOT]], align 8
-    // CHECK: [[BIG_AGG:%[a-z_0-9]+]] = load %struct.big, ptr [[BIG_ADDR]], align 8
-    // CHECK: store %struct.big [[BIG_AGG]], ptr [[BIG_TMP:%[a-z_0-9]+]], align 8
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[BIG_TMP:%[a-z_0-9]+]], ptr align 8 [[BIG_ADDR]], i64 24, i1 false)
 }

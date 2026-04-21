@@ -13,8 +13,8 @@ static void codegen_enter_function(struct codegen *ctx, struct ir_function *fn_e
 static void codegen_leave_function(struct codegen *ctx)
 {
     ir_builder_finish(ctx->builder);
-    ctx->fn_sret = nullptr;
     ctx->builder = nullptr;
+    ctx->fn_return = nullptr;
 }
 
 struct ir_function *codegen_get_or_create_function(struct codegen *ctx, struct FunctionDecl *fn_decl)
@@ -102,7 +102,7 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
         codegen_return_type(ctx, proto_ty->return_ty, &indirect);
 
         if (indirect) {
-            ctx->fn_sret = ir_block_param(ctx->builder, entry, arg_index++);
+            ctx->fn_return = ir_block_param(ctx->builder, entry, arg_index++);
         }
 
         struct ParmVarDecl *it;
