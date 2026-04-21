@@ -102,6 +102,7 @@ struct llvm_builder {
     struct ir_block *bb_current;
 
     LLVMBuilderRef builder;
+    LLVMValueRef fn_alloca;
     LLVMValueRef fn_current;
     LLVMBasicBlockRef bb_entry;
 };
@@ -651,8 +652,8 @@ struct ir_builder *llvm_builder_new(struct ir_module *ctx, struct ir_function *f
 
     builder->vtable = &llvm_builder_vtable;
     builder->module = ctx;
-    builder->builder = LLVMCreateBuilderInContext(module->context);
     builder->fn_current = llvm_function_from(fn);
+    builder->builder = LLVMCreateBuilderInContext(module->context);
 
     return &builder->base;
 }
@@ -660,9 +661,12 @@ struct ir_builder *llvm_builder_new(struct ir_module *ctx, struct ir_function *f
 void llvm_builder_del(struct ir_builder *ctx)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
+
+    builder->fn_alloca = nullptr;
     builder->bb_entry = nullptr;
     builder->fn_current = nullptr;
     builder->bb_current = nullptr;
+
     LLVMDisposeBuilder(builder->builder);
 }
 
@@ -851,19 +855,26 @@ struct ir_value *llvm_builder_alloca(struct ir_builder *ctx, struct ir_type *typ
     auto builder = container_of(ctx, struct llvm_builder, base);
     auto module = container_of(builder->module, struct llvm_module, base);
 
-    LLVMValueRef first = LLVMGetFirstInstruction(builder->bb_entry);
-    if (first) {
-        LLVMPositionBuilderBefore(builder->builder, first);
+    LLVMValueRef insert_before;
+    if (builder->fn_alloca) {
+        insert_before = LLVMGetNextInstruction(builder->fn_alloca);
+    } else {
+        insert_before = LLVMGetFirstInstruction(builder->bb_entry);
+    }
+
+    if (insert_before) {
+        LLVMPositionBuilderBefore(builder->builder, insert_before);
     } else {
         LLVMPositionBuilderAtEnd(builder->builder, builder->bb_entry);
     }
 
     LLVMValueRef alloca = LLVMBuildAlloca(builder->builder, llvm_type_from(type), "");
-    LLVMPositionBuilderAtEnd(builder->builder, llvm_block_from(builder->bb_current));
+    builder->fn_alloca = alloca;
 
     size_t align = LLVMABIAlignmentOfType(module->layout, llvm_type_from(type));
     LLVMSetAlignment(alloca, align);
 
+    LLVMPositionBuilderAtEnd(builder->builder, llvm_block_from(builder->bb_current));
     return ir_value_from(alloca);
 }
 
