@@ -192,19 +192,34 @@ static struct ir_value *codegen_member(struct codegen *ctx, struct ir_value *ptr
     }
 }
 
-static inline void codegen_store_field(struct codegen *ctx, struct ir_value *base, struct RecordDecl *record,
-                                       struct FieldDecl *field, struct Expr *expr)
+static inline bool init_needs_zero(struct InitListExpr *init)
 {
-    struct ir_value *p_elem = codegen_member(ctx, base, record, &field->decl);
-    codegen_store_expr(ctx, field->type, expr, p_elem);
+    if (list_empty(&init->inits))
+        return true;
+
+    if (IsConstantArrayType(init->type)) {
+        auto arr_ty = type_container_of(init->type, struct ConstantArrayType);
+        return list_count_nodes(&init->inits) < arr_ty->size;
+    }
+
+    struct Expr *it;
+    list_for_each_entry (it, &init->inits, node) {
+        if (it->kind == ImplicitValueInitExpr)
+            return true;
+    }
+
+    return false;
 }
 
-static void codegen_initlist_expr(struct codegen *ctx, struct QualType *type, struct InitListExpr *init,
+static void codegen_init_expr(struct codegen *ctx, struct QualType *type, struct InitListExpr *init,
                                   struct ir_value *dst)
 {
     struct QualType *canon = type_canonical(ctx->ast, type);
-    if (IsRecordType(canon)) {
+
+    if (init_needs_zero(init))
         codegen_zero_init(ctx, canon, dst);
+
+    if (IsRecordType(canon)) {
         auto record_ty = type_container_of(canon, struct RecordType);
 
         struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
@@ -217,7 +232,8 @@ static void codegen_initlist_expr(struct codegen *ctx, struct QualType *type, st
             auto expr = list_first_entry(&init->inits, struct Expr, node);
             if (expr->kind != ImplicitValueInitExpr) {
                 struct FieldDecl *field = init->field;
-                codegen_store_field(ctx, dst, record, field, expr);
+                struct ir_value *elem = codegen_member(ctx, dst, record, &field->decl);
+                codegen_store_expr(ctx, field->type, expr, elem);
             }
         } else {
             struct Expr *it;
@@ -236,7 +252,8 @@ static void codegen_initlist_expr(struct codegen *ctx, struct QualType *type, st
                     continue;
 
                 auto field = container_of(decl, struct FieldDecl, decl);
-                codegen_store_field(ctx, dst, record, field, it);
+                struct ir_value *elem = codegen_member(ctx, dst, record, &field->decl);
+                codegen_store_expr(ctx, field->type, it, elem);
             }
         }
 
@@ -244,7 +261,6 @@ static void codegen_initlist_expr(struct codegen *ctx, struct QualType *type, st
     }
 
     if (IsArrayType(canon)) {
-        codegen_zero_init(ctx, canon, dst);
         auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
 
         size_t i = 0;
@@ -310,7 +326,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct QualType *type, s
 
     case InitListExpr: {
         auto expr = container_of(base, struct InitListExpr, expr);
-        codegen_initlist_expr(ctx, type, expr, dst);
+        codegen_init_expr(ctx, type, expr, dst);
         return;
     }
 
@@ -417,7 +433,7 @@ static struct ir_value *codegen_lvalue(struct codegen *ctx, struct Expr *base)
         auto expr = container_of(base, struct InitListExpr, expr);
         struct ir_type *type = codegen_type(ctx, expr->type);
         struct ir_value *alloca = ir_alloca(ctx->builder, type);
-        codegen_initlist_expr(ctx, expr->type, expr, alloca);
+        codegen_init_expr(ctx, expr->type, expr, alloca);
         return alloca;
     }
 
