@@ -97,12 +97,16 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
         struct ir_block *entry = ir_block_new(ctx->builder, 0, nullptr);
         ir_block_append(ctx->builder, entry);
 
-        size_t arg_index = 0;
         bool indirect = false;
+        size_t arg_index = 0;
+
         codegen_return_type(ctx, proto_ty->return_ty, &indirect);
+        struct QualType *return_ty = type_canonical(ctx->ast, proto_ty->return_ty);
 
         if (indirect) {
             ctx->fn_return = ir_block_param(ctx->builder, entry, arg_index++);
+        } else if (IsAggregateType(return_ty)) {
+            ctx->fn_return = ir_alloca(ctx->builder, codegen_type(ctx, return_ty));
         }
 
         struct ParmVarDecl *it;
@@ -117,11 +121,10 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
 
         codegen_stmt(ctx, decl->body);
 
-        struct QualType *canon = type_canonical(ctx->ast, proto_ty->return_ty);
-        if (indirect || IsVoidType(canon)) {
+        if (indirect || IsVoidType(return_ty)) {
             ir_return(ctx->builder, nullptr);
         } else {
-            struct ir_value *zero = codegen_zero(ctx, canon);
+            struct ir_value *zero = codegen_zero(ctx, return_ty);
             ir_return(ctx->builder, zero);
         }
 

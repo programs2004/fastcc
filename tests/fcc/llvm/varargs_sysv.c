@@ -368,6 +368,7 @@ struct mixdi sysv_mixdi(int tag, ...)
     va_end(ap);
     return v;
 
+    // CHECK: [[MX_RETURN:%[a-z_0-9]+]] = alloca %struct.mixdi, align 8
     // CHECK: [[MX_TAG:%[a-z_0-9]+]] = alloca i32, align 4
     // CHECK: [[MX_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list_tag], align 8
     // CHECK: [[MX_TMP:%[a-z_0-9]+]] = alloca %struct.mixdi, align 8
@@ -407,6 +408,7 @@ struct mixdi sysv_mixdi(int tag, ...)
     // CHECK: [[MX_ADDR:%[a-z_0-9]+]] = phi ptr [ [[MX_RET]], %[[MX_INREG]] ], [ [[MX_STACK_ADDR]], %[[MX_ONSTACK]] ]
     // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[MX_TMP]], ptr align 8 [[MX_ADDR]], i64 16, i1 false)
     // CHECK: call void @llvm.va_end.p0(ptr [[MX_AP]])
-    // CHECK: [[MX_RETVAL:%[a-z_0-9]+]] = load { double, i64 }, ptr [[MX_TMP]], align 8
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[MX_RETURN]], ptr align 8 [[MX_TMP]], i64 16, i1 false)
+    // CHECK: [[MX_RETVAL:%[a-z_0-9]+]] = load { double, i64 }, ptr [[MX_RETURN]], align 8
     // CHECK: ret { double, i64 } [[MX_RETVAL]]
 }

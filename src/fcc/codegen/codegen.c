@@ -401,14 +401,25 @@ void codegen_return(struct codegen *ctx, struct Expr *result)
         return;
     }
 
-    struct ir_value *value = codegen_expr(ctx, result);
+    struct QualType *canon = type_canonical(ctx->ast, result->type);
     if (ctx->fn_return != nullptr) {
-        codegen_store(ctx, result->type, ctx->fn_return, value);
-        ir_return(ctx->builder, nullptr);
-        return;
+        assert(IsAggregateType(canon));
+        codegen_store_expr(ctx, result->type, result, ctx->fn_return);
+
+        bool indirect = false;
+        struct ir_type *return_ty = codegen_return_type(ctx, result->type, &indirect);
+
+        if (indirect) {
+            ir_return(ctx->builder, nullptr);
+            return;
+        } else {
+            struct ir_value *ret_value = ir_load(ctx->builder, return_ty, ctx->fn_return, 0);
+            ir_return(ctx->builder, ret_value);
+            return;
+        }
     }
 
-    struct QualType *canon = type_canonical(ctx->ast, result->type);
+    struct ir_value *value = codegen_expr(ctx, result);
     if (!IsAggregateType(canon)) {
         ir_return(ctx->builder, value);
         return;
