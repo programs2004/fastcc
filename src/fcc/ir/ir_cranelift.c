@@ -665,7 +665,7 @@ struct ir_type *cranelift_module_type_function(struct ir_module *ctx, struct ir_
 }
 
 struct ir_function *cranelift_module_function(struct ir_module *ctx, const char *name, struct ir_type *func_ty,
-                                              struct ir_type *sret_ty, struct ir_type *byvals[],
+                                              struct ir_type *sret_ty, struct ir_type *byvals[], bool noundefs[],
                                               enum ir_linkage linkage)
 {
     auto module = container_of(ctx, struct cranelift_module, base);
@@ -1438,7 +1438,7 @@ static size_t cranelift_call_variadic(struct cranelift_builder *ctx, struct ir_f
 }
 
 struct ir_value *cranelift_builder_call(struct ir_builder *ctx, struct ir_function *fn, size_t num_args,
-                                        struct ir_value *args[], struct ir_type *byvals[])
+                                        struct ir_value *args[], struct ir_type *byvals[], bool noundefs[])
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     auto module = container_of(builder->module, struct cranelift_module, base);
@@ -1465,7 +1465,7 @@ struct ir_value *cranelift_builder_call(struct ir_builder *ctx, struct ir_functi
 
 struct ir_value *cranelift_builder_call_indirect(struct ir_builder *ctx, struct ir_type *func_ty,
                                                  struct ir_value *callee, size_t num_args, struct ir_value *args[],
-                                                 struct ir_type *byvals[])
+                                                 struct ir_type *byvals[], bool noundefs[])
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     auto module = container_of(builder->module, struct cranelift_module, base);

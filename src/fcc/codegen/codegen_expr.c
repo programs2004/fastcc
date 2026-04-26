@@ -212,7 +212,7 @@ static inline bool init_needs_zero(struct InitListExpr *init)
 }
 
 static void codegen_init_expr(struct codegen *ctx, struct QualType *type, struct InitListExpr *init,
-                                  struct ir_value *dst)
+                              struct ir_value *dst)
 {
     struct QualType *canon = type_canonical(ctx->ast, type);
 
@@ -284,7 +284,7 @@ static void codegen_init_expr(struct codegen *ctx, struct QualType *type, struct
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr);
 
 static size_t codegen_arguments(struct codegen *ctx, struct CallExpr *expr, struct ir_value ***args,
-                                struct ir_type ***byval_tys);
+                                struct ir_type ***byval_tys, bool **noundefs);
 
 static void codegen_aggregate_expr(struct codegen *ctx, struct QualType *type, struct Expr *base, struct ir_value *dst)
 {
@@ -365,22 +365,24 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct QualType *type, s
         assert(IsFunctionProtoType(canon));
         auto proto_ty = type_container_of(canon, struct FunctionProtoType);
 
-        struct ir_value **args = nullptr;
+        bool *noundefs = nullptr;
         struct ir_type **byval_tys = nullptr;
-        size_t num_args = codegen_arguments(ctx, expr, &args, &byval_tys);
+
+        struct ir_value **args = nullptr;
+        size_t num_args = codegen_arguments(ctx, expr, &args, &byval_tys, &noundefs);
 
         if (expr->callee->kind == DeclRefExpr) {
             auto deref = container_of(expr->callee, struct DeclRefExpr, expr);
             if (deref->decl->kind == FunctionDecl) {
                 auto fn_decl = container_of(deref->decl, struct FunctionDecl, decl);
                 struct ir_function *fn = codegen_get_or_create_function(ctx, fn_decl);
-                codegen_call_aggregate(ctx, proto_ty, fn, num_args, args, byval_tys, dst);
+                codegen_call_aggregate(ctx, proto_ty, fn, num_args, args, byval_tys, noundefs, dst);
                 return;
             }
         }
 
         struct ir_value *callee = codegen_expr(ctx, expr->callee);
-        codegen_call_indirect_aggregate(ctx, proto_ty, callee, num_args, args, byval_tys, dst);
+        codegen_call_indirect_aggregate(ctx, proto_ty, callee, num_args, args, byval_tys, noundefs, dst);
         return;
     }
 
@@ -957,12 +959,13 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
     struct QualType *result_ty = type_canonical(ctx->ast, expr->type);
 
     if (expr->opcode == BE_Assign) {
-        struct ir_value *addr = codegen_lvalue(ctx, LHS);
         if (IsAggregateType(LT)) {
+            struct ir_value *addr = codegen_lvalue(ctx, LHS);
             codegen_aggregate_expr(ctx, LHS->type, RHS, addr);
             return addr;
         } else {
             struct ir_value *v_RHS = codegen_expr(ctx, RHS);
+            struct ir_value *addr = codegen_lvalue(ctx, LHS);
             codegen_store(ctx, LHS->type, addr, v_RHS);
             return v_RHS;
         }
@@ -1608,17 +1611,18 @@ static void codegen_va_copy(struct codegen *ctx, struct Expr *dst, struct Expr *
 }
 
 static size_t codegen_arguments(struct codegen *ctx, struct CallExpr *expr, struct ir_value ***args,
-                                struct ir_type ***byval_tys)
+                                struct ir_type ***byvals, bool **noundefs)
 {
     size_t num_args = 0;
     size_t capacity = list_count_nodes(&expr->args) * 4;
 
     *args = arena_bump(&ctx->arena, capacity * sizeof(**args));
-    *byval_tys = arena_bump(&ctx->arena, capacity * sizeof(**byval_tys));
+    *byvals = arena_bump(&ctx->arena, capacity * sizeof(**byvals));
+    *noundefs = arena_bump(&ctx->arena, capacity * sizeof(**noundefs));
 
     struct Expr *it;
     list_for_each_entry (it, &expr->args, node) {
-        codegen_argument_load(ctx, it, *args, *byval_tys, &num_args);
+        codegen_argument_load(ctx, it, *args, *byvals, *noundefs, &num_args);
     }
 
     return num_args;
@@ -1893,21 +1897,23 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
         assert(IsFunctionProtoType(canon));
         auto proto_ty = type_container_of(canon, struct FunctionProtoType);
 
-        struct ir_value **args = nullptr;
+        bool *noundefs = nullptr;
         struct ir_type **byval_tys = nullptr;
 
-        size_t num_args = codegen_arguments(ctx, expr, &args, &byval_tys);
+        struct ir_value **args = nullptr;
+        size_t num_args = codegen_arguments(ctx, expr, &args, &byval_tys, &noundefs);
+
         if (expr->callee->kind == DeclRefExpr) {
             auto deref = container_of(expr->callee, struct DeclRefExpr, expr);
             if (deref->decl->kind == FunctionDecl) {
                 auto fn_decl = container_of(deref->decl, struct FunctionDecl, decl);
                 struct ir_function *fn = codegen_get_or_create_function(ctx, fn_decl);
-                return codegen_call(ctx, proto_ty, fn, num_args, args, byval_tys);
+                return codegen_call(ctx, proto_ty, fn, num_args, args, byval_tys, noundefs);
             }
         }
 
         struct ir_value *callee = codegen_expr(ctx, expr->callee);
-        return codegen_call_indirect(ctx, proto_ty, callee, num_args, args, byval_tys);
+        return codegen_call_indirect(ctx, proto_ty, callee, num_args, args, byval_tys, noundefs);
     }
 
     default:

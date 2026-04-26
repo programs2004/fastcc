@@ -46,7 +46,7 @@ struct big {
 
 int aapcs64_int(int tag, ...)
 {
-    // CHECK-LABEL: define i32 @aapcs64_int(i32 %0, ...)
+    // CHECK-LABEL: define i32 @aapcs64_int(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     int v = va_arg(ap, int);
@@ -82,7 +82,7 @@ int aapcs64_int(int tag, ...)
 
 unsigned int aapcs64_uint(int tag, ...)
 {
-    // CHECK-LABEL: define i32 @aapcs64_uint(i32 %0, ...)
+    // CHECK-LABEL: define i32 @aapcs64_uint(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     unsigned int v = va_arg(ap, unsigned int);
@@ -118,7 +118,7 @@ unsigned int aapcs64_uint(int tag, ...)
 
 long aapcs64_long(int tag, ...)
 {
-    // CHECK-LABEL: define i64 @aapcs64_long(i32 %0, ...)
+    // CHECK-LABEL: define i64 @aapcs64_long(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     long v = va_arg(ap, long);
@@ -154,7 +154,7 @@ long aapcs64_long(int tag, ...)
 
 unsigned long aapcs64_ulong(int tag, ...)
 {
-    // CHECK-LABEL: define i64 @aapcs64_ulong(i32 %0, ...)
+    // CHECK-LABEL: define i64 @aapcs64_ulong(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     unsigned long v = va_arg(ap, unsigned long);
@@ -190,7 +190,7 @@ unsigned long aapcs64_ulong(int tag, ...)
 
 long long aapcs64_ll(int tag, ...)
 {
-    // CHECK-LABEL: define i64 @aapcs64_ll(i32 %0, ...)
+    // CHECK-LABEL: define i64 @aapcs64_ll(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     long long v = va_arg(ap, long long);
@@ -226,7 +226,7 @@ long long aapcs64_ll(int tag, ...)
 
 unsigned long long aapcs64_ull(int tag, ...)
 {
-    // CHECK-LABEL: define i64 @aapcs64_ull(i32 %0, ...)
+    // CHECK-LABEL: define i64 @aapcs64_ull(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     unsigned long long v = va_arg(ap, unsigned long long);
@@ -262,7 +262,7 @@ unsigned long long aapcs64_ull(int tag, ...)
 
 double aapcs64_double(int tag, ...)
 {
-    // CHECK-LABEL: define double @aapcs64_double(i32 %0, ...)
+    // CHECK-LABEL: define double @aapcs64_double(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     double v = va_arg(ap, double);
@@ -298,7 +298,7 @@ double aapcs64_double(int tag, ...)
 
 long double aapcs64_ldouble(int tag, ...)
 {
-    // CHECK-LABEL: define fp128 @aapcs64_ldouble(i32 %0, ...)
+    // CHECK-LABEL: define fp128 @aapcs64_ldouble(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     long double v = va_arg(ap, long double);
@@ -334,7 +334,7 @@ long double aapcs64_ldouble(int tag, ...)
 
 struct s2f aapcs64_hfa2(int tag, ...)
 {
-    // CHECK-LABEL: define { float, float } @aapcs64_hfa2(i32 %0, ...)
+    // CHECK-LABEL: define { float, float } @aapcs64_hfa2(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct s2f v = va_arg(ap, struct s2f);
@@ -373,7 +373,7 @@ struct s2f aapcs64_hfa2(int tag, ...)
 
 struct s3f aapcs64_hfa3(int tag, ...)
 {
-    // CHECK-LABEL: define { float, float, float } @aapcs64_hfa3(i32 %0, ...)
+    // CHECK-LABEL: define { float, float, float } @aapcs64_hfa3(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct s3f v = va_arg(ap, struct s3f);
@@ -412,7 +412,7 @@ struct s3f aapcs64_hfa3(int tag, ...)
 
 struct s4f aapcs64_hfa4(int tag, ...)
 {
-    // CHECK-LABEL: define { float, float, float, float } @aapcs64_hfa4(i32 %0, ...)
+    // CHECK-LABEL: define { float, float, float, float } @aapcs64_hfa4(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct s4f v = va_arg(ap, struct s4f);
@@ -451,7 +451,7 @@ struct s4f aapcs64_hfa4(int tag, ...)
 
 struct twoi aapcs64_gp2(int tag, ...)
 {
-    // CHECK-LABEL: define [2 x i64] @aapcs64_gp2(i32 %0, ...)
+    // CHECK-LABEL: define [2 x i64] @aapcs64_gp2(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct twoi v = va_arg(ap, struct twoi);
@@ -487,7 +487,7 @@ struct twoi aapcs64_gp2(int tag, ...)
 
 struct big aapcs64_indirect(int tag, ...)
 {
-    // CHECK-LABEL: define void @aapcs64_indirect(ptr sret(%struct.big) align 8 %0, i32 %1, ...)
+    // CHECK-LABEL: define void @aapcs64_indirect(ptr sret(%struct.big) align 8 %0, i32 noundef %1, ...)
     va_list ap;
     va_start(ap, tag);
     struct big v = va_arg(ap, struct big);
@@ -524,7 +524,7 @@ struct big aapcs64_indirect(int tag, ...)
 
 void *aapcs64_ptr(int tag, ...)
 {
-    // CHECK-LABEL: define ptr @aapcs64_ptr(i32 %0, ...)
+    // CHECK-LABEL: define ptr @aapcs64_ptr(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     void *v = va_arg(ap, void *);
@@ -560,7 +560,7 @@ void *aapcs64_ptr(int tag, ...)
 
 struct hfa2d aapcs64_hfa2d(int tag, ...)
 {
-    // CHECK-LABEL: define { double, double } @aapcs64_hfa2d(i32 %0, ...)
+    // CHECK-LABEL: define { double, double } @aapcs64_hfa2d(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct hfa2d v = va_arg(ap, struct hfa2d);
@@ -599,7 +599,7 @@ struct hfa2d aapcs64_hfa2d(int tag, ...)
 
 struct hfa5d aapcs64_hfa5d(int tag, ...)
 {
-    // CHECK-LABEL: define void @aapcs64_hfa5d(ptr sret(%struct.hfa5d) align 8 %0, i32 %1, ...)
+    // CHECK-LABEL: define void @aapcs64_hfa5d(ptr sret(%struct.hfa5d) align 8 %0, i32 noundef %1, ...)
     va_list ap;
     va_start(ap, tag);
     struct hfa5d v = va_arg(ap, struct hfa5d);

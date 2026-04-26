@@ -22,7 +22,7 @@ struct mixdi {
 
 int sysv_int(int tag, ...)
 {
-    // CHECK-LABEL: define i32 @sysv_int(i32 %0, ...)
+    // CHECK-LABEL: define i32 @sysv_int(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     int v = va_arg(ap, int);
@@ -55,7 +55,7 @@ int sysv_int(int tag, ...)
 
 unsigned int sysv_uint(int tag, ...)
 {
-    // CHECK-LABEL: define i32 @sysv_uint(i32 %0, ...)
+    // CHECK-LABEL: define i32 @sysv_uint(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     unsigned int v = va_arg(ap, unsigned int);
@@ -88,7 +88,7 @@ unsigned int sysv_uint(int tag, ...)
 
 long sysv_long(int tag, ...)
 {
-    // CHECK-LABEL: define i64 @sysv_long(i32 %0, ...)
+    // CHECK-LABEL: define i64 @sysv_long(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     long v = va_arg(ap, long);
@@ -121,7 +121,7 @@ long sysv_long(int tag, ...)
 
 unsigned long sysv_ulong(int tag, ...)
 {
-    // CHECK-LABEL: define i64 @sysv_ulong(i32 %0, ...)
+    // CHECK-LABEL: define i64 @sysv_ulong(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     unsigned long v = va_arg(ap, unsigned long);
@@ -154,7 +154,7 @@ unsigned long sysv_ulong(int tag, ...)
 
 long long sysv_ll(int tag, ...)
 {
-    // CHECK-LABEL: define i64 @sysv_ll(i32 %0, ...)
+    // CHECK-LABEL: define i64 @sysv_ll(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     long long v = va_arg(ap, long long);
@@ -187,7 +187,7 @@ long long sysv_ll(int tag, ...)
 
 unsigned long long sysv_ull(int tag, ...)
 {
-    // CHECK-LABEL: define i64 @sysv_ull(i32 %0, ...)
+    // CHECK-LABEL: define i64 @sysv_ull(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     unsigned long long v = va_arg(ap, unsigned long long);
@@ -220,7 +220,7 @@ unsigned long long sysv_ull(int tag, ...)
 
 void *sysv_ptr(int tag, ...)
 {
-    // CHECK-LABEL: define ptr @sysv_ptr(i32 %0, ...)
+    // CHECK-LABEL: define ptr @sysv_ptr(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     void *v = va_arg(ap, void *);
@@ -253,7 +253,7 @@ void *sysv_ptr(int tag, ...)
 
 double sysv_double(int tag, ...)
 {
-    // CHECK-LABEL: define double @sysv_double(i32 %0, ...)
+    // CHECK-LABEL: define double @sysv_double(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     double v = va_arg(ap, double);
@@ -286,7 +286,7 @@ double sysv_double(int tag, ...)
 
 long double sysv_ldouble(int tag, ...)
 {
-    // CHECK-LABEL: define x86_fp80 @sysv_ldouble(i32 %0, ...)
+    // CHECK-LABEL: define x86_fp80 @sysv_ldouble(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     long double v = va_arg(ap, long double);
@@ -306,7 +306,7 @@ long double sysv_ldouble(int tag, ...)
 
 struct pair sysv_gp2(int tag, ...)
 {
-    // CHECK-LABEL: define { i64, i64 } @sysv_gp2(i32 %0, ...)
+    // CHECK-LABEL: define { i64, i64 } @sysv_gp2(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct pair v = va_arg(ap, struct pair);
@@ -341,7 +341,7 @@ struct pair sysv_gp2(int tag, ...)
 
 struct big sysv_stack(int tag, ...)
 {
-    // CHECK-LABEL: define void @sysv_stack(ptr sret(%struct.big) align 8 %0, i32 %1, ...)
+    // CHECK-LABEL: define void @sysv_stack(ptr sret(%struct.big) align 8 %0, i32 noundef %1, ...)
     va_list ap;
     va_start(ap, tag);
     struct big v = va_arg(ap, struct big);
@@ -361,7 +361,7 @@ struct big sysv_stack(int tag, ...)
 
 struct mixdi sysv_mixdi(int tag, ...)
 {
-    // CHECK-LABEL: define { double, i64 } @sysv_mixdi(i32 %0, ...)
+    // CHECK-LABEL: define { double, i64 } @sysv_mixdi(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct mixdi v = va_arg(ap, struct mixdi);

@@ -77,9 +77,10 @@ struct ir_type *ir_type_function(struct ir_module *ctx, struct ir_type *return_t
 }
 
 struct ir_function *ir_module_function(struct ir_module *ctx, const char *name, struct ir_type *func_ty,
-                                       struct ir_type *sret_ty, struct ir_type *byvals[], enum ir_linkage linkage)
+                                       struct ir_type *sret_ty, struct ir_type *byvals[], bool noundefs[],
+                                       enum ir_linkage linkage)
 {
-    return ctx->vtable->fn_function(ctx, name, func_ty, sret_ty, byvals, linkage);
+    return ctx->vtable->fn_function(ctx, name, func_ty, sret_ty, byvals, noundefs, linkage);
 }
 
 struct ir_const *ir_module_function_addr(struct ir_module *ctx, struct ir_function *fn)
@@ -327,21 +328,22 @@ struct ir_value *ir_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct
 }
 
 struct ir_value *ir_call(struct ir_builder *ctx, struct ir_function *fn, size_t num_args, struct ir_value *args[],
-                         struct ir_type *byvals[])
+                         struct ir_type *byvals[], bool noundefs[])
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_call(ctx, fn, num_args, args, byvals);
+    return ctx->vtable->fn_call(ctx, fn, num_args, args, byvals, noundefs);
 }
 
 struct ir_value *ir_call_indirect(struct ir_builder *ctx, struct ir_type *func_ty, struct ir_value *callee,
-                                  size_t num_args, struct ir_value *args[], struct ir_type *byvals[])
+                                  size_t num_args, struct ir_value *args[], struct ir_type *byvals[],
+                                  bool noundefs[])
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_call_indirect(ctx, func_ty, callee, num_args, args, byvals);
+    return ctx->vtable->fn_call_indirect(ctx, func_ty, callee, num_args, args, byvals, noundefs);
 }
 
 struct ir_value *ir_fadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)

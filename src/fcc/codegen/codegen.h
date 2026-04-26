@@ -85,7 +85,7 @@ struct abi_argument {
 void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struct abi_argument *abi);
 
 void codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct ir_value *args[], struct ir_type *byvals[],
-                           size_t *num_args);
+                           bool noundefs[], size_t *num_args);
 
 struct ir_value *codegen_argument_store(struct codegen *ctx, struct ir_block *entry, struct QualType *type,
                                         size_t *arg_index);
@@ -100,17 +100,19 @@ void codegen_return(struct codegen *ctx, struct Expr *result);
 struct ir_type *codegen_return_type(struct codegen *ctx, struct QualType *type, bool *indirect);
 
 void codegen_call_aggregate(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_function *fn,
-                            size_t num_args, struct ir_value *args[], struct ir_type *byvals[], struct ir_value *dst);
+                            size_t num_args, struct ir_value *args[], struct ir_type *byvals[], bool noundefs[],
+                            struct ir_value *dst);
 
 struct ir_value *codegen_call(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_function *fn,
-                              size_t num_args, struct ir_value *args[], struct ir_type *byvals[]);
+                              size_t num_args, struct ir_value *args[], struct ir_type *byvals[], bool noundefs[]);
 
 void codegen_call_indirect_aggregate(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_value *callee,
                                      size_t num_args, struct ir_value *args[], struct ir_type *byvals[],
-                                     struct ir_value *dst);
+                                     bool noundefs[], struct ir_value *dst);
 
 struct ir_value *codegen_call_indirect(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_value *callee,
-                                       size_t num_args, struct ir_value *args[], struct ir_type *byvals[]);
+                                       size_t num_args, struct ir_value *args[], struct ir_type *byvals[],
+                                       bool noundefs[]);
 
 struct ir_type *codegen_get_type(struct codegen *ctx, struct Decl *key);
 

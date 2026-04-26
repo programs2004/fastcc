@@ -41,7 +41,7 @@ struct ir_type *cranelift_module_type_function(struct ir_module *ctx, struct ir_
                                                struct ir_type *params[], bool is_vararg);
 
 struct ir_function *cranelift_module_function(struct ir_module *ctx, const char *name, struct ir_type *func_ty,
-                                              struct ir_type *sret_ty, struct ir_type *byvals[],
+                                              struct ir_type *sret_ty, struct ir_type *byvals[], bool noundefs[],
                                               enum ir_linkage linkage);
 
 struct ir_const *cranelift_module_function_addr(struct ir_module *ctx, struct ir_function *fn);
@@ -122,11 +122,11 @@ struct ir_value *cranelift_builder_ptradd(struct ir_builder *ctx, struct ir_valu
 struct ir_value *cranelift_builder_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value);
 
 struct ir_value *cranelift_builder_call(struct ir_builder *ctx, struct ir_function *fn, size_t num_args,
-                                        struct ir_value *args[], struct ir_type *byvals[]);
+                                        struct ir_value *args[], struct ir_type *byvals[], bool noundefs[]);
 
 struct ir_value *cranelift_builder_call_indirect(struct ir_builder *ctx, struct ir_type *func_ty,
                                                  struct ir_value *callee, size_t num_args, struct ir_value *args[],
-                                                 struct ir_type *byvals[]);
+                                                 struct ir_type *byvals[], bool noundefs[]);
 
 struct ir_value *cranelift_builder_fadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
 

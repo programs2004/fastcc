@@ -244,8 +244,17 @@ void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struc
     unreachable();
 }
 
+static inline bool codegen_argument_noundef(struct codegen *ctx, struct QualType *type, struct abi_argument *abi)
+{
+    struct QualType *canon = type_canonical(ctx->ast, type);
+    if (!IsAggregateType(canon))
+        return true;
+
+    return abi->kind == ABI_ARGUMENT_INDIRECT;
+}
+
 void codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct ir_value *args[], struct ir_type *byvals[],
-                           size_t *num_args)
+                           bool noundefs[], size_t *num_args)
 {
     struct ir_builder *builder = ctx->builder;
     struct ir_value *value = codegen_expr(ctx, expr);
@@ -253,9 +262,11 @@ void codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct ir_val
     struct abi_argument abi;
     codegen_classify_argument(ctx, expr->type, &abi);
 
+    bool noundef = codegen_argument_noundef(ctx, expr->type, &abi);
     if (abi.kind == ABI_ARGUMENT_DIRECT) {
         args[*num_args] = value;
         byvals[*num_args] = nullptr;
+        noundefs[*num_args] = noundef;
         *num_args += 1;
         return;
     }
@@ -278,6 +289,7 @@ void codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct ir_val
 
         args[*num_args] = slot;
         byvals[*num_args] = abi.byval;
+        noundefs[*num_args] = noundef;
         *num_args += 1;
         return;
     }
@@ -286,6 +298,7 @@ void codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct ir_val
         struct ir_value *addr = codegen_ptradd_imm(ctx, slot, abi.offsets[i]);
         args[*num_args] = ir_load(builder, abi.types[i], addr, 0);
         byvals[*num_args] = nullptr;
+        noundefs[*num_args] = noundef;
         *num_args += 1;
     }
 }
@@ -433,17 +446,19 @@ void codegen_return(struct codegen *ctx, struct Expr *result)
 }
 
 static size_t codegen_function_params(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_type ***byvals,
-                                      struct ir_type ***params, bool indirect)
+                                      bool **noundefs, struct ir_type ***params, bool indirect)
 {
     size_t capacity = proto_ty->num_params * 4 + (indirect ? 1 : 0);
     *byvals = arena_bump(&ctx->arena, capacity * sizeof(**byvals));
     *params = arena_bump(&ctx->arena, capacity * sizeof(**params));
+    *noundefs = arena_bump(&ctx->arena, capacity * sizeof(**noundefs));
 
     size_t num_params = 0;
     if (indirect) {
         size_t index = num_params++;
         (*byvals)[index] = nullptr;
         (*params)[index] = ir_type_ptr(ctx->module);
+        (*noundefs)[index] = false;
     }
 
     struct QualType *it = nullptr;
@@ -451,10 +466,12 @@ static size_t codegen_function_params(struct codegen *ctx, struct FunctionProtoT
         struct abi_argument abi;
         codegen_classify_argument(ctx, it, &abi);
 
+        bool noundef = codegen_argument_noundef(ctx, it, &abi);
         for (size_t i = 0; i < abi.num_types; i++) {
             size_t index = num_params++;
             (*byvals)[index] = abi.byval;
             (*params)[index] = abi.types[i];
+            (*noundefs)[index] = noundef;
         }
     }
 
@@ -466,9 +483,11 @@ struct ir_type *codegen_function_type(struct codegen *ctx, struct FunctionProtoT
     bool indirect = false;
     struct ir_type *return_ty = codegen_return_type(ctx, proto_ty->return_ty, &indirect);
 
+    bool *noundefs = nullptr;
     struct ir_type **byvals = nullptr;
+
     struct ir_type **params = nullptr;
-    size_t num_params = codegen_function_params(ctx, proto_ty, &byvals, &params, indirect);
+    size_t num_params = codegen_function_params(ctx, proto_ty, &byvals, &noundefs, &params, indirect);
 
     return ir_type_function(ctx->module, return_ty, num_params, params, proto_ty->is_vararg);
 }
@@ -479,19 +498,22 @@ struct ir_function *codegen_function(struct codegen *ctx, const char *name, stru
     bool indirect = false;
     struct ir_type *return_ty = codegen_return_type(ctx, proto_ty->return_ty, &indirect);
 
+    bool *noundefs = nullptr;
     struct ir_type **byvals = nullptr;
+
     struct ir_type **params = nullptr;
-    size_t num_params = codegen_function_params(ctx, proto_ty, &byvals, &params, indirect);
+    size_t num_params = codegen_function_params(ctx, proto_ty, &byvals, &noundefs, &params, indirect);
 
     struct ir_type *sret_ty = indirect ? codegen_type(ctx, proto_ty->return_ty) : nullptr;
     struct ir_type *func_ty = ir_type_function(ctx->module, return_ty, num_params, params, proto_ty->is_vararg);
 
-    return ir_module_function(ctx->module, name, func_ty, sret_ty, byvals, linkage);
+    return ir_module_function(ctx->module, name, func_ty, sret_ty, byvals, noundefs, linkage);
 }
 
 static struct ir_value *codegen_call_abi(struct codegen *ctx, struct FunctionProtoType *proto_ty,
                                          struct ir_function *fn, struct ir_value *callee, size_t num_args,
-                                         struct ir_value *args[], struct ir_type *byvals[], struct ir_value *dst)
+                                         struct ir_value *args[], struct ir_type *byvals[], bool noundefs[],
+                                         struct ir_value *dst)
 {
     struct QualType *canon = type_canonical(ctx->ast, proto_ty->return_ty);
     struct ir_type *result_ty = codegen_type(ctx, canon);
@@ -501,28 +523,32 @@ static struct ir_value *codegen_call_abi(struct codegen *ctx, struct FunctionPro
 
     if (indirect) {
         size_t new_nums = num_args + 1;
+        bool *new_noundefs = arena_bump(&ctx->arena, new_nums * sizeof(*new_noundefs));
         struct ir_value **new_args = arena_bump(&ctx->arena, new_nums * sizeof(*new_args));
         struct ir_type **new_byvals = arena_bump(&ctx->arena, new_nums * sizeof(*new_byvals));
 
         new_args[0] = dst ? dst : ir_alloca(ctx->builder, result_ty);
         new_byvals[0] = nullptr;
+        new_noundefs[0] = false;
 
         if (num_args > 0) {
             memcpy(new_args + 1, args, num_args * sizeof(*new_args));
             memcpy(new_byvals + 1, byvals, num_args * sizeof(*new_byvals));
+            memcpy(new_noundefs + 1, noundefs, num_args * sizeof(*new_noundefs));
         }
 
         args = new_args;
         byvals = new_byvals;
+        noundefs = new_noundefs;
         num_args = new_nums;
     }
 
     struct ir_value *call_v;
     if (fn != nullptr) {
-        call_v = ir_call(ctx->builder, fn, num_args, args, byvals);
+        call_v = ir_call(ctx->builder, fn, num_args, args, byvals, noundefs);
     } else {
         struct ir_type *callee_ty = codegen_function_type(ctx, proto_ty);
-        call_v = ir_call_indirect(ctx->builder, callee_ty, callee, num_args, args, byvals);
+        call_v = ir_call_indirect(ctx->builder, callee_ty, callee, num_args, args, byvals, noundefs);
     }
 
     if (indirect)
@@ -549,28 +575,30 @@ static struct ir_value *codegen_call_abi(struct codegen *ctx, struct FunctionPro
 }
 
 void codegen_call_aggregate(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_function *fn,
-                            size_t num_args, struct ir_value *args[], struct ir_type *byvals[], struct ir_value *dst)
+                            size_t num_args, struct ir_value *args[], struct ir_type *byvals[], bool noundefs[],
+                            struct ir_value *dst)
 {
-    codegen_call_abi(ctx, proto_ty, fn, nullptr, num_args, args, byvals, dst);
+    codegen_call_abi(ctx, proto_ty, fn, nullptr, num_args, args, byvals, noundefs, dst);
 }
 
 struct ir_value *codegen_call(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_function *fn,
-                              size_t num_args, struct ir_value *args[], struct ir_type *byvals[])
+                              size_t num_args, struct ir_value *args[], struct ir_type *byvals[], bool noundefs[])
 {
-    return codegen_call_abi(ctx, proto_ty, fn, nullptr, num_args, args, byvals, nullptr);
+    return codegen_call_abi(ctx, proto_ty, fn, nullptr, num_args, args, byvals, noundefs, nullptr);
 }
 
 void codegen_call_indirect_aggregate(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_value *callee,
                                      size_t num_args, struct ir_value *args[], struct ir_type *byvals[],
-                                     struct ir_value *dst)
+                                     bool noundefs[], struct ir_value *dst)
 {
-    codegen_call_abi(ctx, proto_ty, nullptr, callee, num_args, args, byvals, dst);
+    codegen_call_abi(ctx, proto_ty, nullptr, callee, num_args, args, byvals, noundefs, dst);
 }
 
 struct ir_value *codegen_call_indirect(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_value *callee,
-                                       size_t num_args, struct ir_value *args[], struct ir_type *byvals[])
+                                       size_t num_args, struct ir_value *args[], struct ir_type *byvals[],
+                                       bool noundefs[])
 {
-    return codegen_call_abi(ctx, proto_ty, nullptr, callee, num_args, args, byvals, nullptr);
+    return codegen_call_abi(ctx, proto_ty, nullptr, callee, num_args, args, byvals, noundefs, nullptr);
 }
 
 void loop_init(struct loop_ctx *ctx, struct ir_block *bb_break, struct ir_block *bb_cond)
