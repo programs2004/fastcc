@@ -13,9 +13,29 @@ struct ir_block {
     struct ir_value *params[];
 };
 
+struct ir_signature_param {
+    bool noundef;
+    struct ir_type *type;
+    enum ir_param_kind kind;
+    struct list_head node;
+};
+
+struct ir_signature {
+    bool is_vararg;
+    size_t num_params;
+    size_t num_fixed_params;
+    struct list_head params;
+    struct ir_type *return_ty;
+};
+
 static inline struct ir_type *ir_type_from(LLVMTypeRef type)
 {
     return (struct ir_type *)type;
+}
+
+static inline struct ir_function *ir_function_from(LLVMValueRef value)
+{
+    return (struct ir_function *)value;
 }
 
 static inline struct ir_const *ir_const_from(LLVMValueRef value)
@@ -53,9 +73,9 @@ static inline LLVMValueRef llvm_global_from(struct ir_global *value)
     return (LLVMValueRef)value;
 }
 
-static inline LLVMValueRef llvm_function_from(struct ir_function *value)
+static inline LLVMValueRef llvm_function_from(struct ir_function *fn)
 {
-    return (LLVMValueRef)value;
+    return (LLVMValueRef)fn;
 }
 
 static inline LLVMLinkage llvm_linkage_from(enum ir_linkage linkage)
@@ -142,6 +162,9 @@ struct ir_module *llvm_module_new(struct driver *driver, enum opt_level level)
         .fn_global_addr = llvm_module_global_addr,
         .fn_iconst = llvm_module_iconst,
         .fn_pconst = llvm_module_pconst,
+        .fn_signature_add_param = llvm_signature_add_param,
+        .fn_signature_new = llvm_signature_new,
+        .fn_signature_set_return = llvm_signature_set_return,
         .fn_string = llvm_module_string,
         .fn_struct = llvm_module_struct,
         .fn_type_array = llvm_module_type_array,
@@ -149,7 +172,6 @@ struct ir_module *llvm_module_new(struct driver *driver, enum opt_level level)
         .fn_type_f32 = llvm_module_type_f32,
         .fn_type_f64 = llvm_module_type_f64,
         .fn_type_f80 = llvm_module_type_f80,
-        .fn_type_function = llvm_module_type_function,
         .fn_type_i1 = llvm_module_type_i1,
         .fn_type_i128 = llvm_module_type_i128,
         .fn_type_i16 = llvm_module_type_i16,
@@ -158,7 +180,6 @@ struct ir_module *llvm_module_new(struct driver *driver, enum opt_level level)
         .fn_type_i8 = llvm_module_type_i8,
         .fn_type_ptr = llvm_module_type_ptr,
         .fn_type_struct = llvm_module_type_struct,
-        .fn_type_void = llvm_module_type_void,
         .fn_write_ir = llvm_module_write_ir,
         .fn_write_obj = llvm_module_write_obj,
     };
@@ -282,12 +303,6 @@ struct ir_type *llvm_module_type_ptr(struct ir_module *ctx)
     return ir_type_from(LLVMPointerTypeInContext(module->context, 0));
 }
 
-struct ir_type *llvm_module_type_void(struct ir_module *ctx)
-{
-    auto module = container_of(ctx, struct llvm_module, base);
-    return ir_type_from(LLVMVoidTypeInContext(module->context));
-}
-
 struct ir_type *llvm_module_type_array(struct ir_module *ctx, size_t num_elem, struct ir_type *elem_ty)
 {
     return ir_type_from(LLVMArrayType2(llvm_type_from(elem_ty), num_elem));
@@ -307,68 +322,128 @@ struct ir_type *llvm_module_type_struct(struct ir_module *ctx, const char *name,
     return ir_type_from(new);
 }
 
-struct ir_type *llvm_module_type_function(struct ir_module *ctx, struct ir_type *return_ty, size_t num_params,
-                                          struct ir_type *params[], bool is_vararg)
+struct ir_signature *llvm_signature_new(struct ir_module *ctx, bool is_vararg)
 {
-    return ir_type_from(LLVMFunctionType(llvm_type_from(return_ty), (LLVMTypeRef *)params, num_params, is_vararg));
+    auto module = container_of(ctx, struct llvm_module, base);
+
+    struct ir_signature *new = arena_bump(&module->arena, sizeof *new);
+    memset(new, 0, sizeof *new);
+
+    new->is_vararg = is_vararg;
+    INIT_LIST_HEAD(&new->params);
+    return new;
 }
 
-struct ir_function *llvm_module_function(struct ir_module *ctx, const char *name, struct ir_type *func_ty,
-                                         struct ir_type *sret_ty, struct ir_type *byvals[], bool noundefs[],
+void llvm_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type)
+{
+    sig->return_ty = type;
+}
+
+void llvm_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
+                              enum ir_param_kind kind, bool noundef, bool is_variadic)
+{
+    auto module = container_of(ctx, struct llvm_module, base);
+
+    struct ir_signature_param *new = arena_bump(&module->arena, sizeof *new);
+    *new = (struct ir_signature_param){
+        .type = type,
+        .kind = kind,
+        .noundef = noundef,
+    };
+
+    sig->num_params++;
+    sig->num_fixed_params += !is_variadic;
+    list_add_tail(&new->node, &sig->params);
+}
+
+static LLVMTypeRef llvm_signature_typeof(struct llvm_module *module, struct ir_signature *sig)
+{
+    size_t params_idx = 0;
+    LLVMTypeRef *params = arena_bump(&module->arena, sig->num_fixed_params * sizeof(*params));
+
+    struct ir_signature_param *it;
+    list_for_each_entry (it, &sig->params, node) {
+        if (params_idx >= sig->num_fixed_params)
+            break;
+
+        if (it->kind == IR_PARAM_NONE) {
+            params[params_idx++] = llvm_type_from(it->type);
+        } else {
+            params[params_idx++] = LLVMPointerTypeInContext(module->context, 0);
+        }
+    }
+
+    LLVMTypeRef return_ty = sig->return_ty ? llvm_type_from(sig->return_ty) : LLVMVoidTypeInContext(module->context);
+    return LLVMFunctionType(return_ty, params, sig->num_fixed_params, sig->is_vararg);
+}
+
+static void llvm_add_param_attr(LLVMValueRef value, unsigned index, LLVMAttributeRef attr, bool is_call)
+{
+    if (is_call) {
+        LLVMAddCallSiteAttribute(value, index, attr);
+    } else {
+        LLVMAddAttributeAtIndex(value, index, attr);
+    }
+}
+
+static void llvm_add_param_attrs(struct llvm_module *module, LLVMValueRef value, unsigned index,
+                                 struct ir_signature_param *param, bool is_call)
+{
+    if (param->kind == IR_PARAM_SRET) {
+        unsigned sret_kind = LLVMGetEnumAttributeKindForName("sret", 4);
+        unsigned align_kind = LLVMGetEnumAttributeKindForName("align", 5);
+
+        LLVMTypeRef sret_ty = llvm_type_from(param->type);
+        unsigned align = LLVMABIAlignmentOfType(module->layout, sret_ty);
+
+        LLVMAttributeRef sret_attr = LLVMCreateTypeAttribute(module->context, sret_kind, sret_ty);
+        llvm_add_param_attr(value, index, sret_attr, is_call);
+
+        LLVMAttributeRef align_attr = LLVMCreateEnumAttribute(module->context, align_kind, align);
+        llvm_add_param_attr(value, index, align_attr, is_call);
+    }
+
+    if (param->kind == IR_PARAM_BYVAL) {
+        unsigned byval_kind = LLVMGetEnumAttributeKindForName("byval", 5);
+        unsigned align_kind = LLVMGetEnumAttributeKindForName("align", 5);
+
+        LLVMTypeRef byval_ty = llvm_type_from(param->type);
+        unsigned align = LLVMABIAlignmentOfType(module->layout, byval_ty);
+
+        LLVMAttributeRef byval_attr = LLVMCreateTypeAttribute(module->context, byval_kind, byval_ty);
+        llvm_add_param_attr(value, index, byval_attr, is_call);
+
+        LLVMAttributeRef align_attr = LLVMCreateEnumAttribute(module->context, align_kind, align);
+        llvm_add_param_attr(value, index, align_attr, is_call);
+    }
+
+    if (param->noundef) {
+        unsigned noundef = LLVMGetEnumAttributeKindForName("noundef", 7);
+        LLVMAttributeRef attr = LLVMCreateEnumAttribute(module->context, noundef, 0);
+        llvm_add_param_attr(value, index, attr, is_call);
+    }
+}
+
+struct ir_function *llvm_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
                                          enum ir_linkage linkage)
 {
     auto module = container_of(ctx, struct llvm_module, base);
 
-    LLVMValueRef fn = LLVMAddFunction(module->module, name, llvm_type_from(func_ty));
+    LLVMTypeRef func_ty = llvm_signature_typeof(module, sig);
+    LLVMValueRef fn = LLVMAddFunction(module->module, name, func_ty);
     LLVMSetLinkage(fn, llvm_linkage_from(linkage));
 
-    unsigned num_params = LLVMCountParams(fn);
-    if (sret_ty != nullptr) {
-        assert(num_params > 0);
-        unsigned sret_kind = LLVMGetEnumAttributeKindForName("sret", 4);
-        unsigned align_kind = LLVMGetEnumAttributeKindForName("align", 5);
+    unsigned params_idx = 1;
+    struct ir_signature_param *it;
 
-        LLVMTypeRef llvm_sret_ty = llvm_type_from(sret_ty);
-        unsigned align = LLVMABIAlignmentOfType(module->layout, llvm_sret_ty);
+    list_for_each_entry (it, &sig->params, node) {
+        if (params_idx > sig->num_fixed_params)
+            break;
 
-        LLVMAttributeRef sret_attr = LLVMCreateTypeAttribute(module->context, sret_kind, llvm_sret_ty);
-        LLVMAddAttributeAtIndex(fn, 1, sret_attr);
-
-        LLVMAttributeRef align_attr = LLVMCreateEnumAttribute(module->context, align_kind, align);
-        LLVMAddAttributeAtIndex(fn, 1, align_attr);
+        llvm_add_param_attrs(module, fn, params_idx++, it, false);
     }
 
-    if (byvals != nullptr) {
-        unsigned align_kind = LLVMGetEnumAttributeKindForName("align", 5);
-        unsigned byval_kind = LLVMGetEnumAttributeKindForName("byval", 5);
-
-        for (unsigned i = 0; i < num_params; i++) {
-            struct ir_type *byval_ty = byvals[i];
-            if (byval_ty == nullptr)
-                continue;
-
-            LLVMTypeRef llvm_byval_ty = llvm_type_from(byval_ty);
-            unsigned align = LLVMABIAlignmentOfType(module->layout, llvm_byval_ty);
-
-            LLVMAttributeRef align_attr = LLVMCreateEnumAttribute(module->context, align_kind, align);
-            LLVMAddAttributeAtIndex(fn, i + 1, align_attr);
-
-            LLVMAttributeRef byval_attr = LLVMCreateTypeAttribute(module->context, byval_kind, llvm_byval_ty);
-            LLVMAddAttributeAtIndex(fn, i + 1, byval_attr);
-        }
-    }
-
-    if (noundefs != nullptr) {
-        unsigned noundef = LLVMGetEnumAttributeKindForName("noundef", 7);
-        for (unsigned i = 0; i < num_params; i++) {
-            if (noundefs[i]) {
-                LLVMAttributeRef attr = LLVMCreateEnumAttribute(module->context, noundef, 0);
-                LLVMAddAttributeAtIndex(fn, i + 1, attr);
-            }
-        }
-    }
-
-    return (struct ir_function *)fn;
+    return ir_function_from(fn);
 }
 
 struct ir_const *llvm_module_function_addr(struct ir_module *ctx, struct ir_function *fn)
@@ -1020,52 +1095,33 @@ struct ir_value *llvm_builder_ptrmask(struct ir_builder *ctx, struct ir_value *p
     return ir_value_from(LLVMBuildCall2(builder->builder, func_ty, fn, args, 2, ""));
 }
 
-static struct ir_value *llvm_call_internal(struct ir_builder *ctx, struct ir_type *func_ty, struct ir_value *callee,
-                                           size_t num_args, struct ir_value *args[], struct ir_type *byvals[],
-                                           bool noundefs[])
+static struct ir_value *llvm_call_internal(struct ir_builder *ctx, struct ir_signature *sig, struct ir_value *callee,
+                                           struct ir_value *args[])
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
     auto module = container_of(builder->module, struct llvm_module, base);
 
+    size_t num_args = sig->num_params;
     LLVMValueRef *llvm_args = arena_bump(&module->arena, num_args * sizeof(LLVMValueRef));
+
     for (size_t i = 0; i < num_args; i++) {
         llvm_args[i] = llvm_value_from(args[i]);
     }
 
-    LLVMValueRef call =
-        LLVMBuildCall2(builder->builder, llvm_type_from(func_ty), llvm_value_from(callee), llvm_args, num_args, "");
+    LLVMTypeRef func_ty = llvm_signature_typeof(module, sig);
+    LLVMValueRef call = LLVMBuildCall2(builder->builder, func_ty, llvm_value_from(callee), llvm_args, num_args, "");
 
-    if (byvals != nullptr) {
-        unsigned byval_kind = LLVMGetEnumAttributeKindForName("byval", 5);
-        unsigned align_kind = LLVMGetEnumAttributeKindForName("align", 5);
+    unsigned params_idx = 1;
+    struct ir_signature_param *it;
 
-        for (size_t i = 0; i < num_args; i++) {
-            struct ir_type *byval_ty = byvals[i];
-            if (!byval_ty)
-                continue;
-
-            LLVMTypeRef llvm_byval_ty = llvm_type_from(byval_ty);
-            size_t align = LLVMABIAlignmentOfType(module->layout, llvm_byval_ty);
-
-            LLVMAttributeRef byval_attr = LLVMCreateTypeAttribute(module->context, byval_kind, llvm_byval_ty);
-            LLVMAddCallSiteAttribute(call, i + 1, byval_attr);
-
-            LLVMAttributeRef align_attr = LLVMCreateEnumAttribute(module->context, align_kind, align);
-            LLVMAddCallSiteAttribute(call, i + 1, align_attr);
-        }
+    list_for_each_entry (it, &sig->params, node) {
+        llvm_add_param_attrs(module, call, params_idx++, it, true);
     }
 
-    if (noundefs != nullptr) {
-        unsigned noundef = LLVMGetEnumAttributeKindForName("noundef", 7);
-        for (size_t i = 0; i < num_args; i++) {
-            if (noundefs[i]) {
-                LLVMAttributeRef attr = LLVMCreateEnumAttribute(module->context, noundef, 0);
-                LLVMAddCallSiteAttribute(call, i + 1, attr);
-            }
-        }
-    }
+    LLVMTypeRef return_ty = LLVMGetReturnType(func_ty);
+    if (LLVMGetTypeKind(return_ty) == LLVMVoidTypeKind)
+        return nullptr;
 
-    LLVMTypeRef return_ty = LLVMGetReturnType(llvm_type_from(func_ty));
     if (llvm_type_is_aggregate(return_ty)) {
         struct ir_value *slot = llvm_builder_alloca(ctx, ir_type_from(return_ty));
         LLVMBuildStore(builder->builder, call, llvm_value_from(slot));
@@ -1075,19 +1131,16 @@ static struct ir_value *llvm_call_internal(struct ir_builder *ctx, struct ir_typ
     return ir_value_from(call);
 }
 
-struct ir_value *llvm_builder_call(struct ir_builder *ctx, struct ir_function *fn, size_t num_args,
-                                   struct ir_value *args[], struct ir_type *byvals[], bool noundefs[])
+struct ir_value *llvm_builder_call(struct ir_builder *ctx, struct ir_function *fn, struct ir_signature *sig,
+                                   struct ir_value *args[])
 {
-    LLVMValueRef callee = llvm_function_from(fn);
-    LLVMTypeRef func_ty = LLVMGlobalGetValueType(callee);
-    return llvm_call_internal(ctx, ir_type_from(func_ty), ir_value_from(callee), num_args, args, byvals, noundefs);
+    return llvm_call_internal(ctx, sig, ir_value_from(llvm_function_from(fn)), args);
 }
 
-struct ir_value *llvm_builder_call_indirect(struct ir_builder *ctx, struct ir_type *func_ty, struct ir_value *callee,
-                                            size_t num_args, struct ir_value *args[], struct ir_type *byvals[],
-                                            bool noundefs[])
+struct ir_value *llvm_builder_call_indirect(struct ir_builder *ctx, struct ir_signature *sig, struct ir_value *callee,
+                                            struct ir_value *args[])
 {
-    return llvm_call_internal(ctx, func_ty, callee, num_args, args, byvals, noundefs);
+    return llvm_call_internal(ctx, sig, callee, args);
 }
 
 struct ir_value *llvm_builder_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)

@@ -3,6 +3,12 @@
 
 #include "mpi.h"
 
+enum ir_param_kind {
+    IR_PARAM_NONE,
+    IR_PARAM_SRET,
+    IR_PARAM_BYVAL,
+};
+
 enum ir_linkage {
     IR_LINKAGE_LOCAL,
     IR_LINKAGE_EXPORT,
@@ -36,17 +42,18 @@ struct ir_type *ir_type_f128(struct ir_module *ctx);
 
 struct ir_type *ir_type_ptr(struct ir_module *ctx);
 
-struct ir_type *ir_type_void(struct ir_module *ctx);
-
 struct ir_type *ir_type_array(struct ir_module *ctx, size_t num_elem, struct ir_type *elem_ty);
 
 struct ir_type *ir_type_struct(struct ir_module *ctx, const char *name, size_t num_fields, struct ir_type *fields[]);
 
-struct ir_type *ir_type_function(struct ir_module *ctx, struct ir_type *return_ty, size_t num_params,
-                                 struct ir_type *params[], bool is_vararg);
+struct ir_signature *ir_signature_new(struct ir_module *ctx, bool is_vararg);
 
-struct ir_function *ir_module_function(struct ir_module *ctx, const char *name, struct ir_type *func_ty,
-                                       struct ir_type *sret_ty, struct ir_type *byvals[], bool noundefs[],
+void ir_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type);
+
+void ir_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
+                            enum ir_param_kind kind, bool noundef, bool is_variadic);
+
+struct ir_function *ir_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
                                        enum ir_linkage linkage);
 
 struct ir_const *ir_module_function_addr(struct ir_module *ctx, struct ir_function *fn);
@@ -93,12 +100,14 @@ struct ir_module_vtable {
     typeof(ir_module_struct) *fn_struct;
     typeof(ir_module_write_ir) *fn_write_ir;
     typeof(ir_module_write_obj) *fn_write_obj;
+    typeof(ir_signature_add_param) *fn_signature_add_param;
+    typeof(ir_signature_new) *fn_signature_new;
+    typeof(ir_signature_set_return) *fn_signature_set_return;
     typeof(ir_type_array) *fn_type_array;
     typeof(ir_type_f128) *fn_type_f128;
     typeof(ir_type_f32) *fn_type_f32;
     typeof(ir_type_f64) *fn_type_f64;
     typeof(ir_type_f80) *fn_type_f80;
-    typeof(ir_type_function) *fn_type_function;
     typeof(ir_type_i1) *fn_type_i1;
     typeof(ir_type_i128) *fn_type_i128;
     typeof(ir_type_i16) *fn_type_i16;
@@ -107,7 +116,6 @@ struct ir_module_vtable {
     typeof(ir_type_i8) *fn_type_i8;
     typeof(ir_type_ptr) *fn_type_ptr;
     typeof(ir_type_struct) *fn_type_struct;
-    typeof(ir_type_void) *fn_type_void;
 };
 
 struct ir_builder {
@@ -162,11 +170,11 @@ struct ir_value *ir_ptradd(struct ir_builder *ctx, struct ir_value *ptr, struct 
 
 struct ir_value *ir_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value);
 
-struct ir_value *ir_call(struct ir_builder *ctx, struct ir_function *fn, size_t num_args, struct ir_value *args[],
-                         struct ir_type *byvals[], bool noundefs[]);
+struct ir_value *ir_call(struct ir_builder *ctx, struct ir_function *fn, struct ir_signature *sig,
+                         struct ir_value *args[]);
 
-struct ir_value *ir_call_indirect(struct ir_builder *ctx, struct ir_type *func_ty, struct ir_value *callee,
-                                  size_t num_args, struct ir_value *args[], struct ir_type *byvals[], bool noundefs[]);
+struct ir_value *ir_call_indirect(struct ir_builder *ctx, struct ir_signature *sig, struct ir_value *callee,
+                                  struct ir_value *args[]);
 
 struct ir_value *ir_fadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
 

@@ -57,6 +57,6 @@ long call_aapcs64(struct pair a, struct pair b, struct big x, struct big y, stru
     return p.a + q.a + (long)h.a;
 
     // CHECK: [[PAIR_CALL:%[a-z_0-9]+]] = call [2 x i64] @callee_pair(i64 {{%[a-z_0-9]+}}, i64 {{%[a-z_0-9]+}}, i64 {{%[a-z_0-9]+}}, i64 {{%[a-z_0-9]+}})
-    // CHECK: call void @callee_big(ptr {{%[a-z_0-9]+}}, ptr noundef {{%[a-z_0-9]+}}, ptr noundef {{%[a-z_0-9]+}})
+    // CHECK: call void @callee_big(ptr sret(%struct.big) align 8 {{%[a-z_0-9]+}}, ptr noundef {{%[a-z_0-9]+}}, ptr noundef {{%[a-z_0-9]+}})
     // CHECK: [[HFA_CALL:%[a-z_0-9]+]] = call { double, double } @callee_hfa(double {{%[a-z_0-9]+}}, double {{%[a-z_0-9]+}}, double {{%[a-z_0-9]+}}, double {{%[a-z_0-9]+}})
 }

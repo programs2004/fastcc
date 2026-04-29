@@ -138,7 +138,7 @@ struct ir_type *codegen_type(struct codegen *ctx, struct QualType *base)
         auto builtin = type_container_of(canon, struct BuiltinType);
         switch (builtin->bkind) {
         case Void:
-            return ir_type_void(ctx->module);
+            return nullptr;
 
         case Nullptr:
             return ir_type_ptr(ctx->module);
@@ -225,11 +225,6 @@ struct ir_type *codegen_type(struct codegen *ctx, struct QualType *base)
 
     case PointerType:
         return ir_type_ptr(ctx->module);
-
-    case FunctionProto: {
-        auto proto_ty = type_container_of(canon, struct FunctionProtoType);
-        return codegen_function_type(ctx, proto_ty);
-    }
 
     case RecordType: {
         auto record_ty = type_container_of(canon, struct RecordType);

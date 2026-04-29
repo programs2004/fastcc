@@ -250,6 +250,15 @@ pub extern "C" fn cranelift_signature_create(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_signature_destroy(sig: *mut CraneliftSignature) {
+    if !sig.is_null() {
+        unsafe {
+            drop(Box::from_raw(sig));
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_signature_add_param(sig: *mut CraneliftSignature, ty: CraneliftType) {
     unsafe {
         (*sig).params.push(AbiParam::new(ty.into()));
@@ -1117,24 +1126,24 @@ pub extern "C" fn cranelift_write_obj(
 #[unsafe(no_mangle)]
 pub extern "C" fn cranelift_declare_function(
     module: *mut CraneliftModule,
-    psig: *mut *mut CraneliftSignature,
+    sig: *mut CraneliftSignature,
     name: *const c_char,
     linkage: CraneliftLinkage,
 ) -> CraneliftFunction {
     unsafe {
-        let sig = *psig;
-        let signature = *Box::from_raw(sig);
-        *psig = std::ptr::null_mut();
+        let signature = &*sig;
 
         let module = &mut *module;
         let func_name = CStr::from_ptr(name).to_string_lossy().into_owned();
-        module
+        let func = module
             .module
             .as_mut()
             .unwrap()
-            .declare_function(&func_name, linkage.into(), &signature)
+            .declare_function(&func_name, linkage.into(), signature)
             .unwrap()
-            .as_u32()
+            .as_u32();
+
+        func
     }
 }
 

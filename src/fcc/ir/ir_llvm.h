@@ -30,18 +30,19 @@ struct ir_type *llvm_module_type_f128(struct ir_module *ctx);
 
 struct ir_type *llvm_module_type_ptr(struct ir_module *ctx);
 
-struct ir_type *llvm_module_type_void(struct ir_module *ctx);
-
 struct ir_type *llvm_module_type_array(struct ir_module *ctx, size_t num_elem, struct ir_type *elem_ty);
 
 struct ir_type *llvm_module_type_struct(struct ir_module *ctx, const char *name, size_t num_fields,
                                         struct ir_type *fields[]);
 
-struct ir_type *llvm_module_type_function(struct ir_module *ctx, struct ir_type *return_ty, size_t num_params,
-                                          struct ir_type *params[], bool is_vararg);
+struct ir_signature *llvm_signature_new(struct ir_module *ctx, bool is_vararg);
 
-struct ir_function *llvm_module_function(struct ir_module *ctx, const char *name, struct ir_type *func_ty,
-                                         struct ir_type *sret_ty, struct ir_type *byvals[], bool noundefs[],
+void llvm_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type);
+
+void llvm_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
+                              enum ir_param_kind kind, bool noundef, bool is_variadic);
+
+struct ir_function *llvm_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
                                          enum ir_linkage linkage);
 
 struct ir_const *llvm_module_function_addr(struct ir_module *ctx, struct ir_function *fn);
@@ -121,12 +122,11 @@ struct ir_value *llvm_builder_ptradd(struct ir_builder *ctx, struct ir_value *pt
 
 struct ir_value *llvm_builder_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value);
 
-struct ir_value *llvm_builder_call(struct ir_builder *ctx, struct ir_function *fn, size_t num_args,
-                                   struct ir_value *args[], struct ir_type *byvals[], bool noundefs[]);
+struct ir_value *llvm_builder_call(struct ir_builder *ctx, struct ir_function *fn, struct ir_signature *sig,
+                                   struct ir_value *args[]);
 
-struct ir_value *llvm_builder_call_indirect(struct ir_builder *ctx, struct ir_type *func_ty, struct ir_value *callee,
-                                            size_t num_args, struct ir_value *args[], struct ir_type *byvals[],
-                                            bool noundefs[]);
+struct ir_value *llvm_builder_call_indirect(struct ir_builder *ctx, struct ir_signature *sig, struct ir_value *callee,
+                                            struct ir_value *args[]);
 
 struct ir_value *llvm_builder_fadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
 

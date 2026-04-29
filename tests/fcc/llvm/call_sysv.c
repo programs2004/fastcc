@@ -43,5 +43,5 @@ long call_sysv(struct pair a, struct pair b, struct big x, struct big y)
     return p.a + q.a;
 
     // CHECK: [[PAIR_CALL:%[a-z_0-9]+]] = call { i64, i64 } @callee_pair(i64 {{%[a-z_0-9]+}}, i64 {{%[a-z_0-9]+}}, i64 {{%[a-z_0-9]+}}, i64 {{%[a-z_0-9]+}})
-    // CHECK: call void @callee_big(ptr {{%[a-z_0-9]+}}, ptr noundef byval(%struct.big) align 8 {{%[a-z_0-9]+}}, ptr noundef byval(%struct.big) align 8 {{%[a-z_0-9]+}})
+    // CHECK: call void @callee_big(ptr sret(%struct.big) align 8 {{%[a-z_0-9]+}}, ptr noundef byval(%struct.big) align 8 {{%[a-z_0-9]+}}, ptr noundef byval(%struct.big) align 8 {{%[a-z_0-9]+}})
 }

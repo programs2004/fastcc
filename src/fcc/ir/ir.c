@@ -55,11 +55,6 @@ struct ir_type *ir_type_ptr(struct ir_module *ctx)
     return ctx->vtable->fn_type_ptr(ctx);
 }
 
-struct ir_type *ir_type_void(struct ir_module *ctx)
-{
-    return ctx->vtable->fn_type_void(ctx);
-}
-
 struct ir_type *ir_type_array(struct ir_module *ctx, size_t num_elem, struct ir_type *elem_ty)
 {
     return ctx->vtable->fn_type_array(ctx, num_elem, elem_ty);
@@ -70,17 +65,26 @@ struct ir_type *ir_type_struct(struct ir_module *ctx, const char *name, size_t n
     return ctx->vtable->fn_type_struct(ctx, name, num_fields, fields);
 }
 
-struct ir_type *ir_type_function(struct ir_module *ctx, struct ir_type *return_ty, size_t num_params,
-                                 struct ir_type *params[], bool is_vararg)
+struct ir_signature *ir_signature_new(struct ir_module *ctx, bool is_vararg)
 {
-    return ctx->vtable->fn_type_function(ctx, return_ty, num_params, params, is_vararg);
+    return ctx->vtable->fn_signature_new(ctx, is_vararg);
 }
 
-struct ir_function *ir_module_function(struct ir_module *ctx, const char *name, struct ir_type *func_ty,
-                                       struct ir_type *sret_ty, struct ir_type *byvals[], bool noundefs[],
+void ir_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type)
+{
+    ctx->vtable->fn_signature_set_return(ctx, sig, type);
+}
+
+void ir_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
+                            enum ir_param_kind kind, bool noundef, bool is_variadic)
+{
+    ctx->vtable->fn_signature_add_param(ctx, sig, type, kind, noundef, is_variadic);
+}
+
+struct ir_function *ir_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
                                        enum ir_linkage linkage)
 {
-    return ctx->vtable->fn_function(ctx, name, func_ty, sret_ty, byvals, noundefs, linkage);
+    return ctx->vtable->fn_function(ctx, sig, name, linkage);
 }
 
 struct ir_const *ir_module_function_addr(struct ir_module *ctx, struct ir_function *fn)
@@ -327,23 +331,22 @@ struct ir_value *ir_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct
     return ctx->vtable->fn_ptrmask(ctx, ptr, value);
 }
 
-struct ir_value *ir_call(struct ir_builder *ctx, struct ir_function *fn, size_t num_args, struct ir_value *args[],
-                         struct ir_type *byvals[], bool noundefs[])
+struct ir_value *ir_call(struct ir_builder *ctx, struct ir_function *fn, struct ir_signature *sig,
+                         struct ir_value *args[])
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_call(ctx, fn, num_args, args, byvals, noundefs);
+    return ctx->vtable->fn_call(ctx, fn, sig, args);
 }
 
-struct ir_value *ir_call_indirect(struct ir_builder *ctx, struct ir_type *func_ty, struct ir_value *callee,
-                                  size_t num_args, struct ir_value *args[], struct ir_type *byvals[],
-                                  bool noundefs[])
+struct ir_value *ir_call_indirect(struct ir_builder *ctx, struct ir_signature *sig, struct ir_value *callee,
+                                  struct ir_value *args[])
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_call_indirect(ctx, func_ty, callee, num_args, args, byvals, noundefs);
+    return ctx->vtable->fn_call_indirect(ctx, sig, callee, args);
 }
 
 struct ir_value *ir_fadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)

@@ -61,7 +61,7 @@ bool cranelift_write_ir(struct CraneliftModule *ctx, const char *path);
 
 bool cranelift_write_obj(struct CraneliftModule *ctx, const char *path);
 
-CraneliftFunction cranelift_declare_function(struct CraneliftModule *ctx, struct CraneliftSignature **sig,
+CraneliftFunction cranelift_declare_function(struct CraneliftModule *ctx, struct CraneliftSignature *sig,
                                              const char *name, CraneliftLinkage linkage);
 
 void cranelift_define_function(struct CraneliftModule *ctx, CraneliftFunction func, CraneliftContext context);
@@ -73,6 +73,8 @@ CraneliftContext cranelift_context_create(struct CraneliftModule *ctx, struct Cr
                                           const char *name);
 
 struct CraneliftSignature *cranelift_signature_create(struct CraneliftModule *module);
+
+void cranelift_signature_destroy(struct CraneliftSignature *sig);
 
 void cranelift_signature_add_param(struct CraneliftSignature *ctx, CraneliftType type);
 

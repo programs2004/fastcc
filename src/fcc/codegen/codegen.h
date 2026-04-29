@@ -2,6 +2,7 @@
 #define CODEGEN_H
 
 #include "ast_decl.h"
+#include "ast_expr.h"
 #include "ast_type.h"
 #include "ir.h"
 
@@ -73,6 +74,7 @@ enum abi_argument_kind {
 
 struct abi_argument {
     enum abi_argument_kind kind;
+    bool noundef;
     bool gp_first;
     size_t num_gp;
     size_t num_fp;
@@ -84,35 +86,18 @@ struct abi_argument {
 
 void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struct abi_argument *abi);
 
-void codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct ir_value *args[], struct ir_type *byvals[],
-                           bool noundefs[], size_t *num_args);
-
 struct ir_value *codegen_argument_store(struct codegen *ctx, struct ir_block *entry, struct QualType *type,
                                         size_t *arg_index);
 
-struct ir_type *codegen_function_type(struct codegen *ctx, struct FunctionProtoType *proto_ty);
-
-struct ir_function *codegen_function(struct codegen *ctx, const char *name, struct FunctionProtoType *proto_ty,
-                                     enum ir_linkage linkage);
+struct ir_signature *codegen_function_signature(struct codegen *ctx, struct FunctionProtoType *proto_ty);
 
 void codegen_return(struct codegen *ctx, struct Expr *result);
 
 struct ir_type *codegen_return_type(struct codegen *ctx, struct QualType *type, bool *indirect);
 
-void codegen_call_aggregate(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_function *fn,
-                            size_t num_args, struct ir_value *args[], struct ir_type *byvals[], bool noundefs[],
-                            struct ir_value *dst);
+struct ir_value *codegen_call(struct codegen *ctx, struct CallExpr *expr);
 
-struct ir_value *codegen_call(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_function *fn,
-                              size_t num_args, struct ir_value *args[], struct ir_type *byvals[], bool noundefs[]);
-
-void codegen_call_indirect_aggregate(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_value *callee,
-                                     size_t num_args, struct ir_value *args[], struct ir_type *byvals[],
-                                     bool noundefs[], struct ir_value *dst);
-
-struct ir_value *codegen_call_indirect(struct codegen *ctx, struct FunctionProtoType *proto_ty, struct ir_value *callee,
-                                       size_t num_args, struct ir_value *args[], struct ir_type *byvals[],
-                                       bool noundefs[]);
+void codegen_call_aggregate(struct codegen *ctx, struct CallExpr *expr, struct ir_value *dst);
 
 struct ir_type *codegen_get_type(struct codegen *ctx, struct Decl *key);
 

@@ -283,9 +283,6 @@ static void codegen_init_expr(struct codegen *ctx, struct QualType *type, struct
 
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr);
 
-static size_t codegen_arguments(struct codegen *ctx, struct CallExpr *expr, struct ir_value ***args,
-                                struct ir_type ***byval_tys, bool **noundefs);
-
 static void codegen_aggregate_expr(struct codegen *ctx, struct QualType *type, struct Expr *base, struct ir_value *dst)
 {
     switch (base->kind) {
@@ -356,33 +353,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct QualType *type, s
         if (codegen_builtin_expr(ctx, expr))
             return;
 
-        struct QualType *canon = type_canonical(ctx->ast, expr->callee->type);
-        if (IsPointerType(canon)) {
-            struct QualType *pointee = GetPointeeType(ctx->ast, canon);
-            canon = type_canonical(ctx->ast, pointee);
-        }
-
-        assert(IsFunctionProtoType(canon));
-        auto proto_ty = type_container_of(canon, struct FunctionProtoType);
-
-        bool *noundefs = nullptr;
-        struct ir_type **byval_tys = nullptr;
-
-        struct ir_value **args = nullptr;
-        size_t num_args = codegen_arguments(ctx, expr, &args, &byval_tys, &noundefs);
-
-        if (expr->callee->kind == DeclRefExpr) {
-            auto deref = container_of(expr->callee, struct DeclRefExpr, expr);
-            if (deref->decl->kind == FunctionDecl) {
-                auto fn_decl = container_of(deref->decl, struct FunctionDecl, decl);
-                struct ir_function *fn = codegen_get_or_create_function(ctx, fn_decl);
-                codegen_call_aggregate(ctx, proto_ty, fn, num_args, args, byval_tys, noundefs, dst);
-                return;
-            }
-        }
-
-        struct ir_value *callee = codegen_expr(ctx, expr->callee);
-        codegen_call_indirect_aggregate(ctx, proto_ty, callee, num_args, args, byval_tys, noundefs, dst);
+        codegen_call_aggregate(ctx, expr, dst);
         return;
     }
 
@@ -1610,24 +1581,6 @@ static void codegen_va_copy(struct codegen *ctx, struct Expr *dst, struct Expr *
     ir_memcpy(builder, dst_v, src_v, size_valist);
 }
 
-static size_t codegen_arguments(struct codegen *ctx, struct CallExpr *expr, struct ir_value ***args,
-                                struct ir_type ***byvals, bool **noundefs)
-{
-    size_t num_args = 0;
-    size_t capacity = list_count_nodes(&expr->args) * 4;
-
-    *args = arena_bump(&ctx->arena, capacity * sizeof(**args));
-    *byvals = arena_bump(&ctx->arena, capacity * sizeof(**byvals));
-    *noundefs = arena_bump(&ctx->arena, capacity * sizeof(**noundefs));
-
-    struct Expr *it;
-    list_for_each_entry (it, &expr->args, node) {
-        codegen_argument_load(ctx, it, *args, *byvals, *noundefs, &num_args);
-    }
-
-    return num_args;
-}
-
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr)
 {
     struct Expr *callee = expr->callee;
@@ -1888,32 +1841,7 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
         if (codegen_builtin_expr(ctx, expr))
             return nullptr;
 
-        struct QualType *canon = type_canonical(ctx->ast, expr->callee->type);
-        if (IsPointerType(canon)) {
-            struct QualType *pointee = GetPointeeType(ctx->ast, canon);
-            canon = type_canonical(ctx->ast, pointee);
-        }
-
-        assert(IsFunctionProtoType(canon));
-        auto proto_ty = type_container_of(canon, struct FunctionProtoType);
-
-        bool *noundefs = nullptr;
-        struct ir_type **byval_tys = nullptr;
-
-        struct ir_value **args = nullptr;
-        size_t num_args = codegen_arguments(ctx, expr, &args, &byval_tys, &noundefs);
-
-        if (expr->callee->kind == DeclRefExpr) {
-            auto deref = container_of(expr->callee, struct DeclRefExpr, expr);
-            if (deref->decl->kind == FunctionDecl) {
-                auto fn_decl = container_of(deref->decl, struct FunctionDecl, decl);
-                struct ir_function *fn = codegen_get_or_create_function(ctx, fn_decl);
-                return codegen_call(ctx, proto_ty, fn, num_args, args, byval_tys, noundefs);
-            }
-        }
-
-        struct ir_value *callee = codegen_expr(ctx, expr->callee);
-        return codegen_call_indirect(ctx, proto_ty, callee, num_args, args, byval_tys, noundefs);
+        return codegen_call(ctx, expr);
     }
 
     default:

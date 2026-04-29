@@ -19,13 +19,13 @@ static void codegen_leave_function(struct codegen *ctx)
 
 struct ir_function *codegen_get_or_create_function(struct codegen *ctx, struct FunctionDecl *fn_decl)
 {
-    assert(IsFunctionProtoType(fn_decl->type));
-    auto proto_ty = type_container_of(fn_decl->type, struct FunctionProtoType);
-
     struct Redecl *redecl = redecl_definition(&fn_decl->redecl);
     auto def = container_of(redecl, struct FunctionDecl, redecl);
-    struct ir_function *fn = codegen_get_function(ctx, &def->decl);
 
+    assert(IsFunctionProtoType(def->type));
+    auto proto_ty = type_container_of(def->type, struct FunctionProtoType);
+
+    struct ir_function *fn = codegen_get_function(ctx, &def->decl);
     if (!fn) {
         enum ir_linkage linkage;
         if (def->body == nullptr) {
@@ -41,7 +41,9 @@ struct ir_function *codegen_get_or_create_function(struct codegen *ctx, struct F
         }
 
         const char *name = sv_strdup(&ctx->arena, def->symbol);
-        fn = codegen_function(ctx, name, proto_ty, linkage);
+        struct ir_signature *sig = codegen_function_signature(ctx, proto_ty);
+
+        fn = ir_module_function(ctx->module, sig, name, linkage);
         codegen_put_function(ctx, &def->decl, fn);
     }
 
