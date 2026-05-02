@@ -14,12 +14,12 @@ static void codegen_if(struct codegen *ctx, struct IfStmt *stmt)
 
     ir_block_append(ctx->builder, bb_then);
     codegen_stmt(ctx, stmt->then_stmt);
-    ir_br(ctx->builder, bb_next, 0, nullptr);
+    ir_br(ctx->builder, bb_next, nullptr);
 
     if (stmt->else_stmt) {
         ir_block_append(ctx->builder, bb_else);
         codegen_stmt(ctx, stmt->else_stmt);
-        ir_br(ctx->builder, bb_next, 0, nullptr);
+        ir_br(ctx->builder, bb_next, nullptr);
     }
 
     ir_block_append(ctx->builder, bb_next);
@@ -66,7 +66,7 @@ static void codegen_while(struct codegen *ctx, struct WhileStmt *stmt)
     struct ir_block *bb_body = ir_block_new(ctx->builder, 0, nullptr);
     struct ir_block *bb_next = ir_block_new(ctx->builder, 0, nullptr);
 
-    ir_br(ctx->builder, bb_cond, 0, nullptr);
+    ir_br(ctx->builder, bb_cond, nullptr);
     ir_block_append(ctx->builder, bb_cond);
 
     codegen_branch_expr(ctx, stmt->cond, bb_body, bb_next);
@@ -78,7 +78,7 @@ static void codegen_while(struct codegen *ctx, struct WhileStmt *stmt)
     ir_block_append(ctx->builder, bb_body);
     codegen_stmt(ctx, stmt->body);
 
-    ir_br(ctx->builder, bb_cond, 0, nullptr);
+    ir_br(ctx->builder, bb_cond, nullptr);
     break_pop(ctx);
 
     ir_block_append(ctx->builder, bb_next);
@@ -90,7 +90,7 @@ static void codegen_do(struct codegen *ctx, struct DoStmt *stmt)
     struct ir_block *bb_cond = ir_block_new(ctx->builder, 0, nullptr);
     struct ir_block *bb_next = ir_block_new(ctx->builder, 0, nullptr);
 
-    ir_br(ctx->builder, bb_body, 0, nullptr);
+    ir_br(ctx->builder, bb_body, nullptr);
 
     struct loop_ctx loop;
     loop_init(&loop, bb_next, bb_cond);
@@ -99,7 +99,7 @@ static void codegen_do(struct codegen *ctx, struct DoStmt *stmt)
     ir_block_append(ctx->builder, bb_body);
     codegen_stmt(ctx, stmt->body);
 
-    ir_br(ctx->builder, bb_cond, 0, nullptr);
+    ir_br(ctx->builder, bb_cond, nullptr);
     break_pop(ctx);
 
     ir_block_append(ctx->builder, bb_cond);
@@ -117,13 +117,13 @@ static void codegen_for(struct codegen *ctx, struct ForStmt *stmt)
     struct ir_block *bb_inc = ir_block_new(ctx->builder, 0, nullptr);
     struct ir_block *bb_next = ir_block_new(ctx->builder, 0, nullptr);
 
-    ir_br(ctx->builder, bb_cond, 0, nullptr);
+    ir_br(ctx->builder, bb_cond, nullptr);
     ir_block_append(ctx->builder, bb_cond);
 
     if (stmt->cond) {
         codegen_branch_expr(ctx, stmt->cond, bb_body, bb_next);
     } else {
-        ir_br(ctx->builder, bb_body, 0, nullptr);
+        ir_br(ctx->builder, bb_body, nullptr);
     }
 
     struct loop_ctx loop;
@@ -133,7 +133,7 @@ static void codegen_for(struct codegen *ctx, struct ForStmt *stmt)
     ir_block_append(ctx->builder, bb_body);
     codegen_stmt(ctx, stmt->body);
 
-    ir_br(ctx->builder, bb_inc, 0, nullptr);
+    ir_br(ctx->builder, bb_inc, nullptr);
     break_pop(ctx);
 
     ir_block_append(ctx->builder, bb_inc);
@@ -141,7 +141,7 @@ static void codegen_for(struct codegen *ctx, struct ForStmt *stmt)
         codegen_expr(ctx, stmt->inc);
     }
 
-    ir_br(ctx->builder, bb_cond, 0, nullptr);
+    ir_br(ctx->builder, bb_cond, nullptr);
     ir_block_append(ctx->builder, bb_next);
 }
 
@@ -178,11 +178,11 @@ static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt)
     break_pop(ctx);
 
     if (!sw_ctx.has_default) {
-        ir_br(ctx->builder, bb_else, 0, nullptr);
+        ir_br(ctx->builder, bb_else, nullptr);
         ir_block_append(ctx->builder, bb_else);
     }
 
-    ir_br(ctx->builder, bb_next, 0, nullptr);
+    ir_br(ctx->builder, bb_next, nullptr);
     ir_block_append(ctx->builder, bb_next);
 }
 
@@ -305,13 +305,13 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
     case ContinueStmt: {
         struct loop_ctx *loop = find_loop(ctx);
         assert(loop && "'continue' statement not in loop statement");
-        ir_br(ctx->builder, loop->bb_continue, 0, nullptr);
+        ir_br(ctx->builder, loop->bb_continue, nullptr);
         break;
     }
 
     case BreakStmt:
         assert(ctx->brk && "'break' statement not in loop or switch statement");
-        ir_br(ctx->builder, ctx->brk->bb_break, 0, nullptr);
+        ir_br(ctx->builder, ctx->brk->bb_break, nullptr);
         break;
 
     case LabelStmt: {
@@ -324,7 +324,7 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
             codegen_put_block(ctx, &label->decl, bb_label);
         }
 
-        ir_br(ctx->builder, bb_label, 0, nullptr);
+        ir_br(ctx->builder, bb_label, nullptr);
 
         ir_block_append(ctx->builder, bb_label);
         codegen_stmt(ctx, stmt->Sub);
@@ -341,7 +341,7 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
             codegen_put_block(ctx, &label->decl, bb_label);
         }
 
-        ir_br(ctx->builder, bb_label, 0, nullptr);
+        ir_br(ctx->builder, bb_label, nullptr);
         break;
     }
 
@@ -352,7 +352,7 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
         assert(sw && "'case' statement not in switch statement");
 
         struct ir_block *block = sw->bb_cases[sw->bb_offset++];
-        ir_br(ctx->builder, block, 0, nullptr);
+        ir_br(ctx->builder, block, nullptr);
         ir_block_append(ctx->builder, block);
 
         codegen_stmt(ctx, stmt->Sub);
@@ -365,7 +365,7 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
         struct switch_ctx *sw = find_switch(ctx);
         assert(sw && "'default' statement not in switch statement");
 
-        ir_br(ctx->builder, sw->bb_default, 0, nullptr);
+        ir_br(ctx->builder, sw->bb_default, nullptr);
         ir_block_append(ctx->builder, sw->bb_default);
 
         sw->has_default = true;

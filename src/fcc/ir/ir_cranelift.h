@@ -94,11 +94,11 @@ void cranelift_builder_unreachable(struct ir_builder *ctx);
 
 void cranelift_builder_return(struct ir_builder *ctx, struct ir_value *value);
 
-void cranelift_builder_br(struct ir_builder *ctx, struct ir_block *block, size_t num_values, struct ir_value *values[]);
+void cranelift_builder_br(struct ir_builder *ctx, struct ir_block *block, struct ir_value *values[]);
 
 void cranelift_builder_brif(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *true_block,
-                            struct ir_block *false_block, size_t num_trues, struct ir_value *true_values[],
-                            size_t num_falses, struct ir_value *false_values[]);
+                            struct ir_block *false_block, struct ir_value *true_values[],
+                            struct ir_value *false_values[]);
 
 void cranelift_builder_br_table(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *default_block,
                                 size_t num_cases, u64 values[], struct ir_block *blocks[]);

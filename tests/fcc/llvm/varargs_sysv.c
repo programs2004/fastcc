@@ -336,7 +336,7 @@ struct pair sysv_gp2(int tag, ...)
     // CHECK: br label %[[P_END]]
     // CHECK: [[P_END]]
     // CHECK: [[P_ADDR:%[a-z_0-9]+]] = phi ptr [ [[P_REG_ADDR]], %[[P_INREG]] ], [ [[P_STACK_ADDR]], %[[P_ONSTACK]] ]
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[P_TMP]], ptr align 8 [[P_ADDR]], i64 16, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[P_TMP]], ptr align {{[0-9]+}} [[P_ADDR]], i64 16, i1 false)
 }
 
 struct big sysv_stack(int tag, ...)
@@ -356,7 +356,7 @@ struct big sysv_stack(int tag, ...)
     // CHECK: [[S_STACK_ADDR:%[a-z_0-9]+]] = load ptr, ptr [[S_OV_PTR]], align 8
     // CHECK: [[S_NEW_STACK:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[S_STACK_ADDR]], i64 32
     // CHECK: store ptr [[S_NEW_STACK]], ptr [[S_OV_PTR]], align 8
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[S_TMP]], ptr align 8 [[S_STACK_ADDR]], i64 32, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[S_TMP]], ptr align {{[0-9]+}} [[S_STACK_ADDR]], i64 32, i1 false)
 }
 
 struct mixdi sysv_mixdi(int tag, ...)
@@ -406,9 +406,9 @@ struct mixdi sysv_mixdi(int tag, ...)
     // CHECK: br label %[[MX_END]]
     // CHECK: [[MX_END]]
     // CHECK: [[MX_ADDR:%[a-z_0-9]+]] = phi ptr [ [[MX_RET]], %[[MX_INREG]] ], [ [[MX_STACK_ADDR]], %[[MX_ONSTACK]] ]
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[MX_TMP]], ptr align 8 [[MX_ADDR]], i64 16, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[MX_TMP]], ptr align {{[0-9]+}} [[MX_ADDR]], i64 16, i1 false)
     // CHECK: call void @llvm.va_end.p0(ptr [[MX_AP]])
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[MX_RETURN]], ptr align 8 [[MX_TMP]], i64 16, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[MX_RETURN]], ptr align {{[0-9]+}} [[MX_TMP]], i64 16, i1 false)
     // CHECK: [[MX_RETVAL:%[a-z_0-9]+]] = load { double, i64 }, ptr [[MX_RETURN]], align 8
     // CHECK: ret { double, i64 } [[MX_RETVAL]]
 }

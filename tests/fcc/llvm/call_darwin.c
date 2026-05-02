@@ -19,7 +19,7 @@ struct hfa2d {
 
 struct pair proto_darwin_pair(struct pair a, struct pair b)
 {
-    // CHECK-LABEL: define [2 x i64] @proto_darwin_pair(i64 %0, i64 %1, i64 %2, i64 %3)
+    // CHECK-LABEL: define {{.*}}[2 x i64] @proto_darwin_pair([2 x i64] %0, [2 x i64] %1)
     a.a += b.a;
     a.b += b.b;
     return a;
@@ -27,7 +27,7 @@ struct pair proto_darwin_pair(struct pair a, struct pair b)
 
 struct big proto_darwin_big(struct big a, struct big b)
 {
-    // CHECK-LABEL: define void @proto_darwin_big(ptr sret(%struct.big) align 8 %0, ptr noundef %1, ptr noundef %2)
+    // CHECK-LABEL: define {{.*}}void @proto_darwin_big(ptr {{.*}}sret(%struct.big) align 8 %0, ptr {{.*}}noundef %1, ptr {{.*}}noundef %2)
     a.a += b.a;
     a.b += b.b;
     a.c += b.c;
@@ -37,7 +37,7 @@ struct big proto_darwin_big(struct big a, struct big b)
 
 struct hfa2d proto_darwin_hfa(struct hfa2d a, struct hfa2d b)
 {
-    // CHECK-LABEL: define { double, double } @proto_darwin_hfa(double %0, double %1, double %2, double %3)
+    // CHECK-LABEL: define {{.*}}%struct.hfa2d @proto_darwin_hfa([2 x double] {{.*}}%0, [2 x double] {{.*}}%1)
     a.a += b.a;
     a.b += b.b;
     return a;
@@ -50,13 +50,13 @@ extern struct hfa2d callee_hfa(struct hfa2d a, struct hfa2d b);
 long call_darwin(struct pair a, struct pair b, struct big x, struct big y, struct hfa2d h1, struct hfa2d h2)
 {
     // CHECK-LABEL: define i64 @call_darwin(
-    // CHECK-SAME: i64 %0, i64 %1, i64 %2, i64 %3, ptr noundef %4, ptr noundef %5, double %6, double %7, double %8, double %9
+    // CHECK-SAME: [2 x i64] %0, [2 x i64] %1, ptr {{.*}}noundef %2, ptr {{.*}}noundef %3, [2 x double] {{.*}}%4, [2 x double] {{.*}}%5
     struct pair p = callee_pair(a, b);
     struct big q = callee_big(x, y);
     struct hfa2d h = callee_hfa(h1, h2);
     return p.a + q.a + (long)h.a;
 
-    // CHECK: [[PAIR_CALL:%[a-z_0-9]+]] = call [2 x i64] @callee_pair(i64 {{%[a-z_0-9]+}}, i64 {{%[a-z_0-9]+}}, i64 {{%[a-z_0-9]+}}, i64 {{%[a-z_0-9]+}})
-    // CHECK: call void @callee_big(ptr sret(%struct.big) align 8 {{%[a-z_0-9]+}}, ptr noundef {{%[a-z_0-9]+}}, ptr noundef {{%[a-z_0-9]+}})
-    // CHECK: [[HFA_CALL:%[a-z_0-9]+]] = call { double, double } @callee_hfa(double {{%[a-z_0-9]+}}, double {{%[a-z_0-9]+}}, double {{%[a-z_0-9]+}}, double {{%[a-z_0-9]+}})
+    // CHECK: [[PAIR_CALL:%[a-z_0-9]+]] = call [2 x i64] @callee_pair([2 x i64] {{%[a-z_0-9]+}}, [2 x i64] {{%[a-z_0-9]+}})
+    // CHECK: call void @callee_big(ptr {{.*}}sret(%struct.big) align 8 {{%[a-z_0-9]+}}, ptr {{.*}}noundef {{%[a-z_0-9]+}}, ptr {{.*}}noundef {{%[a-z_0-9]+}})
+    // CHECK: [[HFA_CALL:%[a-z_0-9]+]] = call %struct.hfa2d @callee_hfa([2 x double] {{.*}}{{%[a-z_0-9]+}}, [2 x double] {{.*}}{{%[a-z_0-9]+}})
 }

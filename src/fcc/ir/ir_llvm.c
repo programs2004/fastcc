@@ -858,31 +858,12 @@ void llvm_builder_unreachable(struct ir_builder *ctx)
     llvm_builder_block_clear(ctx);
 }
 
-static inline bool llvm_type_is_aggregate(LLVMTypeRef type)
-{
-    switch (LLVMGetTypeKind(type)) {
-    case LLVMArrayTypeKind:
-    case LLVMStructTypeKind:
-        return true;
-
-    default:
-        return false;
-    }
-}
-
 void llvm_builder_return(struct ir_builder *ctx, struct ir_value *value)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
     if (value) {
-        LLVMTypeRef func_ty = LLVMGlobalGetValueType(builder->fn_current);
-        LLVMTypeRef return_ty = LLVMGetReturnType(func_ty);
-
-        if (llvm_type_is_aggregate(return_ty)) {
-            LLVMValueRef ret_value = LLVMBuildLoad2(builder->builder, return_ty, llvm_value_from(value), "");
-            LLVMBuildRet(builder->builder, ret_value);
-        } else {
-            LLVMBuildRet(builder->builder, llvm_value_from(value));
-        }
+        LLVMValueRef ret_value = llvm_value_from(value);
+        LLVMBuildRet(builder->builder, ret_value);
     } else {
         LLVMBuildRetVoid(builder->builder);
     }
@@ -891,31 +872,29 @@ void llvm_builder_return(struct ir_builder *ctx, struct ir_value *value)
 }
 
 static inline void llvm_phi_from(struct llvm_builder *builder, struct ir_block *block, LLVMBasicBlockRef from_block,
-                                 size_t num_values, struct ir_value *values[])
+                                 struct ir_value *values[])
 {
-    assert(block->num_params == num_values);
-    for (size_t i = 0; i < num_values; i++) {
+    for (size_t i = 0; i < block->num_params; i++) {
         LLVMValueRef llvm_value = llvm_value_from(values[i]);
         LLVMAddIncoming(llvm_value_from(block->params[i]), &llvm_value, &from_block, 1);
     }
 }
 
-void llvm_builder_br(struct ir_builder *ctx, struct ir_block *block, size_t num_values, struct ir_value *values[])
+void llvm_builder_br(struct ir_builder *ctx, struct ir_block *block, struct ir_value *values[])
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    llvm_phi_from(builder, block, llvm_block_from(builder->bb_current), num_values, values);
+    llvm_phi_from(builder, block, llvm_block_from(builder->bb_current), values);
     LLVMBuildBr(builder->builder, llvm_block_from(block));
     llvm_builder_block_clear(ctx);
 }
 
 void llvm_builder_brif(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *true_block,
-                       struct ir_block *false_block, size_t num_trues, struct ir_value *true_values[],
-                       size_t num_falses, struct ir_value *false_values[])
+                       struct ir_block *false_block, struct ir_value *true_values[], struct ir_value *false_values[])
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
     LLVMBasicBlockRef bb_current = llvm_block_from(builder->bb_current);
-    llvm_phi_from(builder, true_block, bb_current, num_trues, true_values);
-    llvm_phi_from(builder, false_block, bb_current, num_falses, false_values);
+    llvm_phi_from(builder, true_block, bb_current, true_values);
+    llvm_phi_from(builder, false_block, bb_current, false_values);
     LLVMBuildCondBr(builder->builder, llvm_value_from(cond), llvm_block_from(true_block), llvm_block_from(false_block));
     llvm_builder_block_clear(ctx);
 }
@@ -982,9 +961,6 @@ struct ir_value *llvm_builder_load(struct ir_builder *ctx, struct ir_type *type,
     auto builder = container_of(ctx, struct llvm_builder, base);
     LLVMValueRef addr = llvm_builder_addr(builder, llvm_value_from(ptr), offset);
 
-    if (llvm_type_is_aggregate(llvm_type_from(type)))
-        return ir_value_from(addr);
-
     return ir_value_from(LLVMBuildLoad2(builder->builder, llvm_type_from(type), addr, ""));
 }
 
@@ -992,21 +968,10 @@ void llvm_builder_store(struct ir_builder *ctx, struct ir_type *type, struct ir_
                         u64 offset)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    auto module = container_of(builder->module, struct llvm_module, base);
 
     LLVMValueRef src = llvm_value_from(value);
     LLVMValueRef addr = llvm_builder_addr(builder, llvm_value_from(ptr), offset);
-
-    LLVMTypeRef ty_store = llvm_type_from(type);
-    if (llvm_type_is_aggregate(ty_store)) {
-        LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(module->context);
-        LLVMValueRef size = LLVMConstInt(ty_i64, LLVMABISizeOfType(module->layout, ty_store), false);
-
-        unsigned align = LLVMABIAlignmentOfType(module->layout, ty_store);
-        LLVMBuildMemCpy(builder->builder, addr, align, src, align, size);
-    } else {
-        LLVMBuildStore(builder->builder, src, addr);
-    }
+    LLVMBuildStore(builder->builder, src, addr);
 }
 
 void llvm_builder_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len)
@@ -1111,21 +1076,11 @@ static struct ir_value *llvm_call_internal(struct ir_builder *ctx, struct ir_sig
     LLVMTypeRef func_ty = llvm_signature_typeof(module, sig);
     LLVMValueRef call = LLVMBuildCall2(builder->builder, func_ty, llvm_value_from(callee), llvm_args, num_args, "");
 
-    unsigned params_idx = 1;
+    size_t params_idx = 1;
     struct ir_signature_param *it;
 
     list_for_each_entry (it, &sig->params, node) {
         llvm_add_param_attrs(module, call, params_idx++, it, true);
-    }
-
-    LLVMTypeRef return_ty = LLVMGetReturnType(func_ty);
-    if (LLVMGetTypeKind(return_ty) == LLVMVoidTypeKind)
-        return nullptr;
-
-    if (llvm_type_is_aggregate(return_ty)) {
-        struct ir_value *slot = llvm_builder_alloca(ctx, ir_type_from(return_ty));
-        LLVMBuildStore(builder->builder, call, llvm_value_from(slot));
-        return slot;
     }
 
     return ir_value_from(call);

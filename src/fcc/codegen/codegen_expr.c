@@ -46,7 +46,7 @@ struct ir_value *codegen_zero(struct codegen *ctx, struct QualType *type)
     struct ir_value *alloca = ir_alloca(ctx->builder, ty_load);
 
     codegen_zero_init(ctx, type, alloca);
-    return ir_load(ctx->builder, ty_load, alloca, 0);
+    return alloca;
 }
 
 static struct FieldDecl *codegen_union_field(struct codegen *ctx, struct RecordDecl *record)
@@ -338,11 +338,11 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct QualType *type, s
 
         ir_block_append(ctx->builder, bb_then);
         codegen_aggregate_expr(ctx, type, expr->LHS, dst);
-        ir_br(ctx->builder, bb_next, 0, nullptr);
+        ir_br(ctx->builder, bb_next, nullptr);
 
         ir_block_append(ctx->builder, bb_else);
         codegen_aggregate_expr(ctx, type, expr->RHS, dst);
-        ir_br(ctx->builder, bb_next, 0, nullptr);
+        ir_br(ctx->builder, bb_next, nullptr);
 
         ir_block_append(ctx->builder, bb_next);
         return;
@@ -734,7 +734,7 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *base, struct ir_block
                 cmp = ir_icmp_eq(ctx->builder, v_LHS, v_RHS);
             }
 
-            ir_brif(ctx->builder, cmp, bb_true, bb_false, 0, nullptr, 0, nullptr);
+            ir_brif(ctx->builder, cmp, bb_true, bb_false, nullptr, nullptr);
             return;
         }
 
@@ -749,7 +749,7 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *base, struct ir_block
                 cmp = ir_icmp_ne(ctx->builder, v_LHS, v_RHS);
             }
 
-            ir_brif(ctx->builder, cmp, bb_true, bb_false, 0, nullptr, 0, nullptr);
+            ir_brif(ctx->builder, cmp, bb_true, bb_false, nullptr, nullptr);
             return;
         }
 
@@ -766,7 +766,7 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *base, struct ir_block
                 cmp = ir_icmp_ugt(ctx->builder, v_LHS, v_RHS);
             }
 
-            ir_brif(ctx->builder, cmp, bb_true, bb_false, 0, nullptr, 0, nullptr);
+            ir_brif(ctx->builder, cmp, bb_true, bb_false, nullptr, nullptr);
             return;
         }
 
@@ -783,7 +783,7 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *base, struct ir_block
                 cmp = ir_icmp_uge(ctx->builder, v_LHS, v_RHS);
             }
 
-            ir_brif(ctx->builder, cmp, bb_true, bb_false, 0, nullptr, 0, nullptr);
+            ir_brif(ctx->builder, cmp, bb_true, bb_false, nullptr, nullptr);
             return;
         }
 
@@ -800,7 +800,7 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *base, struct ir_block
                 cmp = ir_icmp_ult(ctx->builder, v_LHS, v_RHS);
             }
 
-            ir_brif(ctx->builder, cmp, bb_true, bb_false, 0, nullptr, 0, nullptr);
+            ir_brif(ctx->builder, cmp, bb_true, bb_false, nullptr, nullptr);
             return;
         }
 
@@ -817,7 +817,7 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *base, struct ir_block
                 cmp = ir_icmp_ule(ctx->builder, v_LHS, v_RHS);
             }
 
-            ir_brif(ctx->builder, cmp, bb_true, bb_false, 0, nullptr, 0, nullptr);
+            ir_brif(ctx->builder, cmp, bb_true, bb_false, nullptr, nullptr);
             return;
         }
 
@@ -849,7 +849,7 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *base, struct ir_block
 
     struct ir_value *value = codegen_expr(ctx, base);
     struct ir_value *cond = codegen_cast_to_bool(ctx, value, base->type);
-    ir_brif(ctx->builder, cond, bb_true, bb_false, 0, nullptr, 0, nullptr);
+    ir_brif(ctx->builder, cond, bb_true, bb_false, nullptr, nullptr);
 }
 
 static struct ir_value *codegen_unary(struct codegen *ctx, struct UnaryExpr *expr)
@@ -959,11 +959,11 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
 
         ir_block_append(ctx->builder, bb_true);
         struct ir_value *v_true = ir_iconst(ctx->builder, ty_bool, mpi_iconst64(1));
-        ir_br(ctx->builder, bb_next, 1, &v_true);
+        ir_br(ctx->builder, bb_next, &v_true);
 
         ir_block_append(ctx->builder, bb_false);
         struct ir_value *v_false = ir_iconst(ctx->builder, ty_bool, mpi_iconst64(0));
-        ir_br(ctx->builder, bb_next, 1, &v_false);
+        ir_br(ctx->builder, bb_next, &v_false);
 
         ir_block_append(ctx->builder, bb_next);
         struct ir_value *result = ir_block_param(ctx->builder, bb_next, 0);
@@ -1323,16 +1323,16 @@ static inline struct ir_value *va_arg_sysv_from_memory(struct codegen *ctx, stru
 
 static struct ir_value *va_arg_sysv(struct codegen *ctx, struct ir_value *ap, struct QualType *result_ty)
 {
-    result_ty = type_canonical(ctx->ast, result_ty);
     size_t ty_size = type_sizeof(ctx->ast, result_ty);
-
-    struct abi_argument abi;
-    codegen_classify_argument(ctx, result_ty, &abi);
 
     struct ir_builder *builder = ctx->builder;
     struct ir_type *ty_i32 = ir_type_i32(ctx->module);
+    struct ir_type *ty_i64 = ir_type_i64(ctx->module);
     struct ir_type *ty_f64 = ir_type_f64(ctx->module);
     struct ir_type *ty_ptr = ir_type_ptr(ctx->module);
+
+    struct abi_registers abi;
+    codegen_classify_registers(ctx, result_ty, &abi);
 
     unsigned needed_int = abi.num_gp;
     unsigned needed_sse = abi.num_fp;
@@ -1362,7 +1362,7 @@ static struct ir_value *va_arg_sysv(struct codegen *ctx, struct ir_value *ap, st
     struct ir_block *bb_inreg = ir_block_new(builder, 0, nullptr);
     struct ir_block *bb_inmem = ir_block_new(builder, 0, nullptr);
     struct ir_block *bb_next = ir_block_new(builder, 1, &ty_ptr);
-    ir_brif(builder, b_inregs, bb_inreg, bb_inmem, 0, nullptr, 0, nullptr);
+    ir_brif(builder, b_inregs, bb_inreg, bb_inmem, nullptr, nullptr);
 
     ir_block_append(builder, bb_inreg);
     struct ir_value *reg_save_area = ir_load(builder, ty_ptr, ap, 16);
@@ -1376,16 +1376,19 @@ static struct ir_value *va_arg_sysv(struct codegen *ctx, struct ir_value *ap, st
         struct ir_value *fp_addr = ir_ptradd(builder, reg_save_area, fp_offset);
 
         bool gp_first = abi.gp_first;
+        struct ir_type *src1_ty = gp_first ? ty_i64 : ty_f64;
+        struct ir_type *src2_ty = gp_first ? ty_f64 : ty_i64;
+
         struct ir_value *src1_ptr = gp_first ? gp_addr : fp_addr;
         struct ir_value *src2_ptr = gp_first ? fp_addr : gp_addr;
 
-        struct ir_value *src1 = ir_load(builder, abi.types[0], src1_ptr, 0);
-        struct ir_value *dst1 = codegen_ptradd_imm(ctx, reg_addr, abi.offsets[0]);
-        ir_store(builder, abi.types[0], dst1, src1, 0);
+        struct ir_value *src1 = ir_load(builder, src1_ty, src1_ptr, 0);
+        struct ir_value *dst1 = codegen_ptradd_imm(ctx, reg_addr, 0);
+        ir_store(builder, src1_ty, dst1, src1, 0);
 
-        struct ir_value *src2 = ir_load(builder, abi.types[1], src2_ptr, 0);
-        struct ir_value *dst2 = codegen_ptradd_imm(ctx, reg_addr, abi.offsets[1]);
-        ir_store(builder, abi.types[1], dst2, src2, 0);
+        struct ir_value *src2 = ir_load(builder, src2_ty, src2_ptr, 0);
+        struct ir_value *dst2 = codegen_ptradd_imm(ctx, reg_addr, 8);
+        ir_store(builder, src2_ty, dst2, src2, 0);
     } else if (needed_sse == 2) {
         struct ir_type *alloca_ty = codegen_type(ctx, result_ty);
         reg_addr = ir_alloca(builder, alloca_ty);
@@ -1416,11 +1419,11 @@ static struct ir_value *va_arg_sysv(struct codegen *ctx, struct ir_value *ap, st
         struct ir_value *next_fp = ir_iadd_imm(builder, fp_offset, needed_sse * 16);
         ir_store(builder, ty_i32, fp_offset_p, next_fp, 0);
     }
-    ir_br(builder, bb_next, 1, &reg_addr);
+    ir_br(builder, bb_next, &reg_addr);
 
     ir_block_append(builder, bb_inmem);
     struct ir_value *overflow_arg_area = va_arg_sysv_from_memory(ctx, ap, result_ty, ty_size);
-    ir_br(builder, bb_next, 1, &overflow_arg_area);
+    ir_br(builder, bb_next, &overflow_arg_area);
 
     ir_block_append(builder, bb_next);
     struct ir_value *addr = ir_block_param(builder, bb_next, 0);
@@ -1429,10 +1432,9 @@ static struct ir_value *va_arg_sysv(struct codegen *ctx, struct ir_value *ap, st
 
 static struct ir_value *va_arg_aapcs64(struct codegen *ctx, struct ir_value *ap, struct QualType *result_ty)
 {
-    result_ty = type_canonical(ctx->ast, result_ty);
     size_t ty_size = type_sizeof(ctx->ast, result_ty);
 
-    struct abi_argument abi;
+    struct abi_type abi;
     codegen_classify_argument(ctx, result_ty, &abi);
 
     size_t num_member = 0;
@@ -1467,13 +1469,13 @@ static struct ir_value *va_arg_aapcs64(struct codegen *ctx, struct ir_value *ap,
     struct ir_value *reg_offs_ptr = codegen_ptradd_imm(ctx, ap, reg_offs_offset);
     struct ir_value *reg_offs = ir_load(builder, ty_i32, reg_offs_ptr, 0);
     struct ir_value *b_overflow = ir_icmp_sge_imm(builder, reg_offs, 0);
-    ir_brif(builder, b_overflow, bb_overflow, bb_reg_step, 0, nullptr, 0, nullptr);
+    ir_brif(builder, b_overflow, bb_overflow, bb_reg_step, nullptr, nullptr);
 
     ir_block_append(builder, bb_reg_step);
     struct ir_value *next_reg_offs = ir_iadd_imm(builder, reg_offs, reg_step);
     ir_store(builder, ty_i32, reg_offs_ptr, next_reg_offs, 0);
     struct ir_value *b_register = ir_icmp_sle_imm(builder, next_reg_offs, 0);
-    ir_brif(builder, b_register, bb_register, bb_overflow, 0, nullptr, 0, nullptr);
+    ir_brif(builder, b_register, bb_register, bb_overflow, nullptr, nullptr);
 
     ir_block_append(builder, bb_register);
     struct ir_value *reg_top = ir_load(builder, ty_ptr, ap, reg_top_offset);
@@ -1492,9 +1494,9 @@ static struct ir_value *va_arg_aapcs64(struct codegen *ctx, struct ir_value *ap,
             ir_store(builder, member_ty, dst, value, 0);
         }
 
-        ir_br(builder, bb_next, 1, &result);
+        ir_br(builder, bb_next, &result);
     } else {
-        ir_br(builder, bb_next, 1, &register_addr);
+        ir_br(builder, bb_next, &register_addr);
     }
 
     ir_block_append(builder, bb_overflow);
@@ -1502,7 +1504,7 @@ static struct ir_value *va_arg_aapcs64(struct codegen *ctx, struct ir_value *ap,
     struct ir_value *stack = ir_load(builder, ty_ptr, stack_ptr, 0);
     struct ir_value *next_stack = codegen_ptradd_imm(ctx, stack, aligned(ty_size, 8));
     ir_store(builder, ty_ptr, stack_ptr, next_stack, 0);
-    ir_br(builder, bb_next, 1, &stack);
+    ir_br(builder, bb_next, &stack);
 
     ir_block_append(builder, bb_next);
     struct ir_value *addr = ir_block_param(builder, bb_next, 0);
@@ -1532,7 +1534,7 @@ static struct ir_value *va_arg_aapcs64_darwin(struct codegen *ctx, struct ir_val
 
     ir_store(builder, ty_ptr, ap, ap_next, 0);
 
-    struct abi_argument abi;
+    struct abi_type abi;
     codegen_classify_argument(ctx, result_ty, &abi);
 
     if (abi.kind == ABI_ARGUMENT_INDIRECT) {
@@ -1745,11 +1747,11 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
 
         ir_block_append(ctx->builder, bb_then);
         struct ir_value *lhs = codegen_expr_as(ctx, expr->LHS, expr->type);
-        ir_br(ctx->builder, bb_next, !is_void, !is_void ? &lhs : nullptr);
+        ir_br(ctx->builder, bb_next, !is_void ? &lhs : nullptr);
 
         ir_block_append(ctx->builder, bb_else);
         struct ir_value *rhs = codegen_expr_as(ctx, expr->RHS, expr->type);
-        ir_br(ctx->builder, bb_next, !is_void, !is_void ? &rhs : nullptr);
+        ir_br(ctx->builder, bb_next, !is_void ? &rhs : nullptr);
 
         ir_block_append(ctx->builder, bb_next);
         return !is_void ? ir_block_param(ctx->builder, bb_next, 0) : nullptr;

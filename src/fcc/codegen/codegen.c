@@ -5,8 +5,6 @@
 
 #include <assert.h>
 
-#include <string.h>
-
 enum sysv_slot {
     SYSV_SLOT_NONE,
     SYSV_SLOT_GP,
@@ -14,19 +12,23 @@ enum sysv_slot {
     SYSV_SLOT_STACK,
 };
 
-static inline struct ir_value *codegen_ptradd_imm(struct codegen *ctx, struct ir_value *addr, u64 offset)
-{
-    struct ir_value *value = ir_iconst(ctx->builder, ir_type_i64(ctx->module), mpi_new(64, false, 0, offset));
-    return ir_ptradd(ctx->builder, addr, value);
-}
-
 struct ir_value *codegen_load(struct codegen *ctx, struct QualType *type, struct ir_value *addr)
 {
+    struct QualType *canon = type_canonical(ctx->ast, type);
+    if (IsAggregateType(canon))
+        return addr;
+
     return ir_load(ctx->builder, codegen_type(ctx, type), addr, 0);
 }
 
 void codegen_store(struct codegen *ctx, struct QualType *type, struct ir_value *dst, struct ir_value *value)
 {
+    struct QualType *canon = type_canonical(ctx->ast, type);
+    if (IsAggregateType(canon)) {
+        ir_memcpy(ctx->builder, dst, value, type_sizeof(ctx->ast, canon));
+        return;
+    }
+
     ir_store(ctx->builder, codegen_type(ctx, type), dst, value, 0);
 }
 
@@ -109,109 +111,106 @@ static void codegen_sysv_classify_slots(struct codegen *ctx, struct QualType *ty
     sysv_merge_arguments(slots, base, size, SYSV_SLOT_STACK);
 }
 
-static inline void abi_argument_init(struct abi_argument *abi)
+static struct ir_type *codegen_registers_type(struct codegen *ctx, struct abi_registers *abi)
 {
-    memset(abi, 0, sizeof(*abi));
-}
+    size_t num_regs = abi->num_gp + abi->num_fp;
+    assert(num_regs > 0 && num_regs <= 2);
 
-static inline void abi_argument_append(struct abi_argument *abi, struct ir_type *type, size_t offset)
-{
-    size_t index = abi->num_types++;
-    assert(index < 4);
-    abi->types[index] = type;
-    abi->offsets[index] = offset;
-}
-
-static inline void abi_argument_append_mem(struct abi_argument *abi, struct ir_type *type, size_t offset,
-                                           struct ir_type *byval)
-{
-    abi->byval = byval;
-    abi->kind = ABI_ARGUMENT_INDIRECT;
-    abi->noundef = true;
-    abi_argument_append(abi, type, offset);
-}
-
-static inline void abi_argument_append_gp(struct abi_argument *abi, struct ir_type *type, size_t offset)
-{
-    if (abi->num_gp == 0 && abi->num_fp == 0) {
-        abi->gp_first = true;
-    }
-
-    abi->num_gp++;
-    abi_argument_append(abi, type, offset);
-}
-
-static inline void abi_argument_append_fp(struct abi_argument *abi, struct ir_type *type, size_t offset)
-{
-    if (abi->num_gp == 0 && abi->num_fp == 0) {
-        abi->gp_first = false;
-    }
-
-    abi->num_fp++;
-    abi_argument_append(abi, type, offset);
-}
-
-static inline void codegen_classify_scalar(struct codegen *ctx, struct QualType *canon, struct abi_argument *abi)
-{
-    abi->noundef = true;
-
-    struct ir_type *ty = codegen_type(ctx, canon);
-    if (IsBuiltinClass(canon, LongDouble)) {
-        abi_argument_append(abi, ty, 0);
-        return;
-    }
-
-    if (IsFloatingType(canon)) {
-        abi_argument_append_fp(abi, ty, 0);
-    } else {
-        abi_argument_append_gp(abi, ty, 0);
-    }
-}
-
-void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struct abi_argument *abi)
-{
     struct ir_type *ty_i64 = ir_type_i64(ctx->module);
     struct ir_type *ty_f64 = ir_type_f64(ctx->module);
 
-    abi_argument_init(abi);
+    if (num_regs == 1)
+        return abi->num_gp ? ty_i64 : ty_f64;
+
+    bool gp_second = (abi->num_gp == 2) || (!abi->gp_first && abi->num_gp);
+    struct ir_type *fields[2] = {
+        abi->gp_first ? ty_i64 : ty_f64,
+        gp_second ? ty_i64 : ty_f64,
+    };
+
+    return ir_type_struct(ctx->module, "", 2, fields);
+}
+
+void codegen_classify_registers(struct codegen *ctx, struct QualType *type, struct abi_registers *abi)
+{
+    abi->gp_first = false;
+    abi->num_gp = 0;
+    abi->num_fp = 0;
 
     struct QualType *canon = type_canonical(ctx->ast, type);
     if (!IsAggregateType(canon)) {
-        codegen_classify_scalar(ctx, canon, abi);
+        if (IsBuiltinClass(canon, LongDouble))
+            return;
+
+        bool fp = IsFloatingType(canon);
+        abi->gp_first = !fp;
+        abi->num_gp = !fp;
+        abi->num_fp = fp;
         return;
     }
 
+    enum sysv_slot slots[2] = {
+        SYSV_SLOT_NONE,
+        SYSV_SLOT_NONE,
+    };
+    codegen_sysv_classify_slots(ctx, canon, 0, slots);
+
+    if (slots[0] == SYSV_SLOT_STACK || slots[1] == SYSV_SLOT_STACK)
+        return;
+
+    abi->gp_first = (slots[0] == SYSV_SLOT_GP);
+    for (size_t i = 0; i < 2; i++) {
+        abi->num_gp += (slots[i] == SYSV_SLOT_GP);
+        abi->num_fp += (slots[i] == SYSV_SLOT_FP);
+    }
+}
+
+static inline void abi_argument_init_direct(struct abi_type *abi, struct ir_type *type, bool noundef)
+{
+    abi->kind = ABI_ARGUMENT_DIRECT;
+    abi->noundef = noundef;
+    abi->type = type;
+    abi->byval = nullptr;
+}
+
+static inline void abi_argument_init_coerce(struct abi_type *abi, struct ir_type *type)
+{
     abi->kind = ABI_ARGUMENT_COERCE;
+    abi->noundef = false;
+    abi->type = type;
+    abi->byval = nullptr;
+}
+
+static inline void abi_argument_init_indirect(struct abi_type *abi, struct ir_type *type, struct ir_type *byval,
+                                              bool noundef)
+{
+    abi->kind = ABI_ARGUMENT_INDIRECT;
+    abi->noundef = noundef;
+    abi->type = type;
+    abi->byval = byval;
+}
+
+void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struct abi_type *abi)
+{
+    struct QualType *canon = type_canonical(ctx->ast, type);
+    if (!IsAggregateType(canon)) {
+        abi_argument_init_direct(abi, codegen_type(ctx, canon), true);
+        return;
+    }
 
     struct target *target = ctx->target;
     if (target_is_x86_64(target)) {
-        enum sysv_slot slots[2] = {
-            SYSV_SLOT_NONE,
-            SYSV_SLOT_NONE,
-        };
+        struct abi_registers regs;
+        codegen_classify_registers(ctx, canon, &regs);
 
-        codegen_sysv_classify_slots(ctx, canon, 0, slots);
-
-        if (slots[0] == SYSV_SLOT_STACK && slots[1] == SYSV_SLOT_STACK) {
-            abi_argument_append_mem(abi, ir_type_ptr(ctx->module), 0, codegen_type(ctx, canon));
+        size_t num_regs = regs.num_gp + regs.num_fp;
+        if (num_regs == 0) {
+            struct ir_type *byval_ty = codegen_type(ctx, canon);
+            abi_argument_init_indirect(abi, ir_type_ptr(ctx->module), byval_ty, true);
             return;
         }
 
-        if (slots[0] == SYSV_SLOT_GP) {
-            abi_argument_append_gp(abi, ty_i64, 0);
-        } else {
-            assert(slots[0] == SYSV_SLOT_FP);
-            abi_argument_append_fp(abi, ty_f64, 0);
-        }
-
-        if (slots[1] != SYSV_SLOT_NONE) {
-            if (slots[1] == SYSV_SLOT_GP) {
-                abi_argument_append_gp(abi, ty_i64, 8);
-            } else {
-                assert(slots[1] == SYSV_SLOT_FP);
-                abi_argument_append_fp(abi, ty_f64, 8);
-            }
-        }
+        abi_argument_init_coerce(abi, codegen_registers_type(ctx, &regs));
         return;
     }
 
@@ -221,26 +220,26 @@ void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struc
 
         if (IsHomogeneousType(ctx->ast, canon, &member, &num_members)) {
             struct ir_type *member_ty = codegen_type(ctx, member);
-            size_t member_size = type_sizeof(ctx->ast, member);
-            for (size_t i = 0; i < num_members; i++) {
-                abi_argument_append_fp(abi, member_ty, i * member_size);
-            }
+            struct ir_type *param_ty = ir_type_array(ctx->module, num_members, member_ty);
+            abi_argument_init_coerce(abi, param_ty);
             return;
         }
 
         size_t ty_size = type_sizeof(ctx->ast, canon);
+        struct ir_type *ty_i64 = ir_type_i64(ctx->module);
+
         if (ty_size <= 8) {
-            abi_argument_append_gp(abi, ir_type_i64(ctx->module), 0);
+            abi_argument_init_coerce(abi, ty_i64);
             return;
         }
 
         if (ty_size <= 16) {
-            abi_argument_append_gp(abi, ty_i64, 0);
-            abi_argument_append_gp(abi, ty_i64, 8);
+            struct ir_type *param_ty = ir_type_array(ctx->module, 2, ty_i64);
+            abi_argument_init_coerce(abi, param_ty);
             return;
         }
 
-        abi_argument_append_mem(abi, ir_type_ptr(ctx->module), 0, nullptr);
+        abi_argument_init_indirect(abi, ir_type_ptr(ctx->module), nullptr, true);
         return;
     }
 
@@ -250,16 +249,13 @@ void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struc
 static void codegen_signature_add_argument(struct codegen *ctx, struct ir_signature *sig, struct QualType *type,
                                            bool is_variadic)
 {
-    struct abi_argument abi;
+    struct abi_type abi;
     codegen_classify_argument(ctx, type, &abi);
 
-    for (size_t i = 0; i < abi.num_types; i++) {
-        if (abi.byval == nullptr) {
-            struct ir_type *param_ty = abi.types[i];
-            ir_signature_add_param(ctx->module, sig, param_ty, IR_PARAM_NONE, abi.noundef, is_variadic);
-        } else {
-            ir_signature_add_param(ctx->module, sig, abi.byval, IR_PARAM_BYVAL, abi.noundef, is_variadic);
-        }
+    if (abi.byval == nullptr) {
+        ir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_NONE, abi.noundef, is_variadic);
+    } else {
+        ir_signature_add_param(ctx->module, sig, abi.byval, IR_PARAM_BYVAL, abi.noundef, is_variadic);
     }
 }
 
@@ -268,7 +264,7 @@ static void codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct
     struct ir_builder *builder = ctx->builder;
     struct ir_value *value = codegen_expr(ctx, expr);
 
-    struct abi_argument abi;
+    struct abi_type abi;
     codegen_classify_argument(ctx, expr->type, &abi);
 
     if (abi.kind == ABI_ARGUMENT_DIRECT) {
@@ -296,16 +292,13 @@ static void codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct
         return;
     }
 
-    for (size_t i = 0; i < abi.num_types; i++) {
-        struct ir_value *addr = codegen_ptradd_imm(ctx, slot, abi.offsets[i]);
-        args[(*arg_index)++] = ir_load(builder, abi.types[i], addr, 0);
-    }
+    args[(*arg_index)++] = ir_load(builder, abi.type, slot, 0);
 }
 
 struct ir_value *codegen_argument_store(struct codegen *ctx, struct ir_block *entry, struct QualType *type,
                                         size_t *arg_index)
 {
-    struct abi_argument abi;
+    struct abi_type abi;
     codegen_classify_argument(ctx, type, &abi);
 
     struct ir_builder *builder = ctx->builder;
@@ -321,55 +314,44 @@ struct ir_value *codegen_argument_store(struct codegen *ctx, struct ir_block *en
     if (abi.kind == ABI_ARGUMENT_INDIRECT)
         return ir_block_param(builder, entry, (*arg_index)++);
 
-    for (size_t i = 0; i < abi.num_types; i++) {
-        struct ir_value *value = ir_block_param(builder, entry, (*arg_index)++);
-        struct ir_value *addr = codegen_ptradd_imm(ctx, dst, abi.offsets[i]);
-        ir_store(builder, abi.types[i], addr, value, 0);
-    }
+    struct ir_value *value = ir_block_param(builder, entry, (*arg_index)++);
+    ir_store(builder, abi.type, dst, value, 0);
 
     return dst;
 }
 
-struct ir_type *codegen_return_type(struct codegen *ctx, struct QualType *type, bool *indirect)
+void codegen_classify_return(struct codegen *ctx, struct QualType *type, struct abi_type *abi)
 {
-    assert(indirect != nullptr);
-    *indirect = false;
-
-    struct ir_type *ty_i64 = ir_type_i64(ctx->module);
-    struct ir_type *ty_f64 = ir_type_f64(ctx->module);
-
     struct QualType *canon = type_canonical(ctx->ast, type);
-    if (IsVoidType(canon))
-        return nullptr;
+    if (IsVoidType(canon)) {
+        abi_argument_init_direct(abi, nullptr, false);
+        return;
+    }
 
-    if (!IsAggregateType(canon))
-        return codegen_type(ctx, type);
+    if (!IsAggregateType(canon)) {
+        abi_argument_init_direct(abi, codegen_type(ctx, type), false);
+        return;
+    }
 
     struct target *target = ctx->target;
     if (target_is_x86_64(target)) {
-        enum sysv_slot slots[2] = {
-            SYSV_SLOT_NONE,
-            SYSV_SLOT_NONE,
-        };
+        struct abi_registers regs;
+        codegen_classify_registers(ctx, canon, &regs);
 
-        codegen_sysv_classify_slots(ctx, canon, 0, slots);
-
-        if (slots[0] == SYSV_SLOT_STACK || slots[1] == SYSV_SLOT_STACK) {
-            *indirect = true;
-            return codegen_type(ctx, type);
+        size_t num_regs = regs.num_gp + regs.num_fp;
+        if (num_regs == 0) {
+            abi_argument_init_indirect(abi, codegen_type(ctx, type), nullptr, false);
+            return;
         }
 
-        assert(slots[0] == SYSV_SLOT_GP || slots[0] == SYSV_SLOT_FP);
-        struct ir_type *slot1 = (slots[0] == SYSV_SLOT_GP) ? ty_i64 : ty_f64;
+        struct ir_type *ret_ty = codegen_registers_type(ctx, &regs);
+        if (num_regs == 1) {
+            abi_argument_init_direct(abi, ret_ty, false);
+            return;
+        }
 
-        if (slots[1] == SYSV_SLOT_NONE)
-            return slot1;
-
-        assert(slots[1] == SYSV_SLOT_GP || slots[1] == SYSV_SLOT_FP);
-        struct ir_type *slot2 = (slots[1] == SYSV_SLOT_GP) ? ty_i64 : ty_f64;
-
-        struct ir_type *fields[2] = {slot1, slot2};
-        return ir_type_struct(ctx->module, "", 2, fields);
+        abi_argument_init_coerce(abi, ret_ty);
+        return;
     }
 
     if (target_is_aarch64(target)) {
@@ -377,29 +359,25 @@ struct ir_type *codegen_return_type(struct codegen *ctx, struct QualType *type, 
         struct QualType *member = nullptr;
 
         if (IsHomogeneousType(ctx->ast, canon, &member, &num_members)) {
-            struct ir_type *member_ty = codegen_type(ctx, member);
-
-            if (num_members == 1)
-                return member_ty;
-
-            struct ir_type *members[4];
-            for (size_t i = 0; i < num_members; i++) {
-                members[i] = member_ty;
-            }
-
-            return ir_type_struct(ctx->module, "", num_members, members);
+            abi_argument_init_coerce(abi, codegen_type(ctx, type));
+            return;
         }
 
         size_t ty_size = type_sizeof(ctx->ast, canon);
-        if (ty_size <= 8)
-            return ty_i64;
+        struct ir_type *ty_i64 = ir_type_i64(ctx->module);
 
-        if (ty_size <= 16) {
-            return ir_type_array(ctx->module, 2, ty_i64);
+        if (ty_size <= 8) {
+            abi_argument_init_direct(abi, ty_i64, false);
+            return;
         }
 
-        *indirect = true;
-        return codegen_type(ctx, type);
+        if (ty_size <= 16) {
+            abi_argument_init_coerce(abi, ir_type_array(ctx->module, 2, ty_i64));
+            return;
+        }
+
+        abi_argument_init_indirect(abi, codegen_type(ctx, type), nullptr, false);
+        return;
     }
 
     unreachable();
@@ -417,14 +395,14 @@ void codegen_return(struct codegen *ctx, struct Expr *result)
         assert(IsAggregateType(canon));
         codegen_store_expr(ctx, result->type, result, ctx->fn_return);
 
-        bool indirect = false;
-        struct ir_type *return_ty = codegen_return_type(ctx, result->type, &indirect);
+        struct abi_type abi;
+        codegen_classify_return(ctx, result->type, &abi);
 
-        if (indirect) {
+        if (abi.kind == ABI_ARGUMENT_INDIRECT) {
             ir_return(ctx->builder, nullptr);
             return;
         } else {
-            struct ir_value *ret_value = ir_load(ctx->builder, return_ty, ctx->fn_return, 0);
+            struct ir_value *ret_value = ir_load(ctx->builder, abi.type, ctx->fn_return, 0);
             ir_return(ctx->builder, ret_value);
             return;
         }
@@ -436,10 +414,10 @@ void codegen_return(struct codegen *ctx, struct Expr *result)
         return;
     }
 
-    bool indirect = false;
-    struct ir_type *return_ty = codegen_return_type(ctx, result->type, &indirect);
+    struct abi_type abi;
+    codegen_classify_return(ctx, result->type, &abi);
 
-    struct ir_value *ret_value = ir_load(ctx->builder, return_ty, value, 0);
+    struct ir_value *ret_value = ir_load(ctx->builder, abi.type, value, 0);
     ir_return(ctx->builder, ret_value);
 }
 
@@ -447,13 +425,13 @@ struct ir_signature *codegen_function_signature(struct codegen *ctx, struct Func
 {
     struct ir_signature *sig = ir_signature_new(ctx->module, proto_ty->is_vararg);
 
-    bool indirect = false;
-    struct ir_type *return_ty = codegen_return_type(ctx, proto_ty->return_ty, &indirect);
+    struct abi_type abi;
+    codegen_classify_return(ctx, proto_ty->return_ty, &abi);
 
-    if (indirect) {
-        ir_signature_add_param(ctx->module, sig, return_ty, IR_PARAM_SRET, false, false);
-    } else {
-        ir_signature_set_return(ctx->module, sig, return_ty);
+    if (abi.kind == ABI_ARGUMENT_INDIRECT) {
+        ir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_SRET, false, false);
+    } else if (abi.type != nullptr) {
+        ir_signature_set_return(ctx->module, sig, abi.type);
     }
 
     struct QualType *it = nullptr;
@@ -496,17 +474,17 @@ static inline struct ir_signature *codegen_call_signature(struct codegen *ctx, s
     return sig;
 }
 
-static inline struct ir_value **codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, struct ir_value *dst)
+static inline struct ir_value **codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, struct ir_value *dst,
+                                                       struct abi_type *return_abi)
 {
-    bool indirect = false;
-    struct ir_type *return_ty = codegen_return_type(ctx, expr->type, &indirect);
+    bool indirect = return_abi->kind == ABI_ARGUMENT_INDIRECT;
 
     size_t args_idx = indirect ? 1 : 0;
-    size_t capacity = args_idx + list_count_nodes(&expr->args) * 4;
+    size_t capacity = args_idx + list_count_nodes(&expr->args);
     struct ir_value **args = arena_bump(&ctx->arena, capacity * sizeof(*args));
 
     if (indirect) {
-        args[0] = dst ? dst : ir_alloca(ctx->builder, return_ty);
+        args[0] = dst ? dst : ir_alloca(ctx->builder, return_abi->type);
     }
 
     struct Expr *it;
@@ -532,7 +510,10 @@ static inline struct ir_function *codegen_call_function(struct codegen *ctx, str
 
 static struct ir_value *codegen_call_abi(struct codegen *ctx, struct CallExpr *expr, struct ir_value *dst)
 {
-    struct ir_value **args = codegen_call_arguments(ctx, expr, dst);
+    struct abi_type return_abi;
+    codegen_classify_return(ctx, expr->type, &return_abi);
+
+    struct ir_value **args = codegen_call_arguments(ctx, expr, dst, &return_abi);
     struct ir_signature *sig = codegen_call_signature(ctx, expr);
 
     struct ir_value *result;
@@ -545,15 +526,19 @@ static struct ir_value *codegen_call_abi(struct codegen *ctx, struct CallExpr *e
         result = ir_call_indirect(ctx->builder, sig, callee, args);
     }
 
-    bool indirect = false;
-    struct ir_type *return_ty = codegen_return_type(ctx, expr->type, &indirect);
-
-    if (indirect)
+    if (return_abi.kind == ABI_ARGUMENT_INDIRECT)
         return args[0];
 
     if (dst != nullptr) {
-        ir_store(ctx->builder, return_ty, dst, result, 0);
+        ir_store(ctx->builder, return_abi.type, dst, result, 0);
         return dst;
+    }
+
+    struct QualType *canon = type_canonical(ctx->ast, expr->type);
+    if (IsAggregateType(canon)) {
+        struct ir_value *slot = ir_alloca(ctx->builder, codegen_type(ctx, expr->type));
+        ir_store(ctx->builder, return_abi.type, slot, result, 0);
+        return slot;
     }
 
     return result;

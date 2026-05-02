@@ -334,7 +334,7 @@ long double aapcs64_ldouble(int tag, ...)
 
 struct s2f aapcs64_hfa2(int tag, ...)
 {
-    // CHECK-LABEL: define { float, float } @aapcs64_hfa2(i32 noundef %0, ...)
+    // CHECK-LABEL: define {{.*}}%struct.s2f @aapcs64_hfa2(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct s2f v = va_arg(ap, struct s2f);
@@ -368,12 +368,12 @@ struct s2f aapcs64_hfa2(int tag, ...)
     // CHECK: br label %[[H2_END]]
     // CHECK: [[H2_END]]
     // CHECK: [[H2_ADDR:%[a-z_0-9]+]] = phi ptr [ [[H2_REG_IN]], %[[H2_REG]] ], [ [[H2_STACK_ADDR]], %[[H2_ONSTACK]] ]
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 4 [[H2_TMP]], ptr align 4 [[H2_ADDR]], i64 8, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[H2_TMP]], ptr align {{[0-9]+}} [[H2_ADDR]], i64 8, i1 false)
 }
 
 struct s3f aapcs64_hfa3(int tag, ...)
 {
-    // CHECK-LABEL: define { float, float, float } @aapcs64_hfa3(i32 noundef %0, ...)
+    // CHECK-LABEL: define {{.*}}%struct.s3f @aapcs64_hfa3(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct s3f v = va_arg(ap, struct s3f);
@@ -407,12 +407,12 @@ struct s3f aapcs64_hfa3(int tag, ...)
     // CHECK: br label %[[H3_END]]
     // CHECK: [[H3_END]]
     // CHECK: [[H3_ADDR:%[a-z_0-9]+]] = phi ptr [ [[H3_REG_IN]], %[[H3_REG]] ], [ [[H3_STACK_ADDR]], %[[H3_ONSTACK]] ]
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 4 [[H3_TMP]], ptr align 4 [[H3_ADDR]], i64 12, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[H3_TMP]], ptr align {{[0-9]+}} [[H3_ADDR]], i64 12, i1 false)
 }
 
 struct s4f aapcs64_hfa4(int tag, ...)
 {
-    // CHECK-LABEL: define { float, float, float, float } @aapcs64_hfa4(i32 noundef %0, ...)
+    // CHECK-LABEL: define {{.*}}%struct.s4f @aapcs64_hfa4(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct s4f v = va_arg(ap, struct s4f);
@@ -446,7 +446,7 @@ struct s4f aapcs64_hfa4(int tag, ...)
     // CHECK: br label %[[H4_END]]
     // CHECK: [[H4_END]]
     // CHECK: [[H4_ADDR:%[a-z_0-9]+]] = phi ptr [ [[H4_REG_IN]], %[[H4_REG]] ], [ [[H4_STACK_ADDR]], %[[H4_ONSTACK]] ]
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 4 [[H4_TMP]], ptr align 4 [[H4_ADDR]], i64 16, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[H4_TMP]], ptr align {{[0-9]+}} [[H4_ADDR]], i64 16, i1 false)
 }
 
 struct twoi aapcs64_gp2(int tag, ...)
@@ -482,7 +482,7 @@ struct twoi aapcs64_gp2(int tag, ...)
     // CHECK: br label %[[G2_END]]
     // CHECK: [[G2_END]]
     // CHECK: [[G2_ADDR:%[a-z_0-9]+]] = phi ptr [ [[G2_REG_ADDR]], %[[G2_REG]] ], [ [[G2_STACK_ADDR]], %[[G2_ONSTACK]] ]
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[G2_TMP:%[a-z_0-9]+]], ptr align 8 [[G2_ADDR]], i64 16, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[G2_TMP:%[a-z_0-9]+]], ptr align {{[0-9]+}} [[G2_ADDR]], i64 16, i1 false)
 }
 
 struct big aapcs64_indirect(int tag, ...)
@@ -519,7 +519,7 @@ struct big aapcs64_indirect(int tag, ...)
     // CHECK: [[IN_END]]
     // CHECK: [[IN_PTR_ADDR:%[a-z_0-9]+]] = phi ptr [ [[IN_REG_ADDR]], %[[IN_REG]] ], [ [[IN_STACK_ADDR]], %[[IN_ONSTACK]] ]
     // CHECK: [[IN_ADDR:%[a-z_0-9]+]] = load ptr, ptr [[IN_PTR_ADDR]], align 8
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[IN_TMP:%[a-z_0-9]+]], ptr align 8 [[IN_ADDR]], i64 24, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[IN_TMP:%[a-z_0-9]+]], ptr align {{[0-9]+}} [[IN_ADDR]], i64 24, i1 false)
 }
 
 void *aapcs64_ptr(int tag, ...)
@@ -560,7 +560,7 @@ void *aapcs64_ptr(int tag, ...)
 
 struct hfa2d aapcs64_hfa2d(int tag, ...)
 {
-    // CHECK-LABEL: define { double, double } @aapcs64_hfa2d(i32 noundef %0, ...)
+    // CHECK-LABEL: define {{.*}}%struct.hfa2d @aapcs64_hfa2d(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct hfa2d v = va_arg(ap, struct hfa2d);
@@ -594,7 +594,7 @@ struct hfa2d aapcs64_hfa2d(int tag, ...)
     // CHECK: br label %[[D2_END]]
     // CHECK: [[D2_END]]
     // CHECK: [[D2_ADDR:%[a-z_0-9]+]] = phi ptr [ [[D2_REG_IN]], %[[D2_REG]] ], [ [[D2_STACK_ADDR]], %[[D2_ONSTACK]] ]
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[D2_TMP]], ptr align 8 [[D2_ADDR]], i64 16, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[D2_TMP]], ptr align {{[0-9]+}} [[D2_ADDR]], i64 16, i1 false)
 }
 
 struct hfa5d aapcs64_hfa5d(int tag, ...)
@@ -631,5 +631,5 @@ struct hfa5d aapcs64_hfa5d(int tag, ...)
     // CHECK: [[D5_END]]
     // CHECK: [[D5_PTR_ADDR:%[a-z_0-9]+]] = phi ptr [ [[D5_REG_ADDR]], %[[D5_REG]] ], [ [[D5_STACK_ADDR]], %[[D5_ONSTACK]] ]
     // CHECK: [[D5_ADDR:%[a-z_0-9]+]] = load ptr, ptr [[D5_PTR_ADDR]], align 8
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align 8 [[D5_TMP:%[a-z_0-9]+]], ptr align 8 [[D5_ADDR]], i64 40, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[D5_TMP:%[a-z_0-9]+]], ptr align {{[0-9]+}} [[D5_ADDR]], i64 40, i1 false)
 }

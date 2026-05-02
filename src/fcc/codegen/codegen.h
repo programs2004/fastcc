@@ -72,19 +72,24 @@ enum abi_argument_kind {
     ABI_ARGUMENT_INDIRECT,
 };
 
-struct abi_argument {
+struct abi_type {
     enum abi_argument_kind kind;
     bool noundef;
+    struct ir_type *type;
+    struct ir_type *byval;
+};
+
+struct abi_registers {
     bool gp_first;
     size_t num_gp;
     size_t num_fp;
-    size_t num_types;
-    size_t offsets[4];
-    struct ir_type *byval;
-    struct ir_type *types[4];
 };
 
-void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struct abi_argument *abi);
+void codegen_classify_return(struct codegen *ctx, struct QualType *type, struct abi_type *abi);
+
+void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struct abi_type *abi);
+
+void codegen_classify_registers(struct codegen *ctx, struct QualType *type, struct abi_registers *abi);
 
 struct ir_value *codegen_argument_store(struct codegen *ctx, struct ir_block *entry, struct QualType *type,
                                         size_t *arg_index);
@@ -92,8 +97,6 @@ struct ir_value *codegen_argument_store(struct codegen *ctx, struct ir_block *en
 struct ir_signature *codegen_function_signature(struct codegen *ctx, struct FunctionProtoType *proto_ty);
 
 void codegen_return(struct codegen *ctx, struct Expr *result);
-
-struct ir_type *codegen_return_type(struct codegen *ctx, struct QualType *type, bool *indirect);
 
 struct ir_value *codegen_call(struct codegen *ctx, struct CallExpr *expr);
 

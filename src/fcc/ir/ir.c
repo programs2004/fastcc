@@ -233,21 +233,21 @@ void ir_return(struct ir_builder *ctx, struct ir_value *value)
     ctx->vtable->fn_return(ctx, value);
 }
 
-void ir_br(struct ir_builder *ctx, struct ir_block *block, size_t num_values, struct ir_value *values[])
+void ir_br(struct ir_builder *ctx, struct ir_block *block, struct ir_value *values[])
 {
     if (block_terminated(ctx))
         return;
 
-    ctx->vtable->fn_br(ctx, block, num_values, values);
+    ctx->vtable->fn_br(ctx, block, values);
 }
 
 void ir_brif(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *true_block, struct ir_block *false_block,
-             size_t num_trues, struct ir_value *true_values[], size_t num_falses, struct ir_value *false_values[])
+             struct ir_value *true_values[], struct ir_value *false_values[])
 {
     if (block_terminated(ctx))
         return;
 
-    ctx->vtable->fn_brif(ctx, cond, true_block, false_block, num_trues, true_values, num_falses, false_values);
+    ctx->vtable->fn_brif(ctx, cond, true_block, false_block, true_values, false_values);
 }
 
 void ir_br_table(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *default_block, size_t num_cases,

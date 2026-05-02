@@ -96,16 +96,17 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
 
         struct ir_function *fn = codegen_get_or_create_function(ctx, decl);
         codegen_enter_function(ctx, fn);
+
         struct ir_block *entry = ir_block_new(ctx->builder, 0, nullptr);
         ir_block_append(ctx->builder, entry);
 
-        bool indirect = false;
-        size_t arg_index = 0;
+        struct abi_type abi;
+        codegen_classify_return(ctx, proto_ty->return_ty, &abi);
 
-        codegen_return_type(ctx, proto_ty->return_ty, &indirect);
+        size_t arg_index = 0;
         struct QualType *return_ty = type_canonical(ctx->ast, proto_ty->return_ty);
 
-        if (indirect) {
+        if (abi.kind == ABI_ARGUMENT_INDIRECT) {
             ctx->fn_return = ir_block_param(ctx->builder, entry, arg_index++);
         } else if (IsAggregateType(return_ty)) {
             ctx->fn_return = ir_alloca(ctx->builder, codegen_type(ctx, return_ty));
@@ -123,7 +124,7 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
 
         codegen_stmt(ctx, decl->body);
 
-        if (indirect || IsVoidType(return_ty)) {
+        if (abi.kind == ABI_ARGUMENT_INDIRECT || IsVoidType(return_ty)) {
             ir_return(ctx->builder, nullptr);
         } else {
             struct ir_value *zero = codegen_zero(ctx, return_ty);
