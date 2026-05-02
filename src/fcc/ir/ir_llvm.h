@@ -37,10 +37,11 @@ struct ir_type *llvm_module_type_struct(struct ir_module *ctx, const char *name,
 
 struct ir_signature *llvm_signature_new(struct ir_module *ctx, bool is_vararg);
 
-void llvm_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type);
+void llvm_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
+                               enum ir_extend_kind extend);
 
 void llvm_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
-                              enum ir_param_kind kind, bool noundef, bool is_variadic);
+                              enum ir_param_kind kind, enum ir_extend_kind extend, bool noundef, bool is_variadic);
 
 struct ir_function *llvm_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
                                          enum ir_linkage linkage);

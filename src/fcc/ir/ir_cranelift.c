@@ -81,6 +81,7 @@ struct ir_signature_param {
     bool is_variadic;
     struct ir_type *type;
     enum ir_param_kind kind;
+    enum ir_extend_kind extend;
     struct list_head node;
 };
 
@@ -545,7 +546,8 @@ struct ir_signature *cranelift_ir_signature_new(struct ir_module *ctx, bool is_v
     return new;
 }
 
-void cranelift_ir_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type)
+void cranelift_ir_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
+                                       enum ir_extend_kind extend)
 {
     sig->result_ty = type;
 
@@ -556,7 +558,8 @@ void cranelift_ir_signature_set_return(struct ir_module *ctx, struct ir_signatur
 }
 
 void cranelift_ir_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
-                                      enum ir_param_kind kind, bool noundef, bool is_variadic)
+                                      enum ir_param_kind kind, enum ir_extend_kind extend, bool noundef,
+                                      bool is_variadic)
 {
     auto module = container_of(ctx, struct cranelift_module, base);
 
@@ -564,6 +567,7 @@ void cranelift_ir_signature_add_param(struct ir_module *ctx, struct ir_signature
     *new = (struct ir_signature_param){
         .kind = kind,
         .type = type,
+        .extend = extend,
         .is_variadic = is_variadic,
     };
 

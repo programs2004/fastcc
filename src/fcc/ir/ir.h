@@ -9,6 +9,12 @@ enum ir_param_kind {
     IR_PARAM_BYVAL,
 };
 
+enum ir_extend_kind {
+    IR_EXT_NONE,
+    IR_EXT_SIGN,
+    IR_EXT_ZERO,
+};
+
 enum ir_linkage {
     IR_LINKAGE_LOCAL,
     IR_LINKAGE_EXPORT,
@@ -48,10 +54,11 @@ struct ir_type *ir_type_struct(struct ir_module *ctx, const char *name, size_t n
 
 struct ir_signature *ir_signature_new(struct ir_module *ctx, bool is_vararg);
 
-void ir_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type);
+void ir_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
+                             enum ir_extend_kind extend);
 
 void ir_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
-                            enum ir_param_kind kind, bool noundef, bool is_variadic);
+                            enum ir_param_kind kind, enum ir_extend_kind extend, bool noundef, bool is_variadic);
 
 struct ir_function *ir_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
                                        enum ir_linkage linkage);

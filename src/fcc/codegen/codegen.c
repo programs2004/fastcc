@@ -171,6 +171,7 @@ static inline void abi_argument_init_direct(struct abi_type *abi, struct ir_type
     abi->noundef = noundef;
     abi->type = type;
     abi->byval = nullptr;
+    abi->extend = IR_EXT_NONE;
 }
 
 static inline void abi_argument_init_coerce(struct abi_type *abi, struct ir_type *type)
@@ -179,6 +180,7 @@ static inline void abi_argument_init_coerce(struct abi_type *abi, struct ir_type
     abi->noundef = false;
     abi->type = type;
     abi->byval = nullptr;
+    abi->extend = IR_EXT_NONE;
 }
 
 static inline void abi_argument_init_indirect(struct abi_type *abi, struct ir_type *type, struct ir_type *byval,
@@ -188,6 +190,22 @@ static inline void abi_argument_init_indirect(struct abi_type *abi, struct ir_ty
     abi->noundef = noundef;
     abi->type = type;
     abi->byval = byval;
+    abi->extend = IR_EXT_NONE;
+}
+
+static enum ir_extend_kind codegen_integer_extend(struct codegen *ctx, struct QualType *type)
+{
+    if (target_is_aarch64(ctx->target) && target_is_linux(ctx->target))
+        return IR_EXT_NONE;
+
+    struct QualType *canon = type_canonical(ctx->ast, type);
+    if (!IsIntegerType(canon))
+        return IR_EXT_NONE;
+
+    if (type_sizeof(ctx->ast, canon) >= 4)
+        return IR_EXT_NONE;
+
+    return IsUnsignedInteger(canon) ? IR_EXT_ZERO : IR_EXT_SIGN;
 }
 
 void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struct abi_type *abi)
@@ -195,6 +213,7 @@ void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struc
     struct QualType *canon = type_canonical(ctx->ast, type);
     if (!IsAggregateType(canon)) {
         abi_argument_init_direct(abi, codegen_type(ctx, canon), true);
+        abi->extend = codegen_integer_extend(ctx, canon);
         return;
     }
 
@@ -253,9 +272,9 @@ static void codegen_signature_add_argument(struct codegen *ctx, struct ir_signat
     codegen_classify_argument(ctx, type, &abi);
 
     if (abi.byval == nullptr) {
-        ir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_NONE, abi.noundef, is_variadic);
+        ir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_NONE, abi.extend, abi.noundef, is_variadic);
     } else {
-        ir_signature_add_param(ctx->module, sig, abi.byval, IR_PARAM_BYVAL, abi.noundef, is_variadic);
+        ir_signature_add_param(ctx->module, sig, abi.byval, IR_PARAM_BYVAL, abi.extend, abi.noundef, is_variadic);
     }
 }
 
@@ -330,6 +349,7 @@ void codegen_classify_return(struct codegen *ctx, struct QualType *type, struct 
 
     if (!IsAggregateType(canon)) {
         abi_argument_init_direct(abi, codegen_type(ctx, type), false);
+        abi->extend = codegen_integer_extend(ctx, canon);
         return;
     }
 
@@ -429,9 +449,9 @@ struct ir_signature *codegen_function_signature(struct codegen *ctx, struct Func
     codegen_classify_return(ctx, proto_ty->return_ty, &abi);
 
     if (abi.kind == ABI_ARGUMENT_INDIRECT) {
-        ir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_SRET, false, false);
+        ir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_SRET, IR_EXT_NONE, false, false);
     } else if (abi.type != nullptr) {
-        ir_signature_set_return(ctx->module, sig, abi.type);
+        ir_signature_set_return(ctx->module, sig, abi.type, abi.extend);
     }
 
     struct QualType *it = nullptr;

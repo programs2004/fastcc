@@ -17,6 +17,7 @@ struct ir_signature_param {
     bool noundef;
     struct ir_type *type;
     enum ir_param_kind kind;
+    enum ir_extend_kind extend;
     struct list_head node;
 };
 
@@ -26,6 +27,7 @@ struct ir_signature {
     size_t num_fixed_params;
     struct list_head params;
     struct ir_type *return_ty;
+    enum ir_extend_kind return_ext;
 };
 
 static inline struct ir_type *ir_type_from(LLVMTypeRef type)
@@ -334,13 +336,15 @@ struct ir_signature *llvm_signature_new(struct ir_module *ctx, bool is_vararg)
     return new;
 }
 
-void llvm_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type)
+void llvm_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
+                               enum ir_extend_kind extend)
 {
     sig->return_ty = type;
+    sig->return_ext = extend;
 }
 
 void llvm_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
-                              enum ir_param_kind kind, bool noundef, bool is_variadic)
+                              enum ir_param_kind kind, enum ir_extend_kind extend, bool noundef, bool is_variadic)
 {
     auto module = container_of(ctx, struct llvm_module, base);
 
@@ -348,6 +352,7 @@ void llvm_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, s
     *new = (struct ir_signature_param){
         .type = type,
         .kind = kind,
+        .extend = extend,
         .noundef = noundef,
     };
 
@@ -377,13 +382,38 @@ static LLVMTypeRef llvm_signature_typeof(struct llvm_module *module, struct ir_s
     return LLVMFunctionType(return_ty, params, sig->num_fixed_params, sig->is_vararg);
 }
 
-static void llvm_add_param_attr(LLVMValueRef value, unsigned index, LLVMAttributeRef attr, bool is_call)
+static inline void llvm_add_param_attr(LLVMValueRef value, unsigned index, LLVMAttributeRef attr, bool is_call)
 {
     if (is_call) {
         LLVMAddCallSiteAttribute(value, index, attr);
     } else {
         LLVMAddAttributeAtIndex(value, index, attr);
     }
+}
+
+static void llvm_add_ext_attr(struct llvm_module *module, LLVMValueRef value, unsigned index,
+                              enum ir_extend_kind extend, bool is_call)
+{
+    const char *name;
+    switch (extend) {
+    case IR_EXT_NONE:
+        return;
+
+    case IR_EXT_SIGN:
+        name = "signext";
+        break;
+
+    case IR_EXT_ZERO:
+        name = "zeroext";
+        break;
+
+    default:
+        unreachable();
+    }
+
+    unsigned kind = LLVMGetEnumAttributeKindForName(name, 7);
+    LLVMAttributeRef attr = LLVMCreateEnumAttribute(module->context, kind, 0);
+    llvm_add_param_attr(value, index, attr, is_call);
 }
 
 static void llvm_add_param_attrs(struct llvm_module *module, LLVMValueRef value, unsigned index,
@@ -422,6 +452,8 @@ static void llvm_add_param_attrs(struct llvm_module *module, LLVMValueRef value,
         LLVMAttributeRef attr = LLVMCreateEnumAttribute(module->context, noundef, 0);
         llvm_add_param_attr(value, index, attr, is_call);
     }
+
+    llvm_add_ext_attr(module, value, index, param->extend, is_call);
 }
 
 struct ir_function *llvm_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
@@ -431,7 +463,9 @@ struct ir_function *llvm_module_function(struct ir_module *ctx, struct ir_signat
 
     LLVMTypeRef func_ty = llvm_signature_typeof(module, sig);
     LLVMValueRef fn = LLVMAddFunction(module->module, name, func_ty);
+
     LLVMSetLinkage(fn, llvm_linkage_from(linkage));
+    llvm_add_ext_attr(module, fn, LLVMAttributeReturnIndex, sig->return_ext, false);
 
     unsigned params_idx = 1;
     struct ir_signature_param *it;
@@ -1075,6 +1109,7 @@ static struct ir_value *llvm_call_internal(struct ir_builder *ctx, struct ir_sig
 
     LLVMTypeRef func_ty = llvm_signature_typeof(module, sig);
     LLVMValueRef call = LLVMBuildCall2(builder->builder, func_ty, llvm_value_from(callee), llvm_args, num_args, "");
+    llvm_add_ext_attr(module, call, LLVMAttributeReturnIndex, sig->return_ext, true);
 
     size_t params_idx = 1;
     struct ir_signature_param *it;

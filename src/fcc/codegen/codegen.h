@@ -77,6 +77,7 @@ struct abi_type {
     bool noundef;
     struct ir_type *type;
     struct ir_type *byval;
+    enum ir_extend_kind extend;
 };
 
 struct abi_registers {

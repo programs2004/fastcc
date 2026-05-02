@@ -70,15 +70,16 @@ struct ir_signature *ir_signature_new(struct ir_module *ctx, bool is_vararg)
     return ctx->vtable->fn_signature_new(ctx, is_vararg);
 }
 
-void ir_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type)
+void ir_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
+                             enum ir_extend_kind extend)
 {
-    ctx->vtable->fn_signature_set_return(ctx, sig, type);
+    ctx->vtable->fn_signature_set_return(ctx, sig, type, extend);
 }
 
 void ir_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
-                            enum ir_param_kind kind, bool noundef, bool is_variadic)
+                            enum ir_param_kind kind, enum ir_extend_kind extend, bool noundef, bool is_variadic)
 {
-    ctx->vtable->fn_signature_add_param(ctx, sig, type, kind, noundef, is_variadic);
+    ctx->vtable->fn_signature_add_param(ctx, sig, type, kind, extend, noundef, is_variadic);
 }
 
 struct ir_function *ir_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
