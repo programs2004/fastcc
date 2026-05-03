@@ -61,6 +61,8 @@ inline static bool IsRegisterExpr(struct Expr *expr)
 
 void expr_format(FFILE *ctx, va_list *arg);
 
+struct Expr *expr_unsugar(struct Expr *expr);
+
 bool IsArrayExpr(struct ASTContext *ctx, struct Expr *expr);
 
 bool IsScalarExpr(struct ASTContext *ctx, struct Expr *expr);

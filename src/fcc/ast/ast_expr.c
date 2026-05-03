@@ -431,6 +431,34 @@ void expr_format(FFILE *ctx, va_list *arg)
     expr_put(ctx, expr);
 }
 
+struct Expr *expr_unsugar(struct Expr *base)
+{
+    while (true) {
+        switch (base->kind) {
+        case ConstantExpr: {
+            auto expr = container_of(base, struct ConstantExpr, expr);
+            base = expr->Sub;
+            break;
+        }
+
+        case ParenExpr: {
+            auto expr = container_of(base, struct ParenExpr, expr);
+            base = expr->Sub;
+            break;
+        }
+
+        case GenericSelectionExpr: {
+            auto expr = container_of(base, struct GenericExpr, expr);
+            base = expr->selected;
+            break;
+        }
+
+        default:
+            return base;
+        }
+    }
+}
+
 bool IsArrayExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
