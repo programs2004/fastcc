@@ -15,6 +15,106 @@ static void codegen_leave_function(struct codegen *ctx)
     ir_builder_finish(ctx->builder);
     ctx->builder = nullptr;
     ctx->fn_return = nullptr;
+    ctx->fn_return_block = nullptr;
+}
+
+static size_t count_return_stmts(struct Stmt *base)
+{
+    switch (base->kind) {
+    case ReturnStmt:
+        return 1;
+
+    case AttributedStmt: {
+        auto stmt = container_of(base, struct AttributedStmt, stmt);
+        return count_return_stmts(stmt->Sub);
+    }
+
+    case CompoundStmt: {
+        auto stmt = container_of(base, struct CompoundStmt, stmt);
+        size_t count = 0;
+
+        struct Stmt *it;
+        list_for_each_entry (it, &stmt->stmts, node) {
+            count += count_return_stmts(it);
+        }
+
+        return count;
+    }
+
+    case DoStmt: {
+        auto stmt = container_of(base, struct DoStmt, stmt);
+        return count_return_stmts(stmt->body);
+    }
+
+    case ForStmt: {
+        auto stmt = container_of(base, struct ForStmt, stmt);
+        return count_return_stmts(stmt->body);
+    }
+
+    case IfStmt: {
+        auto stmt = container_of(base, struct IfStmt, stmt);
+        size_t count = count_return_stmts(stmt->then_stmt);
+
+        if (stmt->else_stmt) {
+            count += count_return_stmts(stmt->else_stmt);
+        }
+
+        return count;
+    }
+
+    case LabelStmt: {
+        auto stmt = container_of(base, struct LabelStmt, stmt);
+        return count_return_stmts(stmt->Sub);
+    }
+
+    case CaseStmt: {
+        auto stmt = container_of(base, struct CaseStmt, stmt);
+        return count_return_stmts(stmt->Sub);
+    }
+
+    case DefaultStmt: {
+        auto stmt = container_of(base, struct DefaultStmt, stmt);
+        return count_return_stmts(stmt->Sub);
+    }
+
+    case SwitchStmt: {
+        auto stmt = container_of(base, struct SwitchStmt, stmt);
+        return count_return_stmts(stmt->body);
+    }
+
+    case WhileStmt: {
+        auto stmt = container_of(base, struct WhileStmt, stmt);
+        return count_return_stmts(stmt->body);
+    }
+
+    default:
+        return 0;
+    }
+}
+
+static inline void codegen_return_block(struct codegen *ctx, struct QualType *return_ty)
+{
+    struct abi_type abi;
+    codegen_classify_return(ctx, return_ty, &abi);
+
+    if (ctx->fn_return_block) {
+        ir_br(ctx->builder, ctx->fn_return_block, nullptr);
+        ir_block_append(ctx->builder, ctx->fn_return_block);
+
+        if (abi.kind == ABI_ARGUMENT_INDIRECT || IsVoidType(return_ty)) {
+            ir_return(ctx->builder, nullptr);
+        } else {
+            struct ir_value *ret_value = ir_load(ctx->builder, abi.type, ctx->fn_return, 0);
+            ir_return(ctx->builder, ret_value);
+        }
+    } else {
+        if (abi.kind == ABI_ARGUMENT_INDIRECT || IsVoidType(return_ty)) {
+            ir_return(ctx->builder, nullptr);
+        } else {
+            struct ir_value *zero = codegen_zero(ctx, return_ty);
+            ir_return(ctx->builder, zero);
+        }
+    }
 }
 
 struct ir_function *codegen_get_or_create_function(struct codegen *ctx, struct FunctionDecl *fn_decl)
@@ -103,12 +203,19 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
         struct abi_type abi;
         codegen_classify_return(ctx, proto_ty->return_ty, &abi);
 
+        size_t num_returns = count_return_stmts(decl->body);
+        if (num_returns > 1) {
+            ctx->fn_return_block = ir_block_new(ctx->builder, 0, nullptr);
+        }
+
         size_t arg_index = 0;
         struct QualType *return_ty = type_canonical(ctx->ast, proto_ty->return_ty);
 
         if (abi.kind == ABI_ARGUMENT_INDIRECT) {
             ctx->fn_return = ir_block_param(ctx->builder, entry, arg_index++);
         } else if (IsAggregateType(return_ty)) {
+            ctx->fn_return = ir_alloca(ctx->builder, codegen_type(ctx, return_ty));
+        } else if (ctx->fn_return_block && !IsVoidType(return_ty)) {
             ctx->fn_return = ir_alloca(ctx->builder, codegen_type(ctx, return_ty));
         }
 
@@ -123,13 +230,7 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
         }
 
         codegen_stmt(ctx, decl->body);
-
-        if (abi.kind == ABI_ARGUMENT_INDIRECT || IsVoidType(return_ty)) {
-            ir_return(ctx->builder, nullptr);
-        } else {
-            struct ir_value *zero = codegen_zero(ctx, return_ty);
-            ir_return(ctx->builder, zero);
-        }
+        codegen_return_block(ctx, return_ty);
 
         codegen_leave_function(ctx);
         break;

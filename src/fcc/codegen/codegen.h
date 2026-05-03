@@ -50,7 +50,9 @@ struct codegen {
 
     struct ir_module *module;
     struct ir_builder *builder;
+
     struct ir_value *fn_return;
+    struct ir_block *fn_return_block;
 
     struct rb_root types;
     struct rb_root blocks;

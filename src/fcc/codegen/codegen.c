@@ -406,39 +406,37 @@ void codegen_classify_return(struct codegen *ctx, struct QualType *type, struct 
 void codegen_return(struct codegen *ctx, struct Expr *result)
 {
     if (result == nullptr) {
-        ir_return(ctx->builder, nullptr);
+        if (ctx->fn_return_block) {
+            ir_br(ctx->builder, ctx->fn_return_block, nullptr);
+        } else {
+            ir_return(ctx->builder, nullptr);
+        }
+
         return;
     }
 
-    struct QualType *canon = type_canonical(ctx->ast, result->type);
     if (ctx->fn_return != nullptr) {
-        assert(IsAggregateType(canon));
         codegen_store_expr(ctx, result->type, result, ctx->fn_return);
 
-        struct abi_type abi;
-        codegen_classify_return(ctx, result->type, &abi);
-
-        if (abi.kind == ABI_ARGUMENT_INDIRECT) {
-            ir_return(ctx->builder, nullptr);
-            return;
+        if (ctx->fn_return_block) {
+            ir_br(ctx->builder, ctx->fn_return_block, nullptr);
         } else {
-            struct ir_value *ret_value = ir_load(ctx->builder, abi.type, ctx->fn_return, 0);
-            ir_return(ctx->builder, ret_value);
-            return;
+            struct abi_type abi;
+            codegen_classify_return(ctx, result->type, &abi);
+
+            if (abi.kind == ABI_ARGUMENT_INDIRECT) {
+                ir_return(ctx->builder, nullptr);
+            } else {
+                struct ir_value *ret_value = ir_load(ctx->builder, abi.type, ctx->fn_return, 0);
+                ir_return(ctx->builder, ret_value);
+            }
         }
+
+        return;
     }
 
     struct ir_value *value = codegen_expr(ctx, result);
-    if (!IsAggregateType(canon)) {
-        ir_return(ctx->builder, value);
-        return;
-    }
-
-    struct abi_type abi;
-    codegen_classify_return(ctx, result->type, &abi);
-
-    struct ir_value *ret_value = ir_load(ctx->builder, abi.type, value, 0);
-    ir_return(ctx->builder, ret_value);
+    ir_return(ctx->builder, value);
 }
 
 struct ir_signature *codegen_function_signature(struct codegen *ctx, struct FunctionProtoType *proto_ty)
@@ -600,7 +598,9 @@ void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct ir_module 
 
     ctx->module = module;
     ctx->builder = nullptr;
+
     ctx->fn_return = nullptr;
+    ctx->fn_return_block = nullptr;
 
     ctx->types = RB_ROOT;
     ctx->blocks = RB_ROOT;
@@ -608,6 +608,7 @@ void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct ir_module 
     ctx->values = RB_ROOT;
     ctx->globals = RB_ROOT;
     ctx->functions = RB_ROOT;
+
     arena_init(&ctx->arena);
 }
 
