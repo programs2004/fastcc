@@ -94,24 +94,20 @@ static size_t count_return_stmts(struct Stmt *base)
 
 static inline void codegen_return_block(struct codegen *ctx, struct QualType *return_ty)
 {
+    struct QualType *canon = type_canonical(ctx->ast, return_ty);
+
     struct abi_type abi;
-    codegen_classify_return(ctx, return_ty, &abi);
+    codegen_classify_return(ctx, canon, &abi);
 
     if (ctx->fn_return_block) {
         ir_br(ctx->builder, ctx->fn_return_block, nullptr);
         ir_block_append(ctx->builder, ctx->fn_return_block);
-
-        if (abi.kind == ABI_ARGUMENT_INDIRECT || IsVoidType(return_ty)) {
-            ir_return(ctx->builder, nullptr);
-        } else {
-            struct ir_value *ret_value = ir_load(ctx->builder, abi.type, ctx->fn_return, 0);
-            ir_return(ctx->builder, ret_value);
-        }
+        codegen_return(ctx, canon, ctx->fn_return);
     } else {
-        if (abi.kind == ABI_ARGUMENT_INDIRECT || IsVoidType(return_ty)) {
+        if (abi.kind == ABI_ARGUMENT_INDIRECT || IsVoidType(canon)) {
             ir_return(ctx->builder, nullptr);
         } else {
-            struct ir_value *zero = codegen_zero(ctx, return_ty);
+            struct ir_value *zero = codegen_zero(ctx, canon);
             ir_return(ctx->builder, zero);
         }
     }
@@ -157,9 +153,6 @@ struct ir_global *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
 
     struct ir_global *global = codegen_get_global(ctx, &def->decl);
     if (!global) {
-        struct ir_type *init_ty = codegen_type(ctx, def->type);
-        const char *name = sv_strdup(&ctx->arena, def->symbol);
-
         enum ir_linkage linkage;
         if (def->is_static) {
             linkage = IR_LINKAGE_LOCAL;
@@ -176,7 +169,10 @@ struct ir_global *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
             init = codegen_constzero(ctx, def->type);
         }
 
-        global = ir_module_global(ctx->module, name, init_ty, init, linkage, false);
+        const char *name = sv_strdup(&ctx->arena, def->symbol);
+        struct ir_type *type = codegen_memory_type(ctx, def->type);
+
+        global = ir_module_global(ctx->module, name, type, init, linkage, false);
         codegen_put_global(ctx, &def->decl, global);
     }
 
@@ -213,10 +209,10 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
 
         if (abi.kind == ABI_ARGUMENT_INDIRECT) {
             ctx->fn_return = ir_block_param(ctx->builder, entry, arg_index++);
-        } else if (IsAggregateType(return_ty)) {
-            ctx->fn_return = ir_alloca(ctx->builder, codegen_type(ctx, return_ty));
         } else if (ctx->fn_return_block && !IsVoidType(return_ty)) {
             ctx->fn_return = ir_alloca(ctx->builder, codegen_type(ctx, return_ty));
+        } else if (IsAggregateType(return_ty)) {
+            ctx->fn_return = ir_alloca(ctx->builder, codegen_memory_type(ctx, return_ty));
         }
 
         struct ParmVarDecl *it;

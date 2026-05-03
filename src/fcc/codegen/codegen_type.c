@@ -59,7 +59,7 @@ struct ir_type *codegen_union_type(struct codegen *ctx, struct RecordType *union
     }
 
     size_t field_size = type_sizeof(ctx->ast, field->type);
-    struct ir_type *fields[2] = {codegen_type(ctx, field->type)};
+    struct ir_type *fields[2] = {codegen_memory_type(ctx, field->type)};
 
     size_t num_fields = 1;
     if (union_size > field_size) {
@@ -121,7 +121,7 @@ struct ir_type *codegen_struct_type(struct codegen *ctx, struct RecordDecl *decl
             continue;
 
         auto field = container_of(it, struct FieldDecl, vdecl);
-        fields[i++] = codegen_type(ctx, field->type);
+        fields[i++] = codegen_memory_type(ctx, field->type);
     }
 
     struct ir_type *new = ir_type_struct(ctx->module, name, num_fields, fields);
@@ -199,7 +199,7 @@ struct ir_type *codegen_type(struct codegen *ctx, struct QualType *base)
 
     case ConstantArray: {
         auto arr_ty = type_container_of(canon, struct ConstantArrayType);
-        struct ir_type *elem_ty = codegen_type(ctx, arr_ty->elem);
+        struct ir_type *elem_ty = codegen_memory_type(ctx, arr_ty->elem);
         return ir_type_array(ctx->module, arr_ty->size, elem_ty);
     }
 
@@ -208,7 +208,7 @@ struct ir_type *codegen_type(struct codegen *ctx, struct QualType *base)
 
     case IncompleteArray: {
         auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
-        struct ir_type *elem_ty = codegen_type(ctx, arr_ty->elem);
+        struct ir_type *elem_ty = codegen_memory_type(ctx, arr_ty->elem);
         return ir_type_array(ctx->module, 0, elem_ty);
     }
 
@@ -241,4 +241,21 @@ struct ir_type *codegen_type(struct codegen *ctx, struct QualType *base)
     default:
         unreachable();
     }
+}
+
+struct ir_type *codegen_memory_type(struct codegen *ctx, struct QualType *type)
+{
+    struct QualType *canon = type_canonical(ctx->ast, type);
+    if (IsBoolType(canon))
+        return ir_type_i8(ctx->module);
+
+    if (IsEnumType(canon)) {
+        auto enum_ty = type_container_of(canon, struct EnumType);
+        struct EnumDecl *decl = enum_ty->decl;
+
+        if (decl->underlying)
+            return codegen_memory_type(ctx, decl->underlying);
+    }
+
+    return codegen_type(ctx, canon);
 }

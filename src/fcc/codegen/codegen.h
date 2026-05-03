@@ -94,12 +94,12 @@ void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struc
 
 void codegen_classify_registers(struct codegen *ctx, struct QualType *type, struct abi_registers *abi);
 
+void codegen_return(struct codegen *ctx, struct QualType *return_ty, struct ir_value *slot);
+
 struct ir_value *codegen_argument_store(struct codegen *ctx, struct ir_block *entry, struct QualType *type,
                                         size_t *arg_index);
 
 struct ir_signature *codegen_function_signature(struct codegen *ctx, struct FunctionProtoType *proto_ty);
-
-void codegen_return(struct codegen *ctx, struct Expr *result);
 
 struct ir_value *codegen_call(struct codegen *ctx, struct CallExpr *expr);
 

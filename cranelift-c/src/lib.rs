@@ -955,7 +955,14 @@ pub extern "C" fn cranelift_ireduce(
     val: CraneliftValue,
     target_type: CraneliftType,
 ) -> CraneliftValue {
-    unsafe { emit_unary_typed_op(builder, val, target_type, |b, t, v| b.ins().ireduce(t, v)) }
+    unsafe {
+        let v = Value::from_u32(val);
+        let target_ty = target_type.into();
+        if builder_ref(builder).func.dfg.value_type(v) == target_ty {
+            return val;
+        }
+        builder_mut(builder).ins().ireduce(target_ty, v).as_u32()
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -964,7 +971,14 @@ pub extern "C" fn cranelift_uextend(
     val: CraneliftValue,
     target_type: CraneliftType,
 ) -> CraneliftValue {
-    unsafe { emit_unary_typed_op(builder, val, target_type, |b, t, v| b.ins().uextend(t, v)) }
+    unsafe {
+        let v = Value::from_u32(val);
+        let target_ty = target_type.into();
+        if builder_ref(builder).func.dfg.value_type(v) == target_ty {
+            return val;
+        }
+        builder_mut(builder).ins().uextend(target_ty, v).as_u32()
+    }
 }
 
 #[unsafe(no_mangle)]

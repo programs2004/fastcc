@@ -206,15 +206,15 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
             const char *sym = fcc_aprintf(&ctx->arena, ".static.%S.%d", var->symbol, num_static++);
 
             struct ir_const *init;
-            struct ir_type *type = codegen_type(ctx, var->type);
-
             if (!var->expr) {
                 init = codegen_constzero(ctx, var->type);
             } else {
                 init = codegen_constexpr(ctx, var->expr);
             }
 
+            struct ir_type *type = codegen_memory_type(ctx, var->type);
             struct ir_global *global = ir_module_global(ctx->module, sym, type, init, IR_LINKAGE_LOCAL, false);
+
             codegen_put_global(ctx, it, global);
             continue;
         }
@@ -224,13 +224,48 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
             report_fatal_error(ctx->ast->report, "variable length array used");
         }
 
-        struct ir_value *alloca = ir_alloca(ctx->builder, codegen_type(ctx, var->type));
+        struct ir_value *alloca = ir_alloca(ctx->builder, codegen_memory_type(ctx, var->type));
         codegen_put_value(ctx, it, alloca);
 
         if (var->expr) {
             codegen_store_expr(ctx, var->type, var->expr, alloca);
         }
     }
+}
+
+static inline void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *stmt)
+{
+    struct Expr *result = stmt->result;
+    if (result == nullptr) {
+        if (ctx->fn_return_block) {
+            ir_br(ctx->builder, ctx->fn_return_block, nullptr);
+        } else {
+            ir_return(ctx->builder, nullptr);
+        }
+
+        return;
+    }
+
+    if (ctx->fn_return != nullptr) {
+        struct QualType *canon = type_canonical(ctx->ast, result->type);
+        if (IsBoolType(canon)) {
+            struct ir_value *value = codegen_expr(ctx, result);
+            ir_store(ctx->builder, ir_type_i1(ctx->module), ctx->fn_return, value, 0);
+        } else {
+            codegen_store_expr(ctx, canon, result, ctx->fn_return);
+        }
+
+        if (ctx->fn_return_block) {
+            ir_br(ctx->builder, ctx->fn_return_block, nullptr);
+        } else {
+            codegen_return(ctx, canon, ctx->fn_return);
+        }
+
+        return;
+    }
+
+    struct ir_value *value = codegen_expr(ctx, result);
+    ir_return(ctx->builder, value);
 }
 
 void codegen_stmt(struct codegen *ctx, struct Stmt *base)
@@ -292,7 +327,7 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
 
     case ReturnStmt: {
         auto stmt = container_of(base, struct ReturnStmt, stmt);
-        codegen_return(ctx, stmt->result);
+        codegen_return_stmt(ctx, stmt);
         break;
     }
 

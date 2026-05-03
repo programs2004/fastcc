@@ -42,10 +42,9 @@ struct ir_value *codegen_zero(struct codegen *ctx, struct QualType *type)
     if (IsFloatingType(canon))
         return codegen_fconst_as(ctx, 0, canon);
 
-    struct ir_type *ty_load = codegen_type(ctx, canon);
-    struct ir_value *alloca = ir_alloca(ctx->builder, ty_load);
-
+    struct ir_value *alloca = ir_alloca(ctx->builder, codegen_memory_type(ctx, canon));
     codegen_zero_init(ctx, type, alloca);
+
     return alloca;
 }
 
@@ -103,7 +102,8 @@ struct ir_const *codegen_constzero(struct codegen *ctx, struct QualType *type)
 {
     struct QualType *canon = type_canonical(ctx->ast, type);
     if (IsIntegerType(canon)) {
-        return ir_module_iconst(ctx->module, codegen_type(ctx, canon), mpi_iconst64(0));
+        struct ir_type *type = codegen_memory_type(ctx, canon);
+        return ir_module_iconst(ctx->module, type, mpi_iconst64(0));
     }
 
     if (IsFloatingType(canon))
@@ -122,7 +122,7 @@ struct ir_const *codegen_constzero(struct codegen *ctx, struct QualType *type)
             elems[i] = codegen_constzero(ctx, arr_ty->elem);
         }
 
-        struct ir_type *type = codegen_type(ctx, canon);
+        struct ir_type *type = codegen_memory_type(ctx, canon);
         return ir_module_array(ctx->module, type, num_elem, elems);
     }
 
@@ -151,7 +151,8 @@ struct ir_const *codegen_constzero(struct codegen *ctx, struct QualType *type)
             fields[idx++] = codegen_constzero(ctx, field->type);
         }
 
-        return ir_module_struct(ctx->module, codegen_type(ctx, canon), idx, fields);
+        struct ir_type *type = codegen_memory_type(ctx, canon);
+        return ir_module_struct(ctx->module, type, idx, fields);
     }
 
     unreachable();
@@ -404,7 +405,7 @@ static struct ir_value *codegen_lvalue(struct codegen *ctx, struct Expr *base)
 
     case InitListExpr: {
         auto expr = container_of(base, struct InitListExpr, expr);
-        struct ir_type *type = codegen_type(ctx, expr->type);
+        struct ir_type *type = codegen_memory_type(ctx, expr->type);
         struct ir_value *alloca = ir_alloca(ctx->builder, type);
         codegen_init_expr(ctx, expr->type, expr, alloca);
         return alloca;
@@ -555,8 +556,8 @@ static struct ir_value *codegen_cast(struct codegen *ctx, struct ir_value *value
         return value;
 
     if (IsIntegerType(from) && IsIntegerType(to)) {
-        size_t src_bits = type_sizeof(ctx->ast, from);
-        size_t dst_bits = type_sizeof(ctx->ast, to);
+        size_t src_bits = type_bitsof(ctx->ast, from);
+        size_t dst_bits = type_bitsof(ctx->ast, to);
 
         if (dst_bits > src_bits) {
             if (IsUnsignedInteger(from)) {
@@ -573,8 +574,8 @@ static struct ir_value *codegen_cast(struct codegen *ctx, struct ir_value *value
     }
 
     if (IsFloatingType(from) && IsFloatingType(to)) {
-        size_t src_bits = type_sizeof(ctx->ast, from);
-        size_t dst_bits = type_sizeof(ctx->ast, to);
+        size_t src_bits = type_bitsof(ctx->ast, from);
+        size_t dst_bits = type_bitsof(ctx->ast, to);
 
         if (dst_bits > src_bits)
             return ir_fpromote(ctx->builder, value, dest_ty);
@@ -946,10 +947,9 @@ static struct ir_value *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
             ir_store(ctx->builder, pty, addr, next, 0);
             return (expr->opcode == UE_PostInc || expr->opcode == UE_PostDec) ? cur : next;
         } else {
-            struct ir_type *type = codegen_type(ctx, expr->Sub->type);
-            struct ir_value *cur = ir_load(ctx->builder, type, addr, 0);
+            struct ir_value *cur = codegen_load(ctx, expr->Sub->type, addr);
             struct ir_value *next = is_inc ? ir_iadd_imm(ctx->builder, cur, 1) : ir_isub_imm(ctx->builder, cur, 1);
-            ir_store(ctx->builder, type, addr, next, 0);
+            codegen_store(ctx, expr->Sub->type, addr, next);
             return (expr->opcode == UE_PostInc || expr->opcode == UE_PostDec) ? cur : next;
         }
     }
@@ -1152,8 +1152,7 @@ static struct ir_value *codegen_compound_assign(struct codegen *ctx, struct Comp
     struct QualType *result_ty = type_canonical(ctx->ast, expr->ComputeResultTy);
 
     struct ir_value *addr = codegen_lvalue(ctx, LHS);
-    struct ir_type *orig_emit_ty = codegen_type(ctx, LHS->type);
-    struct ir_value *cur = ir_load(ctx->builder, orig_emit_ty, addr, 0);
+    struct ir_value *cur = codegen_load(ctx, LHS->type, addr);
 
     if (IsPointerType(result_ty)) {
         assert((expr->opcode == BE_AddAssign || expr->opcode == BE_SubAssign) && "invalid pointer compound assignment");
@@ -1171,7 +1170,7 @@ static struct ir_value *codegen_compound_assign(struct codegen *ctx, struct Comp
 
         struct ir_value *next = ir_ptradd(ctx->builder, base_ptr, byte_offset);
         struct ir_value *stored = codegen_cast(ctx, next, expr->ComputeLHSTy, LHS->type);
-        ir_store(ctx->builder, orig_emit_ty, addr, stored, 0);
+        codegen_store(ctx, LHS->type, addr, stored);
         return stored;
     }
 
@@ -1244,7 +1243,7 @@ static struct ir_value *codegen_compound_assign(struct codegen *ctx, struct Comp
     }
 
     result = codegen_cast(ctx, result, result_ty, LHS->type);
-    ir_store(ctx->builder, orig_emit_ty, addr, result, 0);
+    codegen_store(ctx, LHS->type, addr, result);
 
     return result;
 }
@@ -1318,8 +1317,8 @@ static struct ir_value *va_arg_sysv(struct codegen *ctx, struct ir_value *ap, st
     struct ir_value *reg_addr = nullptr;
 
     if (needed_int && needed_sse) {
-        struct ir_type *alloca_ty = codegen_type(ctx, result_ty);
-        reg_addr = ir_alloca(builder, alloca_ty);
+        struct ir_type *type = codegen_memory_type(ctx, result_ty);
+        reg_addr = ir_alloca(builder, type);
 
         struct ir_value *gp_addr = ir_ptradd(builder, reg_save_area, gp_offset);
         struct ir_value *fp_addr = ir_ptradd(builder, reg_save_area, fp_offset);
@@ -1339,8 +1338,8 @@ static struct ir_value *va_arg_sysv(struct codegen *ctx, struct ir_value *ap, st
         struct ir_value *dst2 = codegen_ptradd_imm(ctx, reg_addr, 8);
         ir_store(builder, src2_ty, dst2, src2, 0);
     } else if (needed_sse == 2) {
-        struct ir_type *alloca_ty = codegen_type(ctx, result_ty);
-        reg_addr = ir_alloca(builder, alloca_ty);
+        struct ir_type *type = codegen_memory_type(ctx, result_ty);
+        reg_addr = ir_alloca(builder, type);
 
         struct ir_value *src1_ptr = ir_ptradd(builder, reg_save_area, fp_offset);
         struct ir_value *src2_ptr = codegen_ptradd_imm(ctx, src1_ptr, 16);
@@ -1811,7 +1810,8 @@ static struct ir_const *codegen_constexpr_as(struct codegen *ctx, struct APValue
         if (!mpi_sign(ival->value)) {
             return codegen_constzero(ctx, dest_ty);
         } else {
-            return ir_module_iconst(ctx->module, codegen_type(ctx, dest_ty), ival->value);
+            struct ir_type *type = codegen_memory_type(ctx, dest_ty);
+            return ir_module_iconst(ctx->module, type, ival->value);
         }
     }
 
@@ -1834,15 +1834,16 @@ static struct ir_const *codegen_constexpr_as(struct codegen *ctx, struct APValue
             elems[i++] = codegen_constexpr_as(ctx, it, elem_ty);
         }
 
-        struct ir_type *arr_ty = ir_type_array(ctx->module, num_elem, codegen_type(ctx, elem_ty));
-        struct ir_const *arr = ir_module_array(ctx->module, arr_ty, num_elem, elems);
+        struct ir_type *type = codegen_memory_type(ctx, elem_ty);
+        struct ir_type *array_ty = ir_type_array(ctx->module, num_elem, type);
+        struct ir_const *arr = ir_module_array(ctx->module, array_ty, num_elem, elems);
 
         struct QualType *canon = type_canonical(ctx->ast, dest_ty);
         if (IsPointerType(canon)) {
             static int num_array;
             const char *sym = fcc_aprintf(&ctx->arena, ".const.arr.%d", num_array++);
 
-            struct ir_global *global = ir_module_global(ctx->module, sym, arr_ty, arr, IR_LINKAGE_LOCAL, true);
+            struct ir_global *global = ir_module_global(ctx->module, sym, array_ty, arr, IR_LINKAGE_LOCAL, true);
             return ir_module_global_addr(ctx->module, global);
         }
 
@@ -1894,7 +1895,8 @@ static struct ir_const *codegen_constexpr_as(struct codegen *ctx, struct APValue
             }
         }
 
-        return ir_module_struct(ctx->module, codegen_type(ctx, dest_ty), i, fields);
+        struct ir_type *type = codegen_memory_type(ctx, dest_ty);
+        return ir_module_struct(ctx->module, type, i, fields);
     }
 
     case APV_LValue: {
