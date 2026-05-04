@@ -12,7 +12,8 @@ void codegen_store_expr(struct codegen *ctx, struct QualType *type, struct Expr 
 
 struct ir_value *codegen_expr_as(struct codegen *ctx, struct Expr *expr, struct QualType *result_ty);
 
-void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct ir_block *bb_true, struct ir_block *bb_false);
+void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct ir_block *bb_true, struct ir_block *bb_false,
+                         struct ir_value *true_values[], struct ir_value *false_values[]);
 
 struct ir_const *codegen_constexpr(struct codegen *ctx, struct Expr *expr);
 

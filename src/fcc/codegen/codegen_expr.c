@@ -334,7 +334,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct QualType *type, s
         struct ir_block *bb_then = ir_block_new(ctx->builder, 0, nullptr);
         struct ir_block *bb_else = ir_block_new(ctx->builder, 0, nullptr);
 
-        codegen_branch_expr(ctx, expr->Cond, bb_then, bb_else);
+        codegen_branch_expr(ctx, expr->Cond, bb_then, bb_else, nullptr, nullptr);
         struct ir_block *bb_next = ir_block_new(ctx->builder, 0, nullptr);
 
         ir_block_append(ctx->builder, bb_then);
@@ -653,7 +653,33 @@ static struct ir_value *codegen_offsetof_expr(struct codegen *ctx, struct Offset
     return result;
 }
 
-static struct ir_value *codegen_binary_compare(struct codegen *ctx, struct BinaryExpr *expr)
+static struct ir_value *codegen_expr_to_bool(struct codegen *ctx, struct Expr *expr);
+
+static struct ir_value *codegen_logical_to_bool(struct codegen *ctx, struct BinaryExpr *expr)
+{
+    assert(expr->opcode == BE_LAnd || expr->opcode == BE_LOr);
+
+    struct ir_type *ty_bool = ir_type_i1(ctx->module);
+    struct ir_block *bb_next = ir_block_new(ctx->builder, 0, nullptr);
+    struct ir_block *bb_cont = ir_block_new(ctx->builder, 1, &ty_bool);
+
+    if (expr->opcode == BE_LOr) {
+        struct ir_value *v_true = ir_iconst(ctx->builder, ty_bool, mpi_iconst64(1));
+        codegen_branch_expr(ctx, expr->LHS, bb_cont, bb_next, &v_true, nullptr);
+    } else {
+        struct ir_value *v_false = ir_iconst(ctx->builder, ty_bool, mpi_iconst64(0));
+        codegen_branch_expr(ctx, expr->LHS, bb_next, bb_cont, nullptr, &v_false);
+    }
+
+    ir_block_append(ctx->builder, bb_next);
+    struct ir_value *rhs = codegen_expr_to_bool(ctx, expr->RHS);
+    ir_br(ctx->builder, bb_cont, &rhs);
+
+    ir_block_append(ctx->builder, bb_cont);
+    return ir_block_param(ctx->builder, bb_cont, 0);
+}
+
+static struct ir_value *codegen_compare_to_bool(struct codegen *ctx, struct BinaryExpr *expr)
 {
     struct ir_value *LHS = codegen_expr(ctx, expr->LHS);
     struct ir_value *RHS = codegen_expr(ctx, expr->RHS);
@@ -718,8 +744,12 @@ static struct ir_value *codegen_expr_to_bool(struct codegen *ctx, struct Expr *e
     case ImplicitCastExpr: {
         auto expr = container_of(base, struct CastExpr, expr);
 
-        struct QualType *canon = type_canonical(ctx->ast, expr->type);
-        if (IsBoolType(canon))
+        struct QualType *type = type_canonical(ctx->ast, expr->type);
+        if (IsBoolType(type))
+            return codegen_expr_to_bool(ctx, expr->Sub);
+
+        struct QualType *sub_type = type_canonical(ctx->ast, expr->Sub->type);
+        if (IsBoolType(sub_type))
             return codegen_expr_to_bool(ctx, expr->Sub);
 
         break;
@@ -744,25 +774,8 @@ static struct ir_value *codegen_expr_to_bool(struct codegen *ctx, struct Expr *e
             return codegen_expr_to_bool(ctx, expr->RHS);
 
         case BE_LAnd:
-        case BE_LOr: {
-            struct ir_block *bb_true = ir_block_new(ctx->builder, 0, nullptr);
-            struct ir_block *bb_false = ir_block_new(ctx->builder, 0, nullptr);
-            codegen_branch_expr(ctx, &expr->expr, bb_true, bb_false);
-
-            struct ir_type *ty_bool = ir_type_i1(ctx->module);
-            struct ir_block *bb_next = ir_block_new(ctx->builder, 1, &ty_bool);
-
-            ir_block_append(ctx->builder, bb_true);
-            struct ir_value *v_true = ir_iconst(ctx->builder, ty_bool, mpi_iconst64(1));
-            ir_br(ctx->builder, bb_next, &v_true);
-
-            ir_block_append(ctx->builder, bb_false);
-            struct ir_value *v_false = ir_iconst(ctx->builder, ty_bool, mpi_iconst64(0));
-            ir_br(ctx->builder, bb_next, &v_false);
-
-            ir_block_append(ctx->builder, bb_next);
-            return ir_block_param(ctx->builder, bb_next, 0);
-        }
+        case BE_LOr:
+            return codegen_logical_to_bool(ctx, expr);
 
         case BE_EQ:
         case BE_NE:
@@ -770,7 +783,7 @@ static struct ir_value *codegen_expr_to_bool(struct codegen *ctx, struct Expr *e
         case BE_GE:
         case BE_LT:
         case BE_LE:
-            return codegen_binary_compare(ctx, expr);
+            return codegen_compare_to_bool(ctx, expr);
 
         default:
             break;
@@ -787,7 +800,7 @@ static struct ir_value *codegen_expr_to_bool(struct codegen *ctx, struct Expr *e
         struct ir_type *ty_bool = ir_type_i1(ctx->module);
         struct ir_block *bb_next = ir_block_new(ctx->builder, 1, &ty_bool);
 
-        codegen_branch_expr(ctx, expr->Cond, bb_then, bb_else);
+        codegen_branch_expr(ctx, expr->Cond, bb_then, bb_else, nullptr, nullptr);
 
         ir_block_append(ctx->builder, bb_then);
         struct ir_value *lhs = codegen_expr_to_bool(ctx, expr->LHS);
@@ -822,7 +835,8 @@ struct ir_value *codegen_expr_as(struct codegen *ctx, struct Expr *expr, struct 
     return codegen_cast(ctx, value, expr->type, result_ty);
 }
 
-void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct ir_block *bb_true, struct ir_block *bb_false)
+void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct ir_block *bb_true, struct ir_block *bb_false,
+                         struct ir_value *true_values[], struct ir_value *false_values[])
 {
     struct Expr *base = expr_unsugar(expr);
 
@@ -830,7 +844,7 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct ir_block
     case UnaryExpr: {
         auto expr = container_of(base, struct UnaryExpr, expr);
         if (expr->opcode == UE_LNot) {
-            codegen_branch_expr(ctx, expr->Sub, bb_false, bb_true);
+            codegen_branch_expr(ctx, expr->Sub, bb_false, bb_true, false_values, true_values);
             return;
         }
 
@@ -843,22 +857,22 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct ir_block
         switch (expr->opcode) {
         case BE_Comma:
             codegen_expr(ctx, expr->LHS);
-            codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false);
+            codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false, true_values, false_values);
             return;
 
         case BE_LAnd: {
             struct ir_block *bb_rhs = ir_block_new(ctx->builder, 0, nullptr);
-            codegen_branch_expr(ctx, expr->LHS, bb_rhs, bb_false);
+            codegen_branch_expr(ctx, expr->LHS, bb_rhs, bb_false, nullptr, false_values);
             ir_block_append(ctx->builder, bb_rhs);
-            codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false);
+            codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false, true_values, false_values);
             return;
         }
 
         case BE_LOr: {
             struct ir_block *bb_rhs = ir_block_new(ctx->builder, 0, nullptr);
-            codegen_branch_expr(ctx, expr->LHS, bb_true, bb_rhs);
+            codegen_branch_expr(ctx, expr->LHS, bb_true, bb_rhs, true_values, nullptr);
             ir_block_append(ctx->builder, bb_rhs);
-            codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false);
+            codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false, true_values, false_values);
             return;
         }
 
@@ -874,13 +888,13 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct ir_block
 
         struct ir_block *bb_then = ir_block_new(ctx->builder, 0, nullptr);
         struct ir_block *bb_else = ir_block_new(ctx->builder, 0, nullptr);
-        codegen_branch_expr(ctx, expr->Cond, bb_then, bb_else);
+        codegen_branch_expr(ctx, expr->Cond, bb_then, bb_else, nullptr, nullptr);
 
         ir_block_append(ctx->builder, bb_then);
-        codegen_branch_expr(ctx, expr->LHS, bb_true, bb_false);
+        codegen_branch_expr(ctx, expr->LHS, bb_true, bb_false, true_values, false_values);
 
         ir_block_append(ctx->builder, bb_else);
-        codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false);
+        codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false, true_values, false_values);
         return;
     }
 
@@ -889,7 +903,7 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct ir_block
     }
 
     struct ir_value *cond = codegen_expr_to_bool(ctx, base);
-    ir_brif(ctx->builder, cond, bb_true, bb_false, nullptr, nullptr);
+    ir_brif(ctx->builder, cond, bb_true, bb_false, true_values, false_values);
 }
 
 static struct ir_value *codegen_unary(struct codegen *ctx, struct UnaryExpr *expr)
@@ -989,23 +1003,7 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
     if (expr->opcode == BE_LAnd || expr->opcode == BE_LOr) {
         assert(!IsVoidType(result_ty));
 
-        struct ir_block *bb_true = ir_block_new(ctx->builder, 0, nullptr);
-        struct ir_block *bb_false = ir_block_new(ctx->builder, 0, nullptr);
-        codegen_branch_expr(ctx, &expr->expr, bb_true, bb_false);
-
-        struct ir_type *ty_bool = ir_type_i1(ctx->module);
-        struct ir_block *bb_next = ir_block_new(ctx->builder, 1, &ty_bool);
-
-        ir_block_append(ctx->builder, bb_true);
-        struct ir_value *v_true = ir_iconst(ctx->builder, ty_bool, mpi_iconst64(1));
-        ir_br(ctx->builder, bb_next, &v_true);
-
-        ir_block_append(ctx->builder, bb_false);
-        struct ir_value *v_false = ir_iconst(ctx->builder, ty_bool, mpi_iconst64(0));
-        ir_br(ctx->builder, bb_next, &v_false);
-
-        ir_block_append(ctx->builder, bb_next);
-        struct ir_value *result = ir_block_param(ctx->builder, bb_next, 0);
+        struct ir_value *result = codegen_logical_to_bool(ctx, expr);
         return ir_uextend(ctx->builder, result, codegen_type(ctx, result_ty));
     }
 
@@ -1139,7 +1137,7 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
     }
 
     default: {
-        struct ir_value *cmp = codegen_binary_compare(ctx, expr);
+        struct ir_value *cmp = codegen_compare_to_bool(ctx, expr);
         return ir_uextend(ctx->builder, cmp, codegen_type(ctx, result_ty));
     }
     }
@@ -1690,8 +1688,7 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
         }
 
         struct ir_block *bb_next = ir_block_new(ctx->builder, !is_void, &phi_ty);
-
-        codegen_branch_expr(ctx, expr->Cond, bb_then, bb_else);
+        codegen_branch_expr(ctx, expr->Cond, bb_then, bb_else, nullptr, nullptr);
 
         ir_block_append(ctx->builder, bb_then);
         struct ir_value *lhs = codegen_expr_as(ctx, expr->LHS, expr->type);

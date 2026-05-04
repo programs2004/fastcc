@@ -906,18 +906,51 @@ void llvm_builder_return(struct ir_builder *ctx, struct ir_value *value)
 }
 
 static inline void llvm_phi_from(struct llvm_builder *builder, struct ir_block *block, LLVMBasicBlockRef from_block,
-                                 struct ir_value *values[])
+                                 struct ir_value *values[], bool prepend)
 {
+    auto module = container_of(builder->module, struct llvm_module, base);
+
+    LLVMBasicBlockRef saved = LLVMGetInsertBlock(builder->builder);
     for (size_t i = 0; i < block->num_params; i++) {
+        LLVMValueRef phi = llvm_value_from(block->params[i]);
         LLVMValueRef llvm_value = llvm_value_from(values[i]);
-        LLVMAddIncoming(llvm_value_from(block->params[i]), &llvm_value, &from_block, 1);
+
+        unsigned num_incoming = LLVMCountIncoming(phi);
+        if (!prepend || num_incoming == 0) {
+            LLVMAddIncoming(phi, &llvm_value, &from_block, 1);
+            continue;
+        }
+
+        LLVMValueRef *incoming_values = arena_bump(&module->arena, (num_incoming + 1) * sizeof(*incoming_values));
+        LLVMBasicBlockRef *incoming_blocks = arena_bump(&module->arena, (num_incoming + 1) * sizeof(*incoming_blocks));
+
+        incoming_values[0] = llvm_value;
+        incoming_blocks[0] = from_block;
+
+        for (unsigned j = 0; j < num_incoming; j++) {
+            incoming_values[j + 1] = LLVMGetIncomingValue(phi, j);
+            incoming_blocks[j + 1] = LLVMGetIncomingBlock(phi, j);
+        }
+
+        LLVMPositionBuilderBefore(builder->builder, phi);
+        LLVMValueRef new = LLVMBuildPhi(builder->builder, LLVMTypeOf(phi), "");
+        LLVMAddIncoming(new, incoming_values, incoming_blocks, num_incoming + 1);
+        LLVMReplaceAllUsesWith(phi, new);
+        LLVMInstructionEraseFromParent(phi);
+        block->params[i] = ir_value_from(new);
+    }
+
+    if (saved) {
+        LLVMPositionBuilderAtEnd(builder->builder, saved);
+    } else {
+        LLVMClearInsertionPosition(builder->builder);
     }
 }
 
 void llvm_builder_br(struct ir_builder *ctx, struct ir_block *block, struct ir_value *values[])
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    llvm_phi_from(builder, block, llvm_block_from(builder->bb_current), values);
+    llvm_phi_from(builder, block, llvm_block_from(builder->bb_current), values, false);
     LLVMBuildBr(builder->builder, llvm_block_from(block));
     llvm_builder_block_clear(ctx);
 }
@@ -927,8 +960,8 @@ void llvm_builder_brif(struct ir_builder *ctx, struct ir_value *cond, struct ir_
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
     LLVMBasicBlockRef bb_current = llvm_block_from(builder->bb_current);
-    llvm_phi_from(builder, true_block, bb_current, true_values);
-    llvm_phi_from(builder, false_block, bb_current, false_values);
+    llvm_phi_from(builder, true_block, bb_current, true_values, true);
+    llvm_phi_from(builder, false_block, bb_current, false_values, true);
     LLVMBuildCondBr(builder->builder, llvm_value_from(cond), llvm_block_from(true_block), llvm_block_from(false_block));
     llvm_builder_block_clear(ctx);
 }
