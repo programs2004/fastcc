@@ -521,16 +521,18 @@ static struct ir_value *codegen_call_abi(struct codegen *ctx, struct CallExpr *e
     struct abi_type return_abi;
     codegen_classify_return(ctx, expr->type, &return_abi);
 
-    struct ir_value **args = codegen_call_arguments(ctx, expr, dst, &return_abi);
+    struct ir_function *fn = codegen_call_function(ctx, expr);
     struct ir_signature *sig = codegen_call_signature(ctx, expr);
 
     struct ir_value *result;
-    struct ir_function *fn = codegen_call_function(ctx, expr);
+    struct ir_value **args;
 
     if (fn != nullptr) {
+        args = codegen_call_arguments(ctx, expr, dst, &return_abi);
         result = ir_call(ctx->builder, fn, sig, args);
     } else {
         struct ir_value *callee = codegen_expr(ctx, expr->callee);
+        args = codegen_call_arguments(ctx, expr, dst, &return_abi);
         result = ir_call_indirect(ctx->builder, sig, callee, args);
     }
 
