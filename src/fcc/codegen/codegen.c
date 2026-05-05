@@ -283,10 +283,13 @@ static void codegen_signature_add_argument(struct codegen *ctx, struct ir_signat
     struct abi_type abi;
     codegen_classify_argument(ctx, type, &abi);
 
-    if (abi.byval == nullptr) {
-        ir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_NONE, abi.extend, abi.noundef, is_variadic);
-    } else {
+    if (abi.byval != nullptr) {
         ir_signature_add_param(ctx->module, sig, abi.byval, IR_PARAM_BYVAL, abi.extend, abi.noundef, is_variadic);
+    } else if (abi.kind == ABI_ARGUMENT_INDIRECT) {
+        ir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_DEAD_ON_RETURN, abi.extend, abi.noundef,
+                               is_variadic);
+    } else {
+        ir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_NONE, abi.extend, abi.noundef, is_variadic);
     }
 }
 

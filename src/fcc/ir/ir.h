@@ -7,6 +7,7 @@ enum ir_param_kind {
     IR_PARAM_NONE,
     IR_PARAM_SRET,
     IR_PARAM_BYVAL,
+    IR_PARAM_DEAD_ON_RETURN,
 };
 
 enum ir_extend_kind {

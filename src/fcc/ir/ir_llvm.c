@@ -447,6 +447,12 @@ static void llvm_add_param_attrs(struct llvm_module *module, LLVMValueRef value,
         llvm_add_param_attr(value, index, align_attr, is_call);
     }
 
+    if (param->kind == IR_PARAM_DEAD_ON_RETURN) {
+        unsigned dead_on_return_kind = LLVMGetEnumAttributeKindForName("dead_on_return", 14);
+        LLVMAttributeRef attr = LLVMCreateEnumAttribute(module->context, dead_on_return_kind, 0);
+        llvm_add_param_attr(value, index, attr, is_call);
+    }
+
     if (param->noundef) {
         unsigned noundef = LLVMGetEnumAttributeKindForName("noundef", 7);
         LLVMAttributeRef attr = LLVMCreateEnumAttribute(module->context, noundef, 0);
