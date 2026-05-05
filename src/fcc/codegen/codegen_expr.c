@@ -11,13 +11,12 @@ static inline struct mpi mpi_iconst64(u64 num)
 
 static inline struct ir_value *codegen_iconst_as(struct codegen *ctx, struct QualType *type, struct mpi value)
 {
-    struct ir_type *ty = codegen_type(ctx, type);
-    return ir_iconst(ctx->builder, ty, value);
+    return ir_iconst(ctx->builder, codegen_type(ctx, type), value);
 }
 
-static inline struct ir_value *codegen_fconst_as(struct codegen *ctx, f64 num, struct QualType *result_ty)
+static inline struct ir_value *codegen_fconst_as(struct codegen *ctx, struct QualType *type, f64 num)
 {
-    return ir_fconst(ctx->builder, codegen_type(ctx, result_ty), num);
+    return ir_fconst(ctx->builder, codegen_type(ctx, type), num);
 }
 
 static inline struct ir_value *codegen_ptradd_imm(struct codegen *ctx, struct ir_value *addr, u64 offset)
@@ -40,7 +39,7 @@ struct ir_value *codegen_zero(struct codegen *ctx, struct QualType *type)
         return codegen_iconst_as(ctx, canon, mpi_iconst64(0));
 
     if (IsFloatingType(canon))
-        return codegen_fconst_as(ctx, 0, canon);
+        return codegen_fconst_as(ctx, canon, 0);
 
     struct ir_value *alloca = ir_alloca(ctx->builder, codegen_memory_type(ctx, canon), type_alignof(ctx->ast, canon));
     codegen_zero_init(ctx, type, alloca);
@@ -98,7 +97,7 @@ static struct ir_const *codegen_union(struct codegen *ctx, struct RecordType *un
     return ir_module_struct(ctx->module, struct_ty, num_fields, values);
 }
 
-struct ir_const *codegen_constzero(struct codegen *ctx, struct QualType *type)
+struct ir_const *codegen_global_zero(struct codegen *ctx, struct QualType *type)
 {
     struct QualType *canon = type_canonical(ctx->ast, type);
     if (IsIntegerType(canon)) {
@@ -119,7 +118,7 @@ struct ir_const *codegen_constzero(struct codegen *ctx, struct QualType *type)
         struct ir_const **elems = arena_bump(&ctx->arena, num_elem * sizeof(*elems));
 
         for (size_t i = 0; i < num_elem; i++) {
-            elems[i] = codegen_constzero(ctx, arr_ty->elem);
+            elems[i] = codegen_global_zero(ctx, arr_ty->elem);
         }
 
         struct ir_type *type = codegen_memory_type(ctx, canon);
@@ -133,7 +132,7 @@ struct ir_const *codegen_constzero(struct codegen *ctx, struct QualType *type)
         auto record = container_of(redecl, struct RecordDecl, redecl);
         if (record->is_union) {
             struct FieldDecl *field = codegen_union_field(ctx, record);
-            struct ir_const *field_v = codegen_constzero(ctx, field->type);
+            struct ir_const *field_v = codegen_global_zero(ctx, field->type);
             return codegen_union(ctx, record_ty, field, field_v);
         }
 
@@ -148,7 +147,7 @@ struct ir_const *codegen_constzero(struct codegen *ctx, struct QualType *type)
                 continue;
 
             auto field = container_of(it, struct FieldDecl, vdecl);
-            fields[idx++] = codegen_constzero(ctx, field->type);
+            fields[idx++] = codegen_global_zero(ctx, field->type);
         }
 
         struct ir_type *type = codegen_memory_type(ctx, canon);
@@ -530,7 +529,7 @@ static struct ir_value *codegen_cast_to_bool(struct codegen *ctx, struct ir_valu
         return ir_icmp_ne(ctx->builder, value, zero);
     } else {
         assert(IsFloatingType(canon));
-        struct ir_value *zero = codegen_fconst_as(ctx, 0, canon);
+        struct ir_value *zero = codegen_fconst_as(ctx, canon, 0);
         return ir_fcmp_une(ctx->builder, value, zero);
     }
 }
@@ -1574,7 +1573,7 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
     switch (base->kind) {
     case ConstantExpr: {
         auto expr = container_of(base, struct ConstantExpr, expr);
-        return codegen_expr(ctx, expr->Sub);
+        return codegen_constexpr_as(ctx, expr->value, expr->type);
     }
 
     case ParenExpr: {
@@ -1642,7 +1641,7 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
 
     case FloatingLiteral: {
         auto expr = container_of(base, struct FloatingLiteral, expr);
-        return codegen_fconst_as(ctx, expr->val, expr->type);
+        return codegen_fconst_as(ctx, expr->type, expr->val);
     }
 
     case NullptrLiteralExpr: {
@@ -1719,11 +1718,13 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
 
         struct ValueDecl *decl = expr->decl;
         if (decl->kind == VarDecl) {
-            auto var_decl = container_of(decl, struct VarDecl, vdecl);
+            auto var = container_of(decl, struct VarDecl, vdecl);
+            if (var->is_constexpr)
+                return codegen_constexpr_as(ctx, var->value, var->type);
 
             struct ir_value *addr = codegen_get_value(ctx, &decl->decl);
             if (!addr) {
-                struct ir_global *global = codegen_get_or_create_global(ctx, var_decl);
+                struct ir_global *global = codegen_get_or_create_global(ctx, var);
                 addr = ir_global_addr(ctx->builder, global);
             }
 
@@ -1808,7 +1809,25 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
     }
 }
 
-static struct ir_const *codegen_constexpr_as(struct codegen *ctx, struct APValue *val, struct QualType *dest_ty)
+struct ir_value *codegen_constexpr_as(struct codegen *ctx, struct APValue *val, struct QualType *type)
+{
+    switch (val->kind) {
+    case APV_Int: {
+        auto ival = container_of(val, struct APInt, base);
+        return codegen_iconst_as(ctx, type, ival->value);
+    }
+
+    case APV_Float: {
+        auto fval = container_of(val, struct APFloat, base);
+        return codegen_fconst_as(ctx, type, fval->val);
+    }
+
+    default:
+        unreachable();
+    }
+}
+
+static struct ir_const *codegen_global_expr_as(struct codegen *ctx, struct APValue *val, struct QualType *type)
 {
     switch (val->kind) {
     case APV_Invalid:
@@ -1817,21 +1836,20 @@ static struct ir_const *codegen_constexpr_as(struct codegen *ctx, struct APValue
     case APV_Int: {
         auto ival = container_of(val, struct APInt, base);
         if (!mpi_sign(ival->value)) {
-            return codegen_constzero(ctx, dest_ty);
+            return codegen_global_zero(ctx, type);
         } else {
-            struct ir_type *type = codegen_memory_type(ctx, dest_ty);
-            return ir_module_iconst(ctx->module, type, ival->value);
+            return ir_module_iconst(ctx->module, codegen_type(ctx, type), ival->value);
         }
     }
 
     case APV_Float: {
         auto fval = container_of(val, struct APFloat, base);
-        return ir_module_fconst(ctx->module, codegen_type(ctx, dest_ty), fval->val);
+        return ir_module_fconst(ctx->module, codegen_type(ctx, type), fval->val);
     }
 
     case APV_Array: {
         auto array_v = container_of(val, struct APArray, base);
-        struct QualType *elem_ty = GetElementType(ctx->ast, dest_ty);
+        struct QualType *elem_ty = GetElementType(ctx->ast, type);
 
         size_t num_elem = list_count_nodes(&array_v->elems);
         struct ir_const **elems = arena_bump(&ctx->arena, num_elem * sizeof(struct ir_const *));
@@ -1840,14 +1858,14 @@ static struct ir_const *codegen_constexpr_as(struct codegen *ctx, struct APValue
         struct APValue *it;
 
         list_for_each_entry (it, &array_v->elems, node) {
-            elems[i++] = codegen_constexpr_as(ctx, it, elem_ty);
+            elems[i++] = codegen_global_expr_as(ctx, it, elem_ty);
         }
 
-        struct ir_type *type = codegen_memory_type(ctx, elem_ty);
-        struct ir_type *array_ty = ir_type_array(ctx->module, num_elem, type);
+        struct ir_type *store_ty = codegen_memory_type(ctx, elem_ty);
+        struct ir_type *array_ty = ir_type_array(ctx->module, num_elem, store_ty);
         struct ir_const *arr = ir_module_array(ctx->module, array_ty, num_elem, elems);
 
-        struct QualType *canon = type_canonical(ctx->ast, dest_ty);
+        struct QualType *canon = type_canonical(ctx->ast, type);
         if (IsPointerType(canon)) {
             static int num_array;
             const char *sym = fcc_aprintf(&ctx->arena, ".const.arr.%d", num_array++);
@@ -1862,21 +1880,22 @@ static struct ir_const *codegen_constexpr_as(struct codegen *ctx, struct APValue
     case APV_Union: {
         auto union_v = container_of(val, struct APUnion, base);
 
-        struct QualType *canon = type_canonical(ctx->ast, dest_ty);
+        struct QualType *canon = type_canonical(ctx->ast, type);
         assert(IsRecordType(canon));
 
         auto record_ty = type_container_of(canon, struct RecordType);
         struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
+
         auto record = container_of(redecl, struct RecordDecl, redecl);
         assert(record->is_union);
 
         struct FieldDecl *field = union_v->field;
         if (!field) {
             field = codegen_union_field(ctx, record);
-            struct ir_const *field_v = codegen_constzero(ctx, field->type);
+            struct ir_const *field_v = codegen_global_zero(ctx, field->type);
             return codegen_union(ctx, record_ty, field, field_v);
         } else {
-            struct ir_const *field_v = codegen_constexpr_as(ctx, union_v->value, field->type);
+            struct ir_const *field_v = codegen_global_expr_as(ctx, union_v->value, field->type);
             return codegen_union(ctx, record_ty, field, field_v);
         }
     }
@@ -1884,7 +1903,7 @@ static struct ir_const *codegen_constexpr_as(struct codegen *ctx, struct APValue
     case APV_Struct: {
         auto struct_v = container_of(val, struct APStruct, base);
 
-        struct QualType *canon = type_canonical(ctx->ast, dest_ty);
+        struct QualType *canon = type_canonical(ctx->ast, type);
         auto record_ty = type_container_of(canon, struct RecordType);
 
         struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
@@ -1899,13 +1918,13 @@ static struct ir_const *codegen_constexpr_as(struct codegen *ctx, struct APValue
         while ((it = record_next(it, record))) {
             if (it->kind == FieldDecl) {
                 auto decl = container_of(it, struct FieldDecl, vdecl);
-                fields[i++] = codegen_constexpr_as(ctx, field, decl->type);
+                fields[i++] = codegen_global_expr_as(ctx, field, decl->type);
                 field = list_next_entry(field, node);
             }
         }
 
-        struct ir_type *type = codegen_memory_type(ctx, dest_ty);
-        return ir_module_struct(ctx->module, type, i, fields);
+        struct ir_type *store_ty = codegen_memory_type(ctx, type);
+        return ir_module_struct(ctx->module, store_ty, i, fields);
     }
 
     case APV_LValue: {
@@ -1930,8 +1949,8 @@ static struct ir_const *codegen_constexpr_as(struct codegen *ctx, struct APValue
     }
 }
 
-struct ir_const *codegen_constexpr(struct codegen *ctx, struct Expr *expr)
+struct ir_const *codegen_global_expr(struct codegen *ctx, struct Expr *expr)
 {
     struct APValue *val = expr_evaluate(ctx->ast, expr);
-    return codegen_constexpr_as(ctx, val, expr->type);
+    return codegen_global_expr_as(ctx, val, expr->type);
 }

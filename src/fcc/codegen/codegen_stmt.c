@@ -198,18 +198,15 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
             continue;
 
         auto var = list_entry(it, struct VarDecl, decl);
-        if (var->is_constexpr)
-            continue;
-
         if (var->is_static) {
             static int num_static;
             const char *sym = fcc_aprintf(&ctx->arena, ".static.%S.%d", var->symbol, num_static++);
 
             struct ir_const *init;
             if (!var->expr) {
-                init = codegen_constzero(ctx, var->type);
+                init = codegen_global_zero(ctx, var->type);
             } else {
-                init = codegen_constexpr(ctx, var->expr);
+                init = codegen_global_expr(ctx, var->expr);
             }
 
             struct ir_type *type = codegen_memory_type(ctx, var->type);
@@ -229,7 +226,12 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
         codegen_put_value(ctx, it, alloca);
 
         if (var->expr) {
-            codegen_store_expr(ctx, var->type, var->expr, alloca);
+            if (var->is_constexpr) {
+                struct ir_value *init = codegen_constexpr_as(ctx, var->value, var->type);
+                codegen_store(ctx, var->type, alloca, init);
+            } else {
+                codegen_store_expr(ctx, var->type, var->expr, alloca);
+            }
         }
     }
 }

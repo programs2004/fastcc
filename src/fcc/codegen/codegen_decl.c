@@ -221,9 +221,9 @@ struct ir_global *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
 
         struct ir_const *init = nullptr;
         if (def->expr) {
-            init = codegen_constexpr(ctx, def->expr);
+            init = codegen_global_expr(ctx, def->expr);
         } else if (!def->is_extern) {
-            init = codegen_constzero(ctx, def->type);
+            init = codegen_global_zero(ctx, def->type);
         }
 
         const char *name = sv_strdup(&ctx->arena, def->symbol);
