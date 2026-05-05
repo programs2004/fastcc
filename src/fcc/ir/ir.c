@@ -260,44 +260,45 @@ void ir_br_table(struct ir_builder *ctx, struct ir_value *cond, struct ir_block 
     ctx->vtable->fn_br_table(ctx, cond, default_block, num_cases, values, blocks);
 }
 
-struct ir_value *ir_alloca(struct ir_builder *ctx, struct ir_type *type)
+struct ir_value *ir_alloca(struct ir_builder *ctx, struct ir_type *type, u64 align)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_alloca(ctx, type);
+    return ctx->vtable->fn_alloca(ctx, type, align);
 }
 
-struct ir_value *ir_load(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 offset)
+struct ir_value *ir_load(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 offset, u64 align)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_load(ctx, type, ptr, offset);
+    return ctx->vtable->fn_load(ctx, type, ptr, offset, align);
 }
 
-void ir_store(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *value, u64 offset)
+void ir_store(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *value, u64 offset,
+              u64 align)
 {
     if (block_terminated(ctx))
         return;
 
-    ctx->vtable->fn_store(ctx, type, ptr, value, offset);
+    ctx->vtable->fn_store(ctx, type, ptr, value, offset, align);
 }
 
-void ir_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len)
+void ir_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len, u64 align)
 {
     if (block_terminated(ctx))
         return;
 
-    ctx->vtable->fn_memcpy(ctx, dest, src, len);
+    ctx->vtable->fn_memcpy(ctx, dest, src, len, align);
 }
 
-void ir_memset(struct ir_builder *ctx, struct ir_value *dest, u8 value, u64 len)
+void ir_memset(struct ir_builder *ctx, struct ir_value *dest, u8 value, u64 len, u64 align)
 {
     if (block_terminated(ctx))
         return;
 
-    ctx->vtable->fn_memset(ctx, dest, value, len);
+    ctx->vtable->fn_memset(ctx, dest, value, len, align);
 }
 
 void ir_va_start(struct ir_builder *ctx, struct ir_value *ptr)

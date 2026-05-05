@@ -266,9 +266,10 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
         if (abi.kind == ABI_ARGUMENT_INDIRECT) {
             ctx->fn_return = ir_block_param(ctx->builder, entry, arg_index++);
         } else if (ctx->fn_return_block && !IsVoidType(return_ty)) {
-            ctx->fn_return = ir_alloca(ctx->builder, codegen_type(ctx, return_ty));
+            ctx->fn_return = ir_alloca(ctx->builder, codegen_type(ctx, return_ty), type_alignof(ctx->ast, return_ty));
         } else if (IsAggregateType(return_ty)) {
-            ctx->fn_return = ir_alloca(ctx->builder, codegen_memory_type(ctx, return_ty));
+            ctx->fn_return =
+                ir_alloca(ctx->builder, codegen_memory_type(ctx, return_ty), type_alignof(ctx->ast, return_ty));
         }
 
         struct ParmVarDecl *it;

@@ -82,6 +82,28 @@ impl From<CraneliftType> for Type {
     }
 }
 
+fn cranelift_type_size(ty: CraneliftType) -> u8 {
+    match ty {
+        CraneliftType::I8 => 1,
+        CraneliftType::I16 => 2,
+        CraneliftType::I32 | CraneliftType::F32 => 4,
+        CraneliftType::I64 | CraneliftType::F64 => 8,
+        CraneliftType::I128 => 16,
+    }
+}
+
+fn mem_flags_for_align(align: u8, size: u8) -> MemFlags {
+    if align >= size {
+        MemFlags::new().with_aligned()
+    } else {
+        MemFlags::new()
+    }
+}
+
+fn align_shift(align: u8) -> u8 {
+    align.trailing_zeros() as u8
+}
+
 pub type CraneliftBlock = u32;
 pub type CraneliftValue = u32;
 pub type CraneliftGlobal = u32;
@@ -435,13 +457,14 @@ pub extern "C" fn cranelift_trap(builder: *mut CraneliftBuilder) {
 pub extern "C" fn cranelift_create_stack_slot(
     builder: *mut CraneliftBuilder,
     size: usize,
+    align: u8,
 ) -> CraneliftStackSlot {
     unsafe {
         builder_mut(builder)
             .create_sized_stack_slot(StackSlotData::new(
                 StackSlotKind::ExplicitSlot,
                 size as u32,
-                0,
+                align_shift(align),
             ))
             .as_u32()
     }
@@ -477,13 +500,14 @@ pub extern "C" fn cranelift_load(
     ty: CraneliftType,
     addr: CraneliftValue,
     offset: usize,
+    align: u8,
 ) -> CraneliftValue {
     unsafe {
         builder_mut(builder)
             .ins()
             .load(
                 ty.into(),
-                MemFlags::new(),
+                mem_flags_for_align(align, cranelift_type_size(ty)),
                 Value::from_u32(addr),
                 offset as i32,
             )
@@ -497,10 +521,16 @@ pub extern "C" fn cranelift_store(
     addr: CraneliftValue,
     value: CraneliftValue,
     offset: usize,
+    align: u8,
 ) {
     unsafe {
+        let ty = builder_ref(builder)
+            .func
+            .dfg
+            .value_type(Value::from_u32(value));
+
         builder_mut(builder).ins().store(
-            MemFlags::new(),
+            mem_flags_for_align(align, ty.bytes() as u8),
             Value::from_u32(value),
             Value::from_u32(addr),
             offset as i32,

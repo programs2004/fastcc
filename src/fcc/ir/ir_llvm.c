@@ -982,10 +982,9 @@ void llvm_builder_br_table(struct ir_builder *ctx, struct ir_value *cond, struct
     llvm_builder_block_clear(ctx);
 }
 
-struct ir_value *llvm_builder_alloca(struct ir_builder *ctx, struct ir_type *type)
+struct ir_value *llvm_builder_alloca(struct ir_builder *ctx, struct ir_type *type, u64 align)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    auto module = container_of(builder->module, struct llvm_module, base);
 
     LLVMValueRef insert_before;
     if (builder->fn_alloca) {
@@ -1003,10 +1002,9 @@ struct ir_value *llvm_builder_alloca(struct ir_builder *ctx, struct ir_type *typ
     LLVMValueRef alloca = LLVMBuildAlloca(builder->builder, llvm_type_from(type), "");
     builder->fn_alloca = alloca;
 
-    size_t align = LLVMABIAlignmentOfType(module->layout, llvm_type_from(type));
     LLVMSetAlignment(alloca, align);
-
     LLVMPositionBuilderAtEnd(builder->builder, llvm_block_from(builder->bb_current));
+
     return ir_value_from(alloca);
 }
 
@@ -1023,25 +1021,30 @@ static inline LLVMValueRef llvm_builder_addr(struct llvm_builder *builder, LLVMV
     return ptr;
 }
 
-struct ir_value *llvm_builder_load(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 offset)
+struct ir_value *llvm_builder_load(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 offset,
+                                   u64 align)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
     LLVMValueRef addr = llvm_builder_addr(builder, llvm_value_from(ptr), offset);
 
-    return ir_value_from(LLVMBuildLoad2(builder->builder, llvm_type_from(type), addr, ""));
+    LLVMValueRef load = LLVMBuildLoad2(builder->builder, llvm_type_from(type), addr, "");
+    LLVMSetAlignment(load, align);
+
+    return ir_value_from(load);
 }
 
 void llvm_builder_store(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *value,
-                        u64 offset)
+                        u64 offset, u64 align)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
 
     LLVMValueRef src = llvm_value_from(value);
     LLVMValueRef addr = llvm_builder_addr(builder, llvm_value_from(ptr), offset);
-    LLVMBuildStore(builder->builder, src, addr);
+    LLVMValueRef store = LLVMBuildStore(builder->builder, src, addr);
+    LLVMSetAlignment(store, align);
 }
 
-void llvm_builder_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len)
+void llvm_builder_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len, u64 align)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
     auto module = container_of(builder->module, struct llvm_module, base);
@@ -1049,10 +1052,10 @@ void llvm_builder_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct i
     LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(module->context);
     LLVMValueRef size = LLVMConstInt(ty_i64, len, false);
 
-    LLVMBuildMemCpy(builder->builder, llvm_value_from(dest), 1, llvm_value_from(src), 1, size);
+    LLVMBuildMemCpy(builder->builder, llvm_value_from(dest), align, llvm_value_from(src), align, size);
 }
 
-void llvm_builder_memset(struct ir_builder *ctx, struct ir_value *dest, u8 value, u64 len)
+void llvm_builder_memset(struct ir_builder *ctx, struct ir_value *dest, u8 value, u64 len, u64 align)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
     auto module = container_of(builder->module, struct llvm_module, base);
@@ -1063,7 +1066,7 @@ void llvm_builder_memset(struct ir_builder *ctx, struct ir_value *dest, u8 value
     LLVMValueRef byte = LLVMConstInt(ty_i8, value, false);
     LLVMValueRef size = LLVMConstInt(ty_i64, len, false);
 
-    LLVMBuildMemSet(builder->builder, llvm_value_from(dest), byte, size, 1);
+    LLVMBuildMemSet(builder->builder, llvm_value_from(dest), byte, size, align);
 }
 
 void llvm_builder_va_start(struct ir_builder *ctx, struct ir_value *ptr)

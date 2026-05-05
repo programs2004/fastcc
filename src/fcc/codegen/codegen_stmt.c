@@ -224,7 +224,8 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
             report_fatal_error(ctx->ast->report, "variable length array used");
         }
 
-        struct ir_value *alloca = ir_alloca(ctx->builder, codegen_memory_type(ctx, var->type));
+        struct ir_value *alloca =
+            ir_alloca(ctx->builder, codegen_memory_type(ctx, var->type), decl_alignof(ctx->ast, &var->vdecl));
         codegen_put_value(ctx, it, alloca);
 
         if (var->expr) {
@@ -250,7 +251,7 @@ static inline void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *s
         struct QualType *canon = type_canonical(ctx->ast, result->type);
         if (IsBoolType(canon)) {
             struct ir_value *value = codegen_expr(ctx, result);
-            ir_store(ctx->builder, ir_type_i1(ctx->module), ctx->fn_return, value, 0);
+            ir_store(ctx->builder, ir_type_i1(ctx->module), ctx->fn_return, value, 0, type_alignof(ctx->ast, canon));
         } else {
             codegen_store_expr(ctx, canon, result, ctx->fn_return);
         }

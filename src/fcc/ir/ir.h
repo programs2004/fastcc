@@ -159,15 +159,16 @@ void ir_brif(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *tru
 void ir_br_table(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *default_block, size_t num_cases,
                  u64 values[], struct ir_block *blocks[]);
 
-struct ir_value *ir_alloca(struct ir_builder *ctx, struct ir_type *type);
+struct ir_value *ir_alloca(struct ir_builder *ctx, struct ir_type *type, u64 align);
 
-struct ir_value *ir_load(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 offset);
+struct ir_value *ir_load(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 offset, u64 align);
 
-void ir_store(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *value, u64 offset);
+void ir_store(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *value, u64 offset,
+              u64 align);
 
-void ir_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len);
+void ir_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len, u64 align);
 
-void ir_memset(struct ir_builder *ctx, struct ir_value *dest, u8 value, u64 len);
+void ir_memset(struct ir_builder *ctx, struct ir_value *dest, u8 value, u64 len, u64 align);
 
 void ir_va_start(struct ir_builder *ctx, struct ir_value *ptr);
 

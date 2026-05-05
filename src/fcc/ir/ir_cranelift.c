@@ -63,6 +63,17 @@ static inline CraneliftType cranelift_type_from(struct ir_type *type)
     return first->type;
 }
 
+static inline size_t ir_lowered_alignof(struct ir_type *type, struct ir_lowered_type *lowered)
+{
+    size_t align = type->align;
+    if (lowered->offset != 0) {
+        size_t offset_align = lowered->offset & -lowered->offset;
+        align = align < offset_align ? align : offset_align;
+    }
+
+    return align;
+}
+
 static inline void ir_type_add_lowered(struct arena *arena, struct ir_type *type, CraneliftType cranelift_type,
                                        size_t offset)
 {
@@ -910,13 +921,13 @@ static struct ir_value *cranelift_rebuild_param(struct CraneliftBuilder *ctx, st
     if (!type->is_address)
         return ir_value_from(cranelift_block_param(ctx, block, index));
 
-    CraneliftStackSlot slot = cranelift_create_stack_slot(ctx, type->size);
+    CraneliftStackSlot slot = cranelift_create_stack_slot(ctx, type->size, type->align);
     CraneliftValue addr = cranelift_stack_addr(ctx, slot, 0);
 
     struct ir_lowered_type *it;
     list_for_each_entry (it, &type->lowered, node) {
         CraneliftValue value = cranelift_block_param(ctx, block, index++);
-        cranelift_store(ctx, addr, value, it->offset);
+        cranelift_store(ctx, addr, value, it->offset, ir_lowered_alignof(type, it));
     }
 
     return ir_value_from(addr);
@@ -1041,7 +1052,8 @@ void cranelift_builder_return(struct ir_builder *ctx, struct ir_value *value)
     struct ir_lowered_type *it;
 
     list_for_each_entry (it, &sig->result_ty->lowered, node) {
-        values[i++] = cranelift_load(builder->builder, it->type, ret_value, it->offset);
+        values[i++] =
+            cranelift_load(builder->builder, it->type, ret_value, it->offset, ir_lowered_alignof(sig->result_ty, it));
     }
 
     cranelift_return(builder->builder, i, values);
@@ -1060,7 +1072,7 @@ static size_t cranelift_expand_value(struct cranelift_builder *ctx, struct ir_ty
 
     struct ir_lowered_type *it;
     list_for_each_entry (it, &type->lowered, node) {
-        values[index++] = cranelift_load(ctx->builder, it->type, addr, it->offset);
+        values[index++] = cranelift_load(ctx->builder, it->type, addr, it->offset, ir_lowered_alignof(type, it));
     }
 
     return index;
@@ -1133,11 +1145,11 @@ void cranelift_builder_br_table(struct ir_builder *ctx, struct ir_value *cond, s
                        cranelift_blocks);
 }
 
-struct ir_value *cranelift_builder_alloca(struct ir_builder *ctx, struct ir_type *type)
+struct ir_value *cranelift_builder_alloca(struct ir_builder *ctx, struct ir_type *type, u64 align)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
 
-    CraneliftStackSlot slot = cranelift_create_stack_slot(builder->builder, type->size);
+    CraneliftStackSlot slot = cranelift_create_stack_slot(builder->builder, type->size, align);
     return ir_value_from(cranelift_stack_addr(builder->builder, slot, 0));
 }
 
@@ -1153,14 +1165,15 @@ static inline struct ir_value *iconst_i64(struct ir_builder *ctx, u64 value)
     return ir_value_from(cranelift_iconst(builder->builder, CRANELIFT_TYPE_I64, value));
 }
 
-struct ir_value *cranelift_builder_load(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 offset)
+struct ir_value *cranelift_builder_load(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 offset,
+                                        u64 align)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     CraneliftValue addr = cranelift_value_from(ptr);
 
     if (!type->is_address) {
         CraneliftType ty = cranelift_type_from(type);
-        return ir_value_from(cranelift_load(builder->builder, ty, addr, offset));
+        return ir_value_from(cranelift_load(builder->builder, ty, addr, offset, align));
     }
 
     if (offset != 0) {
@@ -1171,7 +1184,7 @@ struct ir_value *cranelift_builder_load(struct ir_builder *ctx, struct ir_type *
 }
 
 void cranelift_builder_store(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *value,
-                             u64 offset)
+                             u64 offset, u64 align)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     auto module = container_of(builder->module, struct cranelift_module, base);
@@ -1180,7 +1193,7 @@ void cranelift_builder_store(struct ir_builder *ctx, struct ir_type *type, struc
     CraneliftValue store = cranelift_value_from(value);
 
     if (!type->is_address) {
-        cranelift_store(builder->builder, addr, store, offset);
+        cranelift_store(builder->builder, addr, store, offset, align);
         return;
     }
 
@@ -1188,22 +1201,22 @@ void cranelift_builder_store(struct ir_builder *ctx, struct ir_type *type, struc
         addr = cranelift_iadd(builder->builder, addr, cranelift_value_from(iconst_i64(ctx, offset)));
     }
 
-    cranelift_emit_small_memory_copy(builder->builder, module->module, addr, store, type->size, 1, 1, true);
+    cranelift_emit_small_memory_copy(builder->builder, module->module, addr, store, type->size, align, align, true);
 }
 
-void cranelift_builder_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len)
+void cranelift_builder_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len, u64 align)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     auto module = container_of(builder->module, struct cranelift_module, base);
     cranelift_emit_small_memory_copy(builder->builder, module->module, cranelift_value_from(dest),
-                                     cranelift_value_from(src), len, 1, 1, true);
+                                     cranelift_value_from(src), len, align, align, true);
 }
 
-void cranelift_builder_memset(struct ir_builder *ctx, struct ir_value *dest, u8 value, u64 len)
+void cranelift_builder_memset(struct ir_builder *ctx, struct ir_value *dest, u8 value, u64 len, u64 align)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     auto module = container_of(builder->module, struct cranelift_module, base);
-    cranelift_emit_small_memset(builder->builder, module->module, cranelift_value_from(dest), value, len, 1);
+    cranelift_emit_small_memset(builder->builder, module->module, cranelift_value_from(dest), value, len, align);
 }
 
 void cranelift_builder_va_start(struct ir_builder *ctx, struct ir_value *ptr)
@@ -1220,7 +1233,7 @@ void cranelift_builder_va_start(struct ir_builder *ctx, struct ir_value *ptr)
         CraneliftValue overflow = cranelift_iadd(
             builder->builder, fp, cranelift_iconst(builder->builder, CRANELIFT_TYPE_I64, 16 + usage.stack_bytes));
 
-        CraneliftStackSlot reg_slot = cranelift_create_stack_slot(builder->builder, 176);
+        CraneliftStackSlot reg_slot = cranelift_create_stack_slot(builder->builder, 176, 16);
         CraneliftValue reg_save = cranelift_stack_addr(builder->builder, reg_slot, 0);
 
         size_t gp_idx = 0;
@@ -1240,7 +1253,7 @@ void cranelift_builder_va_start(struct ir_builder *ctx, struct ir_value *ptr)
             if (it->kind == IR_PARAM_SRET) {
                 CraneliftValue param = cranelift_block_param(builder->builder, builder->bb_entry, values_idx++);
                 if (gp_idx < 6) {
-                    cranelift_store(builder->builder, reg_save, param, gp_idx * 8);
+                    cranelift_store(builder->builder, reg_save, param, gp_idx * 8, 8);
                     gp_idx++;
                 }
                 continue;
@@ -1251,12 +1264,12 @@ void cranelift_builder_va_start(struct ir_builder *ctx, struct ir_value *ptr)
                 CraneliftValue param = cranelift_block_param(builder->builder, builder->bb_entry, values_idx++);
                 if (cranelift_type_is_fp(lowered->type)) {
                     if (fp_idx < 8) {
-                        cranelift_store(builder->builder, reg_save, param, 48 + fp_idx * 16);
+                        cranelift_store(builder->builder, reg_save, param, 48 + fp_idx * 16, 8);
                         fp_idx++;
                     }
                 } else {
                     if (gp_idx < 6) {
-                        cranelift_store(builder->builder, reg_save, param, gp_idx * 8);
+                        cranelift_store(builder->builder, reg_save, param, gp_idx * 8, 8);
                         gp_idx++;
                     }
                 }
@@ -1265,21 +1278,21 @@ void cranelift_builder_va_start(struct ir_builder *ctx, struct ir_value *ptr)
 
         while (gp_idx < 6) {
             CraneliftValue param = cranelift_block_param(builder->builder, builder->bb_entry, values_idx++);
-            cranelift_store(builder->builder, reg_save, param, gp_idx * 8);
+            cranelift_store(builder->builder, reg_save, param, gp_idx * 8, 8);
             gp_idx++;
         }
 
         while (fp_idx < 8) {
             CraneliftValue param = cranelift_block_param(builder->builder, builder->bb_entry, values_idx++);
-            cranelift_store(builder->builder, reg_save, param, 48 + fp_idx * 16);
+            cranelift_store(builder->builder, reg_save, param, 48 + fp_idx * 16, 8);
             fp_idx++;
         }
 
         CraneliftValue addr = cranelift_value_from(ptr);
-        cranelift_store(builder->builder, addr, cranelift_value_from(iconst_i32(ctx, usage.gp_used * 8)), 0);
-        cranelift_store(builder->builder, addr, cranelift_value_from(iconst_i32(ctx, 48 + usage.fp_used * 16)), 4);
-        cranelift_store(builder->builder, addr, overflow, 8);
-        cranelift_store(builder->builder, addr, reg_save, 16);
+        cranelift_store(builder->builder, addr, cranelift_value_from(iconst_i32(ctx, usage.gp_used * 8)), 0, 4);
+        cranelift_store(builder->builder, addr, cranelift_value_from(iconst_i32(ctx, 48 + usage.fp_used * 16)), 4, 4);
+        cranelift_store(builder->builder, addr, overflow, 8, 8);
+        cranelift_store(builder->builder, addr, reg_save, 16, 8);
         return;
     }
 
@@ -1292,9 +1305,9 @@ void cranelift_builder_va_start(struct ir_builder *ctx, struct ir_value *ptr)
         CraneliftValue va_start_addr = cranelift_iadd(builder->builder, fp, offset);
 
         if (target_is_linux(target)) {
-            CraneliftStackSlot gr_slot = cranelift_create_stack_slot(builder->builder, 64);
+            CraneliftStackSlot gr_slot = cranelift_create_stack_slot(builder->builder, 64, 8);
             CraneliftValue gr_base = cranelift_stack_addr(builder->builder, gr_slot, 0);
-            CraneliftStackSlot vr_slot = cranelift_create_stack_slot(builder->builder, 128);
+            CraneliftStackSlot vr_slot = cranelift_create_stack_slot(builder->builder, 128, 16);
             CraneliftValue vr_base = cranelift_stack_addr(builder->builder, vr_slot, 0);
 
             size_t gp_idx = 0;
@@ -1314,7 +1327,7 @@ void cranelift_builder_va_start(struct ir_builder *ctx, struct ir_value *ptr)
                 if (it->kind == IR_PARAM_SRET) {
                     CraneliftValue param = cranelift_block_param(builder->builder, builder->bb_entry, values_idx++);
                     if (gp_idx < 8) {
-                        cranelift_store(builder->builder, gr_base, param, gp_idx * 8);
+                        cranelift_store(builder->builder, gr_base, param, gp_idx * 8, 8);
                         gp_idx++;
                     }
                     continue;
@@ -1325,12 +1338,12 @@ void cranelift_builder_va_start(struct ir_builder *ctx, struct ir_value *ptr)
                     CraneliftValue param = cranelift_block_param(builder->builder, builder->bb_entry, values_idx++);
                     if (cranelift_type_is_fp(lowered->type)) {
                         if (fp_idx < 8) {
-                            cranelift_store(builder->builder, vr_base, param, fp_idx * 16);
+                            cranelift_store(builder->builder, vr_base, param, fp_idx * 16, 8);
                             fp_idx++;
                         }
                     } else {
                         if (gp_idx < 8) {
-                            cranelift_store(builder->builder, gr_base, param, gp_idx * 8);
+                            cranelift_store(builder->builder, gr_base, param, gp_idx * 8, 8);
                             gp_idx++;
                         }
                     }
@@ -1339,13 +1352,13 @@ void cranelift_builder_va_start(struct ir_builder *ctx, struct ir_value *ptr)
 
             while (gp_idx < 8) {
                 CraneliftValue param = cranelift_block_param(builder->builder, builder->bb_entry, values_idx++);
-                cranelift_store(builder->builder, gr_base, param, gp_idx * 8);
+                cranelift_store(builder->builder, gr_base, param, gp_idx * 8, 8);
                 gp_idx++;
             }
 
             while (fp_idx < 8) {
                 CraneliftValue param = cranelift_block_param(builder->builder, builder->bb_entry, values_idx++);
-                cranelift_store(builder->builder, vr_base, param, fp_idx * 16);
+                cranelift_store(builder->builder, vr_base, param, fp_idx * 16, 8);
                 fp_idx++;
             }
 
@@ -1358,14 +1371,14 @@ void cranelift_builder_va_start(struct ir_builder *ctx, struct ir_value *ptr)
                 cranelift_iadd(builder->builder, vr_base, cranelift_iconst(builder->builder, CRANELIFT_TYPE_I64, 128));
 
             CraneliftValue addr = cranelift_value_from(ptr);
-            cranelift_store(builder->builder, addr, va_start_addr, 0);
-            cranelift_store(builder->builder, addr, gr_top, 8);
-            cranelift_store(builder->builder, addr, vr_top, 16);
-            cranelift_store(builder->builder, addr, cranelift_value_from(iconst_i32(ctx, gr_offs)), 24);
-            cranelift_store(builder->builder, addr, cranelift_value_from(iconst_i32(ctx, vr_offs)), 28);
+            cranelift_store(builder->builder, addr, va_start_addr, 0, 8);
+            cranelift_store(builder->builder, addr, gr_top, 8, 8);
+            cranelift_store(builder->builder, addr, vr_top, 16, 8);
+            cranelift_store(builder->builder, addr, cranelift_value_from(iconst_i32(ctx, gr_offs)), 24, 4);
+            cranelift_store(builder->builder, addr, cranelift_value_from(iconst_i32(ctx, vr_offs)), 28, 4);
         } else {
             CraneliftValue addr = cranelift_value_from(ptr);
-            cranelift_store(builder->builder, addr, va_start_addr, 0);
+            cranelift_store(builder->builder, addr, va_start_addr, 0, 8);
         }
         return;
     }
@@ -1523,14 +1536,15 @@ static struct ir_value *cranelift_rebuild_returns(struct ir_builder *ctx, struct
     if (!sig->result_ty->is_address)
         return ir_value_from(results[0]);
 
-    CraneliftStackSlot slot = cranelift_create_stack_slot(builder->builder, sig->result_ty->size);
+    CraneliftStackSlot slot =
+        cranelift_create_stack_slot(builder->builder, sig->result_ty->size, sig->result_ty->align);
     CraneliftValue addr = cranelift_stack_addr(builder->builder, slot, 0);
 
     size_t i = 0;
     struct ir_lowered_type *it;
 
     list_for_each_entry (it, &sig->result_ty->lowered, node) {
-        cranelift_store(builder->builder, addr, results[i++], it->offset);
+        cranelift_store(builder->builder, addr, results[i++], it->offset, ir_lowered_alignof(sig->result_ty, it));
     }
 
     return ir_value_from(addr);

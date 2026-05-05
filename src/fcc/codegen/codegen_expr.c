@@ -30,7 +30,7 @@ static inline struct ir_value *codegen_ptradd_imm(struct codegen *ctx, struct ir
 static inline void codegen_zero_init(struct codegen *ctx, struct QualType *type, struct ir_value *dst)
 {
     size_t ty_size = type_sizeof(ctx->ast, type);
-    ir_memset(ctx->builder, dst, 0, ty_size);
+    ir_memset(ctx->builder, dst, 0, ty_size, type_alignof(ctx->ast, type));
 }
 
 struct ir_value *codegen_zero(struct codegen *ctx, struct QualType *type)
@@ -42,7 +42,7 @@ struct ir_value *codegen_zero(struct codegen *ctx, struct QualType *type)
     if (IsFloatingType(canon))
         return codegen_fconst_as(ctx, 0, canon);
 
-    struct ir_value *alloca = ir_alloca(ctx->builder, codegen_memory_type(ctx, canon));
+    struct ir_value *alloca = ir_alloca(ctx->builder, codegen_memory_type(ctx, canon), type_alignof(ctx->ast, canon));
     codegen_zero_init(ctx, type, alloca);
 
     return alloca;
@@ -406,7 +406,7 @@ static struct ir_value *codegen_lvalue(struct codegen *ctx, struct Expr *base)
     case InitListExpr: {
         auto expr = container_of(base, struct InitListExpr, expr);
         struct ir_type *type = codegen_memory_type(ctx, expr->type);
-        struct ir_value *alloca = ir_alloca(ctx->builder, type);
+        struct ir_value *alloca = ir_alloca(ctx->builder, type, type_alignof(ctx->ast, expr->type));
         codegen_init_expr(ctx, expr->type, expr, alloca);
         return alloca;
     }
@@ -953,12 +953,12 @@ static struct ir_value *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
 
         if (IsPointerExpr(ctx->ast, expr->Sub)) {
             struct ir_type *pty = ir_type_ptr(ctx->module);
-            struct ir_value *cur = ir_load(ctx->builder, pty, addr, 0);
+            struct ir_value *cur = ir_load(ctx->builder, pty, addr, 0, 8);
             size_t size = type_sizeof(ctx->ast, GetPointeeType(ctx->ast, expr->Sub->type));
             struct mpi mpi_offset = mpi_iconst64(is_inc ? size : -size);
             struct ir_value *offset = codegen_iconst_as(ctx, GetLongLongType(ctx->ast), mpi_offset);
             struct ir_value *next = ir_ptradd(ctx->builder, cur, offset);
-            ir_store(ctx->builder, pty, addr, next, 0);
+            ir_store(ctx->builder, pty, addr, next, 0, 8);
             return (expr->opcode == UE_PostInc || expr->opcode == UE_PostDec) ? cur : next;
         } else {
             struct ir_value *cur = codegen_load(ctx, expr->Sub->type, addr);
@@ -1253,7 +1253,7 @@ static inline struct ir_value *va_arg_sysv_from_memory(struct codegen *ctx, stru
     struct ir_type *ty_ptr = ir_type_ptr(ctx->module);
 
     struct ir_value *overflow_arg_area_ptr = codegen_ptradd_imm(ctx, ap, 8);
-    struct ir_value *overflow_arg_area = ir_load(builder, ty_ptr, overflow_arg_area_ptr, 0);
+    struct ir_value *overflow_arg_area = ir_load(builder, ty_ptr, overflow_arg_area_ptr, 0, 8);
 
     size_t align = type_alignof(ctx->ast, canon);
     if (align > 8) {
@@ -1263,7 +1263,7 @@ static inline struct ir_value *va_arg_sysv_from_memory(struct codegen *ctx, stru
     }
 
     struct ir_value *next_overflow_arg_area = codegen_ptradd_imm(ctx, overflow_arg_area, ty_size);
-    ir_store(builder, ty_ptr, overflow_arg_area_ptr, next_overflow_arg_area, 0);
+    ir_store(builder, ty_ptr, overflow_arg_area_ptr, next_overflow_arg_area, 0, 8);
     return overflow_arg_area;
 }
 
@@ -1294,13 +1294,13 @@ static struct ir_value *va_arg_sysv(struct codegen *ctx, struct ir_value *ap, st
 
     if (needed_int) {
         gp_offset_p = codegen_ptradd_imm(ctx, ap, 0);
-        gp_offset = ir_load(builder, ty_i32, gp_offset_p, 0);
+        gp_offset = ir_load(builder, ty_i32, gp_offset_p, 0, 4);
         b_inregs = ir_icmp_ule_imm(builder, gp_offset, 48 - needed_int * 8);
     }
 
     if (needed_sse) {
         fp_offset_p = codegen_ptradd_imm(ctx, ap, 4);
-        fp_offset = ir_load(builder, ty_i32, fp_offset_p, 0);
+        fp_offset = ir_load(builder, ty_i32, fp_offset_p, 0, 4);
         struct ir_value *b_infp = ir_icmp_ule_imm(builder, fp_offset, 176 - needed_sse * 16);
         b_inregs = b_inregs ? ir_band(builder, b_inregs, b_infp) : b_infp;
     }
@@ -1311,12 +1311,12 @@ static struct ir_value *va_arg_sysv(struct codegen *ctx, struct ir_value *ap, st
     ir_brif(builder, b_inregs, bb_inreg, bb_inmem, nullptr, nullptr);
 
     ir_block_append(builder, bb_inreg);
-    struct ir_value *reg_save_area = ir_load(builder, ty_ptr, ap, 16);
+    struct ir_value *reg_save_area = ir_load(builder, ty_ptr, ap, 16, 8);
     struct ir_value *reg_addr = nullptr;
 
     if (needed_int && needed_sse) {
         struct ir_type *type = codegen_memory_type(ctx, result_ty);
-        reg_addr = ir_alloca(builder, type);
+        reg_addr = ir_alloca(builder, type, type_alignof(ctx->ast, result_ty));
 
         struct ir_value *gp_addr = ir_ptradd(builder, reg_save_area, gp_offset);
         struct ir_value *fp_addr = ir_ptradd(builder, reg_save_area, fp_offset);
@@ -1328,27 +1328,27 @@ static struct ir_value *va_arg_sysv(struct codegen *ctx, struct ir_value *ap, st
         struct ir_value *src1_ptr = gp_first ? gp_addr : fp_addr;
         struct ir_value *src2_ptr = gp_first ? fp_addr : gp_addr;
 
-        struct ir_value *src1 = ir_load(builder, src1_ty, src1_ptr, 0);
+        struct ir_value *src1 = ir_load(builder, src1_ty, src1_ptr, 0, 8);
         struct ir_value *dst1 = codegen_ptradd_imm(ctx, reg_addr, 0);
-        ir_store(builder, src1_ty, dst1, src1, 0);
+        ir_store(builder, src1_ty, dst1, src1, 0, 8);
 
-        struct ir_value *src2 = ir_load(builder, src2_ty, src2_ptr, 0);
+        struct ir_value *src2 = ir_load(builder, src2_ty, src2_ptr, 0, 8);
         struct ir_value *dst2 = codegen_ptradd_imm(ctx, reg_addr, 8);
-        ir_store(builder, src2_ty, dst2, src2, 0);
+        ir_store(builder, src2_ty, dst2, src2, 0, 8);
     } else if (needed_sse == 2) {
         struct ir_type *type = codegen_memory_type(ctx, result_ty);
-        reg_addr = ir_alloca(builder, type);
+        reg_addr = ir_alloca(builder, type, type_alignof(ctx->ast, result_ty));
 
         struct ir_value *src1_ptr = ir_ptradd(builder, reg_save_area, fp_offset);
         struct ir_value *src2_ptr = codegen_ptradd_imm(ctx, src1_ptr, 16);
 
-        struct ir_value *src1 = ir_load(builder, ty_f64, src1_ptr, 0);
+        struct ir_value *src1 = ir_load(builder, ty_f64, src1_ptr, 0, 8);
         struct ir_value *dst1 = codegen_ptradd_imm(ctx, reg_addr, 0);
-        ir_store(builder, ty_f64, dst1, src1, 0);
+        ir_store(builder, ty_f64, dst1, src1, 0, 8);
 
-        struct ir_value *src2 = ir_load(builder, ty_f64, src2_ptr, 0);
+        struct ir_value *src2 = ir_load(builder, ty_f64, src2_ptr, 0, 8);
         struct ir_value *dst2 = codegen_ptradd_imm(ctx, reg_addr, 8);
-        ir_store(builder, ty_f64, dst2, src2, 0);
+        ir_store(builder, ty_f64, dst2, src2, 0, 8);
     } else if (needed_int) {
         reg_addr = ir_ptradd(builder, reg_save_area, gp_offset);
     } else {
@@ -1358,12 +1358,12 @@ static struct ir_value *va_arg_sysv(struct codegen *ctx, struct ir_value *ap, st
 
     if (needed_int) {
         struct ir_value *next_gp = ir_iadd_imm(builder, gp_offset, needed_int * 8);
-        ir_store(builder, ty_i32, gp_offset_p, next_gp, 0);
+        ir_store(builder, ty_i32, gp_offset_p, next_gp, 0, 4);
     }
 
     if (needed_sse) {
         struct ir_value *next_fp = ir_iadd_imm(builder, fp_offset, needed_sse * 16);
-        ir_store(builder, ty_i32, fp_offset_p, next_fp, 0);
+        ir_store(builder, ty_i32, fp_offset_p, next_fp, 0, 4);
     }
     ir_br(builder, bb_next, &reg_addr);
 
@@ -1413,31 +1413,31 @@ static struct ir_value *va_arg_aapcs64(struct codegen *ctx, struct ir_value *ap,
     struct ir_block *bb_next = ir_block_new(builder, 1, &ty_ptr);
 
     struct ir_value *reg_offs_ptr = codegen_ptradd_imm(ctx, ap, reg_offs_offset);
-    struct ir_value *reg_offs = ir_load(builder, ty_i32, reg_offs_ptr, 0);
+    struct ir_value *reg_offs = ir_load(builder, ty_i32, reg_offs_ptr, 0, 4);
     struct ir_value *b_overflow = ir_icmp_sge_imm(builder, reg_offs, 0);
     ir_brif(builder, b_overflow, bb_overflow, bb_reg_step, nullptr, nullptr);
 
     ir_block_append(builder, bb_reg_step);
     struct ir_value *next_reg_offs = ir_iadd_imm(builder, reg_offs, reg_step);
-    ir_store(builder, ty_i32, reg_offs_ptr, next_reg_offs, 0);
+    ir_store(builder, ty_i32, reg_offs_ptr, next_reg_offs, 0, 4);
     struct ir_value *b_register = ir_icmp_sle_imm(builder, next_reg_offs, 0);
     ir_brif(builder, b_register, bb_register, bb_overflow, nullptr, nullptr);
 
     ir_block_append(builder, bb_register);
-    struct ir_value *reg_top = ir_load(builder, ty_ptr, ap, reg_top_offset);
+    struct ir_value *reg_top = ir_load(builder, ty_ptr, ap, reg_top_offset, 8);
     struct ir_value *register_addr = ir_ptradd(builder, reg_top, reg_offs);
 
     if (is_hfa && num_member > 1) {
         size_t member_size = type_sizeof(ctx->ast, member);
         struct ir_type *member_ty = codegen_type(ctx, member);
         struct ir_type *arr_ty = ir_type_array(ctx->module, num_member, member_ty);
-        struct ir_value *result = ir_alloca(builder, arr_ty);
+        struct ir_value *result = ir_alloca(builder, arr_ty, type_alignof(ctx->ast, result_ty));
 
         for (size_t i = 0; i < num_member; i++) {
             struct ir_value *src = codegen_ptradd_imm(ctx, register_addr, i * 16);
             struct ir_value *dst = codegen_ptradd_imm(ctx, result, i * member_size);
-            struct ir_value *value = ir_load(builder, member_ty, src, 0);
-            ir_store(builder, member_ty, dst, value, 0);
+            struct ir_value *value = ir_load(builder, member_ty, src, 0, type_alignof(ctx->ast, member));
+            ir_store(builder, member_ty, dst, value, 0, type_alignof(ctx->ast, member));
         }
 
         ir_br(builder, bb_next, &result);
@@ -1447,16 +1447,16 @@ static struct ir_value *va_arg_aapcs64(struct codegen *ctx, struct ir_value *ap,
 
     ir_block_append(builder, bb_overflow);
     struct ir_value *stack_ptr = codegen_ptradd_imm(ctx, ap, 0);
-    struct ir_value *stack = ir_load(builder, ty_ptr, stack_ptr, 0);
+    struct ir_value *stack = ir_load(builder, ty_ptr, stack_ptr, 0, 8);
     struct ir_value *next_stack = codegen_ptradd_imm(ctx, stack, aligned(ty_size, 8));
-    ir_store(builder, ty_ptr, stack_ptr, next_stack, 0);
+    ir_store(builder, ty_ptr, stack_ptr, next_stack, 0, 8);
     ir_br(builder, bb_next, &stack);
 
     ir_block_append(builder, bb_next);
     struct ir_value *addr = ir_block_param(builder, bb_next, 0);
 
     if (abi.kind == ABI_ARGUMENT_INDIRECT) {
-        addr = ir_load(builder, ty_ptr, addr, 0);
+        addr = ir_load(builder, ty_ptr, addr, 0, 8);
     }
 
     return codegen_load(ctx, result_ty, addr);
@@ -1468,7 +1468,7 @@ static struct ir_value *va_arg_aapcs64_darwin(struct codegen *ctx, struct ir_val
     struct ir_type *ty_ptr = ir_type_ptr(ctx->module);
 
     struct ir_value *ap_next;
-    struct ir_value *stack = ir_load(builder, ty_ptr, ap, 0);
+    struct ir_value *stack = ir_load(builder, ty_ptr, ap, 0, 8);
 
     size_t ty_size = type_sizeof(ctx->ast, result_ty);
     if (ty_size > 16) {
@@ -1478,13 +1478,13 @@ static struct ir_value *va_arg_aapcs64_darwin(struct codegen *ctx, struct ir_val
         ap_next = codegen_ptradd_imm(ctx, stack, ty_aligned);
     }
 
-    ir_store(builder, ty_ptr, ap, ap_next, 0);
+    ir_store(builder, ty_ptr, ap, ap_next, 0, 8);
 
     struct abi_type abi;
     codegen_classify_argument(ctx, result_ty, &abi);
 
     if (abi.kind == ABI_ARGUMENT_INDIRECT) {
-        struct ir_value *addr = ir_load(builder, ty_ptr, stack, 0);
+        struct ir_value *addr = ir_load(builder, ty_ptr, stack, 0, 8);
         return codegen_load(ctx, result_ty, addr);
     } else {
         return codegen_load(ctx, result_ty, stack);
@@ -1526,7 +1526,7 @@ static void codegen_va_copy(struct codegen *ctx, struct Expr *dst, struct Expr *
     struct ir_value *src_v = codegen_lvalue(ctx, src);
 
     size_t size_valist = ctx->target->size_valist;
-    ir_memcpy(builder, dst_v, src_v, size_valist);
+    ir_memcpy(builder, dst_v, src_v, size_valist, 8);
 }
 
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr)

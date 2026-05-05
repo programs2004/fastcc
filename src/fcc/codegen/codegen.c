@@ -19,29 +19,29 @@ struct ir_value *codegen_load(struct codegen *ctx, struct QualType *type, struct
         return addr;
 
     if (IsBoolType(canon)) {
-        struct ir_value *value = ir_load(ctx->builder, ir_type_i8(ctx->module), addr, 0);
+        struct ir_value *value = ir_load(ctx->builder, ir_type_i8(ctx->module), addr, 0, type_alignof(ctx->ast, canon));
         return ir_ireduce(ctx->builder, value, ir_type_i1(ctx->module));
     }
 
-    return ir_load(ctx->builder, codegen_type(ctx, canon), addr, 0);
+    return ir_load(ctx->builder, codegen_type(ctx, canon), addr, 0, type_alignof(ctx->ast, canon));
 }
 
 void codegen_store(struct codegen *ctx, struct QualType *type, struct ir_value *dst, struct ir_value *value)
 {
     struct QualType *canon = type_canonical(ctx->ast, type);
     if (IsAggregateType(canon)) {
-        ir_memcpy(ctx->builder, dst, value, type_sizeof(ctx->ast, canon));
+        ir_memcpy(ctx->builder, dst, value, type_sizeof(ctx->ast, canon), type_alignof(ctx->ast, canon));
         return;
     }
 
     if (IsBoolType(canon)) {
         struct ir_type *type = codegen_memory_type(ctx, canon);
         struct ir_value *stored = ir_uextend(ctx->builder, value, type);
-        ir_store(ctx->builder, type, dst, stored, 0);
+        ir_store(ctx->builder, type, dst, stored, 0, type_alignof(ctx->ast, canon));
         return;
     }
 
-    ir_store(ctx->builder, codegen_type(ctx, canon), dst, value, 0);
+    ir_store(ctx->builder, codegen_type(ctx, canon), dst, value, 0, type_alignof(ctx->ast, canon));
 }
 
 static void sysv_merge_arguments(enum sysv_slot slots[2], size_t offset, size_t size, enum sysv_slot kind)
@@ -307,15 +307,17 @@ static void codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct
     struct QualType *canon = type_canonical(ctx->ast, expr->type);
 
     if (!IsAggregateType(canon)) {
-        slot = ir_alloca(builder, codegen_memory_type(ctx, expr->type));
+        slot = ir_alloca(builder, codegen_memory_type(ctx, expr->type), type_alignof(ctx->ast, expr->type));
         codegen_store(ctx, expr->type, slot, value);
     }
 
     if (abi.kind == ABI_ARGUMENT_INDIRECT) {
         if (abi.byval == nullptr) {
-            struct ir_value *copy = ir_alloca(builder, codegen_memory_type(ctx, expr->type));
+            struct ir_value *copy =
+                ir_alloca(builder, codegen_memory_type(ctx, expr->type), type_alignof(ctx->ast, expr->type));
+
             size_t size = type_sizeof(ctx->ast, canon);
-            ir_memcpy(builder, copy, slot, size);
+            ir_memcpy(builder, copy, slot, size, type_alignof(ctx->ast, canon));
             slot = copy;
         }
 
@@ -323,7 +325,7 @@ static void codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct
         return;
     }
 
-    args[(*arg_index)++] = ir_load(builder, abi.type, slot, 0);
+    args[(*arg_index)++] = ir_load(builder, abi.type, slot, 0, type_alignof(ctx->ast, canon));
 }
 
 struct ir_value *codegen_argument_store(struct codegen *ctx, struct ir_block *entry, struct QualType *type,
@@ -333,19 +335,24 @@ struct ir_value *codegen_argument_store(struct codegen *ctx, struct ir_block *en
     codegen_classify_argument(ctx, type, &abi);
 
     struct ir_builder *builder = ctx->builder;
-    struct ir_value *dst = ir_alloca(builder, codegen_memory_type(ctx, type));
 
     if (abi.kind == ABI_ARGUMENT_DIRECT) {
+        struct ir_value *dst = ir_alloca(builder, codegen_memory_type(ctx, type), type_alignof(ctx->ast, type));
         struct ir_value *value = ir_block_param(builder, entry, (*arg_index)++);
         codegen_store(ctx, type, dst, value);
         return dst;
     }
 
-    if (abi.kind == ABI_ARGUMENT_INDIRECT)
-        return ir_block_param(builder, entry, (*arg_index)++);
+    if (abi.kind == ABI_ARGUMENT_INDIRECT) {
+        struct ir_value *value = ir_block_param(builder, entry, (*arg_index)++);
+        struct ir_value *dst = ir_alloca(builder, ir_type_ptr(ctx->module), 8);
+        ir_store(builder, ir_type_ptr(ctx->module), dst, value, 0, 8);
+        return value;
+    }
 
+    struct ir_value *dst = ir_alloca(builder, codegen_memory_type(ctx, type), type_alignof(ctx->ast, type));
     struct ir_value *value = ir_block_param(builder, entry, (*arg_index)++);
-    ir_store(builder, abi.type, dst, value, 0);
+    ir_store(builder, abi.type, dst, value, 0, type_alignof(ctx->ast, type));
 
     return dst;
 }
@@ -424,7 +431,7 @@ void codegen_return(struct codegen *ctx, struct QualType *return_ty, struct ir_v
     if (abi.kind == ABI_ARGUMENT_INDIRECT || IsVoidType(canon)) {
         ir_return(ctx->builder, nullptr);
     } else {
-        struct ir_value *ret_value = ir_load(ctx->builder, abi.type, slot, 0);
+        struct ir_value *ret_value = ir_load(ctx->builder, abi.type, slot, 0, type_alignof(ctx->ast, canon));
         ir_return(ctx->builder, ret_value);
     }
 }
@@ -492,7 +499,7 @@ static inline struct ir_value **codegen_call_arguments(struct codegen *ctx, stru
     struct ir_value **args = arena_bump(&ctx->arena, capacity * sizeof(*args));
 
     if (indirect) {
-        args[0] = dst ? dst : ir_alloca(ctx->builder, return_abi->type);
+        args[0] = dst ? dst : ir_alloca(ctx->builder, return_abi->type, type_alignof(ctx->ast, expr->type));
     }
 
     struct Expr *it;
@@ -540,14 +547,16 @@ static struct ir_value *codegen_call_abi(struct codegen *ctx, struct CallExpr *e
         return args[0];
 
     if (dst != nullptr) {
-        ir_store(ctx->builder, return_abi.type, dst, result, 0);
+        ir_store(ctx->builder, return_abi.type, dst, result, 0, type_alignof(ctx->ast, expr->type));
         return dst;
     }
 
     struct QualType *canon = type_canonical(ctx->ast, expr->type);
     if (IsAggregateType(canon)) {
-        struct ir_value *slot = ir_alloca(ctx->builder, codegen_memory_type(ctx, expr->type));
-        ir_store(ctx->builder, return_abi.type, slot, result, 0);
+        struct ir_value *slot =
+            ir_alloca(ctx->builder, codegen_memory_type(ctx, expr->type), type_alignof(ctx->ast, expr->type));
+
+        ir_store(ctx->builder, return_abi.type, slot, result, 0, type_alignof(ctx->ast, canon));
         return slot;
     }
 

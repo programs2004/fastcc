@@ -113,11 +113,12 @@ CraneliftValue cranelift_frame_pointer(struct CraneliftBuilder *ctx);
 CraneliftValue cranelift_global_addr(struct CraneliftBuilder *ctx, struct CraneliftModule *module,
                                      CraneliftGlobal global);
 
-CraneliftStackSlot cranelift_create_stack_slot(struct CraneliftBuilder *ctx, size_t size);
+CraneliftStackSlot cranelift_create_stack_slot(struct CraneliftBuilder *ctx, size_t size, u8 align);
 
-void cranelift_store(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, size_t offset);
+void cranelift_store(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, size_t offset, u8 align);
 
-CraneliftValue cranelift_load(struct CraneliftBuilder *ctx, CraneliftType type, CraneliftValue addr, size_t offset);
+CraneliftValue cranelift_load(struct CraneliftBuilder *ctx, CraneliftType type, CraneliftValue addr, size_t offset,
+                              u8 align);
 
 void cranelift_br(struct CraneliftBuilder *ctx, CraneliftBlock block, size_t num_values, CraneliftValue values[]);
 
