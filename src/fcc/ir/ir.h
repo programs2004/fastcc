@@ -339,6 +339,8 @@ struct ir_value *ir_ptr_to_int(struct ir_builder *ctx, struct ir_value *from, st
 
 struct ir_value *ir_int_to_ptr(struct ir_builder *ctx, struct ir_value *from);
 
+struct ir_value *ir_select(struct ir_builder *ctx, struct ir_value *cond, struct ir_value *lhs, struct ir_value *rhs);
+
 struct ir_builder_vtable {
     typeof(ir_alloca) *fn_alloca;
     typeof(ir_band_imm) *fn_band_imm;
@@ -430,6 +432,7 @@ struct ir_builder_vtable {
     typeof(ir_srem) *fn_srem;
     typeof(ir_sshr_imm) *fn_sshr_imm;
     typeof(ir_sshr) *fn_sshr;
+    typeof(ir_select) *fn_select;
     typeof(ir_store) *fn_store;
     typeof(ir_udiv_imm) *fn_udiv_imm;
     typeof(ir_udiv) *fn_udiv;

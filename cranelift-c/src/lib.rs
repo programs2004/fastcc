@@ -1028,6 +1028,25 @@ pub extern "C" fn cranelift_sextend(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_select(
+    builder: *mut CraneliftBuilder,
+    cond: CraneliftValue,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .select(
+                Value::from_u32(cond),
+                Value::from_u32(lhs),
+                Value::from_u32(rhs),
+            )
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_typeof(
     builder: *mut CraneliftBuilder,
     val: CraneliftValue,

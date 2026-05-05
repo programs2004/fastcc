@@ -265,6 +265,9 @@ struct ir_value *cranelift_builder_sextend(struct ir_builder *ctx, struct ir_val
 
 struct ir_value *cranelift_builder_uextend(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
 
+struct ir_value *cranelift_builder_select(struct ir_builder *ctx, struct ir_value *cond, struct ir_value *lhs,
+                                          struct ir_value *rhs);
+
 struct ir_value *cranelift_builder_fcvt_from_sint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
 
 struct ir_value *cranelift_builder_fcvt_from_uint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);

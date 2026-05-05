@@ -281,4 +281,7 @@ struct ir_value *llvm_builder_ptr_to_int(struct ir_builder *ctx, struct ir_value
 
 struct ir_value *llvm_builder_int_to_ptr(struct ir_builder *ctx, struct ir_value *from);
 
+struct ir_value *llvm_builder_select(struct ir_builder *ctx, struct ir_value *cond, struct ir_value *lhs,
+                                     struct ir_value *rhs);
+
 #endif

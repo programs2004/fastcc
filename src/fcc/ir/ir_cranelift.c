@@ -852,6 +852,7 @@ struct ir_builder *cranelift_builder_new(struct ir_module *ctx, struct ir_functi
         .fn_srem_imm = cranelift_builder_srem_imm,
         .fn_sshr = cranelift_builder_sshr,
         .fn_sshr_imm = cranelift_builder_sshr_imm,
+        .fn_select = cranelift_builder_select,
         .fn_store = cranelift_builder_store,
         .fn_udiv = cranelift_builder_udiv,
         .fn_udiv_imm = cranelift_builder_udiv_imm,
@@ -1987,6 +1988,14 @@ struct ir_value *cranelift_builder_uextend(struct ir_builder *ctx, struct ir_val
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_uextend(builder->builder, cranelift_value_from(from), cranelift_type_from(to)));
+}
+
+struct ir_value *cranelift_builder_select(struct ir_builder *ctx, struct ir_value *cond, struct ir_value *lhs,
+                                          struct ir_value *rhs)
+{
+    auto builder = container_of(ctx, struct cranelift_builder, base);
+    return ir_value_from(cranelift_select(builder->builder, cranelift_value_from(cond), cranelift_value_from(lhs),
+                                          cranelift_value_from(rhs)));
 }
 
 struct ir_value *cranelift_builder_fcvt_from_sint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)

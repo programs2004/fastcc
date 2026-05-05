@@ -892,6 +892,14 @@ struct ir_value *ir_uextend(struct ir_builder *ctx, struct ir_value *from, struc
     return ctx->vtable->fn_uextend(ctx, from, to);
 }
 
+struct ir_value *ir_select(struct ir_builder *ctx, struct ir_value *cond, struct ir_value *lhs, struct ir_value *rhs)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return ctx->vtable->fn_select(ctx, cond, lhs, rhs);
+}
+
 struct ir_value *ir_fcvt_from_sint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
 {
     if (block_terminated(ctx))

@@ -1674,6 +1674,18 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
     case ConditionalExpr: {
         auto expr = container_of(base, struct ConditionalExpr, expr);
 
+        struct APValue *LHS = expr_evaluate(ctx->ast, expr->LHS);
+        struct APValue *RHS = expr_evaluate(ctx->ast, expr->RHS);
+
+        if ((IsAPInt(LHS) && IsAPInt(RHS)) || (IsAPFloat(LHS) && IsAPFloat(RHS))) {
+            struct ir_value *cond = codegen_expr_to_bool(ctx, expr->Cond);
+            (void)ir_uextend(ctx->builder, cond, ir_type_i64(ctx->module));
+
+            struct ir_value *lhs = codegen_expr_as(ctx, expr->LHS, expr->type);
+            struct ir_value *rhs = codegen_expr_as(ctx, expr->RHS, expr->type);
+            return ir_select(ctx->builder, cond, lhs, rhs);
+        }
+
         struct ir_block *bb_then = ir_block_new(ctx->builder, 0, nullptr);
         struct ir_block *bb_else = ir_block_new(ctx->builder, 0, nullptr);
 

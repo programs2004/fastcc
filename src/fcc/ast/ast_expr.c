@@ -2301,9 +2301,6 @@ struct APValue *CreateAPInvalid(struct ASTContext *ctx)
 struct APValue *expr_evaluate(struct ASTContext *ctx, struct Expr *base)
 {
     switch (base->kind) {
-    case RecoveryExpr:
-        return CreateAPInvalid(ctx);
-
     case NullptrLiteralExpr:
         return apint_u64(ctx, GetUIntPtr(ctx), 0);
 
@@ -2431,7 +2428,7 @@ struct APValue *expr_evaluate(struct ASTContext *ctx, struct Expr *base)
     }
 
     default:
-        unreachable();
+        return CreateAPInvalid(ctx);
     }
 }
 

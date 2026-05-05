@@ -286,6 +286,9 @@ CraneliftValue cranelift_uextend(struct CraneliftBuilder *ctx, CraneliftValue va
 
 CraneliftValue cranelift_sextend(struct CraneliftBuilder *ctx, CraneliftValue val, CraneliftType type);
 
+CraneliftValue cranelift_select(struct CraneliftBuilder *ctx, CraneliftValue cond, CraneliftValue lhs,
+                                CraneliftValue rhs);
+
 CraneliftValue cranelift_fcvt_to_sint(struct CraneliftBuilder *ctx, CraneliftValue val, CraneliftType type);
 
 CraneliftValue cranelift_fcvt_to_uint(struct CraneliftBuilder *ctx, CraneliftValue val, CraneliftType type);

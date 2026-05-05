@@ -758,6 +758,7 @@ struct ir_builder *llvm_builder_new(struct ir_module *ctx, struct ir_function *f
         .fn_srem_imm = llvm_builder_srem_imm,
         .fn_sshr = llvm_builder_sshr,
         .fn_sshr_imm = llvm_builder_sshr_imm,
+        .fn_select = llvm_builder_select,
         .fn_store = llvm_builder_store,
         .fn_udiv = llvm_builder_udiv,
         .fn_udiv_imm = llvm_builder_udiv_imm,
@@ -1616,4 +1617,12 @@ struct ir_value *llvm_builder_int_to_ptr(struct ir_builder *ctx, struct ir_value
 
     LLVMTypeRef ty_ptr = LLVMPointerTypeInContext(module->context, 0);
     return ir_value_from(LLVMBuildIntToPtr(builder->builder, llvm_value_from(from), ty_ptr, ""));
+}
+
+struct ir_value *llvm_builder_select(struct ir_builder *ctx, struct ir_value *cond, struct ir_value *lhs,
+                                     struct ir_value *rhs)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    return ir_value_from(
+        LLVMBuildSelect(builder->builder, llvm_value_from(cond), llvm_value_from(lhs), llvm_value_from(rhs), ""));
 }
