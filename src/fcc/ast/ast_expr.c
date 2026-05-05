@@ -535,18 +535,32 @@ bool IsExprDiscardsQualifiers(struct ASTContext *ctx, struct QualType *dst, stru
     return false;
 }
 
+static struct Expr *ImpCastExprToType(struct ASTContext *ctx, struct Expr *expr, struct QualType *type,
+                                      enum CastKind kind)
+{
+    if (expr->kind == ImplicitCastExpr) {
+        auto imp = container_of(expr, struct CastExpr, expr);
+        if (imp->cast_kind == kind) {
+            imp->type = type;
+            return &imp->expr;
+        }
+    }
+
+    return CreateImplicitCastExpr(ctx, kind, type, expr);
+}
+
 struct Expr *FunctionArrayConversion(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
     if (IsArrayType(canon)) {
         struct QualType *elem_ty = GetElementType(ctx, canon);
         struct QualType *ptr_ty = CreatePointerType(ctx, elem_ty);
-        return CreateImplicitCastExpr(ctx, CE_ArrayToPointerDecay, ptr_ty, expr);
+        return ImpCastExprToType(ctx, expr, ptr_ty, CE_ArrayToPointerDecay);
     }
 
     if (IsFunctionProtoType(canon)) {
         struct QualType *ptr_ty = CreatePointerType(ctx, expr->type);
-        return CreateImplicitCastExpr(ctx, CE_FunctionToPointerDecay, ptr_ty, expr);
+        return ImpCastExprToType(ctx, expr, ptr_ty, CE_FunctionToPointerDecay);
     }
 
     return expr;
@@ -562,7 +576,7 @@ struct Expr *LValueConversion(struct ASTContext *ctx, struct Expr *expr)
         return expr;
 
     struct QualType *unqual = type_unqual(ctx, expr->type);
-    return CreateImplicitCastExpr(ctx, CE_LValueToRValue, unqual, expr);
+    return ImpCastExprToType(ctx, expr, unqual, CE_LValueToRValue);
 }
 
 struct Expr *FunctionArrayLValueConversion(struct ASTContext *ctx, struct Expr *expr)
@@ -582,58 +596,58 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
         return expr;
 
     if (IsErrorType(dst))
-        return CreateImplicitCastExpr(ctx, CE_NoOp, type, expr);
+        return ImpCastExprToType(ctx, expr, type, CE_NoOp);
 
     if (type_unqual_equals(ctx, src, dst))
         return expr;
 
     if (IsVoidType(dst))
-        return CreateImplicitCastExpr(ctx, CE_ToVoid, type, expr);
+        return ImpCastExprToType(ctx, expr, type, CE_ToVoid);
 
     if (IsIntegerType(src)) {
         if (IsBoolType(dst))
-            return CreateImplicitCastExpr(ctx, CE_IntegralToBoolean, type, expr);
+            return ImpCastExprToType(ctx, expr, type, CE_IntegralToBoolean);
 
         if (IsIntegerType(dst))
-            return CreateImplicitCastExpr(ctx, CE_IntegralCast, type, expr);
+            return ImpCastExprToType(ctx, expr, type, CE_IntegralCast);
 
         if (IsFloatingType(dst))
-            return CreateImplicitCastExpr(ctx, CE_IntegralToFloating, type, expr);
+            return ImpCastExprToType(ctx, expr, type, CE_IntegralToFloating);
 
         if (IsPointerType(dst))
-            return CreateImplicitCastExpr(ctx, CE_IntegralToPointer, type, expr);
+            return ImpCastExprToType(ctx, expr, type, CE_IntegralToPointer);
     }
 
     if (IsFloatingType(src)) {
         if (IsBoolType(dst))
-            return CreateImplicitCastExpr(ctx, CE_FloatingToBoolean, type, expr);
+            return ImpCastExprToType(ctx, expr, type, CE_FloatingToBoolean);
 
         if (IsFloatingType(dst))
-            return CreateImplicitCastExpr(ctx, CE_FloatingCast, type, expr);
+            return ImpCastExprToType(ctx, expr, type, CE_FloatingCast);
 
         if (IsIntegerType(dst))
-            return CreateImplicitCastExpr(ctx, CE_FloatingToIntegral, type, expr);
+            return ImpCastExprToType(ctx, expr, type, CE_FloatingToIntegral);
     }
 
     if (IsPointerType(src)) {
         if (IsPointerType(dst))
-            return CreateImplicitCastExpr(ctx, CE_BitCast, type, expr);
+            return ImpCastExprToType(ctx, expr, type, CE_BitCast);
 
         if (IsBoolType(dst))
-            return CreateImplicitCastExpr(ctx, CE_PointerToBoolean, type, expr);
+            return ImpCastExprToType(ctx, expr, type, CE_PointerToBoolean);
 
         if (IsIntegerType(dst))
-            return CreateImplicitCastExpr(ctx, CE_PointerToIntegral, type, expr);
+            return ImpCastExprToType(ctx, expr, type, CE_PointerToIntegral);
     }
 
     if (IsNullptrType(src)) {
         if (IsPointerType(dst))
-            return CreateImplicitCastExpr(ctx, CE_NullToPointer, type, expr);
+            return ImpCastExprToType(ctx, expr, type, CE_NullToPointer);
 
         if (IsBoolType(dst)) {
             struct QualType *ty_vptr = CreatePointerType(ctx, GetVoidType(ctx));
-            expr = CreateImplicitCastExpr(ctx, CE_NullToPointer, ty_vptr, expr);
-            return CreateImplicitCastExpr(ctx, CE_PointerToBoolean, type, expr);
+            expr = ImpCastExprToType(ctx, expr, ty_vptr, CE_NullToPointer);
+            return ImpCastExprToType(ctx, expr, type, CE_PointerToBoolean);
         }
     }
 
