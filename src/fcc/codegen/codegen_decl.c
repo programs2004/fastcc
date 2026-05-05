@@ -92,6 +92,63 @@ static size_t count_return_stmts(struct Stmt *base)
     }
 }
 
+static bool stmt_may_fallthrough(struct Stmt *base)
+{
+    switch (base->kind) {
+    case ReturnStmt:
+        return false;
+
+    case AttributedStmt: {
+        auto stmt = container_of(base, struct AttributedStmt, stmt);
+        return stmt_may_fallthrough(stmt->Sub);
+    }
+
+    case CompoundStmt: {
+        auto stmt = container_of(base, struct CompoundStmt, stmt);
+
+        struct Stmt *it;
+        list_for_each_entry (it, &stmt->stmts, node) {
+            if (!stmt_may_fallthrough(it))
+                return false;
+        }
+
+        return true;
+    }
+
+    case IfStmt: {
+        auto stmt = container_of(base, struct IfStmt, stmt);
+        if (!stmt->else_stmt)
+            return true;
+
+        return stmt_may_fallthrough(stmt->then_stmt) || stmt_may_fallthrough(stmt->else_stmt);
+    }
+
+    case LabelStmt: {
+        auto stmt = container_of(base, struct LabelStmt, stmt);
+        return stmt_may_fallthrough(stmt->Sub);
+    }
+
+    case CaseStmt: {
+        auto stmt = container_of(base, struct CaseStmt, stmt);
+        return stmt_may_fallthrough(stmt->Sub);
+    }
+
+    case DefaultStmt: {
+        auto stmt = container_of(base, struct DefaultStmt, stmt);
+        return stmt_may_fallthrough(stmt->Sub);
+    }
+
+    default:
+        return true;
+    }
+}
+
+static inline bool codegen_return_block_required(struct Stmt *body)
+{
+    size_t num_returns = count_return_stmts(body);
+    return num_returns > 1 || (num_returns == 1 && stmt_may_fallthrough(body));
+}
+
 static inline void codegen_return_block(struct codegen *ctx, struct QualType *return_ty)
 {
     struct QualType *canon = type_canonical(ctx->ast, return_ty);
@@ -199,8 +256,7 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
         struct abi_type abi;
         codegen_classify_return(ctx, proto_ty->return_ty, &abi);
 
-        size_t num_returns = count_return_stmts(decl->body);
-        if (num_returns > 1) {
+        if (codegen_return_block_required(decl->body)) {
             ctx->fn_return_block = ir_block_new(ctx->builder, 0, nullptr);
         }
 
