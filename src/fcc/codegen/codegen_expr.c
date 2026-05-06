@@ -1144,103 +1144,111 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
 
 static struct ir_value *codegen_compound_assign(struct codegen *ctx, struct CompoundAssignExpr *expr)
 {
-    struct Expr *LHS = expr->LHS;
-    struct Expr *RHS = expr->RHS;
+    struct QualType *LT = expr->LHS->type;
+    struct QualType *RT = expr->RHS->type;
     struct QualType *result_ty = type_canonical(ctx->ast, expr->ComputeResultTy);
 
-    struct ir_value *addr = codegen_lvalue(ctx, LHS);
-    struct ir_value *cur = codegen_load(ctx, LHS->type, addr);
+    struct ir_value *RHS = codegen_expr(ctx, expr->RHS);
+    struct ir_value *addr = codegen_lvalue(ctx, expr->LHS);
+
+    struct ir_value *LHS = codegen_load(ctx, LT, addr);
+    LHS = codegen_cast(ctx, LHS, LT, expr->ComputeLHSTy);
 
     if (IsPointerType(result_ty)) {
-        assert((expr->opcode == BE_AddAssign || expr->opcode == BE_SubAssign) && "invalid pointer compound assignment");
+        assert(expr->opcode == BE_AddAssign || expr->opcode == BE_SubAssign);
 
-        struct ir_value *base_ptr = codegen_cast(ctx, cur, LHS->type, expr->ComputeLHSTy);
-        struct QualType *pointee = GetPointeeType(ctx->ast, result_ty);
-
-        struct ir_value *offset = codegen_expr(ctx, RHS);
         if (expr->opcode == BE_SubAssign) {
-            offset = ir_ineg(ctx->builder, offset);
+            RHS = ir_ineg(ctx->builder, RHS);
         }
 
+        struct QualType *pointee = GetPointeeType(ctx->ast, result_ty);
         size_t size = type_sizeof(ctx->ast, pointee);
-        struct ir_value *byte_offset = ir_imul_imm(ctx->builder, offset, size);
 
-        struct ir_value *next = ir_ptradd(ctx->builder, base_ptr, byte_offset);
-        struct ir_value *stored = codegen_cast(ctx, next, expr->ComputeLHSTy, LHS->type);
-        codegen_store(ctx, LHS->type, addr, stored);
+        struct ir_value *offset = ir_imul_imm(ctx->builder, RHS, size);
+        struct ir_value *value = ir_ptradd(ctx->builder, LHS, offset);
+
+        struct ir_value *stored = codegen_cast(ctx, value, expr->ComputeLHSTy, LT);
+        codegen_store(ctx, LT, addr, stored);
         return stored;
     }
 
-    struct ir_value *lhs_compute = codegen_cast(ctx, cur, LHS->type, expr->ComputeLHSTy);
-    struct ir_value *lhs_value = codegen_cast(ctx, lhs_compute, expr->ComputeLHSTy, result_ty);
-
-    struct ir_value *rhs_value = codegen_expr(ctx, RHS);
-    rhs_value = codegen_cast(ctx, rhs_value, RHS->type, result_ty);
+    LHS = codegen_cast(ctx, LHS, expr->ComputeLHSTy, result_ty);
+    RHS = codegen_cast(ctx, RHS, RT, result_ty);
 
     struct ir_value *result = nullptr;
-    bool is_float = IsFloatingType(result_ty);
-
     switch (expr->opcode) {
     case BE_MulAssign:
-        result = is_float ? ir_fmul(ctx->builder, lhs_value, rhs_value) : ir_imul(ctx->builder, lhs_value, rhs_value);
+        if (IsFloatingType(result_ty)) {
+            result = ir_fmul(ctx->builder, LHS, RHS);
+        } else {
+            result = ir_imul(ctx->builder, LHS, RHS);
+        }
         break;
 
     case BE_DivAssign:
-        if (is_float) {
-            result = ir_fdiv(ctx->builder, lhs_value, rhs_value);
+        if (IsFloatingType(result_ty)) {
+            result = ir_fdiv(ctx->builder, LHS, RHS);
         } else if (IsSignedInteger(result_ty)) {
-            result = ir_sdiv(ctx->builder, lhs_value, rhs_value);
+            result = ir_sdiv(ctx->builder, LHS, RHS);
         } else {
-            result = ir_udiv(ctx->builder, lhs_value, rhs_value);
+            result = ir_udiv(ctx->builder, LHS, RHS);
         }
         break;
 
     case BE_RemAssign:
         if (IsSignedInteger(result_ty)) {
-            result = ir_srem(ctx->builder, lhs_value, rhs_value);
+            result = ir_srem(ctx->builder, LHS, RHS);
         } else {
-            result = ir_urem(ctx->builder, lhs_value, rhs_value);
+            result = ir_urem(ctx->builder, LHS, RHS);
         }
         break;
 
     case BE_AddAssign:
-        result = is_float ? ir_fadd(ctx->builder, lhs_value, rhs_value) : ir_iadd(ctx->builder, lhs_value, rhs_value);
+        if (IsFloatingType(result_ty)) {
+            result = ir_fadd(ctx->builder, LHS, RHS);
+        } else {
+            result = ir_iadd(ctx->builder, LHS, RHS);
+        }
         break;
 
     case BE_SubAssign:
-        result = is_float ? ir_fsub(ctx->builder, lhs_value, rhs_value) : ir_isub(ctx->builder, lhs_value, rhs_value);
+        if (IsFloatingType(result_ty)) {
+            result = ir_fsub(ctx->builder, LHS, RHS);
+        } else {
+            result = ir_isub(ctx->builder, LHS, RHS);
+        }
         break;
 
     case BE_ShlAssign:
-        result = ir_ishl(ctx->builder, lhs_value, rhs_value);
+        result = ir_ishl(ctx->builder, LHS, RHS);
         break;
 
     case BE_ShrAssign:
         if (IsSignedInteger(result_ty)) {
-            result = ir_sshr(ctx->builder, lhs_value, rhs_value);
+            result = ir_sshr(ctx->builder, LHS, RHS);
         } else {
-            result = ir_ushr(ctx->builder, lhs_value, rhs_value);
+            result = ir_ushr(ctx->builder, LHS, RHS);
         }
         break;
 
     case BE_AndAssign:
-        result = ir_band(ctx->builder, lhs_value, rhs_value);
+        result = ir_band(ctx->builder, LHS, RHS);
         break;
 
     case BE_XorAssign:
-        result = ir_bxor(ctx->builder, lhs_value, rhs_value);
+        result = ir_bxor(ctx->builder, LHS, RHS);
         break;
 
     case BE_OrAssign:
-        result = ir_bor(ctx->builder, lhs_value, rhs_value);
+        result = ir_bor(ctx->builder, LHS, RHS);
         break;
 
     default:
         unreachable();
     }
 
-    result = codegen_cast(ctx, result, result_ty, LHS->type);
-    codegen_store(ctx, LHS->type, addr, result);
+    result = codegen_cast(ctx, result, result_ty, LT);
+    codegen_store(ctx, LT, addr, result);
 
     return result;
 }
