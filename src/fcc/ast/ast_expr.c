@@ -2863,6 +2863,9 @@ static struct APValue *eval_decl_ref_expr(struct ASTContext *ctx, struct DeclRef
 static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *expr)
 {
     struct APValue *val = expr_evaluate(ctx, expr->Sub);
+    if (IsAPInvalid(val) || IsAPLValue(val))
+        return val;
+
     switch (expr->cast_kind) {
     case CE_NoOp:
     case CE_LValueToRValue:
@@ -2878,6 +2881,9 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
     case CE_NullToPointer:
     case CE_IntegralCast:
     case CE_PointerToIntegral: {
+        if (!IsAPInt(val))
+            return CreateAPInvalid(ctx);
+
         auto ival = container_of(val, struct APInt, base);
 
         struct QualType *canon = type_canonical(ctx, expr->type);
@@ -2888,31 +2894,49 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
     }
 
     case CE_IntegralToBoolean: {
+        if (!IsAPInt(val))
+            return CreateAPInvalid(ctx);
+
         auto ival = container_of(val, struct APInt, base);
         return apint_u64(ctx, expr->type, mpi_sign(ival->value));
     }
 
     case CE_IntegralToFloating: {
+        if (!IsAPInt(val))
+            return CreateAPInvalid(ctx);
+
         auto ival = container_of(val, struct APInt, base);
         return CreateAPFloat(ctx, mpi_f64(ival->value));
     }
 
     case CE_FloatingCast: {
+        if (!IsAPFloat(val))
+            return CreateAPInvalid(ctx);
+
         auto fval = container_of(val, struct APFloat, base);
         return CreateAPFloat(ctx, fval->val);
     }
 
     case CE_FloatingToIntegral: {
+        if (!IsAPFloat(val))
+            return CreateAPInvalid(ctx);
+
         auto fval = container_of(val, struct APFloat, base);
         return apint_u64(ctx, expr->type, fval->val);
     }
 
     case CE_FloatingToBoolean: {
+        if (!IsAPFloat(val))
+            return CreateAPInvalid(ctx);
+
         auto fval = container_of(val, struct APFloat, base);
         return apint_u64(ctx, expr->type, fval->val != 0);
     }
 
     case CE_PointerToBoolean: {
+        if (!IsAPInt(val))
+            return CreateAPInvalid(ctx);
+
         auto ival = container_of(val, struct APInt, base);
         return apint_u64(ctx, expr->type, mpi_sign(ival->value));
     }
