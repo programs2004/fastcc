@@ -743,6 +743,7 @@ struct ir_builder *llvm_builder_new(struct ir_module *ctx, struct ir_function *f
         .fn_ishl = llvm_builder_ishl,
         .fn_ishl_imm = llvm_builder_ishl_imm,
         .fn_isub = llvm_builder_isub,
+        .fn_isub_imm = llvm_builder_isub_imm,
         .fn_load = llvm_builder_load,
         .fn_memcpy = llvm_builder_memcpy,
         .fn_memset = llvm_builder_memset,
@@ -1176,10 +1177,12 @@ struct ir_value *llvm_builder_call_indirect(struct ir_builder *ctx, struct ir_si
     return llvm_call_internal(ctx, sig, callee, args);
 }
 
-struct ir_value *llvm_builder_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *llvm_builder_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildAdd(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
+    LLVMValueRef value = LLVMBuildAdd(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), "");
+    LLVMSetNSW(value, nsw);
+    return ir_value_from(value);
 }
 
 static inline struct ir_value *llvm_builder_iconst_as(struct ir_builder *ctx, struct ir_value *value, u64 imm)
@@ -1188,54 +1191,69 @@ static inline struct ir_value *llvm_builder_iconst_as(struct ir_builder *ctx, st
     return ir_value_from(LLVMConstInt(type, imm, 0));
 }
 
-struct ir_value *llvm_builder_iadd_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *llvm_builder_iadd_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
 {
-    return llvm_builder_iadd(ctx, value, llvm_builder_iconst_as(ctx, value, imm));
+    return llvm_builder_iadd(ctx, value, llvm_builder_iconst_as(ctx, value, imm), nsw);
 }
 
-struct ir_value *llvm_builder_isub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *llvm_builder_isub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildSub(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
+    LLVMValueRef value = LLVMBuildSub(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), "");
+    LLVMSetNSW(value, nsw);
+    return ir_value_from(value);
 }
 
-struct ir_value *llvm_builder_ineg(struct ir_builder *ctx, struct ir_value *value)
+struct ir_value *llvm_builder_isub_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
+{
+    return llvm_builder_isub(ctx, value, llvm_builder_iconst_as(ctx, value, imm), nsw);
+}
+
+struct ir_value *llvm_builder_ineg(struct ir_builder *ctx, struct ir_value *value, bool nsw)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildNeg(builder->builder, llvm_value_from(value), ""));
+    LLVMValueRef result = LLVMBuildNeg(builder->builder, llvm_value_from(value), "");
+    LLVMSetNSW(result, nsw);
+    return ir_value_from(result);
 }
 
-struct ir_value *llvm_builder_imul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *llvm_builder_imul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildMul(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
+    LLVMValueRef value = LLVMBuildMul(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), "");
+    LLVMSetNSW(value, nsw);
+    return ir_value_from(value);
 }
 
-struct ir_value *llvm_builder_imul_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *llvm_builder_imul_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
 {
-    return llvm_builder_imul(ctx, value, llvm_builder_iconst_as(ctx, value, imm));
+    return llvm_builder_imul(ctx, value, llvm_builder_iconst_as(ctx, value, imm), nsw);
 }
 
-struct ir_value *llvm_builder_sdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
-{
-    auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildSDiv(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
-}
-
-struct ir_value *llvm_builder_sdiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
-{
-    return llvm_builder_sdiv(ctx, value, llvm_builder_iconst_as(ctx, value, imm));
-}
-
-struct ir_value *llvm_builder_udiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *llvm_builder_sdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildUDiv(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
+    LLVMValueRef value = LLVMBuildSDiv(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), "");
+    LLVMSetExact(value, exact);
+    return ir_value_from(value);
 }
 
-struct ir_value *llvm_builder_udiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *llvm_builder_sdiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
 {
-    return llvm_builder_udiv(ctx, value, llvm_builder_iconst_as(ctx, value, imm));
+    return llvm_builder_sdiv(ctx, value, llvm_builder_iconst_as(ctx, value, imm), exact);
+}
+
+struct ir_value *llvm_builder_udiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    LLVMValueRef value = LLVMBuildUDiv(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), "");
+    LLVMSetExact(value, exact);
+    return ir_value_from(value);
+}
+
+struct ir_value *llvm_builder_udiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
+{
+    return llvm_builder_udiv(ctx, value, llvm_builder_iconst_as(ctx, value, imm), exact);
 }
 
 struct ir_value *llvm_builder_srem(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
@@ -1307,15 +1325,17 @@ struct ir_value *llvm_builder_bnot(struct ir_builder *ctx, struct ir_value *valu
     return ir_value_from(LLVMBuildNot(builder->builder, llvm_value_from(value), ""));
 }
 
-struct ir_value *llvm_builder_bor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *llvm_builder_bor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool disjoint)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildOr(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
+    LLVMValueRef value = LLVMBuildOr(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), "");
+    LLVMSetIsDisjoint(value, disjoint);
+    return ir_value_from(value);
 }
 
-struct ir_value *llvm_builder_bor_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *llvm_builder_bor_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool disjoint)
 {
-    return llvm_builder_bor(ctx, value, llvm_builder_iconst_as(ctx, value, imm));
+    return llvm_builder_bor(ctx, value, llvm_builder_iconst_as(ctx, value, imm), disjoint);
 }
 
 struct ir_value *llvm_builder_bxor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
@@ -1329,37 +1349,43 @@ struct ir_value *llvm_builder_bxor_imm(struct ir_builder *ctx, struct ir_value *
     return llvm_builder_bxor(ctx, value, llvm_builder_iconst_as(ctx, value, imm));
 }
 
-struct ir_value *llvm_builder_ishl(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *llvm_builder_ishl(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildShl(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
+    LLVMValueRef value = LLVMBuildShl(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), "");
+    LLVMSetNSW(value, nsw);
+    return ir_value_from(value);
 }
 
-struct ir_value *llvm_builder_ishl_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *llvm_builder_ishl_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
 {
-    return llvm_builder_ishl(ctx, value, llvm_builder_iconst_as(ctx, value, imm));
+    return llvm_builder_ishl(ctx, value, llvm_builder_iconst_as(ctx, value, imm), nsw);
 }
 
-struct ir_value *llvm_builder_ushr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
-{
-    auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildLShr(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
-}
-
-struct ir_value *llvm_builder_ushr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
-{
-    return llvm_builder_ushr(ctx, value, llvm_builder_iconst_as(ctx, value, imm));
-}
-
-struct ir_value *llvm_builder_sshr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *llvm_builder_ushr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildAShr(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
+    LLVMValueRef value = LLVMBuildLShr(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), "");
+    LLVMSetExact(value, exact);
+    return ir_value_from(value);
 }
 
-struct ir_value *llvm_builder_sshr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *llvm_builder_ushr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
 {
-    return llvm_builder_sshr(ctx, value, llvm_builder_iconst_as(ctx, value, imm));
+    return llvm_builder_ushr(ctx, value, llvm_builder_iconst_as(ctx, value, imm), exact);
+}
+
+struct ir_value *llvm_builder_sshr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    LLVMValueRef value = LLVMBuildAShr(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), "");
+    LLVMSetExact(value, exact);
+    return ir_value_from(value);
+}
+
+struct ir_value *llvm_builder_sshr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
+{
+    return llvm_builder_sshr(ctx, value, llvm_builder_iconst_as(ctx, value, imm), exact);
 }
 
 struct ir_value *llvm_builder_fcmp_eq(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
@@ -1544,10 +1570,12 @@ struct ir_value *llvm_builder_icmp_ule_imm(struct ir_builder *ctx, struct ir_val
     return llvm_builder_icmp_ule(ctx, value, llvm_builder_iconst_as(ctx, value, imm));
 }
 
-struct ir_value *llvm_builder_ireduce(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
+struct ir_value *llvm_builder_ireduce(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to, bool nsw)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildTrunc(builder->builder, llvm_value_from(from), llvm_type_from(to), ""));
+    LLVMValueRef value = LLVMBuildTrunc(builder->builder, llvm_value_from(from), llvm_type_from(to), "");
+    LLVMSetNSW(value, nsw);
+    return ir_value_from(value);
 }
 
 struct ir_value *llvm_builder_sextend(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)

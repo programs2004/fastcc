@@ -391,89 +391,92 @@ struct ir_value *ir_fdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir
     return ctx->vtable->fn_fdiv(ctx, lhs, rhs);
 }
 
-struct ir_value *ir_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *ir_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_iadd(ctx, lhs, rhs);
+    return ctx->vtable->fn_iadd(ctx, lhs, rhs, nsw);
 }
 
-struct ir_value *ir_iadd_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *ir_iadd_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_iadd_imm(ctx, value, imm);
+    return ctx->vtable->fn_iadd_imm(ctx, value, imm, nsw);
 }
 
-struct ir_value *ir_isub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *ir_isub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_isub(ctx, lhs, rhs);
+    return ctx->vtable->fn_isub(ctx, lhs, rhs, nsw);
 }
 
-struct ir_value *ir_isub_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
-{
-    return ir_iadd_imm(ctx, value, -imm);
-}
-
-struct ir_value *ir_ineg(struct ir_builder *ctx, struct ir_value *value)
+struct ir_value *ir_isub_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_ineg(ctx, value);
+    return ctx->vtable->fn_isub_imm(ctx, value, imm, nsw);
 }
 
-struct ir_value *ir_imul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *ir_ineg(struct ir_builder *ctx, struct ir_value *value, bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_imul(ctx, lhs, rhs);
+    return ctx->vtable->fn_ineg(ctx, value, nsw);
 }
 
-struct ir_value *ir_imul_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *ir_imul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_imul_imm(ctx, value, imm);
+    return ctx->vtable->fn_imul(ctx, lhs, rhs, nsw);
 }
 
-struct ir_value *ir_sdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *ir_imul_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_sdiv(ctx, lhs, rhs);
+    return ctx->vtable->fn_imul_imm(ctx, value, imm, nsw);
 }
 
-struct ir_value *ir_sdiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *ir_sdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_sdiv_imm(ctx, value, imm);
+    return ctx->vtable->fn_sdiv(ctx, lhs, rhs, exact);
 }
 
-struct ir_value *ir_udiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *ir_sdiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_udiv(ctx, lhs, rhs);
+    return ctx->vtable->fn_sdiv_imm(ctx, value, imm, exact);
 }
 
-struct ir_value *ir_udiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *ir_udiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_udiv_imm(ctx, value, imm);
+    return ctx->vtable->fn_udiv(ctx, lhs, rhs, exact);
+}
+
+struct ir_value *ir_udiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return ctx->vtable->fn_udiv_imm(ctx, value, imm, exact);
 }
 
 struct ir_value *ir_srem(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
@@ -532,20 +535,20 @@ struct ir_value *ir_bnot(struct ir_builder *ctx, struct ir_value *value)
     return ctx->vtable->fn_bnot(ctx, value);
 }
 
-struct ir_value *ir_bor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *ir_bor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool disjoint)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_bor(ctx, lhs, rhs);
+    return ctx->vtable->fn_bor(ctx, lhs, rhs, disjoint);
 }
 
-struct ir_value *ir_bor_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *ir_bor_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool disjoint)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_bor_imm(ctx, value, imm);
+    return ctx->vtable->fn_bor_imm(ctx, value, imm, disjoint);
 }
 
 struct ir_value *ir_bxor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
@@ -564,52 +567,52 @@ struct ir_value *ir_bxor_imm(struct ir_builder *ctx, struct ir_value *value, u64
     return ctx->vtable->fn_bxor_imm(ctx, value, imm);
 }
 
-struct ir_value *ir_ishl(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *ir_ishl(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_ishl(ctx, lhs, rhs);
+    return ctx->vtable->fn_ishl(ctx, lhs, rhs, nsw);
 }
 
-struct ir_value *ir_ishl_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *ir_ishl_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_ishl_imm(ctx, value, imm);
+    return ctx->vtable->fn_ishl_imm(ctx, value, imm, nsw);
 }
 
-struct ir_value *ir_ushr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *ir_ushr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_ushr(ctx, lhs, rhs);
+    return ctx->vtable->fn_ushr(ctx, lhs, rhs, exact);
 }
 
-struct ir_value *ir_ushr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *ir_ushr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_ushr_imm(ctx, value, imm);
+    return ctx->vtable->fn_ushr_imm(ctx, value, imm, exact);
 }
 
-struct ir_value *ir_sshr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *ir_sshr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_sshr(ctx, lhs, rhs);
+    return ctx->vtable->fn_sshr(ctx, lhs, rhs, exact);
 }
 
-struct ir_value *ir_sshr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *ir_sshr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_sshr_imm(ctx, value, imm);
+    return ctx->vtable->fn_sshr_imm(ctx, value, imm, exact);
 }
 
 struct ir_value *ir_fcmp_eq(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
@@ -868,12 +871,12 @@ struct ir_value *ir_icmp_ule_imm(struct ir_builder *ctx, struct ir_value *value,
     return ctx->vtable->fn_icmp_ule_imm(ctx, value, imm);
 }
 
-struct ir_value *ir_ireduce(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
+struct ir_value *ir_ireduce(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to, bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_ireduce(ctx, from, to);
+    return ctx->vtable->fn_ireduce(ctx, from, to, nsw);
 }
 
 struct ir_value *ir_sextend(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)

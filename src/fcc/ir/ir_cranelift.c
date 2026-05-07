@@ -837,6 +837,7 @@ struct ir_builder *cranelift_builder_new(struct ir_module *ctx, struct ir_functi
         .fn_ishl = cranelift_builder_ishl,
         .fn_ishl_imm = cranelift_builder_ishl_imm,
         .fn_isub = cranelift_builder_isub,
+        .fn_isub_imm = cranelift_builder_isub_imm,
         .fn_load = cranelift_builder_load,
         .fn_memcpy = cranelift_builder_memcpy,
         .fn_memset = cranelift_builder_memset,
@@ -1618,61 +1619,66 @@ struct ir_value *cranelift_builder_fdiv(struct ir_builder *ctx, struct ir_value 
     return ir_value_from(cranelift_fdiv(builder->builder, cranelift_value_from(lhs), cranelift_value_from(rhs)));
 }
 
-struct ir_value *cranelift_builder_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *cranelift_builder_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_iadd(builder->builder, cranelift_value_from(lhs), cranelift_value_from(rhs)));
 }
 
-struct ir_value *cranelift_builder_iadd_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *cranelift_builder_iadd_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_iadd_imm(builder->builder, cranelift_value_from(value), imm));
 }
 
-struct ir_value *cranelift_builder_isub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *cranelift_builder_isub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_isub(builder->builder, cranelift_value_from(lhs), cranelift_value_from(rhs)));
 }
 
-struct ir_value *cranelift_builder_ineg(struct ir_builder *ctx, struct ir_value *value)
+struct ir_value *cranelift_builder_isub_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
+{
+    return cranelift_builder_iadd_imm(ctx, value, -imm, nsw);
+}
+
+struct ir_value *cranelift_builder_ineg(struct ir_builder *ctx, struct ir_value *value, bool nsw)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_ineg(builder->builder, cranelift_value_from(value)));
 }
 
-struct ir_value *cranelift_builder_imul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *cranelift_builder_imul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_imul(builder->builder, cranelift_value_from(lhs), cranelift_value_from(rhs)));
 }
 
-struct ir_value *cranelift_builder_imul_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *cranelift_builder_imul_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_imul_imm(builder->builder, cranelift_value_from(value), imm));
 }
 
-struct ir_value *cranelift_builder_sdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *cranelift_builder_sdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_sdiv(builder->builder, cranelift_value_from(lhs), cranelift_value_from(rhs)));
 }
 
-struct ir_value *cranelift_builder_sdiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *cranelift_builder_sdiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_sdiv_imm(builder->builder, cranelift_value_from(value), imm));
 }
 
-struct ir_value *cranelift_builder_udiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *cranelift_builder_udiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_udiv(builder->builder, cranelift_value_from(lhs), cranelift_value_from(rhs)));
 }
 
-struct ir_value *cranelift_builder_udiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *cranelift_builder_udiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_udiv_imm(builder->builder, cranelift_value_from(value), imm));
@@ -1720,13 +1726,14 @@ struct ir_value *cranelift_builder_bnot(struct ir_builder *ctx, struct ir_value 
     return ir_value_from(cranelift_bnot(builder->builder, cranelift_value_from(value)));
 }
 
-struct ir_value *cranelift_builder_bor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *cranelift_builder_bor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs,
+                                       bool disjoint)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_bor(builder->builder, cranelift_value_from(lhs), cranelift_value_from(rhs)));
 }
 
-struct ir_value *cranelift_builder_bor_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *cranelift_builder_bor_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool disjoint)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_bor_imm(builder->builder, cranelift_value_from(value), imm));
@@ -1744,37 +1751,37 @@ struct ir_value *cranelift_builder_bxor_imm(struct ir_builder *ctx, struct ir_va
     return ir_value_from(cranelift_bxor_imm(builder->builder, cranelift_value_from(value), imm));
 }
 
-struct ir_value *cranelift_builder_ishl(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *cranelift_builder_ishl(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_ishl(builder->builder, cranelift_value_from(lhs), cranelift_value_from(rhs)));
 }
 
-struct ir_value *cranelift_builder_ishl_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *cranelift_builder_ishl_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_ishl_imm(builder->builder, cranelift_value_from(value), imm));
 }
 
-struct ir_value *cranelift_builder_ushr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *cranelift_builder_ushr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_ushr(builder->builder, cranelift_value_from(lhs), cranelift_value_from(rhs)));
 }
 
-struct ir_value *cranelift_builder_ushr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *cranelift_builder_ushr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_ushr_imm(builder->builder, cranelift_value_from(value), imm));
 }
 
-struct ir_value *cranelift_builder_sshr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct ir_value *cranelift_builder_sshr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_sshr(builder->builder, cranelift_value_from(lhs), cranelift_value_from(rhs)));
 }
 
-struct ir_value *cranelift_builder_sshr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct ir_value *cranelift_builder_sshr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_sshr_imm(builder->builder, cranelift_value_from(value), imm));
@@ -1972,7 +1979,7 @@ struct ir_value *cranelift_builder_icmp_ule_imm(struct ir_builder *ctx, struct i
     return ir_value_from(cranelift_icmp_ule_imm(builder->builder, cranelift_value_from(value), imm));
 }
 
-struct ir_value *cranelift_builder_ireduce(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
+struct ir_value *cranelift_builder_ireduce(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to, bool nsw)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_ireduce(builder->builder, cranelift_value_from(from), cranelift_type_from(to)));

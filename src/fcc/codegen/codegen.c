@@ -20,7 +20,7 @@ struct ir_value *codegen_load(struct codegen *ctx, struct QualType *type, struct
 
     if (IsBoolType(canon)) {
         struct ir_value *value = ir_load(ctx->builder, ir_type_i8(ctx->module), addr, 0, type_alignof(ctx->ast, canon));
-        return ir_ireduce(ctx->builder, value, ir_type_i1(ctx->module));
+        return ir_ireduce(ctx->builder, value, ir_type_i1(ctx->module), false);
     }
 
     return ir_load(ctx->builder, codegen_type(ctx, canon), addr, 0, type_alignof(ctx->ast, canon));

@@ -139,25 +139,27 @@ struct ir_value *llvm_builder_fmul(struct ir_builder *ctx, struct ir_value *lhs,
 
 struct ir_value *llvm_builder_fdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
 
-struct ir_value *llvm_builder_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
+struct ir_value *llvm_builder_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw);
 
-struct ir_value *llvm_builder_iadd_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
+struct ir_value *llvm_builder_iadd_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw);
 
-struct ir_value *llvm_builder_isub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
+struct ir_value *llvm_builder_isub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw);
 
-struct ir_value *llvm_builder_ineg(struct ir_builder *ctx, struct ir_value *value);
+struct ir_value *llvm_builder_isub_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw);
 
-struct ir_value *llvm_builder_imul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
+struct ir_value *llvm_builder_ineg(struct ir_builder *ctx, struct ir_value *value, bool nsw);
 
-struct ir_value *llvm_builder_imul_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
+struct ir_value *llvm_builder_imul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw);
 
-struct ir_value *llvm_builder_sdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
+struct ir_value *llvm_builder_imul_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw);
 
-struct ir_value *llvm_builder_sdiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
+struct ir_value *llvm_builder_sdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact);
 
-struct ir_value *llvm_builder_udiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
+struct ir_value *llvm_builder_sdiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact);
 
-struct ir_value *llvm_builder_udiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
+struct ir_value *llvm_builder_udiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact);
+
+struct ir_value *llvm_builder_udiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact);
 
 struct ir_value *llvm_builder_srem(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
 
@@ -173,25 +175,25 @@ struct ir_value *llvm_builder_band_imm(struct ir_builder *ctx, struct ir_value *
 
 struct ir_value *llvm_builder_bnot(struct ir_builder *ctx, struct ir_value *value);
 
-struct ir_value *llvm_builder_bor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
+struct ir_value *llvm_builder_bor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool disjoint);
 
-struct ir_value *llvm_builder_bor_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
+struct ir_value *llvm_builder_bor_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool disjoint);
 
 struct ir_value *llvm_builder_bxor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
 
 struct ir_value *llvm_builder_bxor_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
 
-struct ir_value *llvm_builder_ishl(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
+struct ir_value *llvm_builder_ishl(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw);
 
-struct ir_value *llvm_builder_ishl_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
+struct ir_value *llvm_builder_ishl_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw);
 
-struct ir_value *llvm_builder_ushr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
+struct ir_value *llvm_builder_ushr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact);
 
-struct ir_value *llvm_builder_ushr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
+struct ir_value *llvm_builder_ushr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact);
 
-struct ir_value *llvm_builder_sshr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
+struct ir_value *llvm_builder_sshr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact);
 
-struct ir_value *llvm_builder_sshr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
+struct ir_value *llvm_builder_sshr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact);
 
 struct ir_value *llvm_builder_fcmp_eq(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
 
@@ -257,7 +259,7 @@ struct ir_value *llvm_builder_icmp_ule(struct ir_builder *ctx, struct ir_value *
 
 struct ir_value *llvm_builder_icmp_ule_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
 
-struct ir_value *llvm_builder_ireduce(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
+struct ir_value *llvm_builder_ireduce(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to, bool nsw);
 
 struct ir_value *llvm_builder_sextend(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
 
