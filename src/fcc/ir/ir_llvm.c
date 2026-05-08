@@ -721,6 +721,7 @@ struct ir_builder *llvm_builder_new(struct ir_module *ctx, struct ir_function *f
         .fn_fdemote = llvm_builder_fdemote,
         .fn_fdiv = llvm_builder_fdiv,
         .fn_fmul = llvm_builder_fmul,
+        .fn_fmuladd = llvm_builder_fmuladd,
         .fn_fneg = llvm_builder_fneg,
         .fn_fpromote = llvm_builder_fpromote,
         .fn_fsub = llvm_builder_fsub,
@@ -1314,6 +1315,22 @@ struct ir_value *llvm_builder_fmul(struct ir_builder *ctx, struct ir_value *lhs,
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
     return ir_value_from(LLVMBuildFMul(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
+}
+
+struct ir_value *llvm_builder_fmuladd(struct ir_builder *ctx, struct ir_value *value, struct ir_value *mul,
+                                      struct ir_value *add)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    auto module = container_of(builder->module, struct llvm_module, base);
+
+    unsigned id = LLVMLookupIntrinsicID("llvm.fmuladd", 12);
+    LLVMTypeRef type = LLVMTypeOf(llvm_value_from(value));
+
+    LLVMTypeRef func_ty = LLVMIntrinsicGetType(module->context, id, &type, 1);
+    LLVMValueRef func = LLVMGetIntrinsicDeclaration(module->module, id, &type, 1);
+
+    LLVMValueRef args[3] = {llvm_value_from(value), llvm_value_from(mul), llvm_value_from(add)};
+    return ir_value_from(LLVMBuildCall2(builder->builder, func_ty, func, args, 3, ""));
 }
 
 struct ir_value *llvm_builder_fdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)

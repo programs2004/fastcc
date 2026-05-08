@@ -383,6 +383,14 @@ struct ir_value *ir_fmul(struct ir_builder *ctx, struct ir_value *lhs, struct ir
     return ctx->vtable->fn_fmul(ctx, lhs, rhs);
 }
 
+struct ir_value *ir_fmuladd(struct ir_builder *ctx, struct ir_value *value, struct ir_value *mul, struct ir_value *add)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return ctx->vtable->fn_fmuladd(ctx, value, mul, add);
+}
+
 struct ir_value *ir_fdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
 {
     if (block_terminated(ctx))

@@ -801,6 +801,7 @@ struct ir_builder *cranelift_builder_new(struct ir_module *ctx, struct ir_functi
         .fn_fdemote = cranelift_builder_fdemote,
         .fn_fdiv = cranelift_builder_fdiv,
         .fn_fmul = cranelift_builder_fmul,
+        .fn_fmuladd = cranelift_builder_fmuladd,
         .fn_fneg = cranelift_builder_fneg,
         .fn_fpromote = cranelift_builder_fpromote,
         .fn_fsub = cranelift_builder_fsub,
@@ -1611,6 +1612,13 @@ struct ir_value *cranelift_builder_fmul(struct ir_builder *ctx, struct ir_value 
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_fmul(builder->builder, cranelift_value_from(lhs), cranelift_value_from(rhs)));
+}
+
+struct ir_value *cranelift_builder_fmuladd(struct ir_builder *ctx, struct ir_value *value, struct ir_value *mul,
+                                           struct ir_value *add)
+{
+    value = cranelift_builder_fmul(ctx, value, mul);
+    return cranelift_builder_fadd(ctx, value, add);
 }
 
 struct ir_value *cranelift_builder_fdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)

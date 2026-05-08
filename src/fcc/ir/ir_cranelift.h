@@ -139,6 +139,9 @@ struct ir_value *cranelift_builder_fneg(struct ir_builder *ctx, struct ir_value 
 
 struct ir_value *cranelift_builder_fmul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
 
+struct ir_value *cranelift_builder_fmuladd(struct ir_builder *ctx, struct ir_value *value, struct ir_value *mul,
+                                           struct ir_value *add);
+
 struct ir_value *cranelift_builder_fdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
 
 struct ir_value *cranelift_builder_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw);

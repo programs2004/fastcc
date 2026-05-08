@@ -193,6 +193,8 @@ struct ir_value *ir_fneg(struct ir_builder *ctx, struct ir_value *value);
 
 struct ir_value *ir_fmul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
 
+struct ir_value *ir_fmuladd(struct ir_builder *ctx, struct ir_value *value, struct ir_value *mul, struct ir_value *add);
+
 struct ir_value *ir_fdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
 
 struct ir_value *ir_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw);
@@ -381,6 +383,7 @@ struct ir_builder_vtable {
     typeof(ir_fdemote) *fn_fdemote;
     typeof(ir_fdiv) *fn_fdiv;
     typeof(ir_fmul) *fn_fmul;
+    typeof(ir_fmuladd) *fn_fmuladd;
     typeof(ir_fneg) *fn_fneg;
     typeof(ir_fpromote) *fn_fpromote;
     typeof(ir_fsub) *fn_fsub;

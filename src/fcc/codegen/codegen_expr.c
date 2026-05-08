@@ -994,8 +994,66 @@ static struct ir_value *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
     }
 }
 
+static inline struct BinaryExpr *codegen_mul_expr(struct codegen *ctx, struct Expr *expr, struct QualType *type)
+{
+    expr = expr_unsugar(expr);
+    if (expr->kind != BinaryExpr)
+        return nullptr;
+
+    auto mul = container_of(expr, struct BinaryExpr, expr);
+    if (mul->opcode != BE_Mul)
+        return nullptr;
+
+    if (!type_unqual_equals(ctx->ast, mul->type, type))
+        return nullptr;
+
+    return mul;
+}
+
+static inline struct ir_value *codegen_try_fmuladd(struct codegen *ctx, struct BinaryExpr *expr)
+{
+    if (expr->opcode != BE_Add && expr->opcode != BE_Sub)
+        return nullptr;
+
+    struct QualType *canon = type_canonical(ctx->ast, expr->type);
+    if (!IsFloatingType(canon))
+        return nullptr;
+
+    struct BinaryExpr *LHS = codegen_mul_expr(ctx, expr->LHS, canon);
+    if (LHS) {
+        struct ir_value *val = codegen_expr(ctx, LHS->LHS);
+        struct ir_value *mul = codegen_expr(ctx, LHS->RHS);
+        struct ir_value *add = codegen_expr(ctx, expr->RHS);
+
+        if (expr->opcode == BE_Sub) {
+            add = ir_fneg(ctx->builder, add);
+        }
+
+        return ir_fmuladd(ctx->builder, val, mul, add);
+    }
+
+    struct BinaryExpr *RHS = codegen_mul_expr(ctx, expr->RHS, canon);
+    if (RHS) {
+        struct ir_value *add = codegen_expr(ctx, expr->LHS);
+        struct ir_value *val = codegen_expr(ctx, RHS->LHS);
+        struct ir_value *mul = codegen_expr(ctx, RHS->RHS);
+
+        if (expr->opcode == BE_Sub) {
+            val = ir_fneg(ctx->builder, val);
+        }
+
+        return ir_fmuladd(ctx->builder, val, mul, add);
+    }
+
+    return nullptr;
+}
+
 static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *expr)
 {
+    struct ir_value *result = codegen_try_fmuladd(ctx, expr);
+    if (result)
+        return result;
+
     struct QualType *LT = type_canonical(ctx->ast, expr->LHS->type);
     struct QualType *RT = type_canonical(ctx->ast, expr->RHS->type);
     struct QualType *ResultTy = type_canonical(ctx->ast, expr->type);
