@@ -773,7 +773,7 @@ static struct ir_value *codegen_expr_to_bool(struct codegen *ctx, struct Expr *e
         auto expr = container_of(base, struct UnaryExpr, expr);
         if (expr->opcode == UE_LNot) {
             struct ir_value *value = codegen_expr_to_bool(ctx, expr->Sub);
-            return ir_icmp_eq_imm(ctx->builder, value, 0);
+            return ir_bxor_imm(ctx->builder, value, 1);
         }
 
         break;
@@ -945,7 +945,7 @@ static struct ir_value *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
     case UE_LNot: {
         struct ir_value *value = codegen_expr(ctx, expr->Sub);
         struct ir_value *b_value = codegen_cast_to_bool(ctx, value, expr->Sub->type);
-        struct ir_value *cmp = ir_icmp_eq_imm(ctx->builder, b_value, 0);
+        struct ir_value *cmp = ir_bxor_imm(ctx->builder, b_value, 1);
         return ir_uextend(ctx->builder, cmp, codegen_type(ctx, expr->type));
     }
 
