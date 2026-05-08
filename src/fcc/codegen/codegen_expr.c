@@ -19,6 +19,14 @@ static inline struct ir_value *codegen_fconst_as(struct codegen *ctx, struct Qua
     return ir_fconst(ctx->builder, codegen_type(ctx, type), num);
 }
 
+static inline struct ir_value *codegen_imul_imm(struct codegen *ctx, struct ir_value *idx, size_t size)
+{
+    if (size == 1)
+        return idx;
+
+    return ir_imul_imm(ctx->builder, idx, size, false);
+}
+
 static inline struct ir_value *codegen_ptradd_imm(struct codegen *ctx, struct ir_value *addr, u64 offset)
 {
     struct mpi value = mpi_iconst64(offset);
@@ -502,7 +510,7 @@ static struct ir_value *codegen_lvalue(struct codegen *ctx, struct Expr *base)
 
         struct ir_value *idx = codegen_expr(ctx, expr->RHS);
         size_t size = type_sizeof(ctx->ast, type);
-        struct ir_value *offset = ir_imul_imm(ctx->builder, idx, size, false);
+        struct ir_value *offset = codegen_imul_imm(ctx, idx, size);
 
         return ir_ptradd(ctx->builder, addr, offset);
     }
@@ -653,7 +661,7 @@ static struct ir_value *codegen_offsetof_expr(struct codegen *ctx, struct Offset
 
             size_t elem_size = type_sizeof(ctx->ast, arr_ty->elem);
             struct ir_value *idx = codegen_expr_as(ctx, it->index, expr->type);
-            struct ir_value *offset = ir_imul_imm(ctx->builder, idx, elem_size, false);
+            struct ir_value *offset = codegen_imul_imm(ctx, idx, elem_size);
 
             result = ir_iadd(ctx->builder, result, offset, false);
             type = arr_ty->elem;
@@ -1065,13 +1073,13 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
 
         if (IsPointerType(LT) && IsIntegerType(RT)) {
             size_t size = type_sizeof(ctx->ast, GetPointeeType(ctx->ast, LT));
-            struct ir_value *offset = ir_imul_imm(ctx->builder, RHS, size, false);
+            struct ir_value *offset = codegen_imul_imm(ctx, RHS, size);
             return ir_ptradd(ctx->builder, LHS, offset);
         }
 
         if (IsIntegerType(LT) && IsPointerType(RT)) {
             size_t size = type_sizeof(ctx->ast, GetPointeeType(ctx->ast, RT));
-            struct ir_value *offset = ir_imul_imm(ctx->builder, LHS, size, false);
+            struct ir_value *offset = codegen_imul_imm(ctx, LHS, size);
             return ir_ptradd(ctx->builder, RHS, offset);
         }
 
@@ -1089,7 +1097,7 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         if (IsPointerType(LT) && IsIntegerType(RT)) {
             size_t size = type_sizeof(ctx->ast, GetPointeeType(ctx->ast, LT));
             struct ir_value *offset = ir_ineg(ctx->builder, RHS, false);
-            offset = ir_imul_imm(ctx->builder, offset, size, false);
+            offset = codegen_imul_imm(ctx, offset, size);
             return ir_ptradd(ctx->builder, LHS, offset);
         }
 
@@ -1240,7 +1248,7 @@ static struct ir_value *codegen_compound_assign(struct codegen *ctx, struct Comp
         struct QualType *pointee = GetPointeeType(ctx->ast, result_ty);
         size_t size = type_sizeof(ctx->ast, pointee);
 
-        struct ir_value *offset = ir_imul_imm(ctx->builder, RHS, size, false);
+        struct ir_value *offset = codegen_imul_imm(ctx, RHS, size);
         struct ir_value *value = ir_ptradd(ctx->builder, LHS, offset);
 
         struct ir_value *stored = codegen_cast(ctx, value, expr->ComputeLHSTy, LT);
@@ -1856,7 +1864,7 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
             struct QualType *pointee = GetPointeeType(ctx->ast, LT);
 
             size_t size = type_sizeof(ctx->ast, pointee);
-            struct ir_value *offset = ir_imul_imm(ctx->builder, idx, size, false);
+            struct ir_value *offset = codegen_imul_imm(ctx, idx, size);
 
             struct ir_value *base = codegen_expr(ctx, expr->LHS);
             struct ir_value *addr = ir_ptradd(ctx->builder, base, offset);
@@ -1867,7 +1875,7 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
             auto arr_ty = type_container_of(LT, struct ConstantArrayType);
 
             size_t size = type_sizeof(ctx->ast, arr_ty->elem);
-            struct ir_value *offset = ir_imul_imm(ctx->builder, idx, size, false);
+            struct ir_value *offset = codegen_imul_imm(ctx, idx, size);
 
             struct ir_value *base = codegen_lvalue(ctx, expr->LHS);
             struct ir_value *addr = ir_ptradd(ctx->builder, base, offset);
