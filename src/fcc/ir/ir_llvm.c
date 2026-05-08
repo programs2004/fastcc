@@ -420,11 +420,25 @@ static void llvm_add_param_attrs(struct llvm_module *module, LLVMValueRef value,
                                  struct ir_signature_param *param, bool is_call)
 {
     if (param->kind == IR_PARAM_SRET) {
+        unsigned dead_on_unwind_kind = LLVMGetEnumAttributeKindForName("dead_on_unwind", 14);
+        unsigned noalias_kind = LLVMGetEnumAttributeKindForName("noalias", 7);
         unsigned sret_kind = LLVMGetEnumAttributeKindForName("sret", 4);
+        unsigned writable_kind = LLVMGetEnumAttributeKindForName("writable", 8);
         unsigned align_kind = LLVMGetEnumAttributeKindForName("align", 5);
 
         LLVMTypeRef sret_ty = llvm_type_from(param->type);
         unsigned align = LLVMABIAlignmentOfType(module->layout, sret_ty);
+
+        LLVMAttributeRef dead_on_unwind_attr = LLVMCreateEnumAttribute(module->context, dead_on_unwind_kind, 0);
+        llvm_add_param_attr(value, index, dead_on_unwind_attr, is_call);
+
+        if (!is_call) {
+            LLVMAttributeRef noalias_attr = LLVMCreateEnumAttribute(module->context, noalias_kind, 0);
+            llvm_add_param_attr(value, index, noalias_attr, is_call);
+        }
+
+        LLVMAttributeRef writable_attr = LLVMCreateEnumAttribute(module->context, writable_kind, 0);
+        llvm_add_param_attr(value, index, writable_attr, is_call);
 
         LLVMAttributeRef sret_attr = LLVMCreateTypeAttribute(module->context, sret_kind, sret_ty);
         llvm_add_param_attr(value, index, sret_attr, is_call);

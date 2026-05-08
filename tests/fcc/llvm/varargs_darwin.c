@@ -32,7 +32,7 @@ struct pair darwin_pair(int tag, ...)
 
 struct big darwin_big(int tag, ...)
 {
-    // CHECK-LABEL: define void @darwin_big(ptr sret(%struct.big) align 8 %0, i32 noundef %1, ...)
+    // CHECK-LABEL: define void @darwin_big(ptr dead_on_unwind noalias writable sret(%struct.big) align 8 %0, i32 noundef %1, ...)
     va_list ap;
     va_start(ap, tag);
     struct big v = va_arg(ap, struct big);

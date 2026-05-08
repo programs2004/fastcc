@@ -341,7 +341,7 @@ struct pair sysv_gp2(int tag, ...)
 
 struct big sysv_stack(int tag, ...)
 {
-    // CHECK-LABEL: define void @sysv_stack(ptr sret(%struct.big) align 8 %0, i32 noundef %1, ...)
+    // CHECK-LABEL: define void @sysv_stack(ptr dead_on_unwind noalias writable sret(%struct.big) align 8 %0, i32 noundef %1, ...)
     va_list ap;
     va_start(ap, tag);
     struct big v = va_arg(ap, struct big);

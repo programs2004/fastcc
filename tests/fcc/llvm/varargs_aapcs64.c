@@ -487,7 +487,7 @@ struct twoi aapcs64_gp2(int tag, ...)
 
 struct big aapcs64_indirect(int tag, ...)
 {
-    // CHECK-LABEL: define void @aapcs64_indirect(ptr sret(%struct.big) align 8 %0, i32 noundef %1, ...)
+    // CHECK-LABEL: define void @aapcs64_indirect(ptr dead_on_unwind noalias writable sret(%struct.big) align 8 %0, i32 noundef %1, ...)
     va_list ap;
     va_start(ap, tag);
     struct big v = va_arg(ap, struct big);
@@ -599,7 +599,7 @@ struct hfa2d aapcs64_hfa2d(int tag, ...)
 
 struct hfa5d aapcs64_hfa5d(int tag, ...)
 {
-    // CHECK-LABEL: define void @aapcs64_hfa5d(ptr sret(%struct.hfa5d) align 8 %0, i32 noundef %1, ...)
+    // CHECK-LABEL: define void @aapcs64_hfa5d(ptr dead_on_unwind noalias writable sret(%struct.hfa5d) align 8 %0, i32 noundef %1, ...)
     va_list ap;
     va_start(ap, tag);
     struct hfa5d v = va_arg(ap, struct hfa5d);
