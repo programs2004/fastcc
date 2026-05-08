@@ -64,18 +64,20 @@ struct codegen {
 
 void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct ir_module *module);
 
+struct ir_value *codegen_alloca(struct codegen *ctx, struct QualType *type);
+
 struct ir_value *codegen_load(struct codegen *ctx, struct QualType *type, struct ir_value *addr);
 
 void codegen_store(struct codegen *ctx, struct QualType *type, struct ir_value *dst, struct ir_value *value);
 
-enum abi_argument_kind {
-    ABI_ARGUMENT_DIRECT,
-    ABI_ARGUMENT_COERCE,
-    ABI_ARGUMENT_INDIRECT,
+enum abi_type_kind {
+    ABI_TYPE_COERCE,
+    ABI_TYPE_DIRECT,
+    ABI_TYPE_INDIRECT,
 };
 
 struct abi_type {
-    enum abi_argument_kind kind;
+    enum abi_type_kind kind;
     bool noundef;
     struct ir_type *type;
     struct ir_type *byval;
@@ -96,8 +98,7 @@ void codegen_classify_registers(struct codegen *ctx, struct QualType *type, stru
 
 void codegen_return(struct codegen *ctx, struct QualType *return_ty, struct ir_value *slot);
 
-struct ir_value *codegen_argument_store(struct codegen *ctx, struct ir_block *entry, struct QualType *type,
-                                        size_t *arg_index);
+struct ir_value *codegen_argument_store(struct codegen *ctx, struct QualType *type, struct ir_value *value);
 
 struct ir_signature *codegen_function_signature(struct codegen *ctx, struct FunctionProtoType *proto_ty);
 

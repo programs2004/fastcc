@@ -12,6 +12,11 @@ enum sysv_slot {
     SYSV_SLOT_STACK,
 };
 
+struct ir_value *codegen_alloca(struct codegen *ctx, struct QualType *type)
+{
+    return ir_alloca(ctx->builder, codegen_memory_type(ctx, type), type_alignof(ctx->ast, type));
+}
+
 struct ir_value *codegen_load(struct codegen *ctx, struct QualType *type, struct ir_value *addr)
 {
     struct QualType *canon = type_canonical(ctx->ast, type);
@@ -177,19 +182,19 @@ void codegen_classify_registers(struct codegen *ctx, struct QualType *type, stru
     }
 }
 
-static inline void abi_argument_init_direct(struct abi_type *abi, struct ir_type *type, bool noundef)
+static inline void abi_argument_init_coerce(struct abi_type *abi, struct ir_type *type)
 {
-    abi->kind = ABI_ARGUMENT_DIRECT;
-    abi->noundef = noundef;
+    abi->kind = ABI_TYPE_COERCE;
+    abi->noundef = false;
     abi->type = type;
     abi->byval = nullptr;
     abi->extend = IR_EXT_NONE;
 }
 
-static inline void abi_argument_init_coerce(struct abi_type *abi, struct ir_type *type)
+static inline void abi_argument_init_direct(struct abi_type *abi, struct ir_type *type, bool noundef)
 {
-    abi->kind = ABI_ARGUMENT_COERCE;
-    abi->noundef = false;
+    abi->kind = ABI_TYPE_DIRECT;
+    abi->noundef = noundef;
     abi->type = type;
     abi->byval = nullptr;
     abi->extend = IR_EXT_NONE;
@@ -198,7 +203,7 @@ static inline void abi_argument_init_coerce(struct abi_type *abi, struct ir_type
 static inline void abi_argument_init_indirect(struct abi_type *abi, struct ir_type *type, struct ir_type *byval,
                                               bool noundef)
 {
-    abi->kind = ABI_ARGUMENT_INDIRECT;
+    abi->kind = ABI_TYPE_INDIRECT;
     abi->noundef = noundef;
     abi->type = type;
     abi->byval = byval;
@@ -285,7 +290,7 @@ static void codegen_signature_add_argument(struct codegen *ctx, struct ir_signat
 
     if (abi.byval != nullptr) {
         ir_signature_add_param(ctx->module, sig, abi.byval, IR_PARAM_BYVAL, abi.extend, abi.noundef, is_variadic);
-    } else if (abi.kind == ABI_ARGUMENT_INDIRECT) {
+    } else if (abi.kind == ABI_TYPE_INDIRECT) {
         ir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_DEAD_ON_RETURN, abi.extend, abi.noundef,
                                is_variadic);
     } else {
@@ -293,70 +298,42 @@ static void codegen_signature_add_argument(struct codegen *ctx, struct ir_signat
     }
 }
 
-static void codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct ir_value *args[], size_t *arg_index)
+static inline struct ir_value *codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct ir_value *value)
 {
-    struct ir_builder *builder = ctx->builder;
-    struct ir_value *value = codegen_expr(ctx, expr);
-
     struct abi_type abi;
     codegen_classify_argument(ctx, expr->type, &abi);
 
-    if (abi.kind == ABI_ARGUMENT_DIRECT) {
-        args[(*arg_index)++] = value;
-        return;
+    if (abi.kind == ABI_TYPE_DIRECT)
+        return value;
+
+    if (abi.kind == ABI_TYPE_INDIRECT) {
+        struct ir_value *dst = codegen_alloca(ctx, expr->type);
+        codegen_store(ctx, expr->type, dst, value);
+        return dst;
     }
 
-    struct ir_value *slot = value;
-    struct QualType *canon = type_canonical(ctx->ast, expr->type);
-
-    if (!IsAggregateType(canon)) {
-        slot = ir_alloca(builder, codegen_memory_type(ctx, expr->type), type_alignof(ctx->ast, expr->type));
-        codegen_store(ctx, expr->type, slot, value);
-    }
-
-    if (abi.kind == ABI_ARGUMENT_INDIRECT) {
-        if (abi.byval == nullptr) {
-            struct ir_value *copy =
-                ir_alloca(builder, codegen_memory_type(ctx, expr->type), type_alignof(ctx->ast, expr->type));
-
-            size_t size = type_sizeof(ctx->ast, canon);
-            ir_memcpy(builder, copy, slot, size, type_alignof(ctx->ast, canon));
-            slot = copy;
-        }
-
-        args[(*arg_index)++] = slot;
-        return;
-    }
-
-    args[(*arg_index)++] = ir_load(builder, abi.type, slot, 0, type_alignof(ctx->ast, canon));
+    return ir_load(ctx->builder, abi.type, value, 0, type_alignof(ctx->ast, expr->type));
 }
 
-struct ir_value *codegen_argument_store(struct codegen *ctx, struct ir_block *entry, struct QualType *type,
-                                        size_t *arg_index)
+struct ir_value *codegen_argument_store(struct codegen *ctx, struct QualType *type, struct ir_value *value)
 {
     struct abi_type abi;
     codegen_classify_argument(ctx, type, &abi);
 
-    struct ir_builder *builder = ctx->builder;
-
-    if (abi.kind == ABI_ARGUMENT_DIRECT) {
-        struct ir_value *dst = ir_alloca(builder, codegen_memory_type(ctx, type), type_alignof(ctx->ast, type));
-        struct ir_value *value = ir_block_param(builder, entry, (*arg_index)++);
+    if (abi.kind == ABI_TYPE_DIRECT) {
+        struct ir_value *dst = codegen_alloca(ctx, type);
         codegen_store(ctx, type, dst, value);
         return dst;
     }
 
-    if (abi.kind == ABI_ARGUMENT_INDIRECT) {
-        struct ir_value *value = ir_block_param(builder, entry, (*arg_index)++);
-        struct ir_value *dst = ir_alloca(builder, ir_type_ptr(ctx->module), 8);
-        ir_store(builder, ir_type_ptr(ctx->module), dst, value, 0, 8);
+    if (abi.kind == ABI_TYPE_INDIRECT) {
+        struct ir_value *dst = ir_alloca(ctx->builder, ir_type_ptr(ctx->module), 8);
+        ir_store(ctx->builder, ir_type_ptr(ctx->module), dst, value, 0, 8);
         return value;
     }
 
-    struct ir_value *dst = ir_alloca(builder, codegen_memory_type(ctx, type), type_alignof(ctx->ast, type));
-    struct ir_value *value = ir_block_param(builder, entry, (*arg_index)++);
-    ir_store(builder, abi.type, dst, value, 0, type_alignof(ctx->ast, type));
-
+    struct ir_value *dst = codegen_alloca(ctx, type);
+    ir_store(ctx->builder, abi.type, dst, value, 0, type_alignof(ctx->ast, type));
     return dst;
 }
 
@@ -431,7 +408,7 @@ void codegen_return(struct codegen *ctx, struct QualType *return_ty, struct ir_v
     struct abi_type abi;
     codegen_classify_return(ctx, canon, &abi);
 
-    if (abi.kind == ABI_ARGUMENT_INDIRECT || IsVoidType(canon)) {
+    if (abi.kind == ABI_TYPE_INDIRECT || IsVoidType(canon)) {
         ir_return(ctx->builder, nullptr);
     } else {
         struct ir_value *ret_value = ir_load(ctx->builder, abi.type, slot, 0, type_alignof(ctx->ast, canon));
@@ -446,7 +423,7 @@ struct ir_signature *codegen_function_signature(struct codegen *ctx, struct Func
     struct abi_type abi;
     codegen_classify_return(ctx, proto_ty->return_ty, &abi);
 
-    if (abi.kind == ABI_ARGUMENT_INDIRECT) {
+    if (abi.kind == ABI_TYPE_INDIRECT) {
         ir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_SRET, IR_EXT_NONE, false, false);
     } else if (abi.type != nullptr) {
         ir_signature_set_return(ctx->module, sig, abi.type, abi.extend);
@@ -492,22 +469,33 @@ static inline struct ir_signature *codegen_call_signature(struct codegen *ctx, s
     return sig;
 }
 
-static inline struct ir_value **codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, struct ir_value *dst,
-                                                       struct abi_type *return_abi)
+static struct ir_value **codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, struct ir_value *dst,
+                                                struct abi_type *return_abi)
 {
-    bool indirect = return_abi->kind == ABI_ARGUMENT_INDIRECT;
+    bool indirect = (return_abi->kind == ABI_TYPE_INDIRECT);
 
-    size_t args_idx = indirect ? 1 : 0;
-    size_t capacity = args_idx + list_count_nodes(&expr->args);
-    struct ir_value **args = arena_bump(&ctx->arena, capacity * sizeof(*args));
+    size_t num_values = list_count_nodes(&expr->args);
+    struct ir_value **values = arena_bump(&ctx->arena, num_values * sizeof(*values));
+
+    size_t args_idx = 0;
+    size_t values_idx = 0;
+
+    struct Expr *it;
+    list_for_each_entry (it, &expr->args, node) {
+        values[values_idx++] = codegen_expr(ctx, it);
+    }
+
+    size_t num_sret = indirect ? 1 : 0;
+    size_t num_args = num_sret + num_values;
+    struct ir_value **args = arena_bump(&ctx->arena, num_args * sizeof(*args));
 
     if (indirect) {
         args[0] = dst ? dst : ir_alloca(ctx->builder, return_abi->type, type_alignof(ctx->ast, expr->type));
     }
 
-    struct Expr *it;
     list_for_each_entry (it, &expr->args, node) {
-        codegen_argument_load(ctx, it, args, &args_idx);
+        args[args_idx + num_sret] = codegen_argument_load(ctx, it, values[args_idx]);
+        args_idx++;
     }
 
     return args;
@@ -526,7 +514,7 @@ static inline struct ir_function *codegen_call_function(struct codegen *ctx, str
     return codegen_get_or_create_function(ctx, fn_decl);
 }
 
-static struct ir_value *codegen_call_abi(struct codegen *ctx, struct CallExpr *expr, struct ir_value *dst)
+static struct ir_value *codegen_call_internal(struct codegen *ctx, struct CallExpr *expr, struct ir_value *dst)
 {
     struct abi_type return_abi;
     codegen_classify_return(ctx, expr->type, &return_abi);
@@ -546,34 +534,34 @@ static struct ir_value *codegen_call_abi(struct codegen *ctx, struct CallExpr *e
         result = ir_call_indirect(ctx->builder, sig, callee, args);
     }
 
-    if (return_abi.kind == ABI_ARGUMENT_INDIRECT)
-        return args[0];
+    if (return_abi.kind == ABI_TYPE_DIRECT) {
+        if (dst == nullptr) {
+            return result;
+        }
 
-    if (dst != nullptr) {
         ir_store(ctx->builder, return_abi.type, dst, result, 0, type_alignof(ctx->ast, expr->type));
         return dst;
     }
 
-    struct QualType *canon = type_canonical(ctx->ast, expr->type);
-    if (IsAggregateType(canon)) {
-        struct ir_value *slot =
-            ir_alloca(ctx->builder, codegen_memory_type(ctx, expr->type), type_alignof(ctx->ast, expr->type));
+    if (return_abi.kind == ABI_TYPE_INDIRECT)
+        return args[0];
 
-        ir_store(ctx->builder, return_abi.type, slot, result, 0, type_alignof(ctx->ast, canon));
-        return slot;
+    if (dst == nullptr) {
+        dst = codegen_alloca(ctx, expr->type);
     }
 
-    return result;
+    ir_store(ctx->builder, return_abi.type, dst, result, 0, type_alignof(ctx->ast, expr->type));
+    return dst;
 }
 
 struct ir_value *codegen_call(struct codegen *ctx, struct CallExpr *expr)
 {
-    return codegen_call_abi(ctx, expr, nullptr);
+    return codegen_call_internal(ctx, expr, nullptr);
 }
 
 void codegen_call_aggregate(struct codegen *ctx, struct CallExpr *expr, struct ir_value *dst)
 {
-    codegen_call_abi(ctx, expr, dst);
+    codegen_call_internal(ctx, expr, dst);
 }
 
 void loop_init(struct loop_ctx *ctx, struct ir_block *bb_break, struct ir_block *bb_cond)

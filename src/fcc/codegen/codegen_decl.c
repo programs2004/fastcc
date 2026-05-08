@@ -161,7 +161,7 @@ static inline void codegen_return_block(struct codegen *ctx, struct QualType *re
         ir_block_append(ctx->builder, ctx->fn_return_block);
         codegen_return(ctx, canon, ctx->fn_return);
     } else {
-        if (abi.kind == ABI_ARGUMENT_INDIRECT || IsVoidType(canon)) {
+        if (abi.kind == ABI_TYPE_INDIRECT || IsVoidType(canon)) {
             ir_return(ctx->builder, nullptr);
         } else {
             struct ir_value *zero = codegen_zero(ctx, canon);
@@ -260,16 +260,15 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
             ctx->fn_return_block = ir_block_new(ctx->builder, 0, nullptr);
         }
 
-        size_t arg_index = 0;
+        size_t params_idx = 0;
         struct QualType *return_ty = type_canonical(ctx->ast, proto_ty->return_ty);
 
-        if (abi.kind == ABI_ARGUMENT_INDIRECT) {
-            ctx->fn_return = ir_block_param(ctx->builder, entry, arg_index++);
+        if (abi.kind == ABI_TYPE_INDIRECT) {
+            ctx->fn_return = ir_block_param(ctx->builder, entry, params_idx++);
         } else if (ctx->fn_return_block && !IsVoidType(return_ty)) {
             ctx->fn_return = ir_alloca(ctx->builder, codegen_type(ctx, return_ty), type_alignof(ctx->ast, return_ty));
         } else if (IsAggregateType(return_ty)) {
-            ctx->fn_return =
-                ir_alloca(ctx->builder, codegen_memory_type(ctx, return_ty), type_alignof(ctx->ast, return_ty));
+            ctx->fn_return = codegen_alloca(ctx, return_ty);
         }
 
         struct ParmVarDecl *it;
@@ -278,7 +277,8 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
             if (IsVoidType(canon))
                 continue;
 
-            struct ir_value *alloca = codegen_argument_store(ctx, entry, it->type, &arg_index);
+            struct ir_value *value = ir_block_param(ctx->builder, entry, params_idx++);
+            struct ir_value *alloca = codegen_argument_store(ctx, it->type, value);
             codegen_put_value(ctx, &it->decl, alloca);
         }
 

@@ -41,7 +41,7 @@ struct ir_value *codegen_zero(struct codegen *ctx, struct QualType *type)
     if (IsFloatingType(canon))
         return codegen_fconst_as(ctx, canon, 0);
 
-    struct ir_value *alloca = ir_alloca(ctx->builder, codegen_memory_type(ctx, canon), type_alignof(ctx->ast, canon));
+    struct ir_value *alloca = codegen_alloca(ctx, canon);
     codegen_zero_init(ctx, type, alloca);
 
     return alloca;
@@ -404,8 +404,7 @@ static struct ir_value *codegen_lvalue(struct codegen *ctx, struct Expr *base)
 
     case InitListExpr: {
         auto expr = container_of(base, struct InitListExpr, expr);
-        struct ir_type *type = codegen_memory_type(ctx, expr->type);
-        struct ir_value *alloca = ir_alloca(ctx->builder, type, type_alignof(ctx->ast, expr->type));
+        struct ir_value *alloca = codegen_alloca(ctx, expr->type);
         codegen_init_expr(ctx, expr->type, expr, alloca);
         return alloca;
     }
@@ -1143,13 +1142,14 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
 
     case BE_Assign:
         if (IsAggregateType(LT)) {
-            struct ir_value *addr = codegen_lvalue(ctx, expr->LHS);
-            codegen_store_expr(ctx, LT, expr->RHS, addr);
-            return addr;
+            struct ir_value *LHS = codegen_lvalue(ctx, expr->LHS);
+            struct ir_value *RHS = codegen_expr(ctx, expr->RHS);
+            codegen_store(ctx, LT, LHS, RHS);
+            return RHS;
         } else {
             struct ir_value *RHS = codegen_expr(ctx, expr->RHS);
-            struct ir_value *addr = codegen_lvalue(ctx, expr->LHS);
-            codegen_store(ctx, LT, addr, RHS);
+            struct ir_value *LHS = codegen_lvalue(ctx, expr->LHS);
+            codegen_store(ctx, LT, LHS, RHS);
             return RHS;
         }
 
@@ -1354,8 +1354,7 @@ static struct ir_value *va_arg_sysv(struct codegen *ctx, struct ir_value *ap, st
     struct ir_value *reg_addr = nullptr;
 
     if (needed_int && needed_sse) {
-        struct ir_type *type = codegen_memory_type(ctx, result_ty);
-        reg_addr = ir_alloca(builder, type, type_alignof(ctx->ast, result_ty));
+        reg_addr = codegen_alloca(ctx, result_ty);
 
         struct ir_value *gp_addr = ir_ptradd(builder, reg_save_area, gp_offset);
         struct ir_value *fp_addr = ir_ptradd(builder, reg_save_area, fp_offset);
@@ -1375,8 +1374,7 @@ static struct ir_value *va_arg_sysv(struct codegen *ctx, struct ir_value *ap, st
         struct ir_value *dst2 = codegen_ptradd_imm(ctx, reg_addr, 8);
         ir_store(builder, src2_ty, dst2, src2, 0, 8);
     } else if (needed_sse == 2) {
-        struct ir_type *type = codegen_memory_type(ctx, result_ty);
-        reg_addr = ir_alloca(builder, type, type_alignof(ctx->ast, result_ty));
+        reg_addr = codegen_alloca(ctx, result_ty);
 
         struct ir_value *src1_ptr = ir_ptradd(builder, reg_save_area, fp_offset);
         struct ir_value *src2_ptr = codegen_ptradd_imm(ctx, src1_ptr, 16);
@@ -1494,7 +1492,7 @@ static struct ir_value *va_arg_aapcs64(struct codegen *ctx, struct ir_value *ap,
     ir_block_append(builder, bb_next);
     struct ir_value *addr = ir_block_param(builder, bb_next, 0);
 
-    if (abi.kind == ABI_ARGUMENT_INDIRECT) {
+    if (abi.kind == ABI_TYPE_INDIRECT) {
         addr = ir_load(builder, ty_ptr, addr, 0, 8);
     }
 
@@ -1522,7 +1520,7 @@ static struct ir_value *va_arg_aapcs64_darwin(struct codegen *ctx, struct ir_val
     struct abi_type abi;
     codegen_classify_argument(ctx, result_ty, &abi);
 
-    if (abi.kind == ABI_ARGUMENT_INDIRECT) {
+    if (abi.kind == ABI_TYPE_INDIRECT) {
         struct ir_value *addr = ir_load(builder, ty_ptr, stack, 0, 8);
         return codegen_load(ctx, result_ty, addr);
     } else {
