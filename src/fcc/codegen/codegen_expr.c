@@ -9,6 +9,12 @@ static inline struct mpi mpi_iconst64(u64 num)
     return mpi_new(64, false, 0, num);
 }
 
+static inline struct ir_value *codegen_nullptr(struct codegen *ctx)
+{
+    struct ir_value *ivalue = ir_iconst(ctx->builder, ir_type_i64(ctx->module), mpi_iconst64(0));
+    return ir_int_to_ptr(ctx->builder, ivalue);
+}
+
 static inline struct ir_value *codegen_iconst_as(struct codegen *ctx, struct QualType *type, struct mpi value)
 {
     return ir_iconst(ctx->builder, codegen_type(ctx, type), value);
@@ -527,18 +533,18 @@ static struct ir_value *codegen_cast_to_bool(struct codegen *ctx, struct ir_valu
         return value;
 
     if (IsPointerType(canon) || IsNullptrType(canon)) {
-        struct ir_value *ptr_int = ir_ptr_to_int(ctx->builder, value, ir_type_i64(ctx->module));
-        return ir_icmp_ne_imm(ctx->builder, ptr_int, 0);
+        struct ir_value *null = codegen_nullptr(ctx);
+        return ir_icmp_ne(ctx->builder, value, null);
     }
 
     if (IsIntegerType(canon)) {
         struct ir_value *zero = codegen_iconst_as(ctx, canon, mpi_iconst64(0));
         return ir_icmp_ne(ctx->builder, value, zero);
-    } else {
-        assert(IsFloatingType(canon));
-        struct ir_value *zero = codegen_fconst_as(ctx, canon, 0);
-        return ir_fcmp_une(ctx->builder, value, zero);
     }
+
+    assert(IsFloatingType(canon));
+    struct ir_value *zero = codegen_fconst_as(ctx, canon, 0);
+    return ir_fcmp_une(ctx->builder, value, zero);
 }
 
 static struct ir_value *codegen_cast(struct codegen *ctx, struct ir_value *value, struct QualType *from,
@@ -1748,11 +1754,8 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
         return codegen_fconst_as(ctx, expr->type, expr->val);
     }
 
-    case NullptrLiteralExpr: {
-        struct mpi mpi_zero = mpi_iconst64(0);
-        struct ir_value *zero = ir_iconst(ctx->builder, ir_type_i64(ctx->module), mpi_zero);
-        return ir_int_to_ptr(ctx->builder, zero);
-    }
+    case NullptrLiteralExpr:
+        return codegen_nullptr(ctx);
 
     case CompoundAssignExpr: {
         auto expr = container_of(base, struct CompoundAssignExpr, expr);
