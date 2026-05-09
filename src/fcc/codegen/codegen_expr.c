@@ -1862,27 +1862,28 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
         auto expr = container_of(base, struct ArraySubscriptExpr, expr);
         struct QualType *LT = type_canonical(ctx->ast, expr->LHS->type);
 
-        struct ir_value *idx = codegen_expr(ctx, expr->RHS);
         if (IsPointerType(LT)) {
             struct QualType *pointee = GetPointeeType(ctx->ast, LT);
+
+            struct ir_value *base = codegen_expr(ctx, expr->LHS);
+            struct ir_value *idx = codegen_expr(ctx, expr->RHS);
 
             size_t size = type_sizeof(ctx->ast, pointee);
             struct ir_value *offset = codegen_imul_imm(ctx, idx, size);
 
-            struct ir_value *base = codegen_expr(ctx, expr->LHS);
             struct ir_value *addr = ir_ptradd(ctx->builder, base, offset);
-
             return codegen_load(ctx, pointee, addr);
         } else {
             assert(IsConstantArrayType(LT));
             auto arr_ty = type_container_of(LT, struct ConstantArrayType);
 
+            struct ir_value *base = codegen_lvalue(ctx, expr->LHS);
+            struct ir_value *idx = codegen_expr(ctx, expr->RHS);
+
             size_t size = type_sizeof(ctx->ast, arr_ty->elem);
             struct ir_value *offset = codegen_imul_imm(ctx, idx, size);
 
-            struct ir_value *base = codegen_lvalue(ctx, expr->LHS);
             struct ir_value *addr = ir_ptradd(ctx->builder, base, offset);
-
             return codegen_load(ctx, arr_ty->elem, addr);
         }
     }
