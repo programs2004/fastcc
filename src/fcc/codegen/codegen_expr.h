@@ -8,6 +8,8 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *expr);
 
 struct ir_value *codegen_zero(struct codegen *ctx, struct QualType *type);
 
+struct ir_value *codegen_expr_to_bool(struct codegen *ctx, struct Expr *expr);
+
 struct ir_const *codegen_global_expr(struct codegen *ctx, struct Expr *expr);
 
 struct ir_const *codegen_global_zero(struct codegen *ctx, struct QualType *type);

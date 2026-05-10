@@ -680,8 +680,6 @@ static struct ir_value *codegen_offsetof_expr(struct codegen *ctx, struct Offset
     return result;
 }
 
-static struct ir_value *codegen_expr_to_bool(struct codegen *ctx, struct Expr *expr);
-
 static struct ir_value *codegen_logical_to_bool(struct codegen *ctx, struct BinaryExpr *expr)
 {
     assert(expr->opcode == BE_LAnd || expr->opcode == BE_LOr);
@@ -762,7 +760,7 @@ static struct ir_value *codegen_compare_to_bool(struct codegen *ctx, struct Bina
     }
 }
 
-static struct ir_value *codegen_expr_to_bool(struct codegen *ctx, struct Expr *expr)
+struct ir_value *codegen_expr_to_bool(struct codegen *ctx, struct Expr *expr)
 {
     struct Expr *base = expr_unsugar(expr);
 

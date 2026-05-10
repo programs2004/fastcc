@@ -69,7 +69,8 @@ static void codegen_while(struct codegen *ctx, struct WhileStmt *stmt)
     ir_br(ctx->builder, bb_cond, nullptr);
     ir_block_append(ctx->builder, bb_cond);
 
-    codegen_branch_expr(ctx, stmt->cond, bb_body, bb_next, nullptr, nullptr);
+    struct ir_value *cond = codegen_expr_to_bool(ctx, stmt->cond);
+    ir_brif(ctx->builder, cond, bb_body, bb_next, nullptr, nullptr);
 
     struct loop_ctx loop;
     loop_init(&loop, bb_next, bb_cond);
@@ -103,7 +104,8 @@ static void codegen_do(struct codegen *ctx, struct DoStmt *stmt)
     break_pop(ctx);
 
     ir_block_append(ctx->builder, bb_cond);
-    codegen_branch_expr(ctx, stmt->cond, bb_body, bb_next, nullptr, nullptr);
+    struct ir_value *cond = codegen_expr_to_bool(ctx, stmt->cond);
+    ir_brif(ctx->builder, cond, bb_body, bb_next, nullptr, nullptr);
 
     ir_block_append(ctx->builder, bb_next);
 }
@@ -121,7 +123,8 @@ static void codegen_for(struct codegen *ctx, struct ForStmt *stmt)
     ir_block_append(ctx->builder, bb_cond);
 
     if (stmt->cond) {
-        codegen_branch_expr(ctx, stmt->cond, bb_body, bb_next, nullptr, nullptr);
+        struct ir_value *cond = codegen_expr_to_bool(ctx, stmt->cond);
+        ir_brif(ctx->builder, cond, bb_body, bb_next, nullptr, nullptr);
     } else {
         ir_br(ctx->builder, bb_body, nullptr);
     }
