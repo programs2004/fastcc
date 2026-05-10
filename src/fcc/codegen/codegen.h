@@ -6,42 +6,6 @@
 #include "ast_type.h"
 #include "ir.h"
 
-struct break_ctx {
-    enum break_kind {
-        BREAK_LOOP,
-        BREAK_SWITCH,
-    } kind;
-
-    struct break_ctx *prev;
-    struct ir_block *bb_break;
-};
-
-struct loop_ctx {
-    union {
-        struct break_ctx;
-        struct break_ctx brk;
-    };
-
-    struct ir_block *bb_continue;
-};
-
-void loop_init(struct loop_ctx *ctx, struct ir_block *bb_break, struct ir_block *bb_cond);
-
-struct switch_ctx {
-    union {
-        struct break_ctx;
-        struct break_ctx brk;
-    };
-
-    bool has_default;
-    size_t bb_offset;
-    struct ir_block **bb_cases;
-    struct ir_block *bb_default;
-};
-
-void switch_init(struct switch_ctx *ctx, struct ir_block *bb_break, struct ir_block *bb_default,
-                 struct ir_block *bb_cases[]);
-
 struct codegen {
     struct arena arena;
     struct target *target;
@@ -63,6 +27,44 @@ struct codegen {
 };
 
 void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct ir_module *module);
+
+struct break_ctx {
+    enum break_kind {
+        BREAK_LOOP,
+        BREAK_SWITCH,
+    } kind;
+
+    struct break_ctx *prev;
+    struct ir_block *bb_break;
+};
+
+struct loop_ctx {
+    union {
+        struct break_ctx;
+        struct break_ctx brk;
+    };
+
+    struct ir_block *bb_continue;
+};
+
+void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct ir_block *bb_break, struct ir_block *bb_continue);
+
+struct switch_ctx {
+    union {
+        struct break_ctx;
+        struct break_ctx brk;
+    };
+
+    bool has_default;
+    size_t bb_offset;
+    struct ir_block **bb_cases;
+    struct ir_block *bb_default;
+};
+
+void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct ir_block *bb_break, struct ir_block *bb_default,
+                 struct ir_block *bb_cases[]);
+
+void break_pop(struct codegen *ctx);
 
 struct ir_value *codegen_alloca(struct codegen *ctx, struct QualType *type);
 

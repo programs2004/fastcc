@@ -1229,7 +1229,7 @@ static void ast_dump_flush_stmt(struct ASTDumper *ctx, struct Stmt *base)
         fcc_printf("\n");
         ast_dump_stmt(ctx, stmt->init);
         ast_dump_expr(ctx, stmt->cond);
-        ast_dump_expr(ctx, stmt->inc);
+        ast_dump_expr(ctx, stmt->iter);
         ast_dump_stmt(ctx, stmt->body);
         break;
     }

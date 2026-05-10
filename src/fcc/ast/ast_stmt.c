@@ -78,7 +78,7 @@ struct Stmt *CreateExprStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
 }
 
 struct Stmt *CreateForStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Stmt *Init, struct Expr *Cond,
-                           struct Expr *Inc, struct Stmt *body)
+                           struct Expr *Iter, struct Stmt *body)
 {
     if (Cond && !IsScalarExpr(ctx, Cond)) {
         report_error(ctx->report, Cond->Loc, "statement requires expression of scalar type ('%T' invalid)", Cond->type);
@@ -88,7 +88,7 @@ struct Stmt *CreateForStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Stm
     stmt_init(&new->stmt, Loc, ForStmt);
     new->init = Init;
     new->cond = Cond;
-    new->inc = Inc;
+    new->iter = Iter;
     new->body = body;
 
     return &new->stmt;

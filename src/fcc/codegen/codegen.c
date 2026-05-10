@@ -564,22 +564,33 @@ void codegen_call_aggregate(struct codegen *ctx, struct CallExpr *expr, struct i
     codegen_call_internal(ctx, expr, dst);
 }
 
-void loop_init(struct loop_ctx *ctx, struct ir_block *bb_break, struct ir_block *bb_cond)
+static void break_push(struct codegen *ctx, struct break_ctx *brk, enum break_kind kind, struct ir_block *bb_break)
 {
-    ctx->kind = BREAK_LOOP;
-    ctx->bb_break = bb_break;
-    ctx->bb_continue = bb_cond;
+    brk->kind = kind;
+    brk->prev = ctx->brk;
+    brk->bb_break = bb_break;
+    ctx->brk = brk;
 }
 
-void switch_init(struct switch_ctx *ctx, struct ir_block *bb_break, struct ir_block *bb_default,
+void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct ir_block *bb_break, struct ir_block *bb_continue)
+{
+    break_push(ctx, &loop->brk, BREAK_LOOP, bb_break);
+    loop->bb_continue = bb_continue;
+}
+
+void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct ir_block *bb_break, struct ir_block *bb_default,
                  struct ir_block *bb_cases[])
 {
-    ctx->kind = BREAK_SWITCH;
-    ctx->bb_offset = 0;
-    ctx->has_default = false;
-    ctx->bb_cases = bb_cases;
-    ctx->bb_break = bb_break;
-    ctx->bb_default = bb_default;
+    break_push(ctx, &sw->brk, BREAK_SWITCH, bb_break);
+    sw->bb_offset = 0;
+    sw->has_default = false;
+    sw->bb_cases = bb_cases;
+    sw->bb_default = bb_default;
+}
+
+void break_pop(struct codegen *ctx)
+{
+    ctx->brk = ctx->brk->prev;
 }
 
 void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct ir_module *module)

@@ -116,12 +116,12 @@ struct ForStmt {
 
     struct Stmt *init;
     struct Expr *cond;
-    struct Expr *inc;
+    struct Expr *iter;
     struct Stmt *body;
 };
 
 struct Stmt *CreateForStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Stmt *init, struct Expr *cond,
-                           struct Expr *inc, struct Stmt *body);
+                           struct Expr *iter, struct Stmt *body);
 
 struct GotoStmt {
     union {
