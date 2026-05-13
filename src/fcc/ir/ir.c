@@ -325,6 +325,33 @@ struct ir_value *ir_ptradd(struct ir_builder *ctx, struct ir_value *ptr, struct 
     return ctx->vtable->fn_ptradd(ctx, ptr, value);
 }
 
+struct ir_value *ir_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *index,
+                        bool nuw)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return ctx->vtable->fn_gep(ctx, type, ptr, index, nuw);
+}
+
+struct ir_value *ir_array_gep(struct ir_builder *ctx, struct ir_type *array_ty, struct ir_type *elem_ty,
+                              struct ir_value *ptr, struct ir_value *index, bool nuw)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return ctx->vtable->fn_array_gep(ctx, array_ty, elem_ty, ptr, index, nuw);
+}
+
+struct ir_value *ir_struct_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 index,
+                               u64 offset, bool nuw)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return ctx->vtable->fn_struct_gep(ctx, type, ptr, index, offset, nuw);
+}
+
 struct ir_value *ir_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value)
 {
     if (block_terminated(ctx))

@@ -177,6 +177,15 @@ void ir_va_end(struct ir_builder *ctx, struct ir_value *ptr);
 
 struct ir_value *ir_ptradd(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value);
 
+struct ir_value *ir_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *index,
+                        bool nuw);
+
+struct ir_value *ir_array_gep(struct ir_builder *ctx, struct ir_type *array_ty, struct ir_type *elem_ty,
+                              struct ir_value *ptr, struct ir_value *index, bool nuw);
+
+struct ir_value *ir_struct_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 index,
+                               u64 offset, bool nuw);
+
 struct ir_value *ir_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value);
 
 struct ir_value *ir_call(struct ir_builder *ctx, struct ir_function *fn, struct ir_signature *sig,
@@ -426,6 +435,9 @@ struct ir_builder_vtable {
     typeof(ir_memset) *fn_memset;
     typeof(ir_ptr_to_int) *fn_ptr_to_int;
     typeof(ir_ptradd) *fn_ptradd;
+    typeof(ir_gep) *fn_gep;
+    typeof(ir_array_gep) *fn_array_gep;
+    typeof(ir_struct_gep) *fn_struct_gep;
     typeof(ir_ptrmask) *fn_ptrmask;
     typeof(ir_reinterpret) *fn_reinterpret;
     typeof(ir_return) *fn_return;

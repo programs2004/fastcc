@@ -2103,8 +2103,8 @@ struct Expr *CreateArraySubscriptExpr(struct ASTContext *ctx, struct SrcLoc Loc,
     bool is_lhs_register = IsRegisterExpr(LHS) && IsArrayExpr(ctx, LHS);
     bool is_rhs_register = IsRegisterExpr(RHS) && IsArrayExpr(ctx, RHS);
 
-    E_UsualUnaryConversions(ctx, &LHS);
-    E_UsualUnaryConversions(ctx, &RHS);
+    LHS = FunctionArrayLValueConversion(ctx, LHS);
+    RHS = FunctionArrayLValueConversion(ctx, RHS);
 
     if (IsPointerExpr(ctx, LHS) && IsIntegerExpr(ctx, RHS)) {
         struct QualType *pointee = GetPointeeType(ctx, LHS->type);
@@ -2302,7 +2302,7 @@ struct APValue *expr_evaluate(struct ASTContext *ctx, struct Expr *base)
 {
     switch (base->kind) {
     case NullptrLiteralExpr:
-        return apint_u64(ctx, GetUIntPtr(ctx), 0);
+        return apint_u64(ctx, GetUIntPtrType(ctx), 0);
 
     case IntegerLiteral: {
         auto expr = container_of(base, struct IntegerLiteral, expr);
@@ -2515,7 +2515,7 @@ static struct APValue *APValue_Zero(struct ASTContext *ctx, struct QualType *typ
     struct QualType *canon = type_canonical(ctx, type);
 
     if (IsPointerType(canon))
-        return apint_u64(ctx, GetUIntPtr(ctx), 0);
+        return apint_u64(ctx, GetUIntPtrType(ctx), 0);
 
     if (IsIntegerType(canon))
         return apint_u64(ctx, canon, 0);

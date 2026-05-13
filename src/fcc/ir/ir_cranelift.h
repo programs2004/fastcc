@@ -123,6 +123,15 @@ void cranelift_builder_va_end(struct ir_builder *ctx, struct ir_value *ptr);
 
 struct ir_value *cranelift_builder_ptradd(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value);
 
+struct ir_value *cranelift_builder_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr,
+                                       struct ir_value *index, bool nuw);
+
+struct ir_value *cranelift_builder_array_gep(struct ir_builder *ctx, struct ir_type *array_ty, struct ir_type *elem_ty,
+                                             struct ir_value *ptr, struct ir_value *index, bool nuw);
+
+struct ir_value *cranelift_builder_struct_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr,
+                                              u64 index, u64 offset, bool nuw);
+
 struct ir_value *cranelift_builder_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value);
 
 struct ir_value *cranelift_builder_call(struct ir_builder *ctx, struct ir_function *fn, struct ir_signature *sig,

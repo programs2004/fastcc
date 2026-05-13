@@ -764,6 +764,9 @@ struct ir_builder *llvm_builder_new(struct ir_module *ctx, struct ir_function *f
         .fn_memset = llvm_builder_memset,
         .fn_ptr_to_int = llvm_builder_ptr_to_int,
         .fn_ptradd = llvm_builder_ptradd,
+        .fn_gep = llvm_builder_gep,
+        .fn_array_gep = llvm_builder_array_gep,
+        .fn_struct_gep = llvm_builder_struct_gep,
         .fn_ptrmask = llvm_builder_ptrmask,
         .fn_reinterpret = llvm_builder_reinterpret,
         .fn_return = llvm_builder_return,
@@ -1131,6 +1134,43 @@ struct ir_value *llvm_builder_ptradd(struct ir_builder *ctx, struct ir_value *pt
     LLVMTypeRef ty_i8 = LLVMInt8TypeInContext(module->context);
 
     return ir_value_from(LLVMBuildInBoundsGEP2(builder->builder, ty_i8, llvm_value_from(ptr), &offset, 1, ""));
+}
+
+static inline struct ir_value *llvm_build_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr,
+                                              unsigned num_indices, LLVMValueRef indices[], bool nuw)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    LLVMGEPNoWrapFlags nuw_flag = nuw ? LLVMGEPFlagNUW : 0;
+    return ir_value_from(LLVMBuildGEPWithNoWrapFlags(builder->builder, llvm_type_from(type), llvm_value_from(ptr),
+                                                     indices, num_indices, "", nuw_flag | LLVMGEPFlagInBounds));
+}
+
+struct ir_value *llvm_builder_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr,
+                                  struct ir_value *index, bool nuw)
+{
+    return llvm_build_gep(ctx, type, ptr, 1, (LLVMValueRef[]){llvm_value_from(index)}, nuw);
+}
+
+struct ir_value *llvm_builder_array_gep(struct ir_builder *ctx, struct ir_type *array_ty, struct ir_type *elem_ty,
+                                        struct ir_value *ptr, struct ir_value *index, bool nuw)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    auto module = container_of(builder->module, struct llvm_module, base);
+
+    LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(module->context);
+    LLVMValueRef indices[] = {LLVMConstInt(ty_i64, 0, false), llvm_value_from(index)};
+    return llvm_build_gep(ctx, array_ty, ptr, 2, indices, nuw);
+}
+
+struct ir_value *llvm_builder_struct_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 index,
+                                         u64 offset, bool nuw)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    auto module = container_of(builder->module, struct llvm_module, base);
+
+    LLVMTypeRef ty_i32 = LLVMInt32TypeInContext(module->context);
+    LLVMValueRef indices[] = {LLVMConstInt(ty_i32, 0, false), LLVMConstInt(ty_i32, index, false)};
+    return llvm_build_gep(ctx, type, ptr, 2, indices, nuw);
 }
 
 struct ir_value *llvm_builder_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value)

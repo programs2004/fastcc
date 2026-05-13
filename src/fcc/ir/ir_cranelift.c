@@ -844,6 +844,9 @@ struct ir_builder *cranelift_builder_new(struct ir_module *ctx, struct ir_functi
         .fn_memset = cranelift_builder_memset,
         .fn_ptr_to_int = cranelift_builder_ptr_to_int,
         .fn_ptradd = cranelift_builder_ptradd,
+        .fn_gep = cranelift_builder_gep,
+        .fn_array_gep = cranelift_builder_array_gep,
+        .fn_struct_gep = cranelift_builder_struct_gep,
         .fn_ptrmask = cranelift_builder_ptrmask,
         .fn_reinterpret = cranelift_builder_reinterpret,
         .fn_return = cranelift_builder_return,
@@ -1400,6 +1403,37 @@ struct ir_value *cranelift_builder_ptradd(struct ir_builder *ctx, struct ir_valu
 
     CraneliftValue index = cranelift_sextend(builder->builder, cranelift_value_from(value), CRANELIFT_TYPE_I64);
     return ir_value_from(cranelift_iadd(builder->builder, cranelift_value_from(ptr), index));
+}
+
+static inline struct ir_value *cranelift_builder_scaled_gep(struct ir_builder *ctx, size_t size, struct ir_value *ptr,
+                                                            struct ir_value *index)
+{
+    if (size == 0)
+        return ptr;
+
+    if (size != 1) {
+        index = cranelift_builder_imul_imm(ctx, index, size, false);
+    }
+
+    return cranelift_builder_ptradd(ctx, ptr, index);
+}
+
+struct ir_value *cranelift_builder_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr,
+                                       struct ir_value *index, bool nuw)
+{
+    return cranelift_builder_scaled_gep(ctx, type->size, ptr, index);
+}
+
+struct ir_value *cranelift_builder_array_gep(struct ir_builder *ctx, struct ir_type *array_ty, struct ir_type *elem_ty,
+                                             struct ir_value *ptr, struct ir_value *index, bool nuw)
+{
+    return cranelift_builder_scaled_gep(ctx, elem_ty->size, ptr, index);
+}
+
+struct ir_value *cranelift_builder_struct_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr,
+                                              u64 index, u64 offset, bool nuw)
+{
+    return cranelift_builder_scaled_gep(ctx, offset, ptr, iconst_i64(ctx, 1));
 }
 
 struct ir_value *cranelift_builder_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value)

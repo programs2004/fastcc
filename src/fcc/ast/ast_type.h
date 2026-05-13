@@ -48,6 +48,8 @@ bool IsIntegerType(struct QualType *type);
 
 bool IsSignedInteger(struct QualType *type);
 
+bool IsSignedIntegerOrEnumerationType(struct ASTContext *ctx, struct QualType *type);
+
 bool IsUnsignedInteger(struct QualType *type);
 
 bool IsFloatingType(struct QualType *type);
@@ -189,7 +191,9 @@ struct QualType *GetSizeType(struct ASTContext *ctx);
 
 struct QualType *GetVaListType(struct ASTContext *ctx);
 
-struct QualType *GetUIntPtr(struct ASTContext *ctx);
+struct QualType *GetIntPtrType(struct ASTContext *ctx);
+
+struct QualType *GetUIntPtrType(struct ASTContext *ctx);
 
 struct QualType *GetPtrdiffType(struct ASTContext *ctx);
 

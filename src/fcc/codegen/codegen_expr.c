@@ -15,9 +15,9 @@ static inline struct ir_value *codegen_nullptr(struct codegen *ctx)
     return ir_int_to_ptr(ctx->builder, ivalue);
 }
 
-static inline struct ir_value *codegen_iconst_as(struct codegen *ctx, struct QualType *type, struct mpi value)
+static inline struct ir_value *codegen_iconst_as(struct codegen *ctx, struct QualType *type, u64 value)
 {
-    return ir_iconst(ctx->builder, codegen_type(ctx, type), value);
+    return ir_iconst(ctx->builder, codegen_type(ctx, type), mpi_iconst64(value));
 }
 
 static inline struct ir_value *codegen_fconst_as(struct codegen *ctx, struct QualType *type, f64 num)
@@ -25,32 +25,45 @@ static inline struct ir_value *codegen_fconst_as(struct codegen *ctx, struct Qua
     return ir_fconst(ctx->builder, codegen_type(ctx, type), num);
 }
 
-static inline struct ir_value *codegen_imul_imm(struct codegen *ctx, struct ir_value *idx, size_t size)
+static inline struct ir_value *codegen_gep(struct codegen *ctx, struct QualType *type, struct ir_value *ptr,
+                                           struct ir_value *idx, bool nuw)
 {
-    if (size == 1)
-        return idx;
-
-    return ir_imul_imm(ctx->builder, idx, size, false);
+    return ir_gep(ctx->builder, codegen_memory_type(ctx, type), ptr, idx, nuw);
 }
 
-static inline struct ir_value *codegen_ptradd_imm(struct codegen *ctx, struct ir_value *addr, u64 offset)
+static inline struct ir_value *codegen_pointer_gep(struct codegen *ctx, struct PointerType *ptr_ty,
+                                                   struct ir_value *ptr, struct ir_value *idx, bool nuw)
 {
-    struct mpi value = mpi_iconst64(offset);
-    struct ir_value *imm = codegen_iconst_as(ctx, GetLongLongType(ctx->ast), value);
-    return ir_ptradd(ctx->builder, addr, imm);
+    return codegen_gep(ctx, ptr_ty->pointee, ptr, idx, nuw);
+}
+
+static inline struct ir_value *codegen_array_gep(struct codegen *ctx, struct IncompleteArrayType *array_ty,
+                                                 struct ir_value *ptr, struct ir_value *idx, bool nuw)
+{
+    struct QualType *type = CreateQualType(ctx->ast, &array_ty->type, false, false, false);
+    return ir_array_gep(ctx->builder, codegen_memory_type(ctx, type), codegen_memory_type(ctx, array_ty->elem), ptr,
+                        idx, nuw);
+}
+
+static inline struct ir_value *codegen_struct_gep(struct codegen *ctx, struct RecordType *record_ty,
+                                                  struct FieldDecl *field, struct ir_value *ptr)
+{
+    size_t offset = record_offset(ctx->ast, record_ty->decl, field);
+    struct QualType *type = CreateQualType(ctx->ast, &record_ty->type, false, false, false);
+    return ir_struct_gep(ctx->builder, codegen_memory_type(ctx, type), ptr, field->idx_field, offset, true);
 }
 
 static inline void codegen_zero_init(struct codegen *ctx, struct QualType *type, struct ir_value *dst)
 {
-    size_t ty_size = type_sizeof(ctx->ast, type);
-    ir_memset(ctx->builder, dst, 0, ty_size, type_alignof(ctx->ast, type));
+    size_t size = type_sizeof(ctx->ast, type);
+    ir_memset(ctx->builder, dst, 0, size, type_alignof(ctx->ast, type));
 }
 
 struct ir_value *codegen_zero(struct codegen *ctx, struct QualType *type)
 {
     struct QualType *canon = type_canonical(ctx->ast, type);
     if (IsIntegerType(canon))
-        return codegen_iconst_as(ctx, canon, mpi_iconst64(0));
+        return codegen_iconst_as(ctx, canon, 0);
 
     if (IsFloatingType(canon))
         return codegen_fconst_as(ctx, canon, 0);
@@ -171,38 +184,37 @@ struct ir_const *codegen_global_zero(struct codegen *ctx, struct QualType *type)
     unreachable();
 }
 
-static struct ir_value *codegen_member_path(struct codegen *ctx, struct ir_value *ptr, struct RecordDecl *record,
+static struct ir_value *codegen_member_path(struct codegen *ctx, struct ir_value *ptr, struct RecordType *record_ty,
                                             struct FieldDecl **paths, size_t num_paths)
 {
     for (size_t i = 0; i < num_paths; i++) {
         struct FieldDecl *path = paths[i];
+        struct RecordDecl *record = record_ty->decl;
+
         if (!record->is_union) {
-            size_t offset = record_offset(ctx->ast, record, path);
-            ptr = codegen_ptradd_imm(ctx, ptr, offset);
+            ptr = codegen_struct_gep(ctx, record_ty, path, ptr);
         }
 
         if (i + 1 == num_paths)
             return ptr;
 
         assert(IsRecordType(path->type));
-        auto record_ty = type_container_of(path->type, struct RecordType);
-        struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
-        record = container_of(redecl, struct RecordDecl, redecl);
+        record_ty = type_container_of(path->type, struct RecordType);
     }
 
     return ptr;
 }
 
-static struct ir_value *codegen_member(struct codegen *ctx, struct ir_value *ptr, struct RecordDecl *record,
+static struct ir_value *codegen_member(struct codegen *ctx, struct ir_value *ptr, struct RecordType *record_ty,
                                        struct Decl *decl)
 {
     if (decl->kind == FieldDecl) {
         auto field = container_of(decl, struct FieldDecl, decl);
-        return codegen_member_path(ctx, ptr, record, &field, 1);
+        return codegen_member_path(ctx, ptr, record_ty, &field, 1);
     } else {
         assert(decl->kind == IndirectFieldDecl);
         auto field = container_of(decl, struct IndirectFieldDecl, decl);
-        return codegen_member_path(ctx, ptr, record, field->paths, field->num_paths);
+        return codegen_member_path(ctx, ptr, record_ty, field->paths, field->num_paths);
     }
 }
 
@@ -246,7 +258,7 @@ static void codegen_init_expr(struct codegen *ctx, struct QualType *type, struct
             auto expr = list_first_entry(&init->inits, struct Expr, node);
             if (expr->kind != ImplicitValueInitExpr) {
                 struct FieldDecl *field = init->field;
-                struct ir_value *elem = codegen_member(ctx, dst, record, &field->decl);
+                struct ir_value *elem = codegen_member(ctx, dst, record_ty, &field->decl);
                 codegen_store_expr(ctx, field->type, expr, elem);
             }
         } else {
@@ -266,7 +278,7 @@ static void codegen_init_expr(struct codegen *ctx, struct QualType *type, struct
                     continue;
 
                 auto field = container_of(decl, struct FieldDecl, decl);
-                struct ir_value *elem = codegen_member(ctx, dst, record, &field->decl);
+                struct ir_value *elem = codegen_member(ctx, dst, record_ty, &field->decl);
                 codegen_store_expr(ctx, field->type, it, elem);
             }
         }
@@ -278,15 +290,20 @@ static void codegen_init_expr(struct codegen *ctx, struct QualType *type, struct
         auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
 
         size_t i = 0;
-        size_t size_elem = type_sizeof(ctx->ast, arr_ty->elem);
-
         struct Expr *it;
-        list_for_each_entry (it, &init->inits, node) {
-            size_t offset = size_elem * i++;
-            struct ir_value *elem = codegen_ptradd_imm(ctx, dst, offset);
 
-            if (it->kind != ImplicitValueInitExpr)
+        list_for_each_entry (it, &init->inits, node) {
+            if (it->kind != ImplicitValueInitExpr) {
+                struct ir_value *elem = dst;
+                if (i > 0) {
+                    struct ir_value *idx = codegen_iconst_as(ctx, GetIntPtrType(ctx->ast), i);
+                    elem = codegen_gep(ctx, arr_ty->elem, dst, idx, false);
+                }
+
                 codegen_store_expr(ctx, arr_ty->elem, it, elem);
+            }
+
+            i++;
         }
 
         return;
@@ -388,6 +405,107 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct QualType *type, s
 
     struct ir_value *value = codegen_expr(ctx, base);
     codegen_store(ctx, type, dst, value);
+}
+
+static struct ir_value *codegen_cast_to_bool(struct codegen *ctx, struct ir_value *value, struct QualType *from)
+{
+    struct QualType *canon = type_canonical(ctx->ast, from);
+    if (IsBoolType(canon))
+        return value;
+
+    if (IsPointerType(canon) || IsNullptrType(canon)) {
+        struct ir_value *null = codegen_nullptr(ctx);
+        return ir_icmp_ne(ctx->builder, value, null);
+    }
+
+    if (IsIntegerType(canon)) {
+        struct ir_value *zero = codegen_iconst_as(ctx, canon, 0);
+        return ir_icmp_ne(ctx->builder, value, zero);
+    }
+
+    assert(IsFloatingType(canon));
+    struct ir_value *zero = codegen_fconst_as(ctx, canon, 0);
+    return ir_fcmp_une(ctx->builder, value, zero);
+}
+
+static struct ir_value *codegen_int_cast(struct codegen *ctx, struct ir_value *value, struct QualType *from,
+                                         struct QualType *to)
+{
+    size_t src_bits = type_bitsof(ctx->ast, from);
+    size_t dst_bits = type_bitsof(ctx->ast, to);
+
+    if (dst_bits == src_bits)
+        return value;
+
+    struct ir_type *type = codegen_type(ctx, to);
+    if (dst_bits < src_bits)
+        return ir_ireduce(ctx->builder, value, type, false);
+
+    return IsSignedIntegerOrEnumerationType(ctx->ast, from) ? ir_sextend(ctx->builder, value, type)
+                                                            : ir_uextend(ctx->builder, value, type);
+}
+
+static struct ir_value *codegen_cast(struct codegen *ctx, struct ir_value *value, struct QualType *from,
+                                     struct QualType *to)
+{
+    to = type_canonical(ctx->ast, to);
+    from = type_canonical(ctx->ast, from);
+
+    if (IsVoidType(to))
+        return nullptr;
+
+    if (IsBoolType(to))
+        return codegen_cast_to_bool(ctx, value, from);
+
+    if (IsArrayType(from) && IsPointerType(to)) {
+        auto array_ty = type_container_of(from, struct IncompleteArrayType);
+        struct ir_value *idx = codegen_iconst_as(ctx, GetIntPtrType(ctx->ast), 0);
+        return codegen_array_gep(ctx, array_ty, value, idx, false);
+    }
+
+    if (IsFunctionProtoType(from) && IsPointerType(to))
+        return value;
+
+    if (IsIntegerType(from) && IsIntegerType(to))
+        return codegen_int_cast(ctx, value, from, to);
+
+    struct ir_type *type = codegen_type(ctx, to);
+    if (IsFloatingType(from) && IsFloatingType(to)) {
+        size_t src_bits = type_bitsof(ctx->ast, from);
+        size_t dst_bits = type_bitsof(ctx->ast, to);
+
+        if (dst_bits > src_bits)
+            return ir_fpromote(ctx->builder, value, type);
+
+        if (dst_bits < src_bits)
+            return ir_fdemote(ctx->builder, value, type);
+
+        return value;
+    }
+
+    if (IsIntegerType(from) && IsFloatingType(to)) {
+        if (IsUnsignedInteger(from)) {
+            return ir_fcvt_from_uint(ctx->builder, value, type);
+        } else {
+            return ir_fcvt_from_sint(ctx->builder, value, type);
+        }
+    }
+
+    if (IsFloatingType(from) && IsIntegerType(to)) {
+        if (IsUnsignedInteger(to)) {
+            return ir_fcvt_to_uint(ctx->builder, value, type);
+        } else {
+            return ir_fcvt_to_sint(ctx->builder, value, type);
+        }
+    }
+
+    if (IsPointerType(from) && IsIntegerType(to))
+        return ir_ptr_to_int(ctx->builder, value, type);
+
+    if (IsIntegerType(from) && IsPointerType(to))
+        return ir_int_to_ptr(ctx->builder, value);
+
+    return ir_reinterpret(ctx->builder, value, type);
 }
 
 void codegen_store_expr(struct codegen *ctx, struct QualType *type, struct Expr *expr, struct ir_value *dst)
@@ -493,32 +611,38 @@ static struct ir_value *codegen_lvalue(struct codegen *ctx, struct Expr *base)
         struct ValueDecl *member = record_lookup(record, expr->member->symbol);
 
         struct ir_value *addr = codegen_expr(ctx, expr->base);
-        return codegen_member(ctx, addr, record, &member->decl);
+        return codegen_member(ctx, addr, record_ty, &member->decl);
     }
 
     case ArraySubscriptExpr: {
         auto expr = container_of(base, struct ArraySubscriptExpr, expr);
-        struct QualType *LT = type_canonical(ctx->ast, expr->LHS->type);
 
-        struct ir_value *addr;
-        struct QualType *type;
+        struct Expr *LHS = expr->LHS;
+        struct Expr *RHS = expr->RHS;
 
-        if (IsPointerType(LT)) {
-            type = GetPointeeType(ctx->ast, LT);
-            addr = codegen_expr(ctx, expr->LHS);
-        } else if (IsArrayType(LT)) {
-            auto arr_ty = type_container_of(LT, struct IncompleteArrayType);
-            type = arr_ty->elem;
-            addr = codegen_lvalue(ctx, expr->LHS);
-        } else {
-            unreachable();
+        if (LHS->kind == ImplicitCastExpr) {
+            auto cast = container_of(LHS, struct CastExpr, expr);
+            if (cast->cast_kind == CE_ArrayToPointerDecay) {
+                LHS = cast->Sub;
+            }
         }
 
-        struct ir_value *idx = codegen_expr(ctx, expr->RHS);
-        size_t size = type_sizeof(ctx->ast, type);
-        struct ir_value *offset = codegen_imul_imm(ctx, idx, size);
+        struct QualType *LT = type_canonical(ctx->ast, LHS->type);
+        struct QualType *RT = type_canonical(ctx->ast, RHS->type);
 
-        return ir_ptradd(ctx->builder, addr, offset);
+        struct ir_value *addr = codegen_expr(ctx, LHS);
+        struct ir_value *idx = codegen_expr(ctx, RHS);
+        idx = codegen_int_cast(ctx, idx, RT, GetIntPtrType(ctx->ast));
+
+        bool nuw = !IsSignedIntegerOrEnumerationType(ctx->ast, RT);
+        if (IsPointerType(LT)) {
+            auto ptr_ty = type_container_of(LT, struct PointerType);
+            return codegen_pointer_gep(ctx, ptr_ty, addr, idx, nuw);
+        } else {
+            assert(IsArrayType(LT));
+            auto arr_ty = type_container_of(LT, struct IncompleteArrayType);
+            return codegen_array_gep(ctx, arr_ty, addr, idx, nuw);
+        }
     }
 
     default:
@@ -526,121 +650,9 @@ static struct ir_value *codegen_lvalue(struct codegen *ctx, struct Expr *base)
     }
 }
 
-static struct ir_value *codegen_cast_to_bool(struct codegen *ctx, struct ir_value *value, struct QualType *from)
-{
-    struct QualType *canon = type_canonical(ctx->ast, from);
-    if (IsBoolType(canon))
-        return value;
-
-    if (IsPointerType(canon) || IsNullptrType(canon)) {
-        struct ir_value *null = codegen_nullptr(ctx);
-        return ir_icmp_ne(ctx->builder, value, null);
-    }
-
-    if (IsIntegerType(canon)) {
-        struct ir_value *zero = codegen_iconst_as(ctx, canon, mpi_iconst64(0));
-        return ir_icmp_ne(ctx->builder, value, zero);
-    }
-
-    assert(IsFloatingType(canon));
-    struct ir_value *zero = codegen_fconst_as(ctx, canon, 0);
-    return ir_fcmp_une(ctx->builder, value, zero);
-}
-
-static struct ir_value *codegen_cast(struct codegen *ctx, struct ir_value *value, struct QualType *from,
-                                     struct QualType *to)
-{
-    to = type_canonical(ctx->ast, to);
-    from = type_canonical(ctx->ast, from);
-
-    if (IsVoidType(to))
-        return nullptr;
-
-    if (IsBoolType(to))
-        return codegen_cast_to_bool(ctx, value, from);
-
-    if (IsArrayType(from) && IsPointerType(to))
-        return value;
-
-    if (IsFunctionProtoType(from) && IsPointerType(to))
-        return value;
-
-    struct ir_type *type = codegen_type(ctx, to);
-    if (IsIntegerType(from) && IsIntegerType(to)) {
-        size_t src_bits = type_bitsof(ctx->ast, from);
-        size_t dst_bits = type_bitsof(ctx->ast, to);
-
-        if (dst_bits > src_bits) {
-            if (IsUnsignedInteger(from)) {
-                return ir_uextend(ctx->builder, value, type);
-            } else {
-                return ir_sextend(ctx->builder, value, type);
-            }
-        }
-
-        if (dst_bits < src_bits)
-            return ir_ireduce(ctx->builder, value, type, false);
-
-        return value;
-    }
-
-    if (IsFloatingType(from) && IsFloatingType(to)) {
-        size_t src_bits = type_bitsof(ctx->ast, from);
-        size_t dst_bits = type_bitsof(ctx->ast, to);
-
-        if (dst_bits > src_bits)
-            return ir_fpromote(ctx->builder, value, type);
-
-        if (dst_bits < src_bits)
-            return ir_fdemote(ctx->builder, value, type);
-
-        return value;
-    }
-
-    if (IsIntegerType(from) && IsFloatingType(to)) {
-        if (IsUnsignedInteger(from)) {
-            return ir_fcvt_from_uint(ctx->builder, value, type);
-        } else {
-            return ir_fcvt_from_sint(ctx->builder, value, type);
-        }
-    }
-
-    if (IsFloatingType(from) && IsIntegerType(to)) {
-        if (IsUnsignedInteger(to)) {
-            return ir_fcvt_to_uint(ctx->builder, value, type);
-        } else {
-            return ir_fcvt_to_sint(ctx->builder, value, type);
-        }
-    }
-
-    if (IsPointerType(from) && IsIntegerType(to))
-        return ir_ptr_to_int(ctx->builder, value, type);
-
-    if (IsIntegerType(from) && IsPointerType(to))
-        return ir_int_to_ptr(ctx->builder, value);
-
-    return ir_reinterpret(ctx->builder, value, type);
-}
-
-static struct ir_value *codegen_shift_cast(struct codegen *ctx, struct ir_value *value, struct QualType *from,
-                                           struct QualType *to)
-{
-    size_t src_bits = type_bitsof(ctx->ast, from);
-    size_t dst_bits = type_bitsof(ctx->ast, to);
-
-    struct ir_type *type = codegen_type(ctx, to);
-    if (dst_bits > src_bits)
-        return ir_uextend(ctx->builder, value, type);
-
-    if (dst_bits < src_bits)
-        return ir_ireduce(ctx->builder, value, type, false);
-
-    return value;
-}
-
 static struct ir_value *codegen_offsetof_expr(struct codegen *ctx, struct OffsetOfExpr *expr)
 {
-    struct ir_value *result = codegen_iconst_as(ctx, expr->type, mpi_iconst64(0));
+    struct ir_value *result = codegen_iconst_as(ctx, expr->type, 0);
 
     struct OffsetOfNode *it;
     struct QualType *type = expr->base;
@@ -666,8 +678,11 @@ static struct ir_value *codegen_offsetof_expr(struct codegen *ctx, struct Offset
             auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
 
             size_t elem_size = type_sizeof(ctx->ast, arr_ty->elem);
-            struct ir_value *idx = codegen_expr_as(ctx, it->index, expr->type);
-            struct ir_value *offset = codegen_imul_imm(ctx, idx, elem_size);
+            struct ir_value *offset = codegen_expr_as(ctx, it->index, expr->type);
+
+            if (elem_size != 1) {
+                offset = ir_imul_imm(ctx->builder, offset, elem_size, false);
+            }
 
             result = ir_iadd(ctx->builder, result, offset, false);
             type = arr_ty->elem;
@@ -974,31 +989,29 @@ static struct ir_value *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
     case UE_PostInc:
     case UE_PostDec: {
         bool is_inc = (expr->opcode == UE_PreInc || expr->opcode == UE_PostInc);
+        bool is_pre = (expr->opcode == UE_PreInc || expr->opcode == UE_PreDec);
+
         struct ir_value *addr = codegen_lvalue(ctx, expr->Sub);
-        struct QualType *type = type_canonical(ctx->ast, expr->Sub->type);
+        struct QualType *canon = type_canonical(ctx->ast, expr->Sub->type);
+        struct ir_value *value = codegen_load(ctx, canon, addr);
 
-        if (IsPointerExpr(ctx->ast, expr->Sub)) {
-            struct ir_type *pty = ir_type_ptr(ctx->module);
-            struct ir_value *cur = ir_load(ctx->builder, pty, addr, 0, 8);
-            size_t size = type_sizeof(ctx->ast, GetPointeeType(ctx->ast, type));
-            struct mpi mpi_offset = mpi_iconst64(is_inc ? size : -size);
-            struct ir_value *offset = codegen_iconst_as(ctx, GetLongLongType(ctx->ast), mpi_offset);
-            struct ir_value *next = ir_ptradd(ctx->builder, cur, offset);
-            ir_store(ctx->builder, pty, addr, next, 0, 8);
-            return (expr->opcode == UE_PostInc || expr->opcode == UE_PostDec) ? cur : next;
+        struct ir_value *next;
+        if (IsPointerType(canon)) {
+            struct ir_type *ty_i32 = ir_type_i32(ctx->module);
+            struct ir_value *idx = ir_iconst(ctx->builder, ty_i32, mpi_iconst64(is_inc ? 1 : -1));
+
+            auto ptr_ty = type_container_of(canon, struct PointerType);
+            next = codegen_pointer_gep(ctx, ptr_ty, value, idx, is_inc);
         } else {
-            struct ir_value *cur = codegen_load(ctx, type, addr);
-
-            struct ir_value *next;
             if (is_inc) {
-                next = ir_iadd_imm(ctx->builder, cur, 1, IsSignedInteger(type));
+                next = ir_iadd_imm(ctx->builder, value, 1, IsSignedInteger(canon));
             } else {
-                next = ir_isub_imm(ctx->builder, cur, 1, IsSignedInteger(type));
+                next = ir_isub_imm(ctx->builder, value, 1, IsSignedInteger(canon));
             }
-
-            codegen_store(ctx, expr->Sub->type, addr, next);
-            return (expr->opcode == UE_PostInc || expr->opcode == UE_PostDec) ? cur : next;
         }
+
+        codegen_store(ctx, canon, addr, next);
+        return is_pre ? next : value;
     }
 
     default:
@@ -1060,6 +1073,22 @@ static inline struct ir_value *codegen_try_fmuladd(struct codegen *ctx, struct B
     return nullptr;
 }
 
+static struct ir_value *codegen_shift_cast(struct codegen *ctx, struct ir_value *value, struct QualType *from,
+                                           struct QualType *to)
+{
+    size_t src_bits = type_bitsof(ctx->ast, from);
+    size_t dst_bits = type_bitsof(ctx->ast, to);
+
+    struct ir_type *type = codegen_type(ctx, to);
+    if (dst_bits > src_bits)
+        return ir_uextend(ctx->builder, value, type);
+
+    if (dst_bits < src_bits)
+        return ir_ireduce(ctx->builder, value, type, false);
+
+    return value;
+}
+
 static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *expr)
 {
     struct ir_value *result = codegen_try_fmuladd(ctx, expr);
@@ -1076,15 +1105,15 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct ir_value *RHS = codegen_expr(ctx, expr->RHS);
 
         if (IsPointerType(LT) && IsIntegerType(RT)) {
-            size_t size = type_sizeof(ctx->ast, GetPointeeType(ctx->ast, LT));
-            struct ir_value *offset = codegen_imul_imm(ctx, RHS, size);
-            return ir_ptradd(ctx->builder, LHS, offset);
+            RHS = codegen_int_cast(ctx, RHS, RT, GetIntPtrType(ctx->ast));
+            auto ptr_ty = type_container_of(LT, struct PointerType);
+            return codegen_pointer_gep(ctx, ptr_ty, LHS, RHS, !IsSignedIntegerOrEnumerationType(ctx->ast, RT));
         }
 
         if (IsIntegerType(LT) && IsPointerType(RT)) {
-            size_t size = type_sizeof(ctx->ast, GetPointeeType(ctx->ast, RT));
-            struct ir_value *offset = codegen_imul_imm(ctx, LHS, size);
-            return ir_ptradd(ctx->builder, RHS, offset);
+            LHS = codegen_int_cast(ctx, LHS, LT, GetIntPtrType(ctx->ast));
+            auto ptr_ty = type_container_of(RT, struct PointerType);
+            return codegen_pointer_gep(ctx, ptr_ty, RHS, LHS, !IsSignedIntegerOrEnumerationType(ctx->ast, LT));
         }
 
         if (IsIntegerType(ResultTy)) {
@@ -1099,10 +1128,9 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct ir_value *RHS = codegen_expr(ctx, expr->RHS);
 
         if (IsPointerType(LT) && IsIntegerType(RT)) {
-            size_t size = type_sizeof(ctx->ast, GetPointeeType(ctx->ast, LT));
             struct ir_value *offset = ir_ineg(ctx->builder, RHS, false);
-            offset = codegen_imul_imm(ctx, offset, size);
-            return ir_ptradd(ctx->builder, LHS, offset);
+            auto ptr_ty = type_container_of(LT, struct PointerType);
+            return codegen_pointer_gep(ctx, ptr_ty, LHS, offset, false);
         }
 
         if (IsPointerType(LT) && IsPointerType(RT)) {
@@ -1110,9 +1138,10 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
             LHS = ir_ptr_to_int(ctx->builder, LHS, type);
             RHS = ir_ptr_to_int(ctx->builder, RHS, type);
 
-            struct ir_value *offset = ir_isub(ctx->builder, LHS, RHS, false);
-            size_t step = type_sizeof(ctx->ast, GetPointeeType(ctx->ast, LT));
+            auto ptr_ty = type_container_of(LT, struct PointerType);
+            size_t step = type_sizeof(ctx->ast, ptr_ty->pointee);
 
+            struct ir_value *offset = ir_isub(ctx->builder, LHS, RHS, false);
             if (step != 1) {
                 offset = ir_sdiv_imm(ctx->builder, offset, step, true);
             }
@@ -1232,8 +1261,8 @@ static struct ir_value *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
 
 static struct ir_value *codegen_compound_assign(struct codegen *ctx, struct CompoundAssignExpr *expr)
 {
-    struct QualType *LT = expr->LHS->type;
-    struct QualType *RT = expr->RHS->type;
+    struct QualType *LT = type_canonical(ctx->ast, expr->LHS->type);
+    struct QualType *RT = type_canonical(ctx->ast, expr->RHS->type);
     struct QualType *result_ty = type_canonical(ctx->ast, expr->ComputeResultTy);
 
     struct ir_value *RHS = codegen_expr(ctx, expr->RHS);
@@ -1249,11 +1278,10 @@ static struct ir_value *codegen_compound_assign(struct codegen *ctx, struct Comp
             RHS = ir_ineg(ctx->builder, RHS, false);
         }
 
-        struct QualType *pointee = GetPointeeType(ctx->ast, result_ty);
-        size_t size = type_sizeof(ctx->ast, pointee);
-
-        struct ir_value *offset = codegen_imul_imm(ctx, RHS, size);
-        struct ir_value *value = ir_ptradd(ctx->builder, LHS, offset);
+        auto ptr_ty = type_container_of(result_ty, struct PointerType);
+        struct ir_value *offset = codegen_int_cast(ctx, RHS, RT, GetIntPtrType(ctx->ast));
+        struct ir_value *value =
+            codegen_pointer_gep(ctx, ptr_ty, LHS, offset, !IsSignedIntegerOrEnumerationType(ctx->ast, RT));
 
         struct ir_value *stored = codegen_cast(ctx, value, expr->ComputeLHSTy, LT);
         codegen_store(ctx, LT, addr, stored);
@@ -1355,6 +1383,12 @@ static struct ir_value *codegen_compound_assign(struct codegen *ctx, struct Comp
     return result;
 }
 
+static inline struct ir_value *codegen_ptradd_imm(struct codegen *ctx, struct ir_value *addr, u64 offset)
+{
+    struct ir_value *imm = codegen_iconst_as(ctx, GetIntPtrType(ctx->ast), offset);
+    return ir_ptradd(ctx->builder, addr, imm);
+}
+
 static inline struct ir_value *va_arg_sysv_from_memory(struct codegen *ctx, struct ir_value *ap, struct QualType *canon,
                                                        size_t ty_size)
 {
@@ -1367,7 +1401,7 @@ static inline struct ir_value *va_arg_sysv_from_memory(struct codegen *ctx, stru
     size_t align = type_alignof(ctx->ast, canon);
     if (align > 8) {
         overflow_arg_area = codegen_ptradd_imm(ctx, overflow_arg_area, align - 1);
-        struct ir_value *mask = codegen_iconst_as(ctx, GetLongLongType(ctx->ast), mpi_iconst64(-align));
+        struct ir_value *mask = codegen_iconst_as(ctx, GetIntPtrType(ctx->ast), -align);
         overflow_arg_area = ir_ptrmask(ctx->builder, overflow_arg_area, mask);
     }
 
@@ -1717,7 +1751,7 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
         auto expr = container_of(base, struct UnaryExprOrTypeTraitExpr, expr);
         struct QualType *type = expr->SubType ? expr->SubType : expr->SubExpr->type;
         size_t value = expr->is_sizeof ? type_sizeof(ctx->ast, type) : type_alignof(ctx->ast, type);
-        return codegen_iconst_as(ctx, expr->type, mpi_iconst64(value));
+        return codegen_iconst_as(ctx, expr->type, value);
     }
 
     case CStyleCastExpr:
@@ -1739,12 +1773,12 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
 
     case BoolLiteralExpr: {
         auto expr = container_of(base, struct BoolLiteral, expr);
-        return codegen_iconst_as(ctx, expr->type, mpi_iconst64(expr->val));
+        return codegen_iconst_as(ctx, expr->type, expr->val);
     }
 
     case CharacterLiteral: {
         auto expr = container_of(base, struct CharacterLiteral, expr);
-        return codegen_iconst_as(ctx, expr->type, mpi_iconst64(expr->val));
+        return codegen_iconst_as(ctx, expr->type, expr->val);
     }
 
     case FloatingLiteral: {
@@ -1772,7 +1806,7 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
 
     case IntegerLiteral: {
         auto expr = container_of(base, struct IntegerLiteral, expr);
-        return codegen_iconst_as(ctx, expr->type, expr->val);
+        return ir_iconst(ctx->builder, codegen_type(ctx, expr->type), expr->val);
     }
 
     case ConditionalExpr: {
@@ -1850,40 +1884,15 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
         if (decl->kind == EnumConstantDecl) {
             auto enum_const = container_of(decl, struct EnumConstantDecl, decl);
             struct APInt *ival = enum_const->value;
-            return codegen_iconst_as(ctx, enum_const->type, ival->value);
+            return ir_iconst(ctx->builder, codegen_type(ctx, enum_const->type), ival->value);
         }
 
         unreachable();
     }
 
     case ArraySubscriptExpr: {
-        auto expr = container_of(base, struct ArraySubscriptExpr, expr);
-        struct QualType *LT = type_canonical(ctx->ast, expr->LHS->type);
-
-        if (IsPointerType(LT)) {
-            struct QualType *pointee = GetPointeeType(ctx->ast, LT);
-
-            struct ir_value *base = codegen_expr(ctx, expr->LHS);
-            struct ir_value *idx = codegen_expr(ctx, expr->RHS);
-
-            size_t size = type_sizeof(ctx->ast, pointee);
-            struct ir_value *offset = codegen_imul_imm(ctx, idx, size);
-
-            struct ir_value *addr = ir_ptradd(ctx->builder, base, offset);
-            return codegen_load(ctx, pointee, addr);
-        } else {
-            assert(IsConstantArrayType(LT));
-            auto arr_ty = type_container_of(LT, struct ConstantArrayType);
-
-            struct ir_value *base = codegen_lvalue(ctx, expr->LHS);
-            struct ir_value *idx = codegen_expr(ctx, expr->RHS);
-
-            size_t size = type_sizeof(ctx->ast, arr_ty->elem);
-            struct ir_value *offset = codegen_imul_imm(ctx, idx, size);
-
-            struct ir_value *addr = ir_ptradd(ctx->builder, base, offset);
-            return codegen_load(ctx, arr_ty->elem, addr);
-        }
+        struct ir_value *addr = codegen_lvalue(ctx, base);
+        return codegen_load(ctx, base->type, addr);
     }
 
     case UnaryExpr: {
@@ -1920,7 +1929,7 @@ struct ir_value *codegen_constexpr_as(struct codegen *ctx, struct APValue *val, 
     switch (val->kind) {
     case APV_Int: {
         auto ival = container_of(val, struct APInt, base);
-        return codegen_iconst_as(ctx, type, ival->value);
+        return ir_iconst(ctx->builder, codegen_type(ctx, type), ival->value);
     }
 
     case APV_Float: {

@@ -47,6 +47,30 @@ bool IsSignedInteger(struct QualType *type)
            IsBuiltinClass(type, Long) || IsBuiltinClass(type, LongLong) || IsBuiltinClass(type, Int128);
 }
 
+bool IsSignedIntegerOrEnumerationType(struct ASTContext *ctx, struct QualType *type)
+{
+    if (IsBuiltinClass(type, Char) || IsSignedInteger(type))
+        return true;
+
+    if (IsEnumType(type)) {
+        auto enum_ty = type_container_of(type, struct EnumType);
+        struct Redecl *redecl = redecl_definition(&enum_ty->decl->redecl);
+
+        auto decl = container_of(redecl, struct EnumDecl, redecl);
+        if (!decl->is_definition)
+            return false;
+
+        if (decl->underlying) {
+            struct QualType *underlying = type_canonical(ctx, decl->underlying);
+            return IsSignedIntegerOrEnumerationType(ctx, underlying);
+        }
+
+        return true;
+    }
+
+    return false;
+}
+
 bool IsUnsignedInteger(struct QualType *type)
 {
     if (IsBitIntType(type)) {
@@ -1482,7 +1506,18 @@ struct QualType *GetVaListType(struct ASTContext *ctx)
     unreachable();
 }
 
-struct QualType *GetUIntPtr(struct ASTContext *ctx)
+struct QualType *GetIntPtrType(struct ASTContext *ctx)
+{
+    LIST_HEAD(empty);
+
+    struct QualType *LongTy = GetLongType(ctx);
+    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, sv("intptr_t"), LongTy, &empty);
+
+    auto typedef_decl = container_of(decl, struct TypedefDecl, decl);
+    return CreateTypedefType(ctx, typedef_decl);
+}
+
+struct QualType *GetUIntPtrType(struct ASTContext *ctx)
 {
     LIST_HEAD(empty);
 
