@@ -969,9 +969,8 @@ static struct ir_value *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
     }
 
     case UE_LNot: {
-        struct ir_value *value = codegen_expr(ctx, expr->Sub);
-        struct ir_value *b_value = codegen_cast_to_bool(ctx, value, expr->Sub->type);
-        struct ir_value *cmp = ir_bxor_imm(ctx->builder, b_value, 1);
+        struct ir_value *value = codegen_expr_to_bool(ctx, expr->Sub);
+        struct ir_value *cmp = ir_bxor_imm(ctx->builder, value, 1);
         return ir_uextend(ctx->builder, cmp, codegen_type(ctx, expr->type));
     }
 
@@ -996,18 +995,19 @@ static struct ir_value *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
         struct ir_value *value = codegen_load(ctx, canon, addr);
 
         struct ir_value *next;
-        if (IsPointerType(canon)) {
+        if (IsFloatingType(canon)) {
+            struct ir_value *step = codegen_fconst_as(ctx, canon, is_inc ? 1 : -1);
+            next = ir_fadd(ctx->builder, value, step);
+        } else if (IsIntegerType(canon)) {
+            struct ir_value *step = codegen_iconst_as(ctx, canon, is_inc ? 1 : -1);
+            next = ir_iadd(ctx->builder, value, step, IsSignedInteger(canon));
+        } else {
+            assert(IsPointerType(canon));
             struct ir_type *ty_i32 = ir_type_i32(ctx->module);
             struct ir_value *idx = ir_iconst(ctx->builder, ty_i32, mpi_iconst64(is_inc ? 1 : -1));
 
             auto ptr_ty = type_container_of(canon, struct PointerType);
             next = codegen_pointer_gep(ctx, ptr_ty, value, idx, is_inc);
-        } else {
-            if (is_inc) {
-                next = ir_iadd_imm(ctx->builder, value, 1, IsSignedInteger(canon));
-            } else {
-                next = ir_isub_imm(ctx->builder, value, 1, IsSignedInteger(canon));
-            }
         }
 
         codegen_store(ctx, canon, addr, next);
