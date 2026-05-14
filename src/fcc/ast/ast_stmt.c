@@ -193,7 +193,7 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_de
 struct SwitchContext *CreateSwitchContext(struct ASTContext *ctx, struct QualType *ty_cond)
 {
     struct SwitchContext *new = arena_bump(&ctx->arena, sizeof *new);
-    new->ty_cond = ty_cond;
+    new->ty_cond = UsualUnaryConversions(ctx, ty_cond);
     new->exist_default = false;
     INIT_LIST_HEAD(&new->cases);
     return new;
@@ -202,7 +202,9 @@ struct SwitchContext *CreateSwitchContext(struct ASTContext *ctx, struct QualTyp
 struct Stmt *CreateSwitchStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *cond,
                               struct Stmt *body)
 {
-    if (!IsIntegerExpr(ctx, cond)) {
+    if (IsIntegerExpr(ctx, cond)) {
+        cond = TryImplicitConversion(ctx, cond, scope->ty_cond);
+    } else {
         report_error(ctx->report, cond->Loc, "statement requires expression of integer type ('%T' invalid)",
                      cond->type);
     }
