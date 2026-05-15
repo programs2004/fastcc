@@ -170,6 +170,25 @@ static inline void codegen_return_block(struct codegen *ctx, struct QualType *re
     }
 }
 
+static void codegen_store_params(struct codegen *ctx, struct FunctionDecl *decl, struct ir_block *entry,
+                                 size_t params_idx, bool coerce)
+{
+    struct ParmVarDecl *it = nullptr;
+    while ((it = params_next(ctx->ast, it, decl))) {
+        struct abi_type abi;
+        codegen_classify_argument(ctx, it->type, &abi);
+
+        bool is_coerce = (abi.kind == ABI_TYPE_COERCE);
+        if (is_coerce == coerce) {
+            struct ir_value *value = ir_block_param(ctx->builder, entry, params_idx);
+            struct ir_value *alloca = codegen_argument_store(ctx, it->type, value);
+            codegen_put_value(ctx, &it->decl, alloca);
+        }
+
+        params_idx++;
+    }
+}
+
 struct ir_function *codegen_get_or_create_function(struct codegen *ctx, struct FunctionDecl *fn_decl)
 {
     struct Redecl *redecl = redecl_definition(&fn_decl->redecl);
@@ -271,16 +290,8 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
             ctx->fn_return = codegen_alloca(ctx, return_ty);
         }
 
-        struct ParmVarDecl *it;
-        list_for_each_entry (it, &decl->params, node) {
-            struct QualType *canon = type_canonical(ctx->ast, it->type);
-            if (IsVoidType(canon))
-                continue;
-
-            struct ir_value *value = ir_block_param(ctx->builder, entry, params_idx++);
-            struct ir_value *alloca = codegen_argument_store(ctx, it->type, value);
-            codegen_put_value(ctx, &it->decl, alloca);
-        }
+        codegen_store_params(ctx, decl, entry, params_idx, true);
+        codegen_store_params(ctx, decl, entry, params_idx, false);
 
         codegen_stmt(ctx, decl->body);
         codegen_return_block(ctx, return_ty);

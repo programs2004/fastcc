@@ -161,6 +161,8 @@ struct ParmVarDecl {
 struct Decl *CreateParmVarDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
                                struct list_head *attrs, bool is_register);
 
+struct ParmVarDecl *params_next(struct ASTContext *ctx, struct ParmVarDecl *param, struct FunctionDecl *decl);
+
 struct LabelDecl {
     union {
         struct Decl;

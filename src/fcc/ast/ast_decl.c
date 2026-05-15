@@ -593,6 +593,19 @@ struct Decl *CreateParmVarDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct
     return &new->decl;
 }
 
+struct ParmVarDecl *params_next(struct ASTContext *ctx, struct ParmVarDecl *param, struct FunctionDecl *decl)
+{
+    struct ParmVarDecl *it = list_prepare_entry(param, &decl->params, node);
+
+    list_for_each_entry_continue (it, &decl->params, node) {
+        struct QualType *canon = type_canonical(ctx, it->type);
+        if (!IsVoidType(canon))
+            return it;
+    }
+
+    return nullptr;
+}
+
 struct Decl *CreateLabelDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol)
 {
     struct LabelDecl *new = arena_bump(&ctx->arena, sizeof *new);
