@@ -318,7 +318,7 @@ static bool compile(struct driver *driver)
 int main(int argc, char **argv)
 {
     fcc_printf_format('E', expr_format);
-    fcc_printf_format('I', mpi_format);
+    fcc_printf_format('I', mps_format);
     fcc_printf_format('S', sv_format);
     fcc_printf_format('T', type_format);
 

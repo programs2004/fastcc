@@ -225,7 +225,7 @@ static inline struct CaseStmt *switch_lookup(struct SwitchContext *scope, struct
         if (!it->Cond_v)
             continue;
 
-        if (!mpi_cmp(it->Cond_v->value, cond->value))
+        if (!mps_cmp(it->Cond_v->value, cond->value))
             return it;
     }
 

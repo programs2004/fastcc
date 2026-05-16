@@ -1,7 +1,7 @@
 #ifndef PP_PARSER_EXPR_H
 #define PP_PARSER_EXPR_H
 
-#include "mpi.h"
+#include "mps.h"
 #include "pp_parser.h"
 
 enum IntegerSuffix {
@@ -17,6 +17,6 @@ enum IntegerSuffix {
 
 bool parse_integer_suffix(struct sv string, enum IntegerSuffix *kind);
 
-struct mpi pp_parser_expr(struct pp_parser *ctx, struct pp_token *token);
+struct mps pp_parser_expr(struct pp_parser *ctx, struct pp_token *token);
 
 #endif

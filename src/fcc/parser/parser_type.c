@@ -276,11 +276,11 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
             struct APValue *val = expr_evaluate(ctx->ast, size);
             if (IsAPInt(val)) {
                 auto ival = container_of(val, struct APInt, base);
-                if (!mpi_sign(ival->value)) {
+                if (!mps_sign(ival->value)) {
                     report_warning(ctx->report, size->Loc, "zero size arrays are an extension");
                 }
 
-                if (mpi_sign(ival->value) < 0) {
+                if (mps_sign(ival->value) < 0) {
                     if (sv_empty(decl->symbol)) {
                         report_error(ctx->report, size->Loc, "array size is negative");
                     } else {
@@ -291,7 +291,7 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
                 }
 
                 type =
-                    CreateConstantArrayType(ctx->ast, type, mpi_u64(ival->value), is_const, is_restrict, is_volatile);
+                    CreateConstantArrayType(ctx->ast, type, mps_u64(ival->value), is_const, is_restrict, is_volatile);
             } else {
                 type = CreateVariableArrayType(ctx->ast, type, size, is_const, is_restrict, is_volatile);
             }
@@ -1196,7 +1196,7 @@ struct QualType *parse_bitint_specifier(struct parser *ctx, struct SrcLoc Loc)
     if (!ival)
         return nullptr;
 
-    return CreateBitintType(ctx->ast, false, mpi_u64(ival->value));
+    return CreateBitintType(ctx->ast, false, mps_u64(ival->value));
 }
 
 struct QualType *parse_typeof_specifier(struct parser *ctx)

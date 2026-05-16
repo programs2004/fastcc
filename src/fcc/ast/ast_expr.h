@@ -2,7 +2,7 @@
 #define AST_EXPR_H
 
 #include "ast_decl.h"
-#include "mpi.h"
+#include "mps.h"
 
 struct Expr {
     enum ExprClass {
@@ -140,10 +140,10 @@ struct IntegerLiteral {
         struct Expr expr;
     };
 
-    struct mpi val;
+    struct mps val;
 };
 
-struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct mpi val);
+struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct mps val);
 
 struct StringLiteral {
     union {
@@ -506,7 +506,7 @@ struct APInt {
         struct APValue base;
     };
 
-    struct mpi value;
+    struct mps value;
 };
 
 static inline bool IsAPInt(struct APValue *value)
@@ -514,7 +514,7 @@ static inline bool IsAPInt(struct APValue *value)
     return value->kind == APV_Int;
 }
 
-struct APValue *CreateAPInt(struct ASTContext *ctx, struct mpi value);
+struct APValue *CreateAPInt(struct ASTContext *ctx, struct mps value);
 
 struct APInt *eval_apint(struct ASTContext *ctx, struct Expr *expr);
 

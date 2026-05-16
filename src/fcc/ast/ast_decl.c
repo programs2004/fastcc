@@ -94,7 +94,7 @@ struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, st
     }
 
     auto ival = container_of(val, struct APInt, base);
-    size_t align = mpi_u64(ival->value);
+    size_t align = mps_u64(ival->value);
 
     if (align > 0 && !ispow2(align)) {
         new->is_invalid = true;
@@ -169,7 +169,7 @@ bool decl_equal(struct ASTContext *ctx, struct Decl *da, struct Decl *db)
         if (sv_strcmp(a->symbol, b->symbol))
             return false;
 
-        return !mpi_cmp(a->value->value, b->value->value);
+        return !mps_cmp(a->value->value, b->value->value);
     }
 
     default:
@@ -236,7 +236,7 @@ static inline bool apvalue_is_zero(struct APValue *value)
 {
     if (IsAPInt(value)) {
         auto ival = container_of(value, struct APInt, base);
-        return !mpi_sign(ival->value);
+        return !mps_sign(ival->value);
     }
 
     if (IsAPFloat(value)) {
@@ -545,7 +545,7 @@ void VarDecl_set_init(struct ASTContext *ctx, struct VarDecl *decl, struct Expr 
                     report_error(ctx->report, expr->Loc, "constexpr pointer initializer is not null");
                 } else {
                     auto ival = container_of(val, struct APInt, base);
-                    if (mpi_sign(ival->value)) {
+                    if (mps_sign(ival->value)) {
                         report_error(ctx->report, expr->Loc, "constexpr pointer initializer is not null");
                     }
                 }
@@ -626,13 +626,14 @@ static void ensure_enum_constant(struct ASTContext *ctx, struct list_head *enums
         auto enum_item = container_of(it, struct EnumConstantDecl, decl);
         if (enum_item->value) {
             struct APInt *ival = enum_item->value;
-            i = mpi_i64(ival->value) + 1;
+            i = mps_i64(ival->value) + 1;
             continue;
         }
 
         struct Expr *expr = enum_item->expr;
         if (!expr) {
-            struct mpi value = mpi_new(type_bitsof(ctx, enum_item->type), IsSignedInteger(enum_item->type), 0, i++);
+            struct mpi bits = mpi_new(0, i++, type_bitsof(ctx, enum_item->type));
+            struct mps value = mps_new(bits, IsSignedInteger(enum_item->type));
             struct APValue *ival = CreateAPInt(ctx, value);
             enum_item->value = container_of(ival, struct APInt, base);
             continue;
@@ -647,7 +648,7 @@ static void ensure_enum_constant(struct ASTContext *ctx, struct list_head *enums
         if (!ival)
             continue;
 
-        i = mpi_i64(ival->value) + 1;
+        i = mps_i64(ival->value) + 1;
         enum_item->value = ival;
         enum_item->expr = TryImplicitConversion(ctx, expr, enum_item->type);
     }
@@ -1058,7 +1059,7 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
             return &new->decl;
         }
 
-        size_t bits = mpi_u64(ival->value);
+        size_t bits = mps_u64(ival->value);
         size_t max_bits = type_bitsof(ctx, canon);
 
         if (bits == 0 && !sv_empty(symbol)) {

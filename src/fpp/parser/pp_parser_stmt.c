@@ -78,14 +78,14 @@ void pp_parser_if(struct pp_parser *ctx, struct pp_token *directive)
     struct pp_cond *info = pp_parser_push_conditional(ctx, directive->Loc);
 
     struct pp_token token;
-    struct mpi cond = pp_parser_expr(ctx, &token);
+    struct mps cond = pp_parser_expr(ctx, &token);
 
     if (!pp_token_is(&token, PP_EOL)) {
         report_error(ctx->report, token.Loc, "expected end of line in preprocessor expression");
         pp_parser_skip(ctx, &token);
     }
 
-    info->cond_taken = mpi_sign(cond);
+    info->cond_taken = mps_sign(cond);
 
     if (!info->cond_taken)
         pp_skip_excluded(ctx);
@@ -163,17 +163,17 @@ void pp_parser_elif(struct pp_parser *ctx, struct pp_token *directive)
     info->elif_exist = true;
 
     struct pp_token token;
-    struct mpi cond = pp_parser_expr(ctx, &token);
+    struct mps cond = pp_parser_expr(ctx, &token);
 
     if (!pp_token_is(&token, PP_EOL)) {
         report_error(ctx->report, token.Loc, "expected end of line in preprocessor expression");
         pp_parser_skip(ctx, &token);
     }
 
-    if (!mpi_sign(cond) || info->cond_taken)
+    if (!mps_sign(cond) || info->cond_taken)
         pp_skip_excluded(ctx);
 
-    info->cond_taken |= mpi_sign(cond);
+    info->cond_taken |= mps_sign(cond);
 }
 
 void pp_parser_elifdef(struct pp_parser *ctx, struct pp_token *directive)
@@ -423,14 +423,14 @@ bool pp_parser_limit(struct pp_parser *ctx, struct pp_token *token, struct pp_em
 
     pp_parser_unwind(ctx, token);
 
-    struct mpi num_limits = pp_parser_expr(ctx, token);
-    if (mpi_sign(num_limits) < 0) {
+    struct mps num_limits = pp_parser_expr(ctx, token);
+    if (mps_sign(num_limits) < 0) {
         report_error(ctx->report, token->Loc, "invalid value '%I'; must be positive", num_limits);
         pp_parser_skip(ctx, token);
         return false;
     }
 
-    params->num_limits = mpi_u64(num_limits);
+    params->num_limits = mps_u64(num_limits);
 
     if (!pp_token_is(token, PP_R_PAREN)) {
         report_error(ctx->report, token->Loc, "expected ')'");
@@ -901,7 +901,7 @@ void pp_parser_line(struct pp_parser *ctx, struct pp_token *directive)
     }
 
     struct sv suffix;
-    struct mpi lineno = svtompi(token.lexeme, &suffix, 10);
+    struct mps lineno = svtomps(token.lexeme, &suffix, 10);
 
     if (!sv_empty(suffix)) {
         report_error(ctx->report, token.Loc, "#line directive requires a simple digit sequence");
@@ -909,19 +909,21 @@ void pp_parser_line(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    if (!mpi_sign(lineno)) {
+    if (!mps_sign(lineno)) {
         report_warning(ctx->report, token.Loc, "#line directive with zero argument is a GNU extension");
     }
 
-    struct mpi limit = mpi_new(128, false, 0, 2147483647);
-    if (mpi_cmp(lineno, limit) > 0) {
+    struct mpi bits = mpi_new(0, 2147483647, 128);
+    struct mps limit = mps_new(bits, false);
+
+    if (mps_cmp(lineno, limit) > 0) {
         report_error(ctx->report, token.Loc,
                      "C requires #line number to be less than 2147483648, allowed as extension");
         pp_parser_skip(ctx, &token);
         return;
     }
 
-    pp_lexer_lineno(lexer, mpi_u64(lineno));
+    pp_lexer_lineno(lexer, mps_u64(lineno));
 
     if (!pp_parser_expand(ctx, &token))
         return;

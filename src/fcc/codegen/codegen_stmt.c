@@ -18,7 +18,7 @@ static enum const_bool expr_const_bool(struct codegen *ctx, struct Expr *expr)
 
     if (IsAPInt(value)) {
         auto ival = container_of(value, struct APInt, base);
-        return mpi_sign(ival->value) != 0 ? CONST_BOOL_TRUE : CONST_BOOL_FALSE;
+        return mps_sign(ival->value) != 0 ? CONST_BOOL_TRUE : CONST_BOOL_FALSE;
     }
 
     if (IsAPFloat(value)) {
@@ -195,7 +195,7 @@ static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt)
         struct ir_block *block = ir_block_new(ctx->builder, 0, nullptr);
 
         blocks[i] = block;
-        values[i++] = mpi_u64(LHS->value);
+        values[i++] = mps_u64(LHS->value);
     }
 
     struct ir_block *bb_else = ir_block_new(ctx->builder, 0, nullptr);

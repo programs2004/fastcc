@@ -4,7 +4,7 @@
 #include <inttypes.h>
 #include <string.h>
 
-#define mpi_assert(a, b) assert((a).width == (b).width && (a).is_signed == (b).is_signed)
+#define mpi_assert(a, b) assert((a).bits == (b).bits)
 
 static inline u64 add(u64 lhs, u64 rhs, bool *carry)
 {
@@ -44,54 +44,49 @@ static inline u64 shr(u64 lhs, i64 rhs)
 
 static inline struct mpi mpi_shl_imm(struct mpi lhs, u64 rhs)
 {
-    return mpi_new(lhs.width, lhs.is_signed, shl(lhs.hi, rhs) | shl(lhs.lo, rhs - 64), shl(lhs.lo, rhs));
+    return mpi_new(shl(lhs.hi, rhs) | shl(lhs.lo, rhs - 64), shl(lhs.lo, rhs), lhs.bits);
 }
 
-static inline struct mpi mpi_shr_imm(struct mpi lhs, u64 rhs)
+static inline struct mpi mpi_ushr_imm(struct mpi lhs, u64 rhs)
 {
-    struct mpi result = mpi_new(lhs.width, lhs.is_signed, shr(lhs.hi, rhs), shr(lhs.lo, rhs) | shr(lhs.hi, rhs - 64));
-    if (mpi_sign(lhs) < 0) {
-        result = mpi_from(lhs.width - rhs, true, result);
-        result = mpi_from(lhs.width, true, result);
-    }
-
-    return result;
+    return mpi_new(shr(lhs.hi, rhs), shr(lhs.lo, rhs) | shr(lhs.hi, rhs - 64), lhs.bits);
 }
 
 static inline void mpi_udivrem(struct mpi lhs, struct mpi rhs, struct mpi *q, struct mpi *r)
 {
-    u8 width = lhs.width;
-    u1 is_signed = lhs.is_signed;
+    mpi_assert(lhs, rhs);
+    assert(mpi_usign(rhs));
 
-    *q = mpi_new(width, is_signed, 0, 0);
-    *r = mpi_new(width, is_signed, 0, 0);
+    u8 bits = lhs.bits;
+    *q = mpi_new(0, 0, bits);
+    *r = mpi_new(0, 0, bits);
 
-    struct mpi bit = mpi_new(width, is_signed, 0, 1);
-    for (u8 i = width; i > 0; i--) {
+    struct mpi bit = mpi_new(0, 1, bits);
+    for (u8 i = bits; i > 0; i--) {
         *r = mpi_shl_imm(*r, 1);
-        r->lo |= mpi_shr_imm(lhs, i - 1).lo & 1;
+        r->lo |= mpi_ushr_imm(lhs, i - 1).lo & 1;
 
-        if (mpi_cmp(*r, rhs) >= 0) {
+        if (mpi_ucmp(*r, rhs) >= 0) {
             *r = mpi_sub(*r, rhs);
             *q = mpi_or(*q, mpi_shl_imm(bit, i - 1));
         }
     }
 }
 
-static inline void mpi_divrem(struct mpi lhs, struct mpi rhs, struct mpi *q, struct mpi *r)
+static inline void mpi_sdivrem(struct mpi lhs, struct mpi rhs, struct mpi *q, struct mpi *r)
 {
     mpi_assert(lhs, rhs);
-    assert(mpi_sign(rhs));
+    assert(mpi_usign(rhs));
 
     struct mpi a = mpi_abs(lhs);
     struct mpi b = mpi_abs(rhs);
     mpi_udivrem(a, b, q, r);
 
-    if ((mpi_sign(lhs) < 0) != (mpi_sign(rhs) < 0)) {
+    if ((mpi_ssign(lhs) < 0) != (mpi_ssign(rhs) < 0)) {
         *q = mpi_neg(*q);
     }
 
-    if (mpi_sign(lhs) < 0) {
+    if (mpi_ssign(lhs) < 0) {
         *r = mpi_neg(*r);
     }
 }
@@ -99,21 +94,17 @@ static inline void mpi_divrem(struct mpi lhs, struct mpi rhs, struct mpi *q, str
 void mpi_format(FFILE *ctx, va_list *arg)
 {
     struct mpi value = va_arg(*arg, struct mpi);
-    if (mpi_sign(value) < 0) {
-        fcc_putc(ctx, '-');
-        value = mpi_abs(value);
-    }
 
-    struct mpi num = mpi_from(128, false, value);
-    struct mpi base = mpi_new(128, false, 0, 1000000000000000000);
+    struct mpi num = mpi_zext(value, 128);
+    struct mpi base = mpi_new(0, 1000000000000000000, 128);
 
     struct mpi a, b, c, d;
-    mpi_divrem(num, base, &a, &b);
-    mpi_divrem(a, base, &c, &d);
+    mpi_udivrem(num, base, &a, &b);
+    mpi_udivrem(a, base, &c, &d);
 
-    if (!mpi_sign(a)) {
+    if (!mpi_usign(a)) {
         fcc_putf(ctx, "%" PRIu64, b.lo);
-    } else if (!mpi_sign(c)) {
+    } else if (!mpi_usign(c)) {
         fcc_putf(ctx, "%" PRIu64, d.lo);
         fcc_putf(ctx, "%018" PRIu64, b.lo);
     } else {
@@ -159,8 +150,8 @@ struct mpi svtompi(struct sv string, struct sv *endptr, int base)
         }
     }
 
-    struct mpi result = mpi_new(128, false, 0, 0);
-    struct mpi mpi_base = mpi_new(128, false, 0, base);
+    struct mpi result = mpi_new(0, 0, 128);
+    struct mpi mpi_base = mpi_new(0, base, 128);
 
     while (p < end) {
         if (*p == '\'') {
@@ -173,7 +164,7 @@ struct mpi svtompi(struct sv string, struct sv *endptr, int base)
             break;
 
         result = mpi_mul(result, mpi_base);
-        result = mpi_add(result, mpi_new(128, false, 0, digit));
+        result = mpi_add(result, mpi_new(0, digit, 128));
         p++;
     }
 
@@ -181,50 +172,23 @@ struct mpi svtompi(struct sv string, struct sv *endptr, int base)
     return result;
 }
 
-struct mpi mpi_new(u8 width, u1 is_signed, u64 hi, u64 lo)
+struct mpi mpi_new(u64 hi, u64 lo, u8 bits)
 {
-    assert(0 < width && width <= 128);
+    assert(0 < bits && bits <= 128);
 
     struct mpi new = {
-        .width = width,
-        .is_signed = is_signed,
+        .bits = bits,
         .lo = lo,
         .hi = hi,
     };
 
-    if (new.width < 64) {
-        new.lo &= (u64(1) << new.width) - 1;
-        new.hi = 0;
-    } else if (new.width < 128) {
-        new.hi &= (u64(1) << (new.width - 64)) - 1;
+    if (bits < 64) {
+        new.lo &= (u64(1) << bits) - 1;
+    } else if (bits < 128) {
+        new.hi &= (u64(1) << (bits - 64)) - 1;
     }
 
     return new;
-}
-
-struct mpi mpi_from(u8 width, u1 is_signed, struct mpi value)
-{
-    if (mpi_sign(value) < 0 && value.width < width) {
-        u64 lo = value.lo;
-        u64 hi = value.hi;
-
-        if (value.width < 64) {
-            lo |= u64(-1) << value.width;
-            hi = u64(-1);
-        } else if (value.width < 128) {
-            hi |= u64(-1) << (value.width - 64);
-        }
-
-        return mpi_new(width, is_signed, hi, lo);
-    }
-
-    return mpi_new(width, is_signed, value.hi, value.lo);
-}
-
-i64 mpi_i64(struct mpi value)
-{
-    value = mpi_from(64, value.is_signed, value);
-    return value.lo;
 }
 
 u64 mpi_u64(struct mpi value)
@@ -232,21 +196,9 @@ u64 mpi_u64(struct mpi value)
     return value.lo;
 }
 
-f64 mpi_f64(struct mpi value)
+int mpi_ilog(struct mpi value)
 {
-    constexpr f64 pad = f64(-1) + f64(1);
-
-    if (mpi_sign(value) < 0) {
-        value = mpi_abs(value);
-        return -(value.hi * pad + value.lo);
-    }
-
-    return value.hi * pad + value.lo;
-}
-
-u8 mpi_ilog(struct mpi value)
-{
-    u8 i = 0;
+    int i = 0;
     u64 num = value.hi ? value.hi : value.lo;
 
     while (num) {
@@ -259,30 +211,29 @@ u8 mpi_ilog(struct mpi value)
 
 static inline bool mpi_signbit(struct mpi value)
 {
-    u8 bit = value.width - 1;
+    u8 bit = value.bits - 1;
     if (bit < 64)
         return value.lo >> bit & 1;
     else
         return value.hi >> (bit - 64) & 1;
 }
 
-int mpi_sign(struct mpi value)
+int mpi_usign(struct mpi value)
 {
-    if (!value.lo && !value.hi)
-        return 0;
-
-    return value.is_signed && mpi_signbit(value) ? -1 : 1;
+    return value.lo || value.hi ? 1 : 0;
 }
 
-int mpi_cmp(struct mpi lhs, struct mpi rhs)
+int mpi_ssign(struct mpi value)
+{
+    if (!mpi_usign(value))
+        return 0;
+
+    return mpi_signbit(value) ? -1 : 1;
+}
+
+int mpi_ucmp(struct mpi lhs, struct mpi rhs)
 {
     mpi_assert(lhs, rhs);
-
-    int a = mpi_sign(lhs);
-    int b = mpi_sign(rhs);
-
-    if (a != b)
-        return a - b;
 
     if (lhs.hi != rhs.hi)
         return lhs.hi < rhs.hi ? -1 : 1;
@@ -293,21 +244,66 @@ int mpi_cmp(struct mpi lhs, struct mpi rhs)
     return 0;
 }
 
-struct mpi mpi_abs(struct mpi value)
+int mpi_scmp(struct mpi lhs, struct mpi rhs)
 {
-    return mpi_sign(value) < 0 ? mpi_neg(value) : value;
+    mpi_assert(lhs, rhs);
+
+    int a = mpi_ssign(lhs);
+    int b = mpi_ssign(rhs);
+
+    if (a != b)
+        return a - b;
+
+    return mpi_ucmp(lhs, rhs);
 }
 
-struct mpi mpi_not(struct mpi value)
+struct mpi mpi_abs(struct mpi value)
 {
-    return mpi_new(value.width, value.is_signed, ~value.hi, ~value.lo);
+    return mpi_ssign(value) < 0 ? mpi_neg(value) : value;
 }
 
 struct mpi mpi_neg(struct mpi value)
 {
     u64 lo = ~value.lo + 1;
     u64 hi = ~value.hi + !lo;
-    return mpi_new(value.width, value.is_signed, hi, lo);
+    return mpi_new(hi, lo, value.bits);
+}
+
+struct mpi mpi_not(struct mpi value)
+{
+    return mpi_new(~value.hi, ~value.lo, value.bits);
+}
+
+struct mpi mpi_sext(struct mpi value, u8 bits)
+{
+    assert(value.bits <= bits);
+
+    if (mpi_ssign(value) < 0) {
+        u64 lo = value.lo;
+        u64 hi = value.hi;
+
+        if (value.bits < 64) {
+            lo |= u64(-1) << value.bits;
+        } else if (value.bits < 128) {
+            hi |= u64(-1) << (value.bits - 64);
+        }
+
+        return mpi_new(hi, lo, bits);
+    }
+
+    return mpi_new(value.hi, value.lo, bits);
+}
+
+struct mpi mpi_zext(struct mpi value, u8 bits)
+{
+    assert(value.bits <= bits);
+    return mpi_new(value.hi, value.lo, bits);
+}
+
+struct mpi mpi_trunc(struct mpi value, u8 bits)
+{
+    assert(bits <= value.bits);
+    return mpi_new(value.hi, value.lo, bits);
 }
 
 struct mpi mpi_add(struct mpi lhs, struct mpi rhs)
@@ -318,7 +314,7 @@ struct mpi mpi_add(struct mpi lhs, struct mpi rhs)
     u64 lo = add(lhs.lo, rhs.lo, &carry);
     u64 hi = lhs.hi + rhs.hi + carry;
 
-    return mpi_new(lhs.width, lhs.is_signed, hi, lo);
+    return mpi_new(hi, lo, lhs.bits);
 }
 
 struct mpi mpi_sub(struct mpi lhs, struct mpi rhs)
@@ -329,7 +325,7 @@ struct mpi mpi_sub(struct mpi lhs, struct mpi rhs)
     u64 lo = lhs.lo - rhs.lo;
     u64 hi = lhs.hi - rhs.hi - borrow;
 
-    return mpi_new(lhs.width, lhs.is_signed, hi, lo);
+    return mpi_new(hi, lo, lhs.bits);
 }
 
 struct mpi mpi_mul(struct mpi lhs, struct mpi rhs)
@@ -341,39 +337,53 @@ struct mpi mpi_mul(struct mpi lhs, struct mpi rhs)
     mul(lhs.hi, rhs.lo, &e, &b);
     mul(lhs.lo, rhs.lo, &c, &d);
 
-    return mpi_new(lhs.width, lhs.is_signed, a + b + c, d);
+    return mpi_new(a + b + c, d, lhs.bits);
 }
 
-struct mpi mpi_div(struct mpi lhs, struct mpi rhs)
+struct mpi mpi_udiv(struct mpi lhs, struct mpi rhs)
 {
     struct mpi a, b;
-    mpi_divrem(lhs, rhs, &a, &b);
+    mpi_udivrem(lhs, rhs, &a, &b);
     return a;
 }
 
-struct mpi mpi_rem(struct mpi lhs, struct mpi rhs)
+struct mpi mpi_sdiv(struct mpi lhs, struct mpi rhs)
 {
     struct mpi a, b;
-    mpi_divrem(lhs, rhs, &a, &b);
+    mpi_sdivrem(lhs, rhs, &a, &b);
+    return a;
+}
+
+struct mpi mpi_urem(struct mpi lhs, struct mpi rhs)
+{
+    struct mpi a, b;
+    mpi_udivrem(lhs, rhs, &a, &b);
+    return b;
+}
+
+struct mpi mpi_srem(struct mpi lhs, struct mpi rhs)
+{
+    struct mpi a, b;
+    mpi_sdivrem(lhs, rhs, &a, &b);
     return b;
 }
 
 struct mpi mpi_and(struct mpi lhs, struct mpi rhs)
 {
     mpi_assert(lhs, rhs);
-    return mpi_new(lhs.width, lhs.is_signed, lhs.hi & rhs.hi, lhs.lo & rhs.lo);
+    return mpi_new(lhs.hi & rhs.hi, lhs.lo & rhs.lo, lhs.bits);
 }
 
 struct mpi mpi_xor(struct mpi lhs, struct mpi rhs)
 {
     mpi_assert(lhs, rhs);
-    return mpi_new(lhs.width, lhs.is_signed, lhs.hi ^ rhs.hi, lhs.lo ^ rhs.lo);
+    return mpi_new(lhs.hi ^ rhs.hi, lhs.lo ^ rhs.lo, lhs.bits);
 }
 
 struct mpi mpi_or(struct mpi lhs, struct mpi rhs)
 {
     mpi_assert(lhs, rhs);
-    return mpi_new(lhs.width, lhs.is_signed, lhs.hi | rhs.hi, lhs.lo | rhs.lo);
+    return mpi_new(lhs.hi | rhs.hi, lhs.lo | rhs.lo, lhs.bits);
 }
 
 struct mpi mpi_shl(struct mpi lhs, struct mpi rhs)
@@ -382,10 +392,31 @@ struct mpi mpi_shl(struct mpi lhs, struct mpi rhs)
     return mpi_shl_imm(lhs, shift);
 }
 
-struct mpi mpi_shr(struct mpi lhs, struct mpi rhs)
+struct mpi mpi_ushr(struct mpi lhs, struct mpi rhs)
 {
     u64 shift = mpi_u64(rhs);
-    return mpi_shr_imm(lhs, shift);
+    return mpi_ushr_imm(lhs, shift);
+}
+
+struct mpi mpi_sshr(struct mpi lhs, struct mpi rhs)
+{
+    u64 bits = lhs.bits;
+    u64 shift = mpi_u64(rhs);
+
+    if (shift >= bits) {
+        if (mpi_ssign(lhs) >= 0)
+            return mpi_new(0, 0, bits);
+
+        return mpi_new(u64(-1), u64(-1), bits);
+    }
+
+    struct mpi result = mpi_ushr_imm(lhs, shift);
+    if (mpi_ssign(lhs) < 0) {
+        result = mpi_trunc(result, bits - shift);
+        result = mpi_sext(result, bits);
+    }
+
+    return result;
 }
 
 void mpi_memcpy(void *dst, struct mpi src, size_t size)

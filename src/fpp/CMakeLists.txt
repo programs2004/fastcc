@@ -2,6 +2,7 @@ file(GLOB LIBFPP_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/driver/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/lexer/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/libs/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/libs/mpv/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/parser/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/report/*.c"
 )

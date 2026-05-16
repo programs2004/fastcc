@@ -734,12 +734,13 @@ struct Expr *CreateFloatingLiteral(struct ASTContext *ctx, struct SrcLoc Loc, f6
     return &new->expr;
 }
 
-struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct mpi val)
+struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct mps val)
 {
     struct IntegerLiteral *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, IntegerLiteral, false, false, false);
     new->type = type;
-    new->val = mpi_new(type_bitsof(ctx, type), IsSignedInteger(type), val.hi, val.lo);
+    struct mpi bits = mpi_new(val.hi, val.lo, type_bitsof(ctx, type));
+    new->val = mps_new(bits, IsSignedInteger(type));
     return &new->expr;
 }
 
@@ -2432,7 +2433,7 @@ struct APValue *expr_evaluate(struct ASTContext *ctx, struct Expr *base)
     }
 }
 
-struct APValue *CreateAPInt(struct ASTContext *ctx, struct mpi value)
+struct APValue *CreateAPInt(struct ASTContext *ctx, struct mps value)
 {
     struct APInt *new = arena_bump(&ctx->arena, sizeof(struct APInt));
     InitAPValue(&new->base, APV_Int);
@@ -2466,7 +2467,8 @@ struct APInt *eval_apint(struct ASTContext *ctx, struct Expr *expr)
 static inline struct APValue *apint_u64(struct ASTContext *ctx, struct QualType *type, u64 value)
 {
     struct QualType *canon = type_canonical(ctx, type);
-    return CreateAPInt(ctx, mpi_new(type_bitsof(ctx, canon), IsSignedInteger(canon), 0, value));
+    struct mpi bits = mpi_new(0, value, type_bitsof(ctx, canon));
+    return CreateAPInt(ctx, mps_new(bits, IsSignedInteger(canon)));
 }
 
 struct APValue *CreateAPFloat(struct ASTContext *ctx, f64 val)
@@ -2689,11 +2691,11 @@ static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr 
         case UE_Plus:
             return CreateAPInt(ctx, ival->value);
         case UE_Minus:
-            return CreateAPInt(ctx, mpi_neg(ival->value));
+            return CreateAPInt(ctx, mps_neg(ival->value));
         case UE_Not:
-            return CreateAPInt(ctx, mpi_not(ival->value));
+            return CreateAPInt(ctx, mps_not(ival->value));
         case UE_LNot:
-            return apint_u64(ctx, expr->type, !mpi_sign(ival->value));
+            return apint_u64(ctx, expr->type, !mps_sign(ival->value));
         default:
             return CreateAPInvalid(ctx);
         }
@@ -2724,7 +2726,7 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
             fLHS = fval->val;
         } else {
             auto ival = container_of(LHS, struct APInt, base);
-            fLHS = mpi_f64(ival->value);
+            fLHS = mps_i64(ival->value);
         }
 
         if (IsAPFloat(RHS)) {
@@ -2732,7 +2734,7 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
             fRHS = fval->val;
         } else {
             auto ival = container_of(RHS, struct APInt, base);
-            fRHS = mpi_f64(ival->value);
+            fRHS = mps_i64(ival->value);
         }
 
         switch (expr->opcode) {
@@ -2768,41 +2770,41 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
 
     switch (expr->opcode) {
     case BE_Mul:
-        return CreateAPInt(ctx, mpi_mul(vLHS->value, vRHS->value));
+        return CreateAPInt(ctx, mps_mul(vLHS->value, vRHS->value));
     case BE_Div:
-        return CreateAPInt(ctx, mpi_div(vLHS->value, vRHS->value));
+        return CreateAPInt(ctx, mps_div(vLHS->value, vRHS->value));
     case BE_Rem:
-        return CreateAPInt(ctx, mpi_rem(vLHS->value, vRHS->value));
+        return CreateAPInt(ctx, mps_rem(vLHS->value, vRHS->value));
     case BE_Add:
-        return CreateAPInt(ctx, mpi_add(vLHS->value, vRHS->value));
+        return CreateAPInt(ctx, mps_add(vLHS->value, vRHS->value));
     case BE_Sub:
-        return CreateAPInt(ctx, mpi_sub(vLHS->value, vRHS->value));
+        return CreateAPInt(ctx, mps_sub(vLHS->value, vRHS->value));
     case BE_Shl:
-        return CreateAPInt(ctx, mpi_shl(vLHS->value, vRHS->value));
+        return CreateAPInt(ctx, mps_shl(vLHS->value, vRHS->value));
     case BE_Shr:
-        return CreateAPInt(ctx, mpi_shr(vLHS->value, vRHS->value));
+        return CreateAPInt(ctx, mps_shr(vLHS->value, vRHS->value));
     case BE_LT:
-        return apint_u64(ctx, expr->type, mpi_cmp(vLHS->value, vRHS->value) < 0);
+        return apint_u64(ctx, expr->type, mps_cmp(vLHS->value, vRHS->value) < 0);
     case BE_GT:
-        return apint_u64(ctx, expr->type, mpi_cmp(vLHS->value, vRHS->value) > 0);
+        return apint_u64(ctx, expr->type, mps_cmp(vLHS->value, vRHS->value) > 0);
     case BE_LE:
-        return apint_u64(ctx, expr->type, mpi_cmp(vLHS->value, vRHS->value) <= 0);
+        return apint_u64(ctx, expr->type, mps_cmp(vLHS->value, vRHS->value) <= 0);
     case BE_GE:
-        return apint_u64(ctx, expr->type, mpi_cmp(vLHS->value, vRHS->value) >= 0);
+        return apint_u64(ctx, expr->type, mps_cmp(vLHS->value, vRHS->value) >= 0);
     case BE_EQ:
-        return apint_u64(ctx, expr->type, mpi_cmp(vLHS->value, vRHS->value) == 0);
+        return apint_u64(ctx, expr->type, mps_cmp(vLHS->value, vRHS->value) == 0);
     case BE_NE:
-        return apint_u64(ctx, expr->type, mpi_cmp(vLHS->value, vRHS->value) != 0);
+        return apint_u64(ctx, expr->type, mps_cmp(vLHS->value, vRHS->value) != 0);
     case BE_And:
-        return CreateAPInt(ctx, mpi_and(vLHS->value, vRHS->value));
+        return CreateAPInt(ctx, mps_and(vLHS->value, vRHS->value));
     case BE_Xor:
-        return CreateAPInt(ctx, mpi_xor(vLHS->value, vRHS->value));
+        return CreateAPInt(ctx, mps_xor(vLHS->value, vRHS->value));
     case BE_Or:
-        return CreateAPInt(ctx, mpi_or(vLHS->value, vRHS->value));
+        return CreateAPInt(ctx, mps_or(vLHS->value, vRHS->value));
     case BE_LAnd:
-        return apint_u64(ctx, expr->type, mpi_sign(vLHS->value) && mpi_sign(vRHS->value));
+        return apint_u64(ctx, expr->type, mps_sign(vLHS->value) && mps_sign(vRHS->value));
     case BE_LOr:
-        return apint_u64(ctx, expr->type, mpi_sign(vLHS->value) || mpi_sign(vRHS->value));
+        return apint_u64(ctx, expr->type, mps_sign(vLHS->value) || mps_sign(vRHS->value));
     case BE_Comma:
         return RHS;
     default:
@@ -2820,7 +2822,7 @@ static struct APValue *eval_conditional_expr(struct ASTContext *ctx, struct Cond
     bool b_true;
     if (IsAPInt(cond)) {
         auto ival = container_of(cond, struct APInt, base);
-        b_true = mpi_sign(ival->value);
+        b_true = mps_sign(ival->value);
     } else {
         auto fval = container_of(cond, struct APFloat, base);
         b_true = (fval->val != 0);
@@ -2884,13 +2886,16 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
         if (!IsAPInt(val))
             return CreateAPInvalid(ctx);
 
-        auto ival = container_of(val, struct APInt, base);
-
         struct QualType *canon = type_canonical(ctx, expr->type);
+        u1 sign = IsSignedInteger(canon);
         u8 width = type_bitsof(ctx, canon);
-        u1 is_signed = IsSignedInteger(canon);
 
-        return CreateAPInt(ctx, mpi_from(width, is_signed, ival->value));
+        auto ival = container_of(val, struct APInt, base);
+        struct mps value = ival->value;
+        value = mps_signed(value, sign);
+        value = mps_resize(value, width);
+
+        return CreateAPInt(ctx, value);
     }
 
     case CE_IntegralToBoolean: {
@@ -2898,7 +2903,7 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
             return CreateAPInvalid(ctx);
 
         auto ival = container_of(val, struct APInt, base);
-        return apint_u64(ctx, expr->type, mpi_sign(ival->value));
+        return apint_u64(ctx, expr->type, mps_sign(ival->value));
     }
 
     case CE_IntegralToFloating: {
@@ -2906,7 +2911,7 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
             return CreateAPInvalid(ctx);
 
         auto ival = container_of(val, struct APInt, base);
-        return CreateAPFloat(ctx, mpi_f64(ival->value));
+        return CreateAPFloat(ctx, mps_i64(ival->value));
     }
 
     case CE_FloatingCast: {
@@ -2938,7 +2943,7 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
             return CreateAPInvalid(ctx);
 
         auto ival = container_of(val, struct APInt, base);
-        return apint_u64(ctx, expr->type, mpi_sign(ival->value));
+        return apint_u64(ctx, expr->type, mps_sign(ival->value));
     }
 
     default:
@@ -2976,7 +2981,7 @@ static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetO
                 return CreateAPLValue(ctx, nullptr);
 
             auto ival = container_of(val, struct APInt, base);
-            offset += mpi_u64(ival->value) * type_sizeof(ctx, arr_ty->elem);
+            offset += mps_u64(ival->value) * type_sizeof(ctx, arr_ty->elem);
             type = arr_ty->elem;
             continue;
         }

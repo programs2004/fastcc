@@ -314,7 +314,7 @@ static struct InitSlot *parse_designation_index(struct parser *ctx, struct InitB
     }
 
     auto ival = container_of(val, struct APInt, base);
-    size_t idx = mpi_u64(ival->value);
+    size_t idx = mps_u64(ival->value);
 
     if (IsConstantArrayType(canon)) {
         auto const_arr = type_container_of(canon, struct ConstantArrayType);
@@ -538,7 +538,7 @@ static struct Expr *parse_float_number(struct parser *ctx, struct SrcLoc Loc, co
     return CreateFloatingLiteral(ctx->ast, Loc, value, float_ty);
 }
 
-static struct QualType *from_integer_suffix(struct parser *ctx, enum IntegerSuffix kind, struct mpi value)
+static struct QualType *from_integer_suffix(struct parser *ctx, enum IntegerSuffix kind, struct mps value)
 {
     switch (kind) {
     case IS_None:
@@ -560,12 +560,12 @@ static struct QualType *from_integer_suffix(struct parser *ctx, enum IntegerSuff
         return GetULongLongType(ctx->ast);
 
     case IS_WB: {
-        size_t width = mpi_ilog(value) + 1;
+        size_t width = mps_ilog(value) + 1;
         return CreateBitintType(ctx->ast, false, width);
     }
 
     case IS_UWB: {
-        size_t width = mpi_ilog(value);
+        size_t width = mps_ilog(value);
         return CreateBitintType(ctx->ast, true, width > 0 ? width : 1);
     }
 
@@ -577,7 +577,7 @@ static struct QualType *from_integer_suffix(struct parser *ctx, enum IntegerSuff
 static struct Expr *parse_integer_number(struct parser *ctx, struct SrcLoc Loc, struct sv number)
 {
     struct sv suffix;
-    struct mpi value = svtompi(number, &suffix, 0);
+    struct mps value = svtomps(number, &suffix, 0);
 
     enum IntegerSuffix kind = IS_None;
     if (!parse_integer_suffix(suffix, &kind)) {
