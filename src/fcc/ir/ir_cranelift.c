@@ -1136,18 +1136,21 @@ void cranelift_builder_brif(struct ir_builder *ctx, struct ir_value *cond, struc
 }
 
 void cranelift_builder_br_table(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *default_block,
-                                size_t num_cases, u64 values[], struct ir_block *blocks[])
+                                size_t num_cases, struct mpi values[], struct ir_block *blocks[])
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     auto module = container_of(builder->module, struct cranelift_module, base);
 
+    u64 *cranelift_values = arena_bump(&module->arena, num_cases * sizeof(u64));
     CraneliftBlock *cranelift_blocks = arena_bump(&module->arena, num_cases * sizeof(CraneliftBlock));
+
     for (size_t i = 0; i < num_cases; i++) {
+        cranelift_values[i] = mpi_u64(values[i]);
         cranelift_blocks[i] = blocks[i]->block;
     }
 
     builder->bb_current = nullptr;
-    cranelift_br_table(builder->builder, cranelift_value_from(cond), default_block->block, num_cases, values,
+    cranelift_br_table(builder->builder, cranelift_value_from(cond), default_block->block, num_cases, cranelift_values,
                        cranelift_blocks);
 }
 

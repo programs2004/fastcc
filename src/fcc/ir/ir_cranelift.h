@@ -103,7 +103,7 @@ void cranelift_builder_brif(struct ir_builder *ctx, struct ir_value *cond, struc
                             struct ir_value *false_values[]);
 
 void cranelift_builder_br_table(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *default_block,
-                                size_t num_cases, u64 values[], struct ir_block *blocks[]);
+                                size_t num_cases, struct mpi values[], struct ir_block *blocks[]);
 
 struct ir_value *cranelift_builder_alloca(struct ir_builder *ctx, struct ir_type *type, u64 align);
 

@@ -232,13 +232,12 @@ static inline struct CaseStmt *switch_lookup(struct SwitchContext *scope, struct
     return nullptr;
 }
 
-struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *LHS,
-                            struct Stmt *Sub)
+struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *LHS)
 {
     struct CaseStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, CaseStmt);
 
-    new->Sub = Sub;
+    new->Sub = nullptr;
     new->Cond = LHS;
     new->Cond_v = nullptr;
 
@@ -262,11 +261,11 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
     return &new->stmt;
 }
 
-struct Stmt *CreateDefaultStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Stmt *Sub)
+struct Stmt *CreateDefaultStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc)
 {
     struct DefaultStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, DefaultStmt);
-    new->Sub = Sub;
+    new->Sub = nullptr;
 
     if (scope == nullptr) {
         report_error(ctx->report, Loc, "'default' statement not in switch statement");

@@ -179,41 +179,50 @@ static void codegen_for(struct codegen *ctx, struct ForStmt *stmt)
     break_pop(ctx);
 }
 
+static inline struct CaseStmt *switch_case_entry(struct CaseStmt *stmt)
+{
+    while (stmt->Sub->kind == CaseStmt) {
+        stmt = container_of(stmt->Sub, struct CaseStmt, stmt);
+    }
+
+    return stmt;
+}
+
 static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt)
 {
     struct SwitchContext *scope = stmt->scope;
     size_t num_cases = list_count_nodes(&scope->cases);
 
-    u64 *values = arena_bump(&ctx->arena, num_cases * sizeof(u64));
+    struct mpi *values = arena_bump(&ctx->arena, num_cases * sizeof(struct mpi));
     struct ir_block **blocks = arena_bump(&ctx->arena, num_cases * sizeof(struct ir_block *));
 
     size_t i = 0;
-    struct CaseStmt *it;
+    struct ir_block *block = nullptr;
+    struct CaseStmt *entry = nullptr;
 
+    struct CaseStmt *it;
     list_for_each_entry (it, &scope->cases, sw_node) {
-        struct APInt *LHS = it->Cond_v;
-        struct ir_block *block = ir_block_new(ctx->builder, 0, nullptr);
+        struct CaseStmt *next_entry = switch_case_entry(it);
+        if (next_entry != entry) {
+            entry = next_entry;
+            block = ir_block_new(ctx->builder, 0, nullptr);
+        }
 
         blocks[i] = block;
-        values[i++] = mps_u64(LHS->value);
+        values[i++] = it->Cond_v->value.base;
     }
 
-    struct ir_block *bb_else = ir_block_new(ctx->builder, 0, nullptr);
     struct ir_block *bb_next = ir_block_new(ctx->builder, 0, nullptr);
+    struct ir_block *bb_default = scope->exist_default ? ir_block_new(ctx->builder, 0, nullptr) : bb_next;
 
     struct ir_value *cond = codegen_expr(ctx, stmt->cond);
-    ir_br_table(ctx->builder, cond, bb_else, num_cases, values, blocks);
+    ir_br_table(ctx->builder, cond, bb_default, num_cases, values, blocks);
 
     struct switch_ctx sw_ctx;
-    switch_push(ctx, &sw_ctx, bb_next, bb_else, blocks);
+    switch_push(ctx, &sw_ctx, bb_next, bb_default, blocks);
 
     codegen_stmt(ctx, stmt->body);
     break_pop(ctx);
-
-    if (!sw_ctx.has_default) {
-        ir_br(ctx->builder, bb_else, nullptr);
-        ir_block_append(ctx->builder, bb_else);
-    }
 
     ir_br(ctx->builder, bb_next, nullptr);
     ir_block_append(ctx->builder, bb_next);
@@ -423,8 +432,10 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
         assert(sw && "'case' statement not in switch statement");
 
         struct ir_block *block = sw->bb_cases[sw->bb_offset++];
-        ir_br(ctx->builder, block, nullptr);
-        ir_block_append(ctx->builder, block);
+        if (switch_case_entry(stmt) == stmt) {
+            ir_br(ctx->builder, block, nullptr);
+            ir_block_append(ctx->builder, block);
+        }
 
         codegen_stmt(ctx, stmt->Sub);
         break;
@@ -439,7 +450,6 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
         ir_br(ctx->builder, sw->bb_default, nullptr);
         ir_block_append(ctx->builder, sw->bb_default);
 
-        sw->has_default = true;
         codegen_stmt(ctx, stmt->Sub);
         break;
     }

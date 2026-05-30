@@ -993,7 +993,7 @@ void llvm_builder_brif(struct ir_builder *ctx, struct ir_value *cond, struct ir_
 }
 
 void llvm_builder_br_table(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *default_block,
-                           size_t num_cases, u64 values[], struct ir_block *blocks[])
+                           size_t num_cases, struct mpi values[], struct ir_block *blocks[])
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
     LLVMValueRef inst =
@@ -1001,7 +1001,12 @@ void llvm_builder_br_table(struct ir_builder *ctx, struct ir_value *cond, struct
 
     LLVMTypeRef type = LLVMTypeOf(llvm_value_from(cond));
     for (size_t i = 0; i < num_cases; i++) {
-        LLVMValueRef value = LLVMConstInt(type, values[i], false);
+        u64 words[2] = {
+            values[i].lo,
+            values[i].hi,
+        };
+
+        LLVMValueRef value = LLVMConstIntOfArbitraryPrecision(type, LLVMGetIntTypeWidth(type) <= 64 ? 1 : 2, words);
         LLVMAddCase(inst, value, llvm_block_from(blocks[i]));
     }
 

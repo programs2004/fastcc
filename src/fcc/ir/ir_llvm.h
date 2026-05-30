@@ -101,7 +101,7 @@ void llvm_builder_brif(struct ir_builder *ctx, struct ir_value *cond, struct ir_
                        struct ir_block *false_block, struct ir_value *true_values[], struct ir_value *false_values[]);
 
 void llvm_builder_br_table(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *default_block,
-                           size_t num_cases, u64 values[], struct ir_block *blocks[]);
+                           size_t num_cases, struct mpi values[], struct ir_block *blocks[]);
 
 struct ir_value *llvm_builder_alloca(struct ir_builder *ctx, struct ir_type *type, u64 align);
 

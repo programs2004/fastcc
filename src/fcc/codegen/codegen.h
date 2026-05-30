@@ -55,7 +55,6 @@ struct switch_ctx {
         struct break_ctx brk;
     };
 
-    bool has_default;
     size_t bb_offset;
     struct ir_block **bb_cases;
     struct ir_block *bb_default;

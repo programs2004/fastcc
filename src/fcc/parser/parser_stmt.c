@@ -199,12 +199,17 @@ struct Stmt *parse_case_stmt(struct parser *ctx, enum StmtContext stmt_ctx)
         return nullptr;
     }
 
-    struct Stmt *stmt = parse_stmt_impl(ctx, stmt_ctx);
-    if (stmt_invalid(stmt))
+    struct Scope *scope = ctx->fn_scope.scope;
+    struct Stmt *new = CreateCaseStmt(ctx->ast, scope->swctx, tt.Loc, cond);
+
+    struct Stmt *body = parse_stmt_impl(ctx, stmt_ctx);
+    if (stmt_invalid(body))
         return nullptr;
 
-    struct Scope *scope = ctx->fn_scope.scope;
-    return CreateCaseStmt(ctx->ast, scope->swctx, tt.Loc, cond, stmt);
+    auto stmt = container_of(new, struct CaseStmt, stmt);
+    UpdateCaseStmt(stmt, body);
+
+    return new;
 }
 
 struct Stmt *parse_default_stmt(struct parser *ctx, enum StmtContext stmt_ctx)
@@ -228,12 +233,17 @@ struct Stmt *parse_default_stmt(struct parser *ctx, enum StmtContext stmt_ctx)
         return nullptr;
     }
 
-    struct Stmt *stmt = parse_stmt_impl(ctx, stmt_ctx);
-    if (stmt_invalid(stmt))
+    struct Scope *scope = ctx->fn_scope.scope;
+    struct Stmt *new = CreateDefaultStmt(ctx->ast, scope->swctx, tt.Loc);
+
+    struct Stmt *body = parse_stmt_impl(ctx, stmt_ctx);
+    if (stmt_invalid(body))
         return nullptr;
 
-    struct Scope *scope = ctx->fn_scope.scope;
-    return CreateDefaultStmt(ctx->ast, scope->swctx, tt.Loc, stmt);
+    auto stmt = container_of(new, struct DefaultStmt, stmt);
+    UpdateDefaultStmt(stmt, body);
+
+    return new;
 }
 
 struct Stmt *parse_decl_stmt(struct parser *ctx, struct list_head *attrs)

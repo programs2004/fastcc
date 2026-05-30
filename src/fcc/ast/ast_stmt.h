@@ -215,8 +215,12 @@ struct CaseStmt {
     struct list_head sw_node;
 };
 
-struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *LHS,
-                            struct Stmt *Sub);
+struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *LHS);
+
+static inline void UpdateCaseStmt(struct CaseStmt *stmt, struct Stmt *Sub)
+{
+    stmt->Sub = Sub;
+}
 
 struct DefaultStmt {
     union {
@@ -227,8 +231,12 @@ struct DefaultStmt {
     struct Stmt *Sub;
 };
 
-struct Stmt *CreateDefaultStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc,
-                               struct Stmt *Sub);
+struct Stmt *CreateDefaultStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc);
+
+static inline void UpdateDefaultStmt(struct DefaultStmt *stmt, struct Stmt *Sub)
+{
+    stmt->Sub = Sub;
+}
 
 struct WhileStmt {
     union {

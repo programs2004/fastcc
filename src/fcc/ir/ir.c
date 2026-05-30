@@ -252,7 +252,7 @@ void ir_brif(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *tru
 }
 
 void ir_br_table(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *default_block, size_t num_cases,
-                 u64 values[], struct ir_block *blocks[])
+                 struct mpi values[], struct ir_block *blocks[])
 {
     if (block_terminated(ctx))
         return;

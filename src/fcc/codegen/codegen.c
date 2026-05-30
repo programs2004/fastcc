@@ -583,7 +583,6 @@ void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct ir_block *bb
 {
     break_push(ctx, &sw->brk, BREAK_SWITCH, bb_break);
     sw->bb_offset = 0;
-    sw->has_default = false;
     sw->bb_cases = bb_cases;
     sw->bb_default = bb_default;
 }
