@@ -157,8 +157,11 @@ static inline void codegen_return_block(struct codegen *ctx, struct QualType *re
     codegen_classify_return(ctx, canon, &abi);
 
     if (ctx->fn_return_block) {
-        ir_br(ctx->builder, ctx->fn_return_block, nullptr);
-        ir_block_append(ctx->builder, ctx->fn_return_block);
+        if (ir_block_current(ctx->builder) != ctx->fn_return_block) {
+            ir_br(ctx->builder, ctx->fn_return_block, nullptr);
+            ir_block_append(ctx->builder, ctx->fn_return_block);
+        }
+
         codegen_return(ctx, canon, ctx->fn_return);
     } else {
         if (abi.kind == ABI_TYPE_INDIRECT || IsVoidType(canon)) {
@@ -293,7 +296,7 @@ void codegen_decl(struct codegen *ctx, struct Decl *base)
         codegen_store_params(ctx, decl, entry, params_idx, true);
         codegen_store_params(ctx, decl, entry, params_idx, false);
 
-        codegen_stmt(ctx, decl->body);
+        codegen_stmt_to(ctx, decl->body, ctx->fn_return_block);
         codegen_return_block(ctx, return_ty);
 
         codegen_leave_function(ctx);
