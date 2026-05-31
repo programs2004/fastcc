@@ -341,9 +341,9 @@ struct s2f aapcs64_hfa2(int tag, ...)
     va_end(ap);
     return v;
 
+    // CHECK: [[H2_RETURN:%[a-z_0-9]+]] = alloca %struct.s2f, align 4
     // CHECK: [[H2_TAG:%[a-z_0-9]+]] = alloca i32, align 4
     // CHECK: [[H2_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
-    // CHECK: [[H2_TMP:%[a-z_0-9]+]] = alloca %struct.s2f, align 4
     // CHECK: [[H2_REG_IN:%[a-z_0-9]+]] = alloca [2 x float], align 4
     // CHECK: call void @llvm.va_start.p0(ptr [[H2_AP]])
     // CHECK: [[H2_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[H2_AP]], i64 28
@@ -368,7 +368,7 @@ struct s2f aapcs64_hfa2(int tag, ...)
     // CHECK: br label %[[H2_END]]
     // CHECK: [[H2_END]]
     // CHECK: [[H2_ADDR:%[a-z_0-9]+]] = phi ptr [ [[H2_REG_IN]], %[[H2_REG]] ], [ [[H2_STACK_ADDR]], %[[H2_ONSTACK]] ]
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[H2_TMP]], ptr align {{[0-9]+}} [[H2_ADDR]], i64 8, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[H2_RETURN]], ptr align {{[0-9]+}} [[H2_ADDR]], i64 8, i1 false)
 }
 
 struct s3f aapcs64_hfa3(int tag, ...)
@@ -380,9 +380,9 @@ struct s3f aapcs64_hfa3(int tag, ...)
     va_end(ap);
     return v;
 
+    // CHECK: [[H3_RETURN:%[a-z_0-9]+]] = alloca %struct.s3f, align 4
     // CHECK: [[H3_TAG:%[a-z_0-9]+]] = alloca i32, align 4
     // CHECK: [[H3_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
-    // CHECK: [[H3_TMP:%[a-z_0-9]+]] = alloca %struct.s3f, align 4
     // CHECK: [[H3_REG_IN:%[a-z_0-9]+]] = alloca [3 x float], align 4
     // CHECK: call void @llvm.va_start.p0(ptr [[H3_AP]])
     // CHECK: [[H3_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[H3_AP]], i64 28
@@ -407,7 +407,7 @@ struct s3f aapcs64_hfa3(int tag, ...)
     // CHECK: br label %[[H3_END]]
     // CHECK: [[H3_END]]
     // CHECK: [[H3_ADDR:%[a-z_0-9]+]] = phi ptr [ [[H3_REG_IN]], %[[H3_REG]] ], [ [[H3_STACK_ADDR]], %[[H3_ONSTACK]] ]
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[H3_TMP]], ptr align {{[0-9]+}} [[H3_ADDR]], i64 12, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[H3_RETURN]], ptr align {{[0-9]+}} [[H3_ADDR]], i64 12, i1 false)
 }
 
 struct s4f aapcs64_hfa4(int tag, ...)
@@ -419,9 +419,9 @@ struct s4f aapcs64_hfa4(int tag, ...)
     va_end(ap);
     return v;
 
+    // CHECK: [[H4_RETURN:%[a-z_0-9]+]] = alloca %struct.s4f, align 4
     // CHECK: [[H4_TAG:%[a-z_0-9]+]] = alloca i32, align 4
     // CHECK: [[H4_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
-    // CHECK: [[H4_TMP:%[a-z_0-9]+]] = alloca %struct.s4f, align 4
     // CHECK: [[H4_REG_IN:%[a-z_0-9]+]] = alloca [4 x float], align 4
     // CHECK: call void @llvm.va_start.p0(ptr [[H4_AP]])
     // CHECK: [[H4_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[H4_AP]], i64 28
@@ -446,7 +446,7 @@ struct s4f aapcs64_hfa4(int tag, ...)
     // CHECK: br label %[[H4_END]]
     // CHECK: [[H4_END]]
     // CHECK: [[H4_ADDR:%[a-z_0-9]+]] = phi ptr [ [[H4_REG_IN]], %[[H4_REG]] ], [ [[H4_STACK_ADDR]], %[[H4_ONSTACK]] ]
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[H4_TMP]], ptr align {{[0-9]+}} [[H4_ADDR]], i64 16, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[H4_RETURN]], ptr align {{[0-9]+}} [[H4_ADDR]], i64 16, i1 false)
 }
 
 struct twoi aapcs64_gp2(int tag, ...)
@@ -567,9 +567,9 @@ struct hfa2d aapcs64_hfa2d(int tag, ...)
     va_end(ap);
     return v;
 
+    // CHECK: [[D2_RETURN:%[a-z_0-9]+]] = alloca %struct.hfa2d, align 8
     // CHECK: [[D2_TAG:%[a-z_0-9]+]] = alloca i32, align 4
     // CHECK: [[D2_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
-    // CHECK: [[D2_TMP:%[a-z_0-9]+]] = alloca %struct.hfa2d, align 8
     // CHECK: [[D2_REG_IN:%[a-z_0-9]+]] = alloca [2 x double], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[D2_AP]])
     // CHECK: [[D2_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[D2_AP]], i64 28
@@ -594,7 +594,7 @@ struct hfa2d aapcs64_hfa2d(int tag, ...)
     // CHECK: br label %[[D2_END]]
     // CHECK: [[D2_END]]
     // CHECK: [[D2_ADDR:%[a-z_0-9]+]] = phi ptr [ [[D2_REG_IN]], %[[D2_REG]] ], [ [[D2_STACK_ADDR]], %[[D2_ONSTACK]] ]
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[D2_TMP]], ptr align {{[0-9]+}} [[D2_ADDR]], i64 16, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[D2_RETURN]], ptr align {{[0-9]+}} [[D2_ADDR]], i64 16, i1 false)
 }
 
 struct hfa5d aapcs64_hfa5d(int tag, ...)
@@ -631,5 +631,5 @@ struct hfa5d aapcs64_hfa5d(int tag, ...)
     // CHECK: [[D5_END]]
     // CHECK: [[D5_PTR_ADDR:%[a-z_0-9]+]] = phi ptr [ [[D5_REG_ADDR]], %[[D5_REG]] ], [ [[D5_STACK_ADDR]], %[[D5_ONSTACK]] ]
     // CHECK: [[D5_ADDR:%[a-z_0-9]+]] = load ptr, ptr [[D5_PTR_ADDR]], align 8
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[D5_TMP:%[a-z_0-9]+]], ptr align {{[0-9]+}} [[D5_ADDR]], i64 40, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} %0, ptr align {{[0-9]+}} [[D5_ADDR]], i64 40, i1 false)
 }

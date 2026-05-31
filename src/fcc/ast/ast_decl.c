@@ -1,4 +1,5 @@
 #include "ast_expr.h"
+#include "ast_stmt.h"
 #include "ast_type.h"
 
 #include <assert.h>
@@ -201,6 +202,7 @@ static inline void InitValueDecl(struct ValueDecl *vdecl, struct SrcLoc Loc, enu
     vdecl->is_extern = false;
     vdecl->is_register = false;
     vdecl->is_referenced = false;
+    vdecl->is_file_scope = false;
 }
 
 static inline void InitRedecl(struct Redecl *redecl, struct SrcLoc Loc, enum DeclClass kind, bool is_definition)
@@ -351,13 +353,16 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struc
 
     new->type = type;
     new->body = nullptr;
+    new->nrvo = nullptr;
     new->symbol = symbol;
 
     new->is_static = is_static;
     new->is_extern = is_extern;
     new->is_inline = is_inline;
     new->is_noreturn = is_noreturn;
+
     new->is_invalid = false;
+    new->has_return = false;
 
     auto proto_ty = type_container_of(type, struct FunctionProtoType);
     if (IsAutoType(proto_ty->return_ty)) {
@@ -391,6 +396,29 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struc
     }
 
     return &new->decl;
+}
+
+void UpdateFunctionDecl(struct FunctionDecl *decl, struct Stmt *body)
+{
+    decl->body = body;
+    decl->is_definition = true;
+
+    if (decl->nrvo) {
+        decl->nrvo->is_nrvo = true;
+    }
+}
+
+void UpdateFunctionDeclNRVO(struct FunctionDecl *decl, struct VarDecl *nrvo)
+{
+    if (!decl->has_return) {
+        decl->has_return = true;
+        decl->nrvo = nrvo;
+        return;
+    }
+
+    if (decl->nrvo != nrvo) {
+        decl->nrvo = nullptr;
+    }
 }
 
 static void diagnose_array_type(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol,
@@ -443,10 +471,12 @@ struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *fn_decl,
     new->expr = nullptr;
     new->value = nullptr;
 
+    new->is_nrvo = false;
     new->is_static = is_static;
     new->is_extern = is_extern;
     new->is_register = is_register;
     new->is_constexpr = is_constexpr;
+    new->is_file_scope = !fn_decl;
     list_replace_init(attrs, &new->attrs);
 
     bool is_vla = IsVariableArrayType(type);
@@ -480,7 +510,7 @@ struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *fn_decl,
     return &new->decl;
 }
 
-void VarDecl_set_init(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *expr)
+void UpdateVarDecl(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *expr)
 {
     struct QualType *type = decl->type;
     if (IsAutoType(type)) {

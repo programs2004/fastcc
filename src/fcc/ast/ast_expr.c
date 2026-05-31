@@ -441,15 +441,15 @@ struct Expr *expr_unsugar(struct Expr *base)
             break;
         }
 
-        case ParenExpr: {
-            auto expr = container_of(base, struct ParenExpr, expr);
-            base = expr->Sub;
-            break;
-        }
-
         case GenericSelectionExpr: {
             auto expr = container_of(base, struct GenericExpr, expr);
             base = expr->selected;
+            break;
+        }
+
+        case ParenExpr: {
+            auto expr = container_of(base, struct ParenExpr, expr);
+            base = expr->Sub;
             break;
         }
 

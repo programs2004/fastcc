@@ -313,9 +313,9 @@ struct pair sysv_gp2(int tag, ...)
     va_end(ap);
     return v;
 
+    // CHECK: [[P_RETURN:%[a-z_0-9]+]] = alloca %struct.pair, align 8
     // CHECK: [[P_TAG:%[a-z_0-9]+]] = alloca i32, align 4
     // CHECK: [[P_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list_tag], align 8
-    // CHECK: [[P_TMP:%[a-z_0-9]+]] = alloca %struct.pair, align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[P_AP]])
     // CHECK: [[P_GP_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[P_AP]], i64 0
     // CHECK: [[P_GP_OFFS:%[a-z_0-9]+]] = load i32, ptr [[P_GP_PTR]], align 4
@@ -336,7 +336,7 @@ struct pair sysv_gp2(int tag, ...)
     // CHECK: br label %[[P_END]]
     // CHECK: [[P_END]]
     // CHECK: [[P_ADDR:%[a-z_0-9]+]] = phi ptr [ [[P_REG_ADDR]], %[[P_INREG]] ], [ [[P_STACK_ADDR]], %[[P_ONSTACK]] ]
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[P_TMP]], ptr align {{[0-9]+}} [[P_ADDR]], i64 16, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[P_RETURN]], ptr align {{[0-9]+}} [[P_ADDR]], i64 16, i1 false)
 }
 
 struct big sysv_stack(int tag, ...)
@@ -350,13 +350,12 @@ struct big sysv_stack(int tag, ...)
 
     // CHECK: [[S_TAG:%[a-z_0-9]+]] = alloca i32, align 4
     // CHECK: [[S_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list_tag], align 8
-    // CHECK: [[S_TMP:%[a-z_0-9]+]] = alloca %struct.big, align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[S_AP]])
     // CHECK: [[S_OV_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[S_AP]], i64 8
     // CHECK: [[S_STACK_ADDR:%[a-z_0-9]+]] = load ptr, ptr [[S_OV_PTR]], align 8
     // CHECK: [[S_NEW_STACK:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[S_STACK_ADDR]], i64 32
     // CHECK: store ptr [[S_NEW_STACK]], ptr [[S_OV_PTR]], align 8
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[S_TMP]], ptr align {{[0-9]+}} [[S_STACK_ADDR]], i64 32, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} %0, ptr align {{[0-9]+}} [[S_STACK_ADDR]], i64 32, i1 false)
 }
 
 struct mixdi sysv_mixdi(int tag, ...)
@@ -371,7 +370,6 @@ struct mixdi sysv_mixdi(int tag, ...)
     // CHECK: [[MX_RETURN:%[a-z_0-9]+]] = alloca %struct.mixdi, align 8
     // CHECK: [[MX_TAG:%[a-z_0-9]+]] = alloca i32, align 4
     // CHECK: [[MX_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list_tag], align 8
-    // CHECK: [[MX_TMP:%[a-z_0-9]+]] = alloca %struct.mixdi, align 8
     // CHECK: [[MX_RET:%[a-z_0-9]+]] = alloca %struct.mixdi, align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[MX_AP]])
     // CHECK: [[MX_GP_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[MX_AP]], i64 0
@@ -406,9 +404,8 @@ struct mixdi sysv_mixdi(int tag, ...)
     // CHECK: br label %[[MX_END]]
     // CHECK: [[MX_END]]
     // CHECK: [[MX_ADDR:%[a-z_0-9]+]] = phi ptr [ [[MX_RET]], %[[MX_INREG]] ], [ [[MX_STACK_ADDR]], %[[MX_ONSTACK]] ]
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[MX_TMP]], ptr align {{[0-9]+}} [[MX_ADDR]], i64 16, i1 false)
+    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[MX_RETURN]], ptr align {{[0-9]+}} [[MX_ADDR]], i64 16, i1 false)
     // CHECK: call void @llvm.va_end.p0(ptr [[MX_AP]])
-    // CHECK: call void @llvm.memcpy.p0.p0.i64(ptr align {{[0-9]+}} [[MX_RETURN]], ptr align {{[0-9]+}} [[MX_TMP]], i64 16, i1 false)
     // CHECK: [[MX_RETVAL:%[a-z_0-9]+]] = load { double, i64 }, ptr [[MX_RETURN]], align 8
     // CHECK: ret { double, i64 } [[MX_RETVAL]]
 }

@@ -176,10 +176,11 @@ struct ReturnStmt {
     };
 
     struct Expr *result;
+    struct VarDecl *nrvo;
 };
 
 struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_decl, struct SrcLoc Loc,
-                              struct Expr *ret_value);
+                              struct Expr *result);
 
 struct SwitchContext {
     bool exist_default;

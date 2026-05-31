@@ -300,6 +300,8 @@ static void codegen_signature_add_argument(struct codegen *ctx, struct ir_signat
 
 static inline struct ir_value *codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct ir_value *value)
 {
+    expr = expr_unsugar(expr);
+
     struct abi_type abi;
     codegen_classify_argument(ctx, expr->type, &abi);
 
@@ -307,6 +309,9 @@ static inline struct ir_value *codegen_argument_load(struct codegen *ctx, struct
         return value;
 
     if (abi.kind == ABI_TYPE_INDIRECT) {
+        if (expr->kind == CallExpr)
+            return value;
+
         struct ir_value *dst = codegen_alloca(ctx, expr->type);
         codegen_store(ctx, expr->type, dst, value);
         return dst;

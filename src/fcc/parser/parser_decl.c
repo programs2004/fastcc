@@ -186,8 +186,8 @@ struct DeclGroup *parse_decl_impl(struct parser *ctx, struct list_head *attrs)
             parser_put(ctx, param->symbol, &param->decl, NS_IDENT);
         }
 
-        fn_decl->is_definition = true;
-        fn_decl->body = parse_compound_stmt(ctx);
+        struct Stmt *body = parse_compound_stmt(ctx);
+        UpdateFunctionDecl(fn_decl, body);
 
         ctx->fn_scope.fn_decl = nullptr;
         parser_pop(ctx);
@@ -292,9 +292,9 @@ void parse_init_declarator(struct parser *ctx, struct VarDecl *decl)
         if (expr_invalid(init))
             return;
 
-        VarDecl_set_init(ctx->ast, decl, init);
+        UpdateVarDecl(ctx->ast, decl, init);
     } else {
-        VarDecl_set_init(ctx->ast, decl, nullptr);
+        UpdateVarDecl(ctx->ast, decl, nullptr);
     }
 }
 

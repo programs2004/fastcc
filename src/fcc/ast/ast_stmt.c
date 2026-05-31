@@ -134,12 +134,40 @@ struct Stmt *CreateNullStmt(struct ASTContext *ctx, struct SrcLoc Loc)
     return &new->stmt;
 }
 
+static struct VarDecl *return_nrvo_candidate(struct ASTContext *ctx, struct Expr *result)
+{
+    if (!result)
+        return nullptr;
+
+    struct Expr *expr = expr_unsugar(result);
+    if (expr->kind != DeclRefExpr)
+        return nullptr;
+
+    auto ref = container_of(expr, struct DeclRefExpr, expr);
+    if (ref->decl->kind != VarDecl)
+        return nullptr;
+
+    auto decl = container_of(ref->decl, struct VarDecl, vdecl);
+    if (!IsLocalStorage(&decl->vdecl))
+        return nullptr;
+
+    struct QualType *type = type_canonical(ctx, decl->type);
+    if (type->is_volatile || !IsRecordType(type))
+        return nullptr;
+
+    return decl;
+}
+
 struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_decl, struct SrcLoc Loc,
                               struct Expr *result)
 {
     struct ReturnStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, ReturnStmt);
+
+    new->nrvo = nullptr;
     new->result = result;
+    new->nrvo = return_nrvo_candidate(ctx, result);
+    UpdateFunctionDeclNRVO(fn_decl, new->nrvo);
 
     auto proto_ty = type_container_of(fn_decl->type, struct FunctionProtoType);
     struct QualType *return_ty = proto_ty->return_ty;

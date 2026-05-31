@@ -75,11 +75,17 @@ struct ValueDecl {
     bool is_extern;
     bool is_register;
     bool is_referenced;
+    bool is_file_scope;
 
     struct QualType *type;
 };
 
 size_t decl_alignof(struct ASTContext *ctx, struct ValueDecl *decl);
+
+static inline bool IsLocalStorage(struct ValueDecl *decl)
+{
+    return !decl->is_static && !decl->is_extern && !decl->is_file_scope;
+}
 
 bool decl_equal(struct ASTContext *ctx, struct Decl *a, struct Decl *b);
 
@@ -122,11 +128,13 @@ struct FunctionDecl {
         struct Redecl redecl;
     };
 
+    bool has_return;
     bool is_inline;
-    bool is_noreturn;
     bool is_invalid;
+    bool is_noreturn;
 
     struct Stmt *body;
+    struct VarDecl *nrvo;
     struct list_head params;
 };
 
@@ -134,12 +142,17 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struc
                                 struct list_head *params, struct list_head *attrs, bool is_static, bool is_extern,
                                 bool is_inline, bool is_noreturn);
 
+void UpdateFunctionDecl(struct FunctionDecl *fn_decl, struct Stmt *body);
+
+void UpdateFunctionDeclNRVO(struct FunctionDecl *decl, struct VarDecl *nrvo);
+
 struct VarDecl {
     union {
         struct Redecl;
         struct Redecl redecl;
     };
 
+    bool is_nrvo;
     bool is_constexpr;
     struct Expr *expr;
     struct APValue *value;
@@ -149,7 +162,7 @@ struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *fn_decl,
                            struct QualType *type, struct list_head *attrs, bool is_static, bool is_extern,
                            bool is_register, bool is_constexpr);
 
-void VarDecl_set_init(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *expr);
+void UpdateVarDecl(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *expr);
 
 struct ParmVarDecl {
     union {

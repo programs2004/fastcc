@@ -810,6 +810,10 @@ static void ast_dump_flush_decl(struct ASTDumper *ctx, struct Decl *base)
             fcc_printf(" constexpr");
         }
 
+        if (decl->is_nrvo) {
+            fcc_printf(" nrvo");
+        }
+
         if (decl->expr) {
             fcc_printf(" cinit");
         }
@@ -1190,6 +1194,20 @@ static void ast_dump_flush_stmt(struct ASTDumper *ctx, struct Stmt *base)
     case ReturnStmt: {
         auto stmt = container_of(base, struct ReturnStmt, stmt);
         ast_dump_stmt_name(ctx, "ReturnStmt", base);
+
+        struct VarDecl *nrvo = stmt->nrvo;
+        if (nrvo && nrvo->is_nrvo) {
+            fcc_printf(" nrvo_candidate(");
+            report_printf(AEC_GREEN_BOLD, "Var");
+            fcc_printf(" ");
+            ast_dump_pointer(nrvo);
+            fcc_printf(" ");
+            ast_dump_symbol(nrvo->symbol);
+            fcc_printf(" ");
+            ast_dump_typename(ctx, nrvo->type);
+            fcc_printf(")");
+        }
+
         fcc_printf("\n");
         ast_dump_expr(ctx, stmt->result);
         break;
