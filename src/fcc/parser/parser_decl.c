@@ -104,6 +104,10 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
         report_error(ctx->report, spec->Loc, "'_Noreturn' can only appear on functions");
     }
 
+    if (is_constexpr) {
+        type = CreateQualType(ctx->ast, type->base, true, type->is_restrict, type->is_volatile);
+    }
+
     struct AlignedAttr *aligned = attrs_max_aligned(&spec->attrs);
     if (aligned && is_register) {
         report_error(ctx->report, aligned->Loc,

@@ -819,7 +819,7 @@ static void ast_dump_flush_decl(struct ASTDumper *ctx, struct Decl *base)
         }
         fcc_printf("\n");
 
-        if (decl->is_constexpr) {
+        if (decl->value) {
             ast_dump_value(ctx, decl->value);
         }
 
@@ -1468,31 +1468,27 @@ static void ast_dump_flush_type(struct ASTDumper *ctx, struct QualType *base)
     ast_dump_flush(ctx, true);
 }
 
-static void ast_dump_apvalue(struct APValue *value)
+static void ast_dump_apvalue(struct APValue *base)
 {
     while (true) {
-        switch (value->kind) {
-        case APV_Invalid:
-            report_printf(AEC_CYAN, "Invalid");
-            return;
-
+        switch (base->kind) {
         case APV_Int: {
-            auto ival = container_of(value, struct APInt, base);
+            auto value = container_of(base, struct APInt, base);
             report_printf(AEC_CYAN, "Int ");
-            report_printf(AEC_CYAN_BOLD, "%I", ival->value);
+            report_printf(AEC_CYAN_BOLD, "%I", value->value);
             return;
         }
 
         case APV_Float: {
-            auto fval = container_of(value, struct APFloat, base);
+            auto value = container_of(base, struct APFloat, base);
             report_printf(AEC_CYAN, "Float ");
-            report_printf(AEC_CYAN_BOLD, "%e", fval->val);
+            report_printf(AEC_CYAN_BOLD, "%e", value->val);
             return;
         }
 
         case APV_Array: {
-            auto array_v = container_of(value, struct APArray, base);
-            report_printf(AEC_CYAN, "Array size=%zu", list_count_nodes(&array_v->elems));
+            auto value = container_of(base, struct APArray, base);
+            report_printf(AEC_CYAN, "Array size=%zu", list_count_nodes(&value->elems));
             return;
         }
 
@@ -1501,21 +1497,28 @@ static void ast_dump_apvalue(struct APValue *value)
             return;
 
         case APV_Union: {
-            auto union_v = container_of(value, struct APUnion, base);
+            auto value = container_of(base, struct APUnion, base);
             report_printf(AEC_CYAN, "Union");
 
-            if (!sv_empty(union_v->field->symbol)) {
+            if (!sv_empty(value->field->symbol)) {
                 fcc_printf(" .");
-                report_printf(AEC_CYAN_BOLD, "%S", union_v->field->symbol);
+                report_printf(AEC_CYAN_BOLD, "%S", value->field->symbol);
             }
 
-            if (!union_v->value) {
+            if (!value->value)
                 return;
-            }
 
             fcc_printf(" ");
-            value = union_v->value;
+            base = value->value;
             continue;
+        }
+
+        case APV_LValue: {
+            auto value = container_of(base, struct APLValue, base);
+            report_printf(AEC_CYAN, "LValue Base=%sDecl ", vdecl_str[value->symbol->kind]);
+            ast_dump_pointer(value->symbol);
+            fcc_printf(", Null=0, Offset=0, HasPath=1, PathLength=0, Path=()");
+            return;
         }
 
         default:
@@ -1526,11 +1529,13 @@ static void ast_dump_apvalue(struct APValue *value)
 
 static void ast_dump_flush_value(struct ASTDumper *ctx, struct APValue *value)
 {
-    ast_dump_indent(ctx);
-    report_printf(AEC_BLUE, "value: ");
-    ast_dump_apvalue(value);
-    fcc_printf("\n");
-    ast_dump_flush(ctx, true);
+    if (!IsAPInvalid(value)) {
+        ast_dump_indent(ctx);
+        report_printf(AEC_BLUE, "value: ");
+        ast_dump_apvalue(value);
+        fcc_printf("\n");
+        ast_dump_flush(ctx, true);
+    }
 }
 
 void ast_dump(struct ASTDumper *ctx, struct TranslationUnitDecl *unit)

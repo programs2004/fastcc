@@ -88,7 +88,7 @@ struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, st
     new->expr = expr;
 
     struct APValue *val = expr_evaluate(ctx, expr);
-    if (!val || !IsAPInt(val)) {
+    if (!IsAPInt(val)) {
         new->is_invalid = true;
         report_error(ctx->report, expr->Loc, "'aligned' attribute requires integer constant");
         return &new->attr;
@@ -562,7 +562,7 @@ void UpdateVarDecl(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *ex
         } else {
             if (IsExprDiscardsQualifiers(ctx, init_ty, expr->type)) {
                 report_warning(ctx->report, expr->Loc,
-                               "initializing '%T' with an expression of type '%T' discards qualifiers", init_ty,
+                               "initializing '%T' with an expression of type '%T' discards qualifiers", decl->type,
                                expr->type);
             }
             expr = TryImplicitConversion(ctx, expr, init_ty);
@@ -572,11 +572,11 @@ void UpdateVarDecl(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *ex
             struct APValue *val = expr_evaluate(ctx, expr);
             if (IsPointerType(canon)) {
                 if (!IsAPInt(val)) {
-                    report_error(ctx->report, expr->Loc, "constexpr pointer initializer is not null");
+                    report_error(ctx->report, decl->Loc, "constexpr pointer initializer is not null");
                 } else {
                     auto ival = container_of(val, struct APInt, base);
                     if (mps_sign(ival->value)) {
-                        report_error(ctx->report, expr->Loc, "constexpr pointer initializer is not null");
+                        report_error(ctx->report, decl->Loc, "constexpr pointer initializer is not null");
                     }
                 }
             } else if (IsAPLValue(val) || IsAPInvalid(val)) {

@@ -813,11 +813,11 @@ static inline struct Expr *NewConstantExpr(struct ASTContext *ctx, struct SrcLoc
 struct Expr *CreateConstantExpr(struct ASTContext *ctx, struct Expr *Sub)
 {
     if (IsErrorExpr(Sub))
-        return NewConstantExpr(ctx, Sub->Loc, Sub, nullptr, CreateErrorType(ctx));
+        return NewConstantExpr(ctx, Sub->Loc, Sub, CreateAPInvalid(ctx), CreateErrorType(ctx));
 
     Sub = LValueConversion(ctx, Sub);
-
     struct APValue *val = expr_evaluate(ctx, Sub);
+
     return NewConstantExpr(ctx, Sub->Loc, Sub, val, Sub->type);
 }
 
@@ -2444,13 +2444,8 @@ struct APValue *CreateAPInt(struct ASTContext *ctx, struct mps value)
 struct APInt *eval_apint(struct ASTContext *ctx, struct Expr *expr)
 {
     struct APValue *val = expr_evaluate(ctx, expr);
-    if (!val)
-        return nullptr;
 
-    if (IsAPInvalid(val))
-        return nullptr;
-
-    if (IsAPLValue(val)) {
+    if (IsAPInvalid(val) || IsAPLValue(val)) {
         report_error(ctx->report, expr->Loc, "expression is not an integer constant expression");
         return nullptr;
     }
@@ -2666,11 +2661,19 @@ static struct APValue *eval_unary_expr_or_type_trait(struct ASTContext *ctx, str
 
 static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr *expr)
 {
+    if (expr->opcode == UE_AddrOf) {
+        struct Expr *sub = expr_unsugar(expr->Sub);
+        if (sub->kind != DeclRefExpr)
+            return CreateAPInvalid(ctx);
+
+        auto ref = container_of(sub, struct DeclRefExpr, expr);
+        if (IsLocalStorage(ref->decl))
+            return CreateAPInvalid(ctx);
+
+        return CreateAPLValue(ctx, ref->decl);
+    }
+
     struct APValue *val = expr_evaluate(ctx, expr->Sub);
-
-    if (IsAPLValue(val) && (expr->opcode == UE_AddrOf))
-        return val;
-
     if (IsAPFloat(val)) {
         auto fval = container_of(val, struct APFloat, base);
         switch (expr->opcode) {
@@ -2840,26 +2843,20 @@ static struct APValue *eval_decl_ref_expr(struct ASTContext *ctx, struct DeclRef
     struct ValueDecl *decl = expr->decl;
     if (decl->kind == VarDecl) {
         auto var = container_of(decl, struct VarDecl, vdecl);
-        if (var->is_constexpr) {
-            return var->value;
-        } else {
-            return CreateAPLValue(ctx, decl);
-        }
+        return var->value ? var->value : CreateAPInvalid(ctx);
     }
 
-    if (decl->kind == ParmVarDecl)
-        return CreateAPLValue(ctx, decl);
-
-    if (decl->kind == FunctionDecl)
-        return CreateAPLValue(ctx, decl);
+    if (decl->kind == FunctionDecl) {
+        auto func = container_of(decl, struct FunctionDecl, vdecl);
+        return CreateAPLValue(ctx, &func->vdecl);
+    }
 
     if (decl->kind == EnumConstantDecl) {
         auto enum_const = container_of(decl, struct EnumConstantDecl, decl);
-        struct APInt *ival = enum_const->value;
-        return &ival->base;
+        return &enum_const->value->base;
     }
 
-    unreachable();
+    return CreateAPInvalid(ctx);
 }
 
 static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *expr)

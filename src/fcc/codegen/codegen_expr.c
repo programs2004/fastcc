@@ -1820,7 +1820,7 @@ struct ir_value *codegen_expr(struct codegen *ctx, struct Expr *base)
         struct APValue *LHS = expr_evaluate(ctx->ast, expr->LHS);
         struct APValue *RHS = expr_evaluate(ctx->ast, expr->RHS);
 
-        if ((IsAPInt(LHS) && IsAPInt(RHS)) || (IsAPFloat(LHS) && IsAPFloat(RHS))) {
+        if (!IsAPInvalid(LHS) && !IsAPInvalid(RHS)) {
             struct ir_value *cond = codegen_expr_to_bool(ctx, expr->Cond);
             (void)ir_uextend(ctx->builder, cond, ir_type_i64(ctx->module));
 

@@ -191,7 +191,6 @@ struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
         return nullptr;
 
     bool is_const = spec->quals & TQ_CONST;
-    bool is_constexpr = spec->quals & TQ_CONSTEXPR;
     bool is_restrict = spec->quals & TQ_RESTRICT;
     bool is_volatile = spec->quals & TQ_VOLATILE;
 
@@ -202,7 +201,7 @@ struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
         }
     }
 
-    type_const(type, is_const || is_constexpr);
+    type_const(type, is_const);
     type_restrict(type, is_restrict);
     type_volatile(type, is_volatile);
 

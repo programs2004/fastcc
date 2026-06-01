@@ -5,6 +5,7 @@ int a = 10;
 // CHECK: error: constexpr variable 'b' must be initialized by a constant expression
 constexpr int b = a;
 
+// CHECK: warning: initializing 'int *const' with an expression of type 'const int *' discards qualifiers
 // CHECK: error: constexpr pointer initializer is not null
 constexpr int *c = &b;
 
