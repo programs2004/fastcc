@@ -49,23 +49,20 @@ bool IsSignedInteger(struct QualType *type)
 
 bool IsSignedIntegerOrEnumerationType(struct ASTContext *ctx, struct QualType *type)
 {
-    if (IsBuiltinClass(type, Char) || IsSignedInteger(type))
+    struct QualType *canon = type_canonical(ctx, type);
+
+    if (IsBuiltinClass(canon, Char) || IsSignedInteger(canon))
         return true;
 
-    if (IsEnumType(type)) {
-        auto enum_ty = type_container_of(type, struct EnumType);
-        struct Redecl *redecl = redecl_definition(&enum_ty->decl->redecl);
+    if (IsEnumType(canon)) {
+        auto type = type_container_of(canon, struct EnumType);
+        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
 
         auto decl = container_of(redecl, struct EnumDecl, redecl);
-        if (!decl->is_definition)
+        if (!decl->compatible)
             return false;
 
-        if (decl->underlying) {
-            struct QualType *underlying = type_canonical(ctx, decl->underlying);
-            return IsSignedIntegerOrEnumerationType(ctx, underlying);
-        }
-
-        return true;
+        return IsSignedIntegerOrEnumerationType(ctx, decl->compatible);
     }
 
     return false;
@@ -81,6 +78,27 @@ bool IsUnsignedInteger(struct QualType *type)
     return IsBuiltinClass(type, Bool) || IsBuiltinClass(type, UChar) || IsBuiltinClass(type, UShort) ||
            IsBuiltinClass(type, UInt) || IsBuiltinClass(type, ULong) || IsBuiltinClass(type, ULongLong) ||
            IsBuiltinClass(type, UInt128);
+}
+
+bool IsUnsignedIntegerOrEnumerationType(struct ASTContext *ctx, struct QualType *type)
+{
+    struct QualType *canon = type_canonical(ctx, type);
+
+    if (IsUnsignedInteger(canon))
+        return true;
+
+    if (IsEnumType(canon)) {
+        auto type = type_container_of(canon, struct EnumType);
+        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
+
+        auto decl = container_of(redecl, struct EnumDecl, redecl);
+        if (!decl->compatible)
+            return false;
+
+        return IsUnsignedIntegerOrEnumerationType(ctx, decl->compatible);
+    }
+
+    return false;
 }
 
 bool IsFloatingType(struct QualType *type)
@@ -710,13 +728,10 @@ size_t type_sizeof(struct ASTContext *ctx, struct QualType *type)
 
     case EnumType: {
         auto type = type_container_of(canon, struct EnumType);
-        struct EnumDecl *decl = type->decl;
+        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
 
-        if (decl->underlying) {
-            return type_sizeof(ctx, decl->underlying);
-        } else {
-            return 4;
-        }
+        auto decl = container_of(redecl, struct EnumDecl, redecl);
+        return type_sizeof(ctx, decl->compatible);
     }
 
     case BitIntType: {
@@ -794,13 +809,10 @@ size_t type_alignof(struct ASTContext *ctx, struct QualType *type)
 
     case EnumType: {
         auto type = type_container_of(canon, struct EnumType);
-        struct EnumDecl *decl = type->decl;
+        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
 
-        if (decl->underlying) {
-            return type_alignof(ctx, decl->underlying);
-        } else {
-            return 4;
-        }
+        auto decl = container_of(redecl, struct EnumDecl, redecl);
+        return type_alignof(ctx, decl->compatible);
     }
 
     case BitIntType:
@@ -1198,8 +1210,13 @@ struct QualType *UsualUnaryConversions(struct ASTContext *ctx, struct QualType *
 {
     struct QualType *canon = type_canonical(ctx, type);
 
-    if (IsEnumType(canon))
-        return GetIntType(ctx);
+    if (IsEnumType(canon)) {
+        auto type = type_container_of(canon, struct EnumType);
+        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
+
+        auto decl = container_of(redecl, struct EnumDecl, redecl);
+        return UsualUnaryConversions(ctx, decl->compatible);
+    }
 
     if (!IsBuiltinType(canon))
         return canon;

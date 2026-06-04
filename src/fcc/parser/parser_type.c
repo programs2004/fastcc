@@ -836,7 +836,9 @@ static bool parse_enum_body(struct parser *ctx, struct QualType *underlying, str
      */
 
     parser_push(ctx);
+
     bool has_error = false;
+    struct EnumConstantDecl *prev = nullptr;
 
     while (true) {
         if (lexer_is(ctx->lexer, RightBraceToken))
@@ -858,7 +860,8 @@ static bool parse_enum_body(struct parser *ctx, struct QualType *underlying, str
                 goto panic;
         }
 
-        struct Decl *item = CreateEnumConstantDecl(ctx->ast, ident.Loc, ident.lexeme, underlying, expr, &attrs);
+        struct Decl *item = CreateEnumConstantDecl(ctx->ast, ident.Loc, ident.lexeme, underlying, expr, prev, &attrs);
+        prev = container_of(item, struct EnumConstantDecl, decl);
         list_add_tail(&item->node, decls);
 
         if (!parser_put(ctx, item->symbol, item, NS_IDENT)) {
@@ -1024,7 +1027,7 @@ struct QualType *parse_enum_specifier(struct parser *ctx, struct declspec *spec)
                 return nullptr;
             }
 
-            if (!enum_compatible(ctx->ast, &enums, &def->enums)) {
+            if (!enum_compatible(ctx->ast, def, &enums)) {
                 report_error(ctx->report, ident.Loc, "type 'enum %S' has incompatible definitions", ident.lexeme);
                 parser_skip(ctx, StopAtSemi | StopAtBrace);
                 return nullptr;
@@ -1191,7 +1194,7 @@ struct QualType *parse_bitint_specifier(struct parser *ctx, struct SrcLoc Loc)
         return nullptr;
     }
 
-    struct APInt *ival = eval_apint(ctx->ast, bits);
+    struct APInt *ival = EvalIntegerExpr(ctx->ast, bits);
     if (!ival)
         return nullptr;
 

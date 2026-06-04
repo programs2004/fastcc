@@ -16,7 +16,7 @@ struct mpi mpi_new(u64 hi, u64 lo, u8 bits);
 
 u64 mpi_u64(struct mpi value);
 
-int mpi_ilog(struct mpi value);
+int mpi_bits(struct mpi value);
 
 int mpi_usign(struct mpi value);
 
@@ -31,6 +31,10 @@ struct mpi mpi_abs(struct mpi value);
 struct mpi mpi_neg(struct mpi value);
 
 struct mpi mpi_not(struct mpi value);
+
+struct mpi mpi_inc(struct mpi value);
+
+struct mpi mpi_dec(struct mpi value);
 
 struct mpi mpi_sext(struct mpi value, u8 bits);
 

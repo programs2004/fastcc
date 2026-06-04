@@ -52,6 +52,8 @@ bool IsSignedIntegerOrEnumerationType(struct ASTContext *ctx, struct QualType *t
 
 bool IsUnsignedInteger(struct QualType *type);
 
+bool IsUnsignedIntegerOrEnumerationType(struct ASTContext *ctx, struct QualType *type);
+
 bool IsFloatingType(struct QualType *type);
 
 bool IsArithmeticType(struct QualType *type);

@@ -739,8 +739,7 @@ struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, str
     struct IntegerLiteral *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, IntegerLiteral, false, false, false);
     new->type = type;
-    struct mpi bits = mpi_new(val.hi, val.lo, type_bitsof(ctx, type));
-    new->val = mps_new(bits, IsSignedInteger(type));
+    new->val = mps_signed(mps_resize(val, 128), IsSignedInteger(type));
     return &new->expr;
 }
 
@@ -2441,7 +2440,7 @@ struct APValue *CreateAPInt(struct ASTContext *ctx, struct mps value)
     return &new->base;
 }
 
-struct APInt *eval_apint(struct ASTContext *ctx, struct Expr *expr)
+struct APInt *EvalIntegerExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct APValue *val = expr_evaluate(ctx, expr);
 
@@ -2457,6 +2456,16 @@ struct APInt *eval_apint(struct ASTContext *ctx, struct Expr *expr)
     }
 
     return container_of(val, struct APInt, base);
+}
+
+bool IntegerValueEquals(struct APInt *a, struct APInt *b)
+{
+    if (mps_sign(a->value) != mps_sign(b->value))
+        return false;
+
+    struct mps lhs = mps_resize(a->value, 128);
+    struct mps rhs = mps_resize(b->value, 128);
+    return !mpi_ucmp(lhs.base, rhs.base);
 }
 
 static inline struct APValue *apint_u64(struct ASTContext *ctx, struct QualType *type, u64 value)
@@ -2884,7 +2893,7 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
             return CreateAPInvalid(ctx);
 
         struct QualType *canon = type_canonical(ctx, expr->type);
-        u1 sign = IsSignedInteger(canon);
+        u1 sign = IsSignedIntegerOrEnumerationType(ctx, canon);
         u8 width = type_bitsof(ctx, canon);
 
         auto ival = container_of(val, struct APInt, base);

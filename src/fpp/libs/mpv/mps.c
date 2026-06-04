@@ -62,9 +62,17 @@ u64 mps_u64(struct mps value)
     return value.lo;
 }
 
-int mps_ilog(struct mps value)
+int mps_bits(struct mps value)
 {
-    return mpi_ilog(value.base);
+    int sign = mps_sign(value);
+    if (!sign)
+        return 0;
+
+    if (sign > 0)
+        return mpi_bits(value.base);
+
+    struct mps not = mps_not(value);
+    return mpi_bits(not.base) + 1;
 }
 
 int mps_sign(struct mps value)
@@ -91,6 +99,16 @@ struct mps mps_neg(struct mps value)
 struct mps mps_not(struct mps value)
 {
     return mps_new(mpi_not(value.base), value.sign);
+}
+
+struct mps mps_inc(struct mps value)
+{
+    return mps_new(mpi_inc(value.base), value.sign);
+}
+
+struct mps mps_dec(struct mps value)
+{
+    return mps_new(mpi_dec(value.base), value.sign);
 }
 
 struct mps mps_signed(struct mps value, u1 sign)

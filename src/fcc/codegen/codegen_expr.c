@@ -489,7 +489,7 @@ static struct ir_value *codegen_cast(struct codegen *ctx, struct ir_value *value
     }
 
     if (IsIntegerType(from) && IsFloatingType(to)) {
-        if (IsUnsignedInteger(from)) {
+        if (IsUnsignedIntegerOrEnumerationType(ctx->ast, from)) {
             return ir_fcvt_from_uint(ctx->builder, value, type);
         } else {
             return ir_fcvt_from_sint(ctx->builder, value, type);
@@ -497,7 +497,7 @@ static struct ir_value *codegen_cast(struct codegen *ctx, struct ir_value *value
     }
 
     if (IsFloatingType(from) && IsIntegerType(to)) {
-        if (IsUnsignedInteger(to)) {
+        if (IsUnsignedIntegerOrEnumerationType(ctx->ast, to)) {
             return ir_fcvt_to_uint(ctx->builder, value, type);
         } else {
             return ir_fcvt_to_sint(ctx->builder, value, type);
@@ -746,7 +746,7 @@ static struct ir_value *codegen_compare_to_bool(struct codegen *ctx, struct Bina
     case BE_GT:
         if (IsFloatingType(LT))
             return ir_fcmp_gt(ctx->builder, LHS, RHS);
-        else if (IsSignedInteger(LT))
+        else if (IsSignedIntegerOrEnumerationType(ctx->ast, LT))
             return ir_icmp_sgt(ctx->builder, LHS, RHS);
         else
             return ir_icmp_ugt(ctx->builder, LHS, RHS);
@@ -754,7 +754,7 @@ static struct ir_value *codegen_compare_to_bool(struct codegen *ctx, struct Bina
     case BE_GE:
         if (IsFloatingType(LT))
             return ir_fcmp_ge(ctx->builder, LHS, RHS);
-        else if (IsSignedInteger(LT))
+        else if (IsSignedIntegerOrEnumerationType(ctx->ast, LT))
             return ir_icmp_sge(ctx->builder, LHS, RHS);
         else
             return ir_icmp_uge(ctx->builder, LHS, RHS);
@@ -762,7 +762,7 @@ static struct ir_value *codegen_compare_to_bool(struct codegen *ctx, struct Bina
     case BE_LT:
         if (IsFloatingType(LT))
             return ir_fcmp_lt(ctx->builder, LHS, RHS);
-        else if (IsSignedInteger(LT))
+        else if (IsSignedIntegerOrEnumerationType(ctx->ast, LT))
             return ir_icmp_slt(ctx->builder, LHS, RHS);
         else
             return ir_icmp_ult(ctx->builder, LHS, RHS);
@@ -770,7 +770,7 @@ static struct ir_value *codegen_compare_to_bool(struct codegen *ctx, struct Bina
     case BE_LE:
         if (IsFloatingType(LT))
             return ir_fcmp_le(ctx->builder, LHS, RHS);
-        else if (IsSignedInteger(LT))
+        else if (IsSignedIntegerOrEnumerationType(ctx->ast, LT))
             return ir_icmp_sle(ctx->builder, LHS, RHS);
         else
             return ir_icmp_ule(ctx->builder, LHS, RHS);
@@ -961,7 +961,7 @@ static struct ir_value *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
         struct QualType *canon = type_canonical(ctx->ast, expr->type);
         if (IsIntegerType(canon)) {
             struct ir_value *value = codegen_expr(ctx, expr->Sub);
-            return ir_ineg(ctx->builder, value, IsSignedInteger(canon));
+            return ir_ineg(ctx->builder, value, IsSignedIntegerOrEnumerationType(ctx->ast, canon));
         } else {
             struct ir_value *value = codegen_expr(ctx, expr->Sub);
             return ir_fneg(ctx->builder, value);
@@ -1005,7 +1005,7 @@ static struct ir_value *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
             next = ir_fadd(ctx->builder, value, step);
         } else if (IsIntegerType(canon)) {
             struct ir_value *step = codegen_iconst(ctx, canon, is_inc ? 1 : -1);
-            next = ir_iadd(ctx->builder, value, step, IsSignedInteger(canon));
+            next = ir_iadd(ctx->builder, value, step, IsSignedIntegerOrEnumerationType(ctx->ast, canon));
         } else {
             assert(IsPointerType(canon));
             struct ir_type *ty_i32 = ir_type_i32(ctx->module);

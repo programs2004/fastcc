@@ -222,7 +222,7 @@ static enum ir_extend_kind codegen_integer_extend(struct codegen *ctx, struct Qu
     if (type_sizeof(ctx->ast, canon) >= 4)
         return IR_EXT_NONE;
 
-    return IsUnsignedInteger(canon) ? IR_EXT_ZERO : IR_EXT_SIGN;
+    return IsUnsignedIntegerOrEnumerationType(ctx->ast, canon) ? IR_EXT_ZERO : IR_EXT_SIGN;
 }
 
 void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struct abi_type *abi)

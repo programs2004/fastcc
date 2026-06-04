@@ -21,7 +21,7 @@ i64 mps_i64(struct mps value);
 
 u64 mps_u64(struct mps value);
 
-int mps_ilog(struct mps value);
+int mps_bits(struct mps value);
 
 int mps_sign(struct mps value);
 
@@ -32,6 +32,10 @@ struct mps mps_abs(struct mps value);
 struct mps mps_neg(struct mps value);
 
 struct mps mps_not(struct mps value);
+
+struct mps mps_inc(struct mps value);
+
+struct mps mps_dec(struct mps value);
 
 struct mps mps_signed(struct mps value, u1 sign);
 

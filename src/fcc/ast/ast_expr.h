@@ -516,7 +516,9 @@ static inline bool IsAPInt(struct APValue *value)
 
 struct APValue *CreateAPInt(struct ASTContext *ctx, struct mps value);
 
-struct APInt *eval_apint(struct ASTContext *ctx, struct Expr *expr);
+struct APInt *EvalIntegerExpr(struct ASTContext *ctx, struct Expr *expr);
+
+bool IntegerValueEquals(struct APInt *a, struct APInt *b);
 
 struct APFloat {
     union {

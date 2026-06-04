@@ -253,7 +253,7 @@ static inline struct CaseStmt *switch_lookup(struct SwitchContext *scope, struct
         if (!it->Cond_v)
             continue;
 
-        if (!mps_cmp(it->Cond_v->value, cond->value))
+        if (IntegerValueEquals(it->Cond_v, cond))
             return it;
     }
 
@@ -276,7 +276,7 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
             report_error(ctx->report, Loc, "integer constant expression must have integer type, not '%T'", LHS->type);
         } else {
             new->Cond = TryImplicitConversion(ctx, LHS, scope->ty_cond);
-            new->Cond_v = eval_apint(ctx, new->Cond);
+            new->Cond_v = EvalIntegerExpr(ctx, new->Cond);
 
             if (new->Cond_v && switch_lookup(scope, new->Cond_v)) {
                 report_error(ctx->report, Loc, "duplicate case value '%I'", new->Cond_v->value);

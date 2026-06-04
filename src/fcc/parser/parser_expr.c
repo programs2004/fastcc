@@ -560,12 +560,12 @@ static struct QualType *from_integer_suffix(struct parser *ctx, enum IntegerSuff
         return GetULongLongType(ctx->ast);
 
     case IS_WB: {
-        size_t width = mps_ilog(value) + 1;
+        size_t width = mps_bits(value) + 1;
         return CreateBitintType(ctx->ast, false, width);
     }
 
     case IS_UWB: {
-        size_t width = mps_ilog(value);
+        size_t width = mps_bits(value);
         return CreateBitintType(ctx->ast, true, width > 0 ? width : 1);
     }
 

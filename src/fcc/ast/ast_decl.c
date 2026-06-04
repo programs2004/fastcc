@@ -170,7 +170,7 @@ bool decl_equal(struct ASTContext *ctx, struct Decl *da, struct Decl *db)
         if (sv_strcmp(a->symbol, b->symbol))
             return false;
 
-        return !mps_cmp(a->value->value, b->value->value);
+        return IntegerValueEquals(a->value, b->value);
     }
 
     default:
@@ -644,117 +644,189 @@ struct Decl *CreateLabelDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
     return &new->decl;
 }
 
-static void ensure_enum_constant(struct ASTContext *ctx, struct list_head *enums)
+bool enum_compatible(struct ASTContext *ctx, struct EnumDecl *decl, struct list_head *enums)
 {
-    size_t i = 0;
+    struct list_head *decl_enums = &decl->enums;
+    if (list_empty(enums) || list_empty(decl_enums))
+        return true;
+
+    auto a = list_first_entry(enums, struct Decl, node);
+    auto b = list_first_entry(decl_enums, struct Decl, node);
+
+    while (!list_entry_is_head(a, enums, node) && !list_entry_is_head(b, decl_enums, node)) {
+        if (a->kind != EnumConstantDecl) {
+            a = list_next_entry(a, node);
+            continue;
+        }
+
+        if (b->kind != EnumConstantDecl) {
+            b = list_next_entry(b, node);
+            continue;
+        }
+
+        if (!decl_equal(ctx, a, b))
+            return false;
+
+        a = list_next_entry(a, node);
+        b = list_next_entry(b, node);
+    }
+
+    return list_entry_is_head(a, enums, node) && list_entry_is_head(b, decl_enums, node);
+}
+
+static inline size_t max(size_t a, size_t b)
+{
+    return a > b ? a : b;
+}
+
+static inline void enum_required_bits(struct list_head *enums, size_t *positive_bits, size_t *negative_bits)
+{
+    *positive_bits = 0;
+    *negative_bits = 0;
 
     struct Decl *it;
     list_for_each_entry (it, enums, node) {
         if (it->kind != EnumConstantDecl)
             continue;
 
-        auto enum_item = container_of(it, struct EnumConstantDecl, decl);
-        if (enum_item->value) {
-            struct APInt *ival = enum_item->value;
-            i = mps_i64(ival->value) + 1;
-            continue;
-        }
-
-        struct Expr *expr = enum_item->expr;
-        if (!expr) {
-            struct mpi bits = mpi_new(0, i++, type_bitsof(ctx, enum_item->type));
-            struct mps value = mps_new(bits, IsSignedInteger(enum_item->type));
-            struct APValue *ival = CreateAPInt(ctx, value);
-            enum_item->value = container_of(ival, struct APInt, base);
-            continue;
-        }
-
-        if (expr->kind != ConstantExpr) {
-            expr = CreateConstantExpr(ctx, expr);
-            enum_item->expr = expr;
-        }
-
-        struct APInt *ival = eval_apint(ctx, expr);
-        if (!ival)
+        auto item = container_of(it, struct EnumConstantDecl, decl);
+        if (!item->value)
             continue;
 
-        i = mps_i64(ival->value) + 1;
-        enum_item->value = ival;
-        enum_item->expr = TryImplicitConversion(ctx, expr, enum_item->type);
+        struct mps value = item->value->value;
+        if (mps_sign(value) > 0) {
+            *positive_bits = max(*positive_bits, mps_bits(value));
+        } else {
+            *negative_bits = max(*negative_bits, mps_bits(value));
+        }
     }
 }
 
-bool enum_compatible(struct ASTContext *ctx, struct list_head *a, struct list_head *b)
-{
-    if (list_empty(a) || list_empty(b))
-        return true;
-
-    ensure_enum_constant(ctx, a);
-    ensure_enum_constant(ctx, b);
-
-    auto i = list_first_entry(a, struct Decl, node);
-    auto j = list_first_entry(b, struct Decl, node);
-
-    while (!list_entry_is_head(i, a, node) && !list_entry_is_head(j, b, node)) {
-        if (i->kind != EnumConstantDecl) {
-            i = list_next_entry(i, node);
-            continue;
-        }
-
-        if (j->kind != EnumConstantDecl) {
-            j = list_next_entry(j, node);
-            continue;
-        }
-
-        if (!decl_equal(ctx, i, j))
-            return false;
-
-        i = list_next_entry(i, node);
-        j = list_next_entry(j, node);
-    }
-
-    return list_entry_is_head(i, a, node) && list_entry_is_head(j, b, node);
-}
-
-struct Decl *CreateEnumDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *underlying,
-                            struct list_head *enums, struct list_head *attrs, bool is_definition)
+static inline struct QualType *enum_compatible_type(struct ASTContext *ctx, struct SrcLoc Loc,
+                                                    struct QualType *underlying, struct list_head *enums)
 {
     if (underlying) {
         struct QualType *canon = type_canonical(ctx, underlying);
         if (!IsIntegerType(canon)) {
             report_error(ctx->report, Loc, "non-integral type '%T' is an invalid underlying type", underlying);
+            return GetIntType(ctx);
         }
+
+        return type_unqual(ctx, canon);
     }
 
+    size_t positive_bits, negative_bits;
+    enum_required_bits(enums, &positive_bits, &negative_bits);
+
+    if (negative_bits) {
+        size_t bits = max(positive_bits + 1, negative_bits);
+        if (bits <= type_bitsof(ctx, GetIntType(ctx)))
+            return GetIntType(ctx);
+
+        if (bits <= type_bitsof(ctx, GetLongType(ctx)))
+            return GetLongType(ctx);
+
+        return GetLongLongType(ctx);
+    } else {
+        size_t bits = positive_bits;
+        if (bits <= type_bitsof(ctx, GetUIntType(ctx)))
+            return GetUIntType(ctx);
+
+        if (bits <= type_bitsof(ctx, GetULongType(ctx)))
+            return GetULongType(ctx);
+
+        return GetULongLongType(ctx);
+    }
+}
+
+static inline bool enum_int_representable(struct ASTContext *ctx, struct EnumDecl *decl)
+{
+    size_t positive_bits, negative_bits;
+    enum_required_bits(&decl->enums, &positive_bits, &negative_bits);
+
+    size_t bits = type_bitsof(ctx, GetIntType(ctx));
+    return positive_bits < bits && negative_bits <= bits;
+}
+
+static inline void enum_complete(struct ASTContext *ctx, struct SrcLoc Loc, struct EnumDecl *decl)
+{
+    if (!decl->is_definition) {
+        report_warning(ctx->report, Loc, "ISO C forbids forward references to 'enum' types");
+        return;
+    }
+
+    struct QualType *type = decl->compatible;
+    if (!decl->underlying && enum_int_representable(ctx, decl)) {
+        type = GetIntType(ctx);
+    }
+
+    size_t bits = type_bitsof(ctx, type);
+    bool is_signed = !IsUnsignedInteger(type);
+
+    struct Decl *it;
+    list_for_each_entry (it, &decl->enums, node) {
+        if (it->kind != EnumConstantDecl)
+            continue;
+
+        auto item = container_of(it, struct EnumConstantDecl, decl);
+        item->type = type;
+
+        if (item->expr) {
+            item->expr = TryImplicitConversion(ctx, item->expr, type);
+        }
+
+        if (item->value) {
+            struct APInt *ival = item->value;
+            ival->value = mps_resize(ival->value, bits);
+            ival->value = mps_signed(ival->value, is_signed);
+        }
+    }
+}
+
+struct Decl *CreateEnumDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *underlying,
+                            struct list_head *enums, struct list_head *attrs, bool is_definition)
+{
     struct EnumDecl *new = arena_bump(&ctx->arena, sizeof *new);
     InitRedecl(&new->redecl, Loc, EnumDecl, is_definition);
 
     new->parent = nullptr;
     new->symbol = symbol;
+    new->compatible = enum_compatible_type(ctx, Loc, underlying, enums);
     new->underlying = underlying;
 
     list_replace_init(attrs, &new->attrs);
     list_replace_init(enums, &new->enums);
 
-    if (!new->is_definition) {
-        report_warning(ctx->report, Loc, "ISO C forbids forward references to 'enum' types");
-    }
-
-    ensure_enum_constant(ctx, &new->enums);
+    enum_complete(ctx, Loc, new);
     return &new->decl;
 }
 
 struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
-                                    struct Expr *expr, struct list_head *attrs)
+                                    struct Expr *expr, struct EnumConstantDecl *prev, struct list_head *attrs)
 {
     struct EnumConstantDecl *new = arena_bump(&ctx->arena, sizeof *new);
     InitValueDecl(&new->vdecl, Loc, EnumConstantDecl);
+
+    new->type = type;
+    new->symbol = symbol;
     list_replace_init(attrs, &new->attrs);
 
-    new->symbol = symbol;
-    new->type = type;
-    new->expr = expr;
-    new->value = nullptr;
+    if (expr) {
+        new->expr = CreateConstantExpr(ctx, expr);
+        new->value = EvalIntegerExpr(ctx, new->expr);
+    } else {
+        struct mps value;
+        if (prev) {
+            value = mps_resize(prev->value->value, 128);
+            value = mps_inc(value);
+        } else {
+            value = mps_new(mpi_new(0, 0, 128), true);
+        }
+
+        struct APValue *ival = CreateAPInt(ctx, value);
+        new->expr = nullptr;
+        new->value = container_of(ival, struct APInt, base);
+    }
 
     return &new->decl;
 }
@@ -1083,7 +1155,7 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
             return &new->decl;
         }
 
-        struct APInt *ival = eval_apint(ctx, bit_width);
+        struct APInt *ival = EvalIntegerExpr(ctx, bit_width);
         if (!ival) {
             new->is_invalid = true;
             return &new->decl;

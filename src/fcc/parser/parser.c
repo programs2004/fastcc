@@ -74,6 +74,12 @@ static bool scope_put_root(struct parser *ctx, struct rb_root *root, struct Decl
         } else if (c > 0) {
             new = &(*new)->rb_right;
         } else {
+            // todo: move redeclaration diagnostics from the parser to AST creation.
+            if (node->kind == EnumConstantDecl) {
+                diagnose_redefinition(ctx, node, data);
+                return false;
+            }
+
             if (!decl_equal(ctx->ast, node, data)) {
                 diagnose_redefinition(ctx, node, data);
                 return false;

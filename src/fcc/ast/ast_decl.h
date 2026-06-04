@@ -191,12 +191,14 @@ struct EnumDecl {
         struct Redecl redecl;
     };
 
-    struct RecordDecl *parent;
-    struct QualType *underlying;
     struct list_head enums;
+    struct RecordDecl *parent;
+
+    struct QualType *compatible;
+    struct QualType *underlying;
 };
 
-bool enum_compatible(struct ASTContext *ctx, struct list_head *a, struct list_head *b);
+bool enum_compatible(struct ASTContext *ctx, struct EnumDecl *decl, struct list_head *enums);
 
 struct Decl *CreateEnumDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *underlying,
                             struct list_head *enums, struct list_head *attrs, bool is_definition);
@@ -212,7 +214,7 @@ struct EnumConstantDecl {
 };
 
 struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
-                                    struct Expr *expr, struct list_head *attrs);
+                                    struct Expr *expr, struct EnumConstantDecl *prev, struct list_head *attrs);
 
 struct RecordDecl {
     union {

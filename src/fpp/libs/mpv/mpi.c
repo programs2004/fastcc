@@ -196,7 +196,7 @@ u64 mpi_u64(struct mpi value)
     return value.lo;
 }
 
-int mpi_ilog(struct mpi value)
+int mpi_bits(struct mpi value)
 {
     int i = 0;
     u64 num = value.hi ? value.hi : value.lo;
@@ -272,6 +272,22 @@ struct mpi mpi_neg(struct mpi value)
 struct mpi mpi_not(struct mpi value)
 {
     return mpi_new(~value.hi, ~value.lo, value.bits);
+}
+
+struct mpi mpi_inc(struct mpi value)
+{
+    bool carry;
+    u64 lo = add(value.lo, 1, &carry);
+    u64 hi = value.hi + carry;
+    return mpi_new(hi, lo, value.bits);
+}
+
+struct mpi mpi_dec(struct mpi value)
+{
+    bool borrow = (value.lo == 0);
+    u64 lo = value.lo - 1;
+    u64 hi = value.hi - borrow;
+    return mpi_new(hi, lo, value.bits);
 }
 
 struct mpi mpi_sext(struct mpi value, u8 bits)

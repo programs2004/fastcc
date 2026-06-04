@@ -130,9 +130,9 @@ struct ir_type *codegen_struct_type(struct codegen *ctx, struct RecordDecl *decl
     return new;
 }
 
-struct ir_type *codegen_type(struct codegen *ctx, struct QualType *base)
+struct ir_type *codegen_type(struct codegen *ctx, struct QualType *type)
 {
-    struct QualType *canon = type_canonical(ctx->ast, base);
+    struct QualType *canon = type_canonical(ctx->ast, type);
     switch (type_kind(canon)) {
     case BuiltinType: {
         auto builtin = type_container_of(canon, struct BuiltinType);
@@ -213,14 +213,11 @@ struct ir_type *codegen_type(struct codegen *ctx, struct QualType *base)
     }
 
     case EnumType: {
-        auto enum_ty = type_container_of(canon, struct EnumType);
-        struct EnumDecl *decl = enum_ty->decl;
+        auto type = type_container_of(canon, struct EnumType);
+        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
 
-        if (decl->underlying) {
-            return codegen_type(ctx, decl->underlying);
-        } else {
-            return ir_type_i32(ctx->module);
-        }
+        auto decl = container_of(redecl, struct EnumDecl, redecl);
+        return codegen_type(ctx, decl->compatible);
     }
 
     case PointerType:
@@ -250,11 +247,11 @@ struct ir_type *codegen_memory_type(struct codegen *ctx, struct QualType *type)
         return ir_type_i8(ctx->module);
 
     if (IsEnumType(canon)) {
-        auto enum_ty = type_container_of(canon, struct EnumType);
-        struct EnumDecl *decl = enum_ty->decl;
+        auto type = type_container_of(canon, struct EnumType);
+        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
 
-        if (decl->underlying)
-            return codegen_memory_type(ctx, decl->underlying);
+        auto decl = container_of(redecl, struct EnumDecl, redecl);
+        return codegen_memory_type(ctx, decl->compatible);
     }
 
     return codegen_type(ctx, canon);
