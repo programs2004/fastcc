@@ -739,7 +739,7 @@ struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, str
     struct IntegerLiteral *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, IntegerLiteral, false, false, false);
     new->type = type;
-    new->val = mps_signed(mps_resize(val, 128), IsSignedInteger(type));
+    new->val = mps_signed(val, IsSignedInteger(type));
     return &new->expr;
 }
 

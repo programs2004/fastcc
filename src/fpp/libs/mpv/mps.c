@@ -66,7 +66,7 @@ int mps_bits(struct mps value)
 {
     int sign = mps_sign(value);
     if (!sign)
-        return 0;
+        return 1;
 
     if (sign > 0)
         return mpi_bits(value.base);

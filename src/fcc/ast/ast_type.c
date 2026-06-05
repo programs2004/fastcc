@@ -1112,6 +1112,17 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
     }
 }
 
+bool type_representable(struct ASTContext *ctx, struct QualType *type, struct mps value)
+{
+    struct QualType *canon = type_canonical(ctx, type);
+    int bits = type_bitsof(ctx, canon);
+
+    if (IsSignedInteger(canon))
+        return mps_bits(value) < bits;
+
+    return mps_bits(value) <= bits;
+}
+
 struct QualType *type_dup(struct ASTContext *ctx, struct QualType *type)
 {
     struct QualType *new = arena_bump(&ctx->arena, sizeof *new);
@@ -1430,7 +1441,7 @@ struct QualType *CreateAutoType(struct ASTContext *ctx, struct QualType *infer)
     return CreateQualType(ctx, &new->type, false, false, false);
 }
 
-struct QualType *CreateBitintType(struct ASTContext *ctx, bool is_unsigned, size_t bit_width)
+struct QualType *CreateBitintType(struct ASTContext *ctx, size_t bit_width, bool is_unsigned)
 {
     struct BitIntType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, BitIntType);

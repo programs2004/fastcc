@@ -696,7 +696,7 @@ static inline void enum_required_bits(struct list_head *enums, size_t *positive_
         struct mps value = item->value->value;
         if (mps_sign(value) > 0) {
             *positive_bits = max(*positive_bits, mps_bits(value));
-        } else {
+        } else if (mps_sign(value) < 0) {
             *negative_bits = max(*negative_bits, mps_bits(value));
         }
     }

@@ -2,6 +2,7 @@
 #define AST_TYPE_H
 
 #include "ast.h"
+#include "mps.h"
 
 #define type_container_of(ptr, struct_type) container_of((ptr)->base, struct_type, type)
 
@@ -80,6 +81,8 @@ bool type_unqual_equals(struct ASTContext *ctx, struct QualType *a, struct QualT
 
 bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType *b);
 
+bool type_representable(struct ASTContext *ctx, struct QualType *type, struct mps value);
+
 struct QualType *type_dup(struct ASTContext *ctx, struct QualType *type);
 
 struct QualType *type_decay(struct ASTContext *ctx, struct QualType *type);
@@ -152,7 +155,7 @@ struct BitIntType {
     size_t bit_width;
 };
 
-struct QualType *CreateBitintType(struct ASTContext *ctx, bool is_unsigned, size_t bit_width);
+struct QualType *CreateBitintType(struct ASTContext *ctx, size_t bit_width, bool is_unsigned);
 
 static inline bool IsBitIntType(struct QualType *type)
 {

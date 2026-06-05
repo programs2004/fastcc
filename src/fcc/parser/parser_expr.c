@@ -538,36 +538,55 @@ static struct Expr *parse_float_number(struct parser *ctx, struct SrcLoc Loc, co
     return CreateFloatingLiteral(ctx->ast, Loc, value, float_ty);
 }
 
+static struct QualType *select_integer_type(struct parser *ctx, struct mps value, size_t count, ...)
+{
+    va_list ap;
+    va_start(ap);
+
+    for (size_t i = 0; i < count; i++) {
+        auto type = va_arg(ap, struct QualType *);
+        if (type_representable(ctx->ast, type, value)) {
+            va_end(ap);
+            return type;
+        }
+    }
+
+    unreachable();
+}
+
 static struct QualType *from_integer_suffix(struct parser *ctx, enum IntegerSuffix kind, struct mps value)
 {
+    struct QualType *IntTy = GetIntType(ctx->ast);
+    struct QualType *UIntTy = GetUIntType(ctx->ast);
+    struct QualType *LongTy = GetLongType(ctx->ast);
+    struct QualType *ULongTy = GetULongType(ctx->ast);
+    struct QualType *LongLongTy = GetLongLongType(ctx->ast);
+    struct QualType *ULongLongTy = GetULongLongType(ctx->ast);
+
     switch (kind) {
     case IS_None:
-        return GetIntType(ctx->ast);
+        return select_integer_type(ctx, value, 6, IntTy, UIntTy, LongTy, ULongTy, LongLongTy, ULongLongTy);
 
     case IS_U:
-        return GetUIntType(ctx->ast);
+        return select_integer_type(ctx, value, 3, UIntTy, ULongTy, ULongLongTy);
 
     case IS_L:
-        return GetLongType(ctx->ast);
+        return select_integer_type(ctx, value, 4, LongTy, ULongTy, LongLongTy, ULongLongTy);
 
     case IS_UL:
-        return GetULongType(ctx->ast);
+        return select_integer_type(ctx, value, 2, ULongTy, ULongLongTy);
 
     case IS_LL:
-        return GetLongLongType(ctx->ast);
+        return select_integer_type(ctx, value, 2, LongLongTy, ULongLongTy);
 
     case IS_ULL:
-        return GetULongLongType(ctx->ast);
+        return select_integer_type(ctx, value, 1, ULongLongTy);
 
-    case IS_WB: {
-        size_t width = mps_bits(value) + 1;
-        return CreateBitintType(ctx->ast, false, width);
-    }
+    case IS_WB:
+        return CreateBitintType(ctx->ast, mps_bits(value) + 1, false);
 
-    case IS_UWB: {
-        size_t width = mps_bits(value);
-        return CreateBitintType(ctx->ast, true, width > 0 ? width : 1);
-    }
+    case IS_UWB:
+        return CreateBitintType(ctx->ast, mps_bits(value), true);
 
     default:
         return CreateErrorType(ctx->ast);

@@ -170,7 +170,7 @@ struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
             }
 
             if (is_unsigned != bit_ty->is_unsigned) {
-                spec->type = CreateBitintType(ctx->ast, is_unsigned, width);
+                spec->type = CreateBitintType(ctx->ast, width, is_unsigned);
             }
         } else if (TS != TS_None) {
             report_error(ctx->report, spec->Loc, "invalid combination of type specifiers");
@@ -1198,7 +1198,7 @@ struct QualType *parse_bitint_specifier(struct parser *ctx, struct SrcLoc Loc)
     if (!ival)
         return nullptr;
 
-    return CreateBitintType(ctx->ast, false, mps_u64(ival->value));
+    return CreateBitintType(ctx->ast, mps_u64(ival->value), false);
 }
 
 struct QualType *parse_typeof_specifier(struct parser *ctx)
