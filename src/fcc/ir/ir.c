@@ -181,6 +181,11 @@ void ir_block_append(struct ir_builder *ctx, struct ir_block *block)
     ctx->vtable->fn_block(ctx, block);
 }
 
+bool ir_block_incoming(struct ir_builder *ctx, struct ir_block *block)
+{
+    return ctx->vtable->fn_block_incoming(ctx, block);
+}
+
 struct ir_block *ir_block_current(struct ir_builder *ctx)
 {
     return ctx->vtable->fn_block_current(ctx);

@@ -100,6 +100,8 @@ void cranelift_switch_to_block(struct CraneliftBuilder *ctx, CraneliftBlock bloc
 
 CraneliftValue cranelift_block_param(struct CraneliftBuilder *ctx, CraneliftBlock block, size_t index);
 
+bool cranelift_block_incoming(struct CraneliftBuilder *ctx, CraneliftBlock block);
+
 CraneliftValue cranelift_iconst(struct CraneliftBuilder *ctx, CraneliftType type, i64 value);
 
 CraneliftValue cranelift_iconcat(struct CraneliftBuilder *ctx, CraneliftValue lo, CraneliftValue hi);

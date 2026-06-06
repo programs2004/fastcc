@@ -1,5 +1,6 @@
 use cranelift::prelude::*;
 use cranelift_codegen::Context;
+use cranelift_codegen::flowgraph::ControlFlowGraph;
 use cranelift_codegen::ir::{
     AbiParam, ArgumentPurpose, Block, BlockArg, InstBuilder, MemFlags, Signature, StackSlot,
     StackSlotData, StackSlotKind, TrapCode, Type, UserFuncName, Value,
@@ -608,6 +609,18 @@ pub extern "C" fn cranelift_block_param(
     index: usize,
 ) -> CraneliftValue {
     unsafe { builder_ref(builder).block_params(Block::from_u32(block))[index].as_u32() }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_block_incoming(
+    builder: *mut CraneliftBuilder,
+    block: CraneliftBlock,
+) -> bool {
+    unsafe {
+        let builder = builder_ref(builder);
+        let cfg = ControlFlowGraph::with_function(builder.func);
+        cfg.pred_iter(Block::from_u32(block)).next().is_none()
+    }
 }
 
 #[unsafe(no_mangle)]

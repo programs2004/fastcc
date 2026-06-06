@@ -138,6 +138,8 @@ struct ir_value *ir_block_param(struct ir_builder *ctx, struct ir_block *block, 
 
 void ir_block_append(struct ir_builder *ctx, struct ir_block *block);
 
+bool ir_block_incoming(struct ir_builder *ctx, struct ir_block *block);
+
 struct ir_block *ir_block_current(struct ir_builder *ctx);
 
 struct ir_value *ir_global_addr(struct ir_builder *ctx, struct ir_global *global);
@@ -358,6 +360,7 @@ struct ir_builder_vtable {
     typeof(ir_band) *fn_band;
     typeof(ir_block_append) *fn_block;
     typeof(ir_block_current) *fn_block_current;
+    typeof(ir_block_incoming) *fn_block_incoming;
     typeof(ir_block_new) *fn_block_new;
     typeof(ir_block_param) *fn_block_param;
     typeof(ir_bnot) *fn_bnot;

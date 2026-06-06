@@ -82,6 +82,8 @@ struct ir_value *cranelift_builder_block_param(struct ir_builder *ctx, struct ir
 
 void cranelift_builder_block_append(struct ir_builder *ctx, struct ir_block *block);
 
+bool cranelift_builder_block_incoming(struct ir_builder *ctx, struct ir_block *block);
+
 struct ir_block *cranelift_builder_block_current(struct ir_builder *ctx);
 
 struct ir_value *cranelift_builder_global_addr(struct ir_builder *ctx, struct ir_global *global);

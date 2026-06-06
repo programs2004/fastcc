@@ -693,6 +693,7 @@ struct ir_builder *llvm_builder_new(struct ir_module *ctx, struct ir_function *f
         .fn_band_imm = llvm_builder_band_imm,
         .fn_block = llvm_builder_block_append,
         .fn_block_current = llvm_builder_block_current,
+        .fn_block_incoming = llvm_builder_block_incoming,
         .fn_block_new = llvm_builder_block_new,
         .fn_block_param = llvm_builder_block_param,
         .fn_bnot = llvm_builder_bnot,
@@ -874,6 +875,12 @@ void llvm_builder_block_append(struct ir_builder *ctx, struct ir_block *block)
 
     builder->bb_current = block;
     LLVMPositionBuilderAtEnd(builder->builder, llvm_block_from(builder->bb_current));
+}
+
+bool llvm_builder_block_incoming(struct ir_builder *ctx, struct ir_block *block)
+{
+    LLVMValueRef value = LLVMBasicBlockAsValue(llvm_block_from(block));
+    return !LLVMGetFirstUse(value);
 }
 
 struct ir_block *llvm_builder_block_current(struct ir_builder *ctx)

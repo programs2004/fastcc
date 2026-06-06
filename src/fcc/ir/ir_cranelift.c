@@ -767,6 +767,7 @@ struct ir_builder *cranelift_builder_new(struct ir_module *ctx, struct ir_functi
         .fn_band_imm = cranelift_builder_band_imm,
         .fn_block = cranelift_builder_block_append,
         .fn_block_current = cranelift_builder_block_current,
+        .fn_block_incoming = cranelift_builder_block_incoming,
         .fn_block_new = cranelift_builder_block_new,
         .fn_block_param = cranelift_builder_block_param,
         .fn_bnot = cranelift_builder_bnot,
@@ -983,6 +984,12 @@ void cranelift_builder_block_append(struct ir_builder *ctx, struct ir_block *blo
 
     builder->bb_current = block;
     cranelift_switch_to_block(builder->builder, block->block);
+}
+
+bool cranelift_builder_block_incoming(struct ir_builder *ctx, struct ir_block *block)
+{
+    auto builder = container_of(ctx, struct cranelift_builder, base);
+    return cranelift_block_incoming(builder->builder, block->block);
 }
 
 struct ir_block *cranelift_builder_block_current(struct ir_builder *ctx)
