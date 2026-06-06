@@ -152,9 +152,11 @@ void parse_attribute_specifiers_opt(struct parser *ctx, struct list_head *attrs)
 
 void parse_attribute_specifier(struct parser *ctx, struct list_head *attrs);
 
-void parse_balanced_tokens_opt(struct parser *ctx);
+void parse_gnu_attribute_specifier(struct parser *ctx, struct list_head *attrs);
 
 void parse_balanced_token(struct parser *ctx);
+
+void parse_balanced_tokens(struct parser *ctx);
 
 void parse_declspecs(struct parser *ctx, struct declspec *spec);
 

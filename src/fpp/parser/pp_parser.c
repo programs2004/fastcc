@@ -303,10 +303,12 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     builtin_macro(ctx, sv("__BASE_FILE__"), MACRO_BASE_FILE);
     builtin_macro(ctx, sv("__INCLUDE_LEVEL__"), MACRO_INCLUDE_LEVEL);
 
+    builtin_keyword_macro(ctx, sv("__attribute__"));
+    builtin_keyword_macro(ctx, sv("__attribute"));
     builtin_keyword_macro(ctx, sv("__has_c_attribute"));
     builtin_keyword_macro(ctx, sv("__has_embed"));
-    builtin_keyword_macro(ctx, sv("__has_include"));
     builtin_keyword_macro(ctx, sv("__has_include_next"));
+    builtin_keyword_macro(ctx, sv("__has_include"));
 
     predefine_macro(ctx, sv("__STDC__"), sv("1"), true);
     predefine_macro(ctx, sv("__STDC_EMBED_NOT_FOUND__"), sv("0"), true);
@@ -347,7 +349,6 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     }
 
     predefine_fn_macro(ctx, sv("__asm"), sv(""));
-    predefine_fn_macro(ctx, sv("__attribute__"), sv(""));
     predefine_fn_macro(ctx, sv("__has_builtin"), sv("0"));
     predefine_fn_macro(ctx, sv("__has_feature"), sv("0"));
     predefine_fn_macro(ctx, sv("__has_attribute"), sv("0"));

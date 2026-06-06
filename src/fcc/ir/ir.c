@@ -83,9 +83,9 @@ void ir_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, str
 }
 
 struct ir_function *ir_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
-                                       enum ir_linkage linkage)
+                                       enum ir_linkage linkage, bool noreturn)
 {
-    return ctx->vtable->fn_function(ctx, sig, name, linkage);
+    return ctx->vtable->fn_function(ctx, sig, name, linkage, noreturn);
 }
 
 struct ir_const *ir_module_function_addr(struct ir_module *ctx, struct ir_function *fn)
@@ -361,21 +361,21 @@ struct ir_value *ir_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct
 }
 
 struct ir_value *ir_call(struct ir_builder *ctx, struct ir_function *fn, struct ir_signature *sig,
-                         struct ir_value *args[])
+                         struct ir_value *args[], bool noreturn)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_call(ctx, fn, sig, args);
+    return ctx->vtable->fn_call(ctx, fn, sig, args, noreturn);
 }
 
 struct ir_value *ir_call_indirect(struct ir_builder *ctx, struct ir_signature *sig, struct ir_value *callee,
-                                  struct ir_value *args[])
+                                  struct ir_value *args[], bool noreturn)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_call_indirect(ctx, sig, callee, args);
+    return ctx->vtable->fn_call_indirect(ctx, sig, callee, args, noreturn);
 }
 
 struct ir_value *ir_fadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)

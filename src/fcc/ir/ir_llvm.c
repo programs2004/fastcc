@@ -477,7 +477,7 @@ static void llvm_add_param_attrs(struct llvm_module *module, LLVMValueRef value,
 }
 
 struct ir_function *llvm_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
-                                         enum ir_linkage linkage)
+                                         enum ir_linkage linkage, bool noreturn)
 {
     auto module = container_of(ctx, struct llvm_module, base);
 
@@ -486,6 +486,12 @@ struct ir_function *llvm_module_function(struct ir_module *ctx, struct ir_signat
 
     LLVMSetLinkage(fn, llvm_linkage_from(linkage));
     llvm_add_ext_attr(module, fn, LLVMAttributeReturnIndex, sig->return_ext, false);
+
+    if (noreturn) {
+        unsigned noreturn_kind = LLVMGetEnumAttributeKindForName("noreturn", 8);
+        LLVMAttributeRef attr = LLVMCreateEnumAttribute(module->context, noreturn_kind, 0);
+        LLVMAddAttributeAtIndex(fn, LLVMAttributeFunctionIndex, attr);
+    }
 
     unsigned params_idx = 1;
     struct ir_signature_param *it;
@@ -1199,7 +1205,7 @@ struct ir_value *llvm_builder_ptrmask(struct ir_builder *ctx, struct ir_value *p
 }
 
 static struct ir_value *llvm_call_internal(struct ir_builder *ctx, struct ir_signature *sig, struct ir_value *callee,
-                                           struct ir_value *args[])
+                                           struct ir_value *args[], bool noreturn)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
     auto module = container_of(builder->module, struct llvm_module, base);
@@ -1215,6 +1221,12 @@ static struct ir_value *llvm_call_internal(struct ir_builder *ctx, struct ir_sig
     LLVMValueRef call = LLVMBuildCall2(builder->builder, func_ty, llvm_value_from(callee), llvm_args, num_args, "");
     llvm_add_ext_attr(module, call, LLVMAttributeReturnIndex, sig->return_ext, true);
 
+    if (noreturn) {
+        unsigned noreturn_kind = LLVMGetEnumAttributeKindForName("noreturn", 8);
+        LLVMAttributeRef attr = LLVMCreateEnumAttribute(module->context, noreturn_kind, 0);
+        LLVMAddCallSiteAttribute(call, LLVMAttributeFunctionIndex, attr);
+    }
+
     size_t params_idx = 1;
     struct ir_signature_param *it;
 
@@ -1226,15 +1238,15 @@ static struct ir_value *llvm_call_internal(struct ir_builder *ctx, struct ir_sig
 }
 
 struct ir_value *llvm_builder_call(struct ir_builder *ctx, struct ir_function *fn, struct ir_signature *sig,
-                                   struct ir_value *args[])
+                                   struct ir_value *args[], bool noreturn)
 {
-    return llvm_call_internal(ctx, sig, ir_value_from(llvm_function_from(fn)), args);
+    return llvm_call_internal(ctx, sig, ir_value_from(llvm_function_from(fn)), args, noreturn);
 }
 
 struct ir_value *llvm_builder_call_indirect(struct ir_builder *ctx, struct ir_signature *sig, struct ir_value *callee,
-                                            struct ir_value *args[])
+                                            struct ir_value *args[], bool noreturn)
 {
-    return llvm_call_internal(ctx, sig, callee, args);
+    return llvm_call_internal(ctx, sig, callee, args, noreturn);
 }
 
 struct ir_value *llvm_builder_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)

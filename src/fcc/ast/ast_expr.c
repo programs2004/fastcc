@@ -2208,6 +2208,21 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
     return NewCallExpr(ctx, Loc, callee, &casted, proto_ty->return_ty);
 }
 
+struct FunctionDecl *call_function_definition(struct CallExpr *expr)
+{
+    if (expr->callee->kind != DeclRefExpr)
+        return nullptr;
+
+    auto deref = container_of(expr->callee, struct DeclRefExpr, expr);
+    if (deref->decl->kind != FunctionDecl)
+        return nullptr;
+
+    auto fn_decl = container_of(deref->decl, struct FunctionDecl, decl);
+    struct Redecl *redecl = redecl_definition(&fn_decl->redecl);
+
+    return container_of(redecl, struct FunctionDecl, redecl);
+}
+
 static inline struct Expr *NewUnaryExprOrTypeTraitExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *SubExpr,
                                                        struct QualType *SubType, bool is_sizeof, struct QualType *type)
 {

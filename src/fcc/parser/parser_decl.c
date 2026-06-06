@@ -30,6 +30,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
 
     LIST_HEAD(attrs);
     merge_decl_attrs(ctx, &attrs, spec, &decl->attrs);
+    bool has_noreturn_attr = attrs_has(&attrs, NoreturnAttr);
 
     if (is_typedef && declspec_empty(spec)) {
         report_error(ctx->report, spec->Loc, "a type specifier is required for all declarations");
@@ -45,6 +46,10 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
 
         if (is_noreturn) {
             report_error(ctx->report, spec->Loc, "'_Noreturn' can only appear on functions");
+        }
+
+        if (has_noreturn_attr) {
+            report_error(ctx->report, decl->Loc, "'noreturn' only applies to function types; type here is '%T'", type);
         }
 
         struct AlignedAttr *aligned = attrs_max_aligned(&spec->attrs);
@@ -86,7 +91,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
         }
 
         struct Decl *new = CreateFunctionDecl(ctx->ast, decl->Loc, decl->symbol, type, &fn->params, &attrs, is_static,
-                                              is_extern, is_inline, is_noreturn);
+                                              is_extern, is_inline, is_noreturn || has_noreturn_attr);
         auto fn_decl = container_of(new, struct FunctionDecl, decl);
 
         if (!fn_decl->is_invalid) {
@@ -102,6 +107,10 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
 
     if (is_noreturn) {
         report_error(ctx->report, spec->Loc, "'_Noreturn' can only appear on functions");
+    }
+
+    if (has_noreturn_attr) {
+        report_error(ctx->report, decl->Loc, "'noreturn' attribute only applies to functions");
     }
 
     if (is_constexpr) {

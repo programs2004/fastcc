@@ -45,7 +45,7 @@ void cranelift_ir_signature_add_param(struct ir_module *ctx, struct ir_signature
                                       bool is_variadic);
 
 struct ir_function *cranelift_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
-                                              enum ir_linkage linkage);
+                                              enum ir_linkage linkage, bool noreturn);
 
 struct ir_const *cranelift_module_function_addr(struct ir_module *ctx, struct ir_function *fn);
 
@@ -135,10 +135,10 @@ struct ir_value *cranelift_builder_struct_gep(struct ir_builder *ctx, struct ir_
 struct ir_value *cranelift_builder_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value);
 
 struct ir_value *cranelift_builder_call(struct ir_builder *ctx, struct ir_function *fn, struct ir_signature *sig,
-                                        struct ir_value *args[]);
+                                        struct ir_value *args[], bool noreturn);
 
 struct ir_value *cranelift_builder_call_indirect(struct ir_builder *ctx, struct ir_signature *sig,
-                                                 struct ir_value *callee, struct ir_value *args[]);
+                                                 struct ir_value *callee, struct ir_value *args[], bool noreturn);
 
 struct ir_value *cranelift_builder_fadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
 

@@ -62,7 +62,7 @@ void ir_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, str
                             enum ir_param_kind kind, enum ir_extend_kind extend, bool noundef, bool is_variadic);
 
 struct ir_function *ir_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
-                                       enum ir_linkage linkage);
+                                       enum ir_linkage linkage, bool noreturn);
 
 struct ir_const *ir_module_function_addr(struct ir_module *ctx, struct ir_function *fn);
 
@@ -189,10 +189,10 @@ struct ir_value *ir_struct_gep(struct ir_builder *ctx, struct ir_type *type, str
 struct ir_value *ir_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value);
 
 struct ir_value *ir_call(struct ir_builder *ctx, struct ir_function *fn, struct ir_signature *sig,
-                         struct ir_value *args[]);
+                         struct ir_value *args[], bool noreturn);
 
 struct ir_value *ir_call_indirect(struct ir_builder *ctx, struct ir_signature *sig, struct ir_value *callee,
-                                  struct ir_value *args[]);
+                                  struct ir_value *args[], bool noreturn);
 
 struct ir_value *ir_fadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
 

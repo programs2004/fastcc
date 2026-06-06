@@ -506,25 +506,15 @@ static struct ir_value **codegen_call_arguments(struct codegen *ctx, struct Call
     return args;
 }
 
-static inline struct ir_function *codegen_call_function(struct codegen *ctx, struct CallExpr *expr)
-{
-    if (expr->callee->kind != DeclRefExpr)
-        return nullptr;
-
-    auto deref = container_of(expr->callee, struct DeclRefExpr, expr);
-    if (deref->decl->kind != FunctionDecl)
-        return nullptr;
-
-    auto fn_decl = container_of(deref->decl, struct FunctionDecl, decl);
-    return codegen_get_or_create_function(ctx, fn_decl);
-}
-
 static struct ir_value *codegen_call_internal(struct codegen *ctx, struct CallExpr *expr, struct ir_value *dst)
 {
     struct abi_type return_abi;
     codegen_classify_return(ctx, expr->type, &return_abi);
 
-    struct ir_function *fn = codegen_call_function(ctx, expr);
+    struct FunctionDecl *fn_decl = call_function_definition(expr);
+    bool noreturn = fn_decl && fn_decl->is_noreturn;
+
+    struct ir_function *fn = fn_decl ? codegen_get_or_create_function(ctx, fn_decl) : nullptr;
     struct ir_signature *sig = codegen_call_signature(ctx, expr);
 
     struct ir_value *result;
@@ -532,11 +522,15 @@ static struct ir_value *codegen_call_internal(struct codegen *ctx, struct CallEx
 
     if (fn != nullptr) {
         args = codegen_call_arguments(ctx, expr, dst, &return_abi);
-        result = ir_call(ctx->builder, fn, sig, args);
+        result = ir_call(ctx->builder, fn, sig, args, noreturn);
     } else {
         struct ir_value *callee = codegen_expr(ctx, expr->callee);
         args = codegen_call_arguments(ctx, expr, dst, &return_abi);
-        result = ir_call_indirect(ctx->builder, sig, callee, args);
+        result = ir_call_indirect(ctx->builder, sig, callee, args, noreturn);
+    }
+
+    if (noreturn) {
+        ir_unreachable(ctx->builder);
     }
 
     if (return_abi.kind == ABI_TYPE_DIRECT) {

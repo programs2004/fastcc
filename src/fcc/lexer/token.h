@@ -63,6 +63,7 @@ enum token_kind {
     AlignasToken,
     AlignofToken,
     AtomicToken,
+    AttributeToken,
     AutoToken,
     BitintToken,
     BoolToken,

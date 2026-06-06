@@ -45,6 +45,17 @@ struct Attr *CreateAttr(struct ASTContext *ctx, enum AttrClass kind, struct SrcL
     return attr;
 }
 
+bool attrs_has(struct list_head *attrs, enum AttrClass kind)
+{
+    struct Attr *it;
+    list_for_each_entry (it, attrs, node) {
+        if (it->kind == kind)
+            return true;
+    }
+
+    return false;
+}
+
 struct AlignedAttr *attrs_max_aligned(struct list_head *attrs)
 {
     struct AlignedAttr *found = nullptr;

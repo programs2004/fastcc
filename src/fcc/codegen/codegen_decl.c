@@ -218,7 +218,7 @@ struct ir_function *codegen_get_or_create_function(struct codegen *ctx, struct F
         const char *name = sv_strdup(&ctx->arena, def->symbol);
         struct ir_signature *sig = codegen_function_signature(ctx, proto_ty);
 
-        fn = ir_module_function(ctx->module, sig, name, linkage);
+        fn = ir_module_function(ctx->module, sig, name, linkage, def->is_noreturn);
         codegen_put_function(ctx, &def->decl, fn);
     }
 

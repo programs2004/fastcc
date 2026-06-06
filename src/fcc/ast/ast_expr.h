@@ -443,6 +443,8 @@ struct CallExpr {
 
 struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee, struct list_head *args);
 
+struct FunctionDecl *call_function_definition(struct CallExpr *expr);
+
 struct UnaryExprOrTypeTraitExpr {
     union {
         struct Expr;

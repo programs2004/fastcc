@@ -599,7 +599,7 @@ void cranelift_ir_signature_add_param(struct ir_module *ctx, struct ir_signature
 }
 
 struct ir_function *cranelift_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
-                                              enum ir_linkage linkage)
+                                              enum ir_linkage linkage, bool noreturn)
 {
     auto module = container_of(ctx, struct cranelift_module, base);
 
@@ -1591,7 +1591,7 @@ static struct ir_value *cranelift_rebuild_returns(struct ir_builder *ctx, struct
 }
 
 struct ir_value *cranelift_builder_call(struct ir_builder *ctx, struct ir_function *fn, struct ir_signature *sig,
-                                        struct ir_value *args[])
+                                        struct ir_value *args[], bool noreturn)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     auto module = container_of(builder->module, struct cranelift_module, base);
@@ -1611,9 +1611,10 @@ struct ir_value *cranelift_builder_call(struct ir_builder *ctx, struct ir_functi
 }
 
 struct ir_value *cranelift_builder_call_indirect(struct ir_builder *ctx, struct ir_signature *sig,
-                                                 struct ir_value *callee, struct ir_value *args[])
+                                                 struct ir_value *callee, struct ir_value *args[], bool noreturn)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
+    (void)noreturn;
 
     CraneliftValue *results = cranelift_call_returns(builder, sig);
     if (sig->is_vararg) {

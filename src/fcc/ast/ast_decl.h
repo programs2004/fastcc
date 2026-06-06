@@ -23,6 +23,8 @@ struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr);
 
 struct Attr *CreateAttr(struct ASTContext *ctx, enum AttrClass kind, struct SrcLoc Loc);
 
+bool attrs_has(struct list_head *attrs, enum AttrClass kind);
+
 struct AlignedAttr {
     union {
         struct Attr;

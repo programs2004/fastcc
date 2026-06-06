@@ -174,6 +174,8 @@ static enum token_kind lexer_ident(struct sv lexeme)
             return StaticAssertToken;
         if (!sv_strcmp(lexeme, sv("_Thread_local")))
             return ThreadLocalToken;
+        if (!sv_strcmp(lexeme, sv("__attribute")) || !sv_strcmp(lexeme, sv("__attribute__")))
+            return AttributeToken;
         if (!sv_strcmp(lexeme, sv("__builtin_offsetof")))
             return OffsetofToken;
         if (!sv_strcmp(lexeme, sv("__int128")))

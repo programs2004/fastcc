@@ -530,8 +530,7 @@ void parse_declspecs(struct parser *ctx, struct declspec *spec)
             break;
         }
 
-        LIST_HEAD(attrs);
-        parse_attribute_specifiers_opt(ctx, &attrs);
+        parse_attribute_specifiers_opt(ctx, &spec->attrs);
     }
 }
 
@@ -609,9 +608,7 @@ void parse_spec_quals(struct parser *ctx, struct declspec *spec)
             break;
 
         parse_spec_qual(ctx, spec);
-
-        LIST_HEAD(attrs);
-        parse_attribute_specifiers_opt(ctx, &attrs);
+        parse_attribute_specifiers_opt(ctx, &spec->attrs);
     } while (is_type_name(ctx));
 }
 
@@ -1355,6 +1352,9 @@ void parse_primary_specifier(struct parser *ctx, struct declspec *spec)
 
 bool is_attribute_specifier(struct parser *ctx)
 {
+    if (lexer_is(ctx->lexer, AttributeToken))
+        return true;
+
     return lexer_is(ctx->lexer, LeftSquareToken) && lexer_next_is(ctx->lexer, LeftSquareToken);
 }
 
@@ -1366,8 +1366,18 @@ void parse_attribute_specifiers_opt(struct parser *ctx, struct list_head *attrs)
      */
 
     while (is_attribute_specifier(ctx)) {
-        parse_attribute_specifier(ctx, attrs);
+        if (lexer_is(ctx->lexer, AttributeToken)) {
+            parse_gnu_attribute_specifier(ctx, attrs);
+        } else {
+            parse_attribute_specifier(ctx, attrs);
+        }
     }
+}
+
+static inline void parse_balanced_tokens_opt(struct parser *ctx)
+{
+    if (lexer_is(ctx->lexer, LeftParenToken))
+        parse_balanced_tokens(ctx);
 }
 
 static void parse_attribute(struct parser *ctx, struct token tt, struct list_head *attrs)
@@ -1422,7 +1432,6 @@ static void parse_attribute(struct parser *ctx, struct token tt, struct list_hea
         return;
     }
 
-    report_warning(ctx->report, tt.Loc, "unknown attribute '%S' ignored", tt.lexeme);
     parse_balanced_tokens_opt(ctx);
 }
 
@@ -1449,7 +1458,7 @@ void parse_attribute_specifier(struct parser *ctx, struct list_head *attrs)
         return;
     }
 
-    while (!lexer_eof(ctx->lexer)) {
+    do {
         if (lexer_is(ctx->lexer, RightSquareToken))
             break;
 
@@ -1470,10 +1479,7 @@ void parse_attribute_specifier(struct parser *ctx, struct list_head *attrs)
         }
 
         parse_attribute(ctx, tt, attrs);
-
-        if (!lexer_match(ctx->lexer, CommaToken))
-            break;
-    }
+    } while (lexer_match(ctx->lexer, CommaToken));
 
     if (!lexer_match(ctx->lexer, RightSquareToken)) {
         lexer_error(ctx->lexer, "expected ']'");
@@ -1488,7 +1494,85 @@ void parse_attribute_specifier(struct parser *ctx, struct list_head *attrs)
     }
 }
 
-void parse_balanced_tokens_opt(struct parser *ctx)
+void parse_gnu_attribute_specifier(struct parser *ctx, struct list_head *attrs)
+{
+    lexer_advance(ctx->lexer);
+
+    if (!lexer_match(ctx->lexer, LeftParenToken)) {
+        lexer_error(ctx->lexer, "expected '('");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return;
+    }
+
+    if (!lexer_match(ctx->lexer, LeftParenToken)) {
+        lexer_error(ctx->lexer, "expected '('");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return;
+    }
+
+    do {
+        if (lexer_is(ctx->lexer, RightParenToken))
+            break;
+
+        struct token tt = ctx->lexer->current;
+        lexer_advance(ctx->lexer);
+
+        parse_attribute(ctx, tt, attrs);
+    } while (lexer_match(ctx->lexer, CommaToken));
+
+    if (!lexer_match(ctx->lexer, RightParenToken)) {
+        lexer_error(ctx->lexer, "expected ')'");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return;
+    }
+
+    if (!lexer_match(ctx->lexer, RightParenToken)) {
+        lexer_error(ctx->lexer, "expected ')'");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return;
+    }
+}
+
+void parse_balanced_token(struct parser *ctx)
+{
+    /**
+     * balanced-token:
+     *     ( balanced-token-sequence[opt] )
+     *     [ balanced-token-sequence[opt] ]
+     *     { balanced-token-sequence[opt] }
+     *     any token other than a parenthesis, a bracket, or a brace
+     */
+
+    if (lexer_match(ctx->lexer, LeftParenToken)) {
+        parse_balanced_tokens(ctx);
+
+        if (!lexer_match(ctx->lexer, RightParenToken)) {
+            lexer_error(ctx->lexer, "expected ')'");
+            parser_skip(ctx, StopAtSemi | StopAtBrace);
+            return;
+        }
+    } else if (lexer_match(ctx->lexer, LeftBraceToken)) {
+        parse_balanced_tokens(ctx);
+
+        if (!lexer_match(ctx->lexer, RightBraceToken)) {
+            lexer_error(ctx->lexer, "expected '}'");
+            parser_skip(ctx, StopAtSemi | StopAtBrace);
+            return;
+        }
+    } else if (lexer_match(ctx->lexer, LeftSquareToken)) {
+        parse_balanced_tokens(ctx);
+
+        if (!lexer_match(ctx->lexer, RightSquareToken)) {
+            lexer_error(ctx->lexer, "expected ']'");
+            parser_skip(ctx, StopAtSemi | StopAtBrace);
+            return;
+        }
+    } else {
+        lexer_advance(ctx->lexer);
+    }
+}
+
+void parse_balanced_tokens(struct parser *ctx)
 {
     /**
      * balanced-token-sequence:
@@ -1507,44 +1591,5 @@ void parse_balanced_tokens_opt(struct parser *ctx)
             break;
 
         parse_balanced_token(ctx);
-    }
-}
-
-void parse_balanced_token(struct parser *ctx)
-{
-    /**
-     * balanced-token:
-     *     ( balanced-token-sequence[opt] )
-     *     [ balanced-token-sequence[opt] ]
-     *     { balanced-token-sequence[opt] }
-     *     any token other than a parenthesis, a bracket, or a brace
-     */
-
-    if (lexer_match(ctx->lexer, LeftParenToken)) {
-        parse_balanced_tokens_opt(ctx);
-
-        if (!lexer_match(ctx->lexer, RightParenToken)) {
-            lexer_error(ctx->lexer, "expected ')'");
-            parser_skip(ctx, StopAtSemi | StopAtBrace);
-            return;
-        }
-    } else if (lexer_match(ctx->lexer, LeftBraceToken)) {
-        parse_balanced_tokens_opt(ctx);
-
-        if (!lexer_match(ctx->lexer, RightBraceToken)) {
-            lexer_error(ctx->lexer, "expected '}'");
-            parser_skip(ctx, StopAtSemi | StopAtBrace);
-            return;
-        }
-    } else if (lexer_match(ctx->lexer, LeftSquareToken)) {
-        parse_balanced_tokens_opt(ctx);
-
-        if (!lexer_match(ctx->lexer, RightSquareToken)) {
-            lexer_error(ctx->lexer, "expected ']'");
-            parser_skip(ctx, StopAtSemi | StopAtBrace);
-            return;
-        }
-    } else {
-        lexer_advance(ctx->lexer);
     }
 }
