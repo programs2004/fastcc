@@ -6,8 +6,6 @@
 
 struct ir_module *llvm_module_new(struct driver *driver, enum opt_level level);
 
-void llvm_module_del(struct ir_module *ctx);
-
 struct ir_type *llvm_module_type_i1(struct ir_module *ctx);
 
 struct ir_type *llvm_module_type_i8(struct ir_module *ctx);
@@ -71,19 +69,27 @@ bool llvm_module_write_ir(struct ir_module *ctx, const char *path);
 
 bool llvm_module_write_obj(struct ir_module *ctx, const char *path);
 
+void llvm_module_del(struct ir_module *ctx);
+
 struct ir_builder *llvm_builder_new(struct ir_module *ctx, struct ir_function *fn);
 
 void llvm_builder_del(struct ir_builder *ctx);
 
+struct ir_block *llvm_builder_block_current(struct ir_builder *ctx);
+
 struct ir_block *llvm_builder_block_new(struct ir_builder *ctx, size_t num_params, struct ir_type *params[]);
+
+struct ir_block *llvm_builder_block_pred(struct ir_builder *ctx, struct ir_block *block, struct ir_block *iter);
 
 struct ir_value *llvm_builder_block_param(struct ir_builder *ctx, struct ir_block *block, size_t index);
 
+bool llvm_builder_block_empty(struct ir_builder *ctx, struct ir_block *block);
+
 void llvm_builder_block_append(struct ir_builder *ctx, struct ir_block *block);
 
-bool llvm_builder_block_incoming(struct ir_builder *ctx, struct ir_block *block);
+void llvm_builder_block_switch(struct ir_builder *ctx, struct ir_block *block);
 
-struct ir_block *llvm_builder_block_current(struct ir_builder *ctx);
+void llvm_builder_block_replace(struct ir_builder *ctx, struct ir_block *from, struct ir_block *to);
 
 struct ir_value *llvm_builder_global_addr(struct ir_builder *ctx, struct ir_global *global);
 
@@ -92,6 +98,12 @@ struct ir_value *llvm_builder_function_addr(struct ir_builder *ctx, struct ir_fu
 struct ir_value *llvm_builder_iconst(struct ir_builder *ctx, struct ir_type *type, struct mpi value);
 
 struct ir_value *llvm_builder_fconst(struct ir_builder *ctx, struct ir_type *type, f64 value);
+
+struct ir_value *llvm_builder_last_inst(struct ir_builder *ctx);
+
+bool llvm_builder_value_unused(struct ir_builder *ctx, struct ir_value *value);
+
+void llvm_builder_value_remove(struct ir_builder *ctx, struct ir_value *value);
 
 void llvm_builder_unreachable(struct ir_builder *ctx);
 
@@ -112,6 +124,8 @@ struct ir_value *llvm_builder_load(struct ir_builder *ctx, struct ir_type *type,
 
 void llvm_builder_store(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *value,
                         u64 offset, u64 align);
+
+struct ir_value *llvm_builder_store_value(struct ir_builder *ctx, struct ir_value *store, struct ir_value *ptr);
 
 void llvm_builder_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len, u64 align);
 

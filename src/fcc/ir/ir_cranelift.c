@@ -422,13 +422,6 @@ struct ir_module *cranelift_module_new(struct driver *driver, enum opt_level lev
     return &new->base;
 }
 
-void cranelift_module_del(struct ir_module *ctx)
-{
-    auto module = container_of(ctx, struct cranelift_module, base);
-    arena_free(&module->arena);
-    cranelift_free(module->module);
-}
-
 static struct ir_type *cranelift_builtin_type(struct ir_module *ctx, size_t size, size_t align, CraneliftType type)
 {
     auto module = container_of(ctx, struct cranelift_module, base);
@@ -759,17 +752,28 @@ bool cranelift_module_write_obj(struct ir_module *ctx, const char *path)
     return cranelift_write_obj(module->module, path);
 }
 
+void cranelift_module_del(struct ir_module *ctx)
+{
+    auto module = container_of(ctx, struct cranelift_module, base);
+    arena_free(&module->arena);
+    cranelift_free(module->module);
+}
+
 struct ir_builder *cranelift_builder_new(struct ir_module *ctx, struct ir_function *fn)
 {
     static struct ir_builder_vtable cranelift_builder_vtable = {
         .fn_alloca = cranelift_builder_alloca,
+        .fn_array_gep = cranelift_builder_array_gep,
         .fn_band = cranelift_builder_band,
         .fn_band_imm = cranelift_builder_band_imm,
         .fn_block = cranelift_builder_block_append,
         .fn_block_current = cranelift_builder_block_current,
-        .fn_block_incoming = cranelift_builder_block_incoming,
+        .fn_block_empty = cranelift_builder_block_empty,
         .fn_block_new = cranelift_builder_block_new,
         .fn_block_param = cranelift_builder_block_param,
+        .fn_block_pred = cranelift_builder_block_pred,
+        .fn_block_replace = cranelift_builder_block_replace,
+        .fn_block_switch = cranelift_builder_block_switch,
         .fn_bnot = cranelift_builder_bnot,
         .fn_bor = cranelift_builder_bor,
         .fn_bor_imm = cranelift_builder_bor_imm,
@@ -807,6 +811,7 @@ struct ir_builder *cranelift_builder_new(struct ir_module *ctx, struct ir_functi
         .fn_fpromote = cranelift_builder_fpromote,
         .fn_fsub = cranelift_builder_fsub,
         .fn_function_addr = cranelift_builder_function_addr,
+        .fn_gep = cranelift_builder_gep,
         .fn_global_addr = cranelift_builder_global_addr,
         .fn_iadd = cranelift_builder_iadd,
         .fn_iadd_imm = cranelift_builder_iadd_imm,
@@ -840,26 +845,26 @@ struct ir_builder *cranelift_builder_new(struct ir_module *ctx, struct ir_functi
         .fn_ishl_imm = cranelift_builder_ishl_imm,
         .fn_isub = cranelift_builder_isub,
         .fn_isub_imm = cranelift_builder_isub_imm,
+        .fn_last_inst = cranelift_builder_last_inst,
         .fn_load = cranelift_builder_load,
         .fn_memcpy = cranelift_builder_memcpy,
         .fn_memset = cranelift_builder_memset,
         .fn_ptr_to_int = cranelift_builder_ptr_to_int,
         .fn_ptradd = cranelift_builder_ptradd,
-        .fn_gep = cranelift_builder_gep,
-        .fn_array_gep = cranelift_builder_array_gep,
-        .fn_struct_gep = cranelift_builder_struct_gep,
         .fn_ptrmask = cranelift_builder_ptrmask,
         .fn_reinterpret = cranelift_builder_reinterpret,
         .fn_return = cranelift_builder_return,
         .fn_sdiv = cranelift_builder_sdiv,
         .fn_sdiv_imm = cranelift_builder_sdiv_imm,
+        .fn_select = cranelift_builder_select,
         .fn_sextend = cranelift_builder_sextend,
         .fn_srem = cranelift_builder_srem,
         .fn_srem_imm = cranelift_builder_srem_imm,
         .fn_sshr = cranelift_builder_sshr,
         .fn_sshr_imm = cranelift_builder_sshr_imm,
-        .fn_select = cranelift_builder_select,
         .fn_store = cranelift_builder_store,
+        .fn_store_value = cranelift_builder_store_value,
+        .fn_struct_gep = cranelift_builder_struct_gep,
         .fn_udiv = cranelift_builder_udiv,
         .fn_udiv_imm = cranelift_builder_udiv_imm,
         .fn_uextend = cranelift_builder_uextend,
@@ -870,6 +875,8 @@ struct ir_builder *cranelift_builder_new(struct ir_module *ctx, struct ir_functi
         .fn_ushr_imm = cranelift_builder_ushr_imm,
         .fn_va_end = cranelift_builder_va_end,
         .fn_va_start = cranelift_builder_va_start,
+        .fn_value_remove = cranelift_builder_value_remove,
+        .fn_value_unused = cranelift_builder_value_unused,
     };
 
     auto module = container_of(ctx, struct cranelift_module, base);
@@ -900,6 +907,12 @@ void cranelift_builder_del(struct ir_builder *ctx)
     cranelift_define_function(module->module, func, builder->fn_context);
 }
 
+struct ir_block *cranelift_builder_block_current(struct ir_builder *ctx)
+{
+    auto builder = container_of(ctx, struct cranelift_builder, base);
+    return builder->bb_current;
+}
+
 struct ir_block *cranelift_builder_block_new(struct ir_builder *ctx, size_t num_params, struct ir_type *params[])
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
@@ -920,6 +933,28 @@ struct ir_block *cranelift_builder_block_new(struct ir_builder *ctx, size_t num_
     }
 
     return new;
+}
+
+static inline struct ir_block *cranelift_builder_block_ref(struct cranelift_builder *builder, CraneliftBlock block)
+{
+    auto module = container_of(builder->module, struct cranelift_module, base);
+
+    struct ir_block *new = arena_bump(&module->arena, sizeof *new);
+    new->block = block;
+    INIT_LIST_HEAD(&new->params);
+
+    return new;
+}
+
+struct ir_block *cranelift_builder_block_pred(struct ir_builder *ctx, struct ir_block *block, struct ir_block *iter)
+{
+    auto builder = container_of(ctx, struct cranelift_builder, base);
+
+    CraneliftBlock pred;
+    if (!cranelift_block_pred(builder->builder, block->block, iter != nullptr, iter ? iter->block : 0, &pred))
+        return nullptr;
+
+    return cranelift_builder_block_ref(builder, pred);
 }
 
 static struct ir_value *cranelift_rebuild_param(struct CraneliftBuilder *ctx, struct ir_type *type,
@@ -972,6 +1007,12 @@ struct ir_value *cranelift_builder_block_param(struct ir_builder *ctx, struct ir
     unreachable();
 }
 
+bool cranelift_builder_block_empty(struct ir_builder *ctx, struct ir_block *block)
+{
+    auto builder = container_of(ctx, struct cranelift_builder, base);
+    return cranelift_block_empty(builder->builder, block->block);
+}
+
 void cranelift_builder_block_append(struct ir_builder *ctx, struct ir_block *block)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
@@ -986,16 +1027,17 @@ void cranelift_builder_block_append(struct ir_builder *ctx, struct ir_block *blo
     cranelift_switch_to_block(builder->builder, block->block);
 }
 
-bool cranelift_builder_block_incoming(struct ir_builder *ctx, struct ir_block *block)
+void cranelift_builder_block_switch(struct ir_builder *ctx, struct ir_block *block)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
-    return cranelift_block_incoming(builder->builder, block->block);
+    builder->bb_current = block;
+    cranelift_switch_to_block(builder->builder, block->block);
 }
 
-struct ir_block *cranelift_builder_block_current(struct ir_builder *ctx)
+void cranelift_builder_block_replace(struct ir_builder *ctx, struct ir_block *from, struct ir_block *to)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
-    return builder->bb_current;
+    cranelift_block_replace(builder->builder, from->block, to->block);
 }
 
 struct ir_value *cranelift_builder_global_addr(struct ir_builder *ctx, struct ir_global *global)
@@ -1030,6 +1072,26 @@ struct ir_value *cranelift_builder_fconst(struct ir_builder *ctx, struct ir_type
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
     return ir_value_from(cranelift_fconst(builder->builder, cranelift_type_from(type), value));
+}
+
+struct ir_value *cranelift_builder_last_inst(struct ir_builder *ctx)
+{
+    auto builder = container_of(ctx, struct cranelift_builder, base);
+    if (cranelift_builder_block_empty(ctx, builder->bb_current))
+        return nullptr;
+
+    return ir_value_from(cranelift_last_inst(builder->builder));
+}
+
+bool cranelift_builder_value_unused(struct ir_builder *ctx, struct ir_value *value)
+{
+    return false;
+}
+
+void cranelift_builder_value_remove(struct ir_builder *ctx, struct ir_value *value)
+{
+    auto builder = container_of(ctx, struct cranelift_builder, base);
+    cranelift_inst_remove(builder->builder, cranelift_value_from(value));
 }
 
 void cranelift_builder_unreachable(struct ir_builder *ctx)
@@ -1218,6 +1280,17 @@ void cranelift_builder_store(struct ir_builder *ctx, struct ir_type *type, struc
     }
 
     cranelift_emit_small_memory_copy(builder->builder, module->module, addr, store, type->size, align, align, true);
+}
+
+struct ir_value *cranelift_builder_store_value(struct ir_builder *ctx, struct ir_value *store, struct ir_value *ptr)
+{
+    auto builder = container_of(ctx, struct cranelift_builder, base);
+
+    CraneliftValue value;
+    if (!cranelift_store_value(builder->builder, cranelift_value_from(store), cranelift_value_from(ptr), &value))
+        return nullptr;
+
+    return ir_value_from(value);
 }
 
 void cranelift_builder_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len, u64 align)
@@ -2050,14 +2123,6 @@ struct ir_value *cranelift_builder_uextend(struct ir_builder *ctx, struct ir_val
     return ir_value_from(cranelift_uextend(builder->builder, cranelift_value_from(from), cranelift_type_from(to)));
 }
 
-struct ir_value *cranelift_builder_select(struct ir_builder *ctx, struct ir_value *cond, struct ir_value *lhs,
-                                          struct ir_value *rhs)
-{
-    auto builder = container_of(ctx, struct cranelift_builder, base);
-    return ir_value_from(cranelift_select(builder->builder, cranelift_value_from(cond), cranelift_value_from(lhs),
-                                          cranelift_value_from(rhs)));
-}
-
 struct ir_value *cranelift_builder_fcvt_from_sint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
 {
     auto builder = container_of(ctx, struct cranelift_builder, base);
@@ -2132,4 +2197,12 @@ struct ir_value *cranelift_builder_int_to_ptr(struct ir_builder *ctx, struct ir_
         return ir_value_from(cranelift_ireduce(builder->builder, value, CRANELIFT_TYPE_I64));
 
     return ir_value_from(value);
+}
+
+struct ir_value *cranelift_builder_select(struct ir_builder *ctx, struct ir_value *cond, struct ir_value *lhs,
+                                          struct ir_value *rhs)
+{
+    auto builder = container_of(ctx, struct cranelift_builder, base);
+    return ir_value_from(cranelift_select(builder->builder, cranelift_value_from(cond), cranelift_value_from(lhs),
+                                          cranelift_value_from(rhs)));
 }

@@ -57,7 +57,7 @@ static inline LLVMTypeRef llvm_type_from(struct ir_type *type)
 
 static inline LLVMBasicBlockRef llvm_block_from(struct ir_block *block)
 {
-    return (LLVMBasicBlockRef)block->block;
+    return block ? (LLVMBasicBlockRef)block->block : nullptr;
 }
 
 static inline LLVMValueRef llvm_const_from(struct ir_const *value)
@@ -226,17 +226,6 @@ struct ir_module *llvm_module_new(struct driver *driver, enum opt_level level)
     LLVMDisposeMessage(layout);
 
     return &new->base;
-}
-
-void llvm_module_del(struct ir_module *ctx)
-{
-    auto module = container_of(ctx, struct llvm_module, base);
-    arena_free(&module->arena);
-
-    LLVMDisposeModule(module->module);
-    LLVMContextDispose(module->context);
-    LLVMDisposeTargetData(module->layout);
-    LLVMDisposeTargetMachine(module->machine);
 }
 
 struct ir_type *llvm_module_type_i1(struct ir_module *ctx)
@@ -685,17 +674,32 @@ bool llvm_module_write_obj(struct ir_module *ctx, const char *path)
     return true;
 }
 
+void llvm_module_del(struct ir_module *ctx)
+{
+    auto module = container_of(ctx, struct llvm_module, base);
+    arena_free(&module->arena);
+
+    LLVMDisposeModule(module->module);
+    LLVMContextDispose(module->context);
+    LLVMDisposeTargetData(module->layout);
+    LLVMDisposeTargetMachine(module->machine);
+}
+
 struct ir_builder *llvm_builder_new(struct ir_module *ctx, struct ir_function *fn)
 {
     static struct ir_builder_vtable llvm_builder_vtable = {
         .fn_alloca = llvm_builder_alloca,
+        .fn_array_gep = llvm_builder_array_gep,
         .fn_band = llvm_builder_band,
         .fn_band_imm = llvm_builder_band_imm,
         .fn_block = llvm_builder_block_append,
         .fn_block_current = llvm_builder_block_current,
-        .fn_block_incoming = llvm_builder_block_incoming,
+        .fn_block_empty = llvm_builder_block_empty,
         .fn_block_new = llvm_builder_block_new,
         .fn_block_param = llvm_builder_block_param,
+        .fn_block_pred = llvm_builder_block_pred,
+        .fn_block_replace = llvm_builder_block_replace,
+        .fn_block_switch = llvm_builder_block_switch,
         .fn_bnot = llvm_builder_bnot,
         .fn_bor = llvm_builder_bor,
         .fn_bor_imm = llvm_builder_bor_imm,
@@ -733,6 +737,7 @@ struct ir_builder *llvm_builder_new(struct ir_module *ctx, struct ir_function *f
         .fn_fpromote = llvm_builder_fpromote,
         .fn_fsub = llvm_builder_fsub,
         .fn_function_addr = llvm_builder_function_addr,
+        .fn_gep = llvm_builder_gep,
         .fn_global_addr = llvm_builder_global_addr,
         .fn_iadd = llvm_builder_iadd,
         .fn_iadd_imm = llvm_builder_iadd_imm,
@@ -766,26 +771,26 @@ struct ir_builder *llvm_builder_new(struct ir_module *ctx, struct ir_function *f
         .fn_ishl_imm = llvm_builder_ishl_imm,
         .fn_isub = llvm_builder_isub,
         .fn_isub_imm = llvm_builder_isub_imm,
+        .fn_last_inst = llvm_builder_last_inst,
         .fn_load = llvm_builder_load,
         .fn_memcpy = llvm_builder_memcpy,
         .fn_memset = llvm_builder_memset,
         .fn_ptr_to_int = llvm_builder_ptr_to_int,
         .fn_ptradd = llvm_builder_ptradd,
-        .fn_gep = llvm_builder_gep,
-        .fn_array_gep = llvm_builder_array_gep,
-        .fn_struct_gep = llvm_builder_struct_gep,
         .fn_ptrmask = llvm_builder_ptrmask,
         .fn_reinterpret = llvm_builder_reinterpret,
         .fn_return = llvm_builder_return,
         .fn_sdiv = llvm_builder_sdiv,
         .fn_sdiv_imm = llvm_builder_sdiv_imm,
+        .fn_select = llvm_builder_select,
         .fn_sextend = llvm_builder_sextend,
         .fn_srem = llvm_builder_srem,
         .fn_srem_imm = llvm_builder_srem_imm,
         .fn_sshr = llvm_builder_sshr,
         .fn_sshr_imm = llvm_builder_sshr_imm,
-        .fn_select = llvm_builder_select,
         .fn_store = llvm_builder_store,
+        .fn_store_value = llvm_builder_store_value,
+        .fn_struct_gep = llvm_builder_struct_gep,
         .fn_udiv = llvm_builder_udiv,
         .fn_udiv_imm = llvm_builder_udiv_imm,
         .fn_uextend = llvm_builder_uextend,
@@ -796,6 +801,8 @@ struct ir_builder *llvm_builder_new(struct ir_module *ctx, struct ir_function *f
         .fn_ushr_imm = llvm_builder_ushr_imm,
         .fn_va_end = llvm_builder_va_end,
         .fn_va_start = llvm_builder_va_start,
+        .fn_value_remove = llvm_builder_value_remove,
+        .fn_value_unused = llvm_builder_value_unused,
     };
 
     auto module = container_of(ctx, struct llvm_module, base);
@@ -823,6 +830,12 @@ void llvm_builder_del(struct ir_builder *ctx)
     LLVMDisposeBuilder(builder->builder);
 }
 
+struct ir_block *llvm_builder_block_current(struct ir_builder *ctx)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    return builder->bb_current;
+}
+
 struct ir_block *llvm_builder_block_new(struct ir_builder *ctx, size_t num_params, struct ir_type *params[])
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
@@ -848,6 +861,37 @@ struct ir_block *llvm_builder_block_new(struct ir_builder *ctx, size_t num_param
     return new;
 }
 
+static inline struct ir_block *llvm_builder_block_ref(struct llvm_builder *builder, LLVMBasicBlockRef block)
+{
+    auto module = container_of(builder->module, struct llvm_module, base);
+
+    struct ir_block *new = arena_bump(&module->arena, sizeof *new);
+    new->block = block;
+    new->num_params = 0;
+
+    return new;
+}
+
+struct ir_block *llvm_builder_block_pred(struct ir_builder *ctx, struct ir_block *block, struct ir_block *iter)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+
+    LLVMBasicBlockRef prev = nullptr;
+    LLVMValueRef value = LLVMBasicBlockAsValue(llvm_block_from(block));
+
+    for (LLVMUseRef use = LLVMGetFirstUse(value); use; use = LLVMGetNextUse(use)) {
+        LLVMBasicBlockRef pred = LLVMGetInstructionParent(LLVMGetUser(use));
+        if (llvm_block_from(iter) != prev) {
+            prev = pred;
+            continue;
+        }
+
+        return llvm_builder_block_ref(builder, pred);
+    }
+
+    return nullptr;
+}
+
 struct ir_value *llvm_builder_block_param(struct ir_builder *ctx, struct ir_block *block, size_t index)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
@@ -858,6 +902,11 @@ struct ir_value *llvm_builder_block_param(struct ir_builder *ctx, struct ir_bloc
 
     assert(index < block->num_params);
     return block->params[index];
+}
+
+bool llvm_builder_block_empty(struct ir_builder *ctx, struct ir_block *block)
+{
+    return !LLVMGetFirstInstruction(llvm_block_from(block));
 }
 
 void llvm_builder_block_append(struct ir_builder *ctx, struct ir_block *block)
@@ -877,16 +926,25 @@ void llvm_builder_block_append(struct ir_builder *ctx, struct ir_block *block)
     LLVMPositionBuilderAtEnd(builder->builder, llvm_block_from(builder->bb_current));
 }
 
-bool llvm_builder_block_incoming(struct ir_builder *ctx, struct ir_block *block)
-{
-    LLVMValueRef value = LLVMBasicBlockAsValue(llvm_block_from(block));
-    return !LLVMGetFirstUse(value);
-}
-
-struct ir_block *llvm_builder_block_current(struct ir_builder *ctx)
+static inline void llvm_builder_block_clear(struct ir_builder *ctx)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    return builder->bb_current;
+    builder->bb_current = nullptr;
+    LLVMClearInsertionPosition(builder->builder);
+}
+
+void llvm_builder_block_switch(struct ir_builder *ctx, struct ir_block *block)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    builder->bb_current = block;
+    LLVMPositionBuilderAtEnd(builder->builder, llvm_block_from(block));
+}
+
+void llvm_builder_block_replace(struct ir_builder *ctx, struct ir_block *from, struct ir_block *to)
+{
+    LLVMValueRef to_block = LLVMBasicBlockAsValue(llvm_block_from(to));
+    LLVMValueRef from_block = LLVMBasicBlockAsValue(llvm_block_from(from));
+    LLVMReplaceAllUsesWith(from_block, to_block);
 }
 
 struct ir_value *llvm_builder_global_addr(struct ir_builder *ctx, struct ir_global *global)
@@ -917,11 +975,26 @@ struct ir_value *llvm_builder_fconst(struct ir_builder *ctx, struct ir_type *typ
     return ir_value_from(LLVMConstReal(llvm_type_from(type), value));
 }
 
-static inline void llvm_builder_block_clear(struct ir_builder *ctx)
+struct ir_value *llvm_builder_last_inst(struct ir_builder *ctx)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
-    builder->bb_current = nullptr;
-    LLVMClearInsertionPosition(builder->builder);
+    LLVMBasicBlockRef bb_current = llvm_block_from(builder->bb_current);
+    LLVMValueRef inst = LLVMGetLastInstruction(bb_current);
+    return ir_value_from(inst);
+}
+
+bool llvm_builder_value_unused(struct ir_builder *ctx, struct ir_value *value)
+{
+    return !LLVMGetFirstUse(llvm_value_from(value));
+}
+
+void llvm_builder_value_remove(struct ir_builder *ctx, struct ir_value *value)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    LLVMInstructionEraseFromParent(llvm_value_from(value));
+    if (builder->bb_current) {
+        LLVMPositionBuilderAtEnd(builder->builder, llvm_block_from(builder->bb_current));
+    }
 }
 
 void llvm_builder_unreachable(struct ir_builder *ctx)
@@ -1086,6 +1159,18 @@ void llvm_builder_store(struct ir_builder *ctx, struct ir_type *type, struct ir_
     LLVMValueRef addr = llvm_builder_addr(builder, llvm_value_from(ptr), offset);
     LLVMValueRef store = LLVMBuildStore(builder->builder, src, addr);
     LLVMSetAlignment(store, align);
+}
+
+struct ir_value *llvm_builder_store_value(struct ir_builder *ctx, struct ir_value *store, struct ir_value *ptr)
+{
+    LLVMValueRef inst = llvm_value_from(store);
+    if (!LLVMIsAStoreInst(inst))
+        return nullptr;
+
+    if (LLVMGetOperand(inst, 1) != llvm_value_from(ptr))
+        return nullptr;
+
+    return ir_value_from(LLVMGetOperand(inst, 0));
 }
 
 void llvm_builder_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len, u64 align)
@@ -1256,6 +1341,52 @@ struct ir_value *llvm_builder_call_indirect(struct ir_builder *ctx, struct ir_si
     return llvm_call_internal(ctx, sig, callee, args, noreturn);
 }
 
+struct ir_value *llvm_builder_fadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    return ir_value_from(LLVMBuildFAdd(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
+}
+
+struct ir_value *llvm_builder_fsub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    return ir_value_from(LLVMBuildFSub(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
+}
+
+struct ir_value *llvm_builder_fneg(struct ir_builder *ctx, struct ir_value *value)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    return ir_value_from(LLVMBuildFNeg(builder->builder, llvm_value_from(value), ""));
+}
+
+struct ir_value *llvm_builder_fmul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    return ir_value_from(LLVMBuildFMul(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
+}
+
+struct ir_value *llvm_builder_fmuladd(struct ir_builder *ctx, struct ir_value *value, struct ir_value *mul,
+                                      struct ir_value *add)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    auto module = container_of(builder->module, struct llvm_module, base);
+
+    unsigned id = LLVMLookupIntrinsicID("llvm.fmuladd", 12);
+    LLVMTypeRef type = LLVMTypeOf(llvm_value_from(value));
+
+    LLVMTypeRef func_ty = LLVMIntrinsicGetType(module->context, id, &type, 1);
+    LLVMValueRef func = LLVMGetIntrinsicDeclaration(module->module, id, &type, 1);
+
+    LLVMValueRef args[3] = {llvm_value_from(value), llvm_value_from(mul), llvm_value_from(add)};
+    return ir_value_from(LLVMBuildCall2(builder->builder, func_ty, func, args, 3, ""));
+}
+
+struct ir_value *llvm_builder_fdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+{
+    auto builder = container_of(ctx, struct llvm_builder, base);
+    return ir_value_from(LLVMBuildFDiv(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
+}
+
 struct ir_value *llvm_builder_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
 {
     auto builder = container_of(ctx, struct llvm_builder, base);
@@ -1355,52 +1486,6 @@ struct ir_value *llvm_builder_urem(struct ir_builder *ctx, struct ir_value *lhs,
 struct ir_value *llvm_builder_urem_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
 {
     return llvm_builder_urem(ctx, value, llvm_builder_iconst_as(ctx, value, imm));
-}
-
-struct ir_value *llvm_builder_fadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
-{
-    auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildFAdd(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
-}
-
-struct ir_value *llvm_builder_fsub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
-{
-    auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildFSub(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
-}
-
-struct ir_value *llvm_builder_fneg(struct ir_builder *ctx, struct ir_value *value)
-{
-    auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildFNeg(builder->builder, llvm_value_from(value), ""));
-}
-
-struct ir_value *llvm_builder_fmul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
-{
-    auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildFMul(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
-}
-
-struct ir_value *llvm_builder_fmuladd(struct ir_builder *ctx, struct ir_value *value, struct ir_value *mul,
-                                      struct ir_value *add)
-{
-    auto builder = container_of(ctx, struct llvm_builder, base);
-    auto module = container_of(builder->module, struct llvm_module, base);
-
-    unsigned id = LLVMLookupIntrinsicID("llvm.fmuladd", 12);
-    LLVMTypeRef type = LLVMTypeOf(llvm_value_from(value));
-
-    LLVMTypeRef func_ty = LLVMIntrinsicGetType(module->context, id, &type, 1);
-    LLVMValueRef func = LLVMGetIntrinsicDeclaration(module->module, id, &type, 1);
-
-    LLVMValueRef args[3] = {llvm_value_from(value), llvm_value_from(mul), llvm_value_from(add)};
-    return ir_value_from(LLVMBuildCall2(builder->builder, func_ty, func, args, 3, ""));
-}
-
-struct ir_value *llvm_builder_fdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
-{
-    auto builder = container_of(ctx, struct llvm_builder, base);
-    return ir_value_from(LLVMBuildFDiv(builder->builder, llvm_value_from(lhs), llvm_value_from(rhs), ""));
 }
 
 struct ir_value *llvm_builder_band(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)

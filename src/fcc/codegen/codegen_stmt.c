@@ -60,7 +60,7 @@ static inline struct ir_block *codegen_block_new(struct codegen *ctx)
 
 static inline void codegen_block(struct codegen *ctx, struct ir_block *block)
 {
-    if (!ir_block_incoming(ctx->builder, block)) {
+    if (ir_block_pred(ctx->builder, block, nullptr)) {
         ir_block_append(ctx->builder, block);
     }
 }
@@ -70,29 +70,24 @@ static inline void codegen_branch(struct codegen *ctx, struct ir_block *block)
     ir_br(ctx->builder, block, nullptr);
 }
 
-static inline struct ir_block *codegen_ensure_block(struct codegen *ctx, struct ir_block *block)
-{
-    return block ? block : codegen_block_new(ctx);
-}
-
-static void codegen_if(struct codegen *ctx, struct IfStmt *stmt, struct ir_block *block)
+static void codegen_if(struct codegen *ctx, struct IfStmt *stmt)
 {
     enum const_bool cond = expr_const_bool(ctx, stmt->cond);
     if (cond == CONST_BOOL_TRUE) {
-        codegen_stmt_to(ctx, stmt->then_stmt, block);
+        codegen_stmt(ctx, stmt->then_stmt);
         return;
     }
 
     if (cond == CONST_BOOL_FALSE) {
         if (stmt->else_stmt) {
-            codegen_stmt_to(ctx, stmt->else_stmt, block);
+            codegen_stmt(ctx, stmt->else_stmt);
         }
         return;
     }
 
     struct ir_block *bb_then = codegen_block_new(ctx);
     struct ir_block *bb_else = stmt->else_stmt ? codegen_block_new(ctx) : nullptr;
-    struct ir_block *bb_next = codegen_ensure_block(ctx, block);
+    struct ir_block *bb_next = codegen_block_new(ctx);
     codegen_branch_expr(ctx, stmt->cond, bb_then, bb_else ? bb_else : bb_next, nullptr, nullptr);
 
     codegen_block(ctx, bb_then);
@@ -108,13 +103,13 @@ static void codegen_if(struct codegen *ctx, struct IfStmt *stmt, struct ir_block
     codegen_block(ctx, bb_next);
 }
 
-static void codegen_while(struct codegen *ctx, struct WhileStmt *stmt, struct ir_block *block)
+static void codegen_while(struct codegen *ctx, struct WhileStmt *stmt)
 {
     bool is_const_true = (expr_const_bool(ctx, stmt->cond) == CONST_BOOL_TRUE);
 
     struct ir_block *bb_cond = !is_const_true ? codegen_block_new(ctx) : nullptr;
     struct ir_block *bb_body = codegen_block_new(ctx);
-    struct ir_block *bb_next = codegen_ensure_block(ctx, block);
+    struct ir_block *bb_next = codegen_block_new(ctx);
 
     struct ir_block *bb_cont = !is_const_true ? bb_cond : bb_body;
     codegen_branch(ctx, bb_cont);
@@ -136,13 +131,13 @@ static void codegen_while(struct codegen *ctx, struct WhileStmt *stmt, struct ir
     break_pop(ctx);
 }
 
-static void codegen_do(struct codegen *ctx, struct DoStmt *stmt, struct ir_block *block)
+static void codegen_do(struct codegen *ctx, struct DoStmt *stmt)
 {
     bool is_const_false = (expr_const_bool(ctx, stmt->cond) == CONST_BOOL_FALSE);
 
     struct ir_block *bb_body = codegen_block_new(ctx);
     struct ir_block *bb_cond = !is_const_false ? codegen_block_new(ctx) : nullptr;
-    struct ir_block *bb_next = codegen_ensure_block(ctx, block);
+    struct ir_block *bb_next = codegen_block_new(ctx);
 
     struct ir_block *bb_cont = !is_const_false ? bb_cond : bb_next;
     codegen_branch(ctx, bb_body);
@@ -164,14 +159,14 @@ static void codegen_do(struct codegen *ctx, struct DoStmt *stmt, struct ir_block
     break_pop(ctx);
 }
 
-static void codegen_for(struct codegen *ctx, struct ForStmt *stmt, struct ir_block *block)
+static void codegen_for(struct codegen *ctx, struct ForStmt *stmt)
 {
     codegen_stmt(ctx, stmt->init);
 
     struct ir_block *bb_cond = stmt->cond ? codegen_block_new(ctx) : nullptr;
     struct ir_block *bb_body = codegen_block_new(ctx);
     struct ir_block *bb_iter = stmt->iter ? codegen_block_new(ctx) : nullptr;
-    struct ir_block *bb_next = codegen_ensure_block(ctx, block);
+    struct ir_block *bb_next = codegen_block_new(ctx);
 
     struct ir_block *bb_loop = bb_cond ? bb_cond : bb_body;
     struct ir_block *bb_cont = bb_iter ? bb_iter : bb_loop;
@@ -209,7 +204,7 @@ static inline struct CaseStmt *switch_case_entry(struct CaseStmt *stmt)
     return stmt;
 }
 
-static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt, struct ir_block *fallthrough)
+static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt)
 {
     struct SwitchContext *scope = stmt->scope;
     size_t num_cases = list_count_nodes(&scope->cases);
@@ -233,7 +228,7 @@ static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt, struct 
         values[i++] = it->Cond_v->value.base;
     }
 
-    struct ir_block *bb_next = codegen_ensure_block(ctx, fallthrough);
+    struct ir_block *bb_next = codegen_block_new(ctx);
     struct ir_block *bb_default = scope->exist_default ? codegen_block_new(ctx) : bb_next;
 
     struct ir_value *cond = codegen_expr(ctx, stmt->cond);
@@ -242,7 +237,7 @@ static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt, struct 
     struct switch_ctx sw_ctx;
     switch_push(ctx, &sw_ctx, bb_next, bb_default, blocks);
 
-    codegen_stmt_to(ctx, stmt->body, bb_next);
+    codegen_stmt(ctx, stmt->body);
     break_pop(ctx);
 
     codegen_branch(ctx, bb_next);
@@ -308,12 +303,7 @@ static inline void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *s
 {
     struct Expr *result = stmt->result;
     if (result == nullptr) {
-        if (ctx->fn_return_block) {
-            codegen_branch(ctx, ctx->fn_return_block);
-        } else {
-            ir_return(ctx->builder, nullptr);
-        }
-
+        codegen_branch(ctx, ctx->fn_return_block);
         return;
     }
 
@@ -329,12 +319,7 @@ static inline void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *s
             }
         }
 
-        if (ctx->fn_return_block) {
-            codegen_branch(ctx, ctx->fn_return_block);
-        } else {
-            codegen_return(ctx, canon, ctx->fn_return);
-        }
-
+        codegen_branch(ctx, ctx->fn_return_block);
         return;
     }
 
@@ -342,12 +327,7 @@ static inline void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *s
     ir_return(ctx->builder, value);
 }
 
-void codegen_stmt(struct codegen *ctx, struct Stmt *stmt)
-{
-    codegen_stmt_to(ctx, stmt, nullptr);
-}
-
-void codegen_stmt_to(struct codegen *ctx, struct Stmt *base, struct ir_block *block)
+void codegen_stmt(struct codegen *ctx, struct Stmt *base)
 {
     switch (base->kind) {
     case NullStmt:
@@ -355,37 +335,37 @@ void codegen_stmt_to(struct codegen *ctx, struct Stmt *base, struct ir_block *bl
 
     case AttributedStmt: {
         auto stmt = container_of(base, struct AttributedStmt, stmt);
-        codegen_stmt_to(ctx, stmt->Sub, block);
+        codegen_stmt(ctx, stmt->Sub);
         break;
     }
 
     case IfStmt: {
         auto stmt = container_of(base, struct IfStmt, stmt);
-        codegen_if(ctx, stmt, block);
+        codegen_if(ctx, stmt);
         break;
     }
 
     case WhileStmt: {
         auto stmt = container_of(base, struct WhileStmt, stmt);
-        codegen_while(ctx, stmt, block);
+        codegen_while(ctx, stmt);
         break;
     }
 
     case DoStmt: {
         auto stmt = container_of(base, struct DoStmt, stmt);
-        codegen_do(ctx, stmt, block);
+        codegen_do(ctx, stmt);
         break;
     }
 
     case ForStmt: {
         auto stmt = container_of(base, struct ForStmt, stmt);
-        codegen_for(ctx, stmt, block);
+        codegen_for(ctx, stmt);
         break;
     }
 
     case SwitchStmt: {
         auto stmt = container_of(base, struct SwitchStmt, stmt);
-        codegen_switch(ctx, stmt, block);
+        codegen_switch(ctx, stmt);
         break;
     }
 
@@ -399,11 +379,7 @@ void codegen_stmt_to(struct codegen *ctx, struct Stmt *base, struct ir_block *bl
         auto stmt = container_of(base, struct CompoundStmt, stmt);
         struct Stmt *item;
         list_for_each_entry (item, &stmt->stmts, node) {
-            if (!list_is_last(&item->node, &stmt->stmts)) {
-                codegen_stmt(ctx, item);
-            } else {
-                codegen_stmt_to(ctx, item, block);
-            }
+            codegen_stmt(ctx, item);
         }
         break;
     }
@@ -444,7 +420,7 @@ void codegen_stmt_to(struct codegen *ctx, struct Stmt *base, struct ir_block *bl
 
         codegen_branch(ctx, bb_label);
         codegen_block(ctx, bb_label);
-        codegen_stmt_to(ctx, stmt->Sub, block);
+        codegen_stmt(ctx, stmt->Sub);
         break;
     }
 
@@ -474,7 +450,7 @@ void codegen_stmt_to(struct codegen *ctx, struct Stmt *base, struct ir_block *bl
             codegen_block(ctx, bb_case);
         }
 
-        codegen_stmt_to(ctx, stmt->Sub, block);
+        codegen_stmt(ctx, stmt->Sub);
         break;
     }
 
@@ -486,7 +462,7 @@ void codegen_stmt_to(struct codegen *ctx, struct Stmt *base, struct ir_block *bl
 
         codegen_branch(ctx, sw->bb_default);
         codegen_block(ctx, sw->bb_default);
-        codegen_stmt_to(ctx, stmt->Sub, block);
+        codegen_stmt(ctx, stmt->Sub);
         break;
     }
     }

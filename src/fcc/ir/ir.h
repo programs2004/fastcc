@@ -132,15 +132,21 @@ struct ir_builder {
 
 void ir_builder_finish(struct ir_builder *ctx);
 
+struct ir_block *ir_block_current(struct ir_builder *ctx);
+
 struct ir_block *ir_block_new(struct ir_builder *ctx, size_t num_params, struct ir_type *params[]);
+
+struct ir_block *ir_block_pred(struct ir_builder *ctx, struct ir_block *block, struct ir_block *iter);
 
 struct ir_value *ir_block_param(struct ir_builder *ctx, struct ir_block *block, size_t index);
 
+bool ir_block_empty(struct ir_builder *ctx, struct ir_block *block);
+
 void ir_block_append(struct ir_builder *ctx, struct ir_block *block);
 
-bool ir_block_incoming(struct ir_builder *ctx, struct ir_block *block);
+void ir_block_switch(struct ir_builder *ctx, struct ir_block *block);
 
-struct ir_block *ir_block_current(struct ir_builder *ctx);
+void ir_block_replace(struct ir_builder *ctx, struct ir_block *from, struct ir_block *to);
 
 struct ir_value *ir_global_addr(struct ir_builder *ctx, struct ir_global *global);
 
@@ -149,6 +155,12 @@ struct ir_value *ir_function_addr(struct ir_builder *ctx, struct ir_function *fn
 struct ir_value *ir_iconst(struct ir_builder *ctx, struct ir_type *type, struct mpi value);
 
 struct ir_value *ir_fconst(struct ir_builder *ctx, struct ir_type *type, f64 value);
+
+struct ir_value *ir_last_inst(struct ir_builder *ctx);
+
+bool ir_value_unused(struct ir_builder *ctx, struct ir_value *value);
+
+void ir_value_remove(struct ir_builder *ctx, struct ir_value *value);
 
 void ir_unreachable(struct ir_builder *ctx);
 
@@ -168,6 +180,8 @@ struct ir_value *ir_load(struct ir_builder *ctx, struct ir_type *type, struct ir
 
 void ir_store(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *value, u64 offset,
               u64 align);
+
+struct ir_value *ir_store_value(struct ir_builder *ctx, struct ir_value *store, struct ir_value *ptr);
 
 void ir_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len, u64 align);
 
@@ -360,9 +374,13 @@ struct ir_builder_vtable {
     typeof(ir_band) *fn_band;
     typeof(ir_block_append) *fn_block;
     typeof(ir_block_current) *fn_block_current;
-    typeof(ir_block_incoming) *fn_block_incoming;
+    typeof(ir_block_empty) *fn_block_empty;
+    typeof(ir_array_gep) *fn_array_gep;
     typeof(ir_block_new) *fn_block_new;
     typeof(ir_block_param) *fn_block_param;
+    typeof(ir_block_pred) *fn_block_pred;
+    typeof(ir_block_replace) *fn_block_replace;
+    typeof(ir_block_switch) *fn_block_switch;
     typeof(ir_bnot) *fn_bnot;
     typeof(ir_bor_imm) *fn_bor_imm;
     typeof(ir_bor) *fn_bor;
@@ -400,6 +418,7 @@ struct ir_builder_vtable {
     typeof(ir_fpromote) *fn_fpromote;
     typeof(ir_fsub) *fn_fsub;
     typeof(ir_function_addr) *fn_function_addr;
+    typeof(ir_gep) *fn_gep;
     typeof(ir_global_addr) *fn_global_addr;
     typeof(ir_iadd_imm) *fn_iadd_imm;
     typeof(ir_iadd) *fn_iadd;
@@ -433,26 +452,26 @@ struct ir_builder_vtable {
     typeof(ir_ishl) *fn_ishl;
     typeof(ir_isub_imm) *fn_isub_imm;
     typeof(ir_isub) *fn_isub;
+    typeof(ir_last_inst) *fn_last_inst;
     typeof(ir_load) *fn_load;
     typeof(ir_memcpy) *fn_memcpy;
     typeof(ir_memset) *fn_memset;
     typeof(ir_ptr_to_int) *fn_ptr_to_int;
     typeof(ir_ptradd) *fn_ptradd;
-    typeof(ir_gep) *fn_gep;
-    typeof(ir_array_gep) *fn_array_gep;
-    typeof(ir_struct_gep) *fn_struct_gep;
     typeof(ir_ptrmask) *fn_ptrmask;
     typeof(ir_reinterpret) *fn_reinterpret;
     typeof(ir_return) *fn_return;
     typeof(ir_sdiv_imm) *fn_sdiv_imm;
     typeof(ir_sdiv) *fn_sdiv;
+    typeof(ir_select) *fn_select;
     typeof(ir_sextend) *fn_sextend;
     typeof(ir_srem_imm) *fn_srem_imm;
     typeof(ir_srem) *fn_srem;
     typeof(ir_sshr_imm) *fn_sshr_imm;
     typeof(ir_sshr) *fn_sshr;
-    typeof(ir_select) *fn_select;
     typeof(ir_store) *fn_store;
+    typeof(ir_store_value) *fn_store_value;
+    typeof(ir_struct_gep) *fn_struct_gep;
     typeof(ir_udiv_imm) *fn_udiv_imm;
     typeof(ir_udiv) *fn_udiv;
     typeof(ir_uextend) *fn_uextend;
@@ -463,6 +482,8 @@ struct ir_builder_vtable {
     typeof(ir_ushr) *fn_ushr;
     typeof(ir_va_end) *fn_va_end;
     typeof(ir_va_start) *fn_va_start;
+    typeof(ir_value_remove) *fn_value_remove;
+    typeof(ir_value_unused) *fn_value_unused;
 };
 
 #endif

@@ -406,21 +406,6 @@ void codegen_classify_return(struct codegen *ctx, struct QualType *type, struct 
     unreachable();
 }
 
-void codegen_return(struct codegen *ctx, struct QualType *return_ty, struct ir_value *slot)
-{
-    struct QualType *canon = type_canonical(ctx->ast, return_ty);
-
-    struct abi_type abi;
-    codegen_classify_return(ctx, canon, &abi);
-
-    if (abi.kind == ABI_TYPE_INDIRECT || IsVoidType(canon)) {
-        ir_return(ctx->builder, nullptr);
-    } else {
-        struct ir_value *ret_value = ir_load(ctx->builder, abi.type, slot, 0, type_alignof(ctx->ast, canon));
-        ir_return(ctx->builder, ret_value);
-    }
-}
-
 struct ir_signature *codegen_function_signature(struct codegen *ctx, struct FunctionProtoType *proto_ty)
 {
     struct ir_signature *sig = ir_signature_new(ctx->module, proto_ty->is_vararg);

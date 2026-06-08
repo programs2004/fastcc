@@ -2,8 +2,8 @@ use cranelift::prelude::*;
 use cranelift_codegen::Context;
 use cranelift_codegen::flowgraph::ControlFlowGraph;
 use cranelift_codegen::ir::{
-    AbiParam, ArgumentPurpose, Block, BlockArg, InstBuilder, MemFlags, Signature, StackSlot,
-    StackSlotData, StackSlotKind, TrapCode, Type, UserFuncName, Value,
+    AbiParam, ArgumentPurpose, Block, BlockArg, Inst, InstBuilder, InstructionData, MemFlags,
+    Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Type, UserFuncName, Value,
 };
 use cranelift_codegen::isa;
 use cranelift_codegen::settings;
@@ -105,6 +105,7 @@ fn align_shift(align: u8) -> u8 {
     align.trailing_zeros() as u8
 }
 
+pub type CraneliftInst = u32;
 pub type CraneliftBlock = u32;
 pub type CraneliftValue = u32;
 pub type CraneliftGlobal = u32;
@@ -612,14 +613,123 @@ pub extern "C" fn cranelift_block_param(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_block_incoming(
+pub extern "C" fn cranelift_block_pred(
     builder: *mut CraneliftBuilder,
     block: CraneliftBlock,
+    has_prev: bool,
+    prev: CraneliftBlock,
+    iter: *mut CraneliftBlock,
+) -> bool {
+    unsafe {
+        let cfg = ControlFlowGraph::with_function(builder_ref(builder).func);
+        let last = has_prev.then_some(Block::from_u32(prev));
+        let mut found = last.is_none();
+
+        for pred in cfg.pred_iter(Block::from_u32(block)).map(|pred| pred.block) {
+            if !found {
+                found = Some(pred) == last;
+                continue;
+            }
+
+            if Some(pred) == last {
+                continue;
+            }
+
+            *iter = pred.as_u32();
+            return true;
+        }
+
+        false
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_block_empty(builder: *mut CraneliftBuilder, block: CraneliftBlock) -> bool {
+    unsafe {
+        builder_ref(builder)
+            .func
+            .layout
+            .first_inst(Block::from_u32(block))
+            .is_none()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_block_replace(
+    builder: *mut CraneliftBuilder,
+    from: CraneliftBlock,
+    to: CraneliftBlock,
+) {
+    unsafe {
+        let from = Block::from_u32(from);
+        let to = Block::from_u32(to);
+        let cfg = ControlFlowGraph::with_function(builder_ref(builder).func);
+        let insts = cfg.pred_iter(from).map(|pred| pred.inst).collect::<Vec<_>>();
+        let builder = builder_mut(builder);
+
+        for inst in insts {
+            builder.change_jump_destination(inst, from, to);
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_last_inst(builder: *mut CraneliftBuilder) -> CraneliftInst {
+    unsafe {
+        let builder = builder_ref(builder);
+        let block = builder.current_block().expect("expected current block");
+        builder
+            .func
+            .layout
+            .last_inst(block)
+            .expect("expected last instruction")
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_inst_remove(builder: *mut CraneliftBuilder, inst: CraneliftInst) {
+    unsafe {
+        let builder = builder_mut(builder);
+        let inst = Inst::from_u32(inst);
+
+        let dests = builder.func.dfg.insts[inst]
+            .branch_destination(&builder.func.dfg.jump_tables, &builder.func.dfg.exception_tables)
+            .iter()
+            .map(|dest| dest.block(&builder.func.dfg.value_lists))
+            .collect::<Vec<_>>();
+
+        for dest in dests {
+            builder.seal_block(dest);
+        }
+
+        builder.func.layout.remove_inst(inst);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_store_value(
+    builder: *mut CraneliftBuilder,
+    inst: CraneliftInst,
+    addr: CraneliftValue,
+    value: *mut CraneliftValue,
 ) -> bool {
     unsafe {
         let builder = builder_ref(builder);
-        let cfg = ControlFlowGraph::with_function(builder.func);
-        cfg.pred_iter(Block::from_u32(block)).next().is_none()
+        let inst = Inst::from_u32(inst);
+
+        let (store_addr, offset, stored) = match &builder.func.dfg.insts[inst] {
+            InstructionData::Store { args, offset, .. } => (args[1], i32::from(*offset), args[0]),
+            InstructionData::StoreNoOffset { args, .. } => (args[1], 0, args[0]),
+            _ => return false,
+        };
+
+        if store_addr != Value::from_u32(addr) || offset != 0 {
+            return false;
+        }
+
+        *value = stored.as_u32();
+        true
     }
 }
 

@@ -151,11 +151,6 @@ void ir_module_finish(struct ir_module *ctx)
     ctx->vtable->fn_finish(ctx);
 }
 
-static inline bool block_terminated(struct ir_builder *ctx)
-{
-    return ir_block_current(ctx) == nullptr;
-}
-
 struct ir_builder *ir_builder_new(struct ir_module *ctx, struct ir_function *fn)
 {
     return ctx->vtable->fn_builder_new(ctx, fn);
@@ -166,9 +161,19 @@ void ir_builder_finish(struct ir_builder *ctx)
     ctx->vtable->fn_del(ctx);
 }
 
+struct ir_block *ir_block_current(struct ir_builder *ctx)
+{
+    return ctx->vtable->fn_block_current(ctx);
+}
+
 struct ir_block *ir_block_new(struct ir_builder *ctx, size_t num_params, struct ir_type *params[])
 {
     return ctx->vtable->fn_block_new(ctx, num_params, params);
+}
+
+struct ir_block *ir_block_pred(struct ir_builder *ctx, struct ir_block *block, struct ir_block *iter)
+{
+    return ctx->vtable->fn_block_pred(ctx, block, iter);
 }
 
 struct ir_value *ir_block_param(struct ir_builder *ctx, struct ir_block *block, size_t index)
@@ -176,19 +181,29 @@ struct ir_value *ir_block_param(struct ir_builder *ctx, struct ir_block *block, 
     return ctx->vtable->fn_block_param(ctx, block, index);
 }
 
+bool ir_block_empty(struct ir_builder *ctx, struct ir_block *block)
+{
+    return ctx->vtable->fn_block_empty(ctx, block);
+}
+
 void ir_block_append(struct ir_builder *ctx, struct ir_block *block)
 {
     ctx->vtable->fn_block(ctx, block);
 }
 
-bool ir_block_incoming(struct ir_builder *ctx, struct ir_block *block)
+void ir_block_switch(struct ir_builder *ctx, struct ir_block *block)
 {
-    return ctx->vtable->fn_block_incoming(ctx, block);
+    ctx->vtable->fn_block_switch(ctx, block);
 }
 
-struct ir_block *ir_block_current(struct ir_builder *ctx)
+void ir_block_replace(struct ir_builder *ctx, struct ir_block *from, struct ir_block *to)
 {
-    return ctx->vtable->fn_block_current(ctx);
+    ctx->vtable->fn_block_replace(ctx, from, to);
+}
+
+static inline bool block_terminated(struct ir_builder *ctx)
+{
+    return ir_block_current(ctx) == nullptr;
 }
 
 struct ir_value *ir_global_addr(struct ir_builder *ctx, struct ir_global *global)
@@ -221,6 +236,21 @@ struct ir_value *ir_fconst(struct ir_builder *ctx, struct ir_type *type, f64 val
         return nullptr;
 
     return ctx->vtable->fn_fconst(ctx, type, value);
+}
+
+struct ir_value *ir_last_inst(struct ir_builder *ctx)
+{
+    return ctx->vtable->fn_last_inst(ctx);
+}
+
+bool ir_value_unused(struct ir_builder *ctx, struct ir_value *value)
+{
+    return ctx->vtable->fn_value_unused(ctx, value);
+}
+
+void ir_value_remove(struct ir_builder *ctx, struct ir_value *value)
+{
+    ctx->vtable->fn_value_remove(ctx, value);
 }
 
 void ir_unreachable(struct ir_builder *ctx)
@@ -288,6 +318,11 @@ void ir_store(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr
         return;
 
     ctx->vtable->fn_store(ctx, type, ptr, value, offset, align);
+}
+
+struct ir_value *ir_store_value(struct ir_builder *ctx, struct ir_value *store, struct ir_value *ptr)
+{
+    return ctx->vtable->fn_store_value(ctx, store, ptr);
 }
 
 void ir_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len, u64 align)
@@ -935,14 +970,6 @@ struct ir_value *ir_uextend(struct ir_builder *ctx, struct ir_value *from, struc
     return ctx->vtable->fn_uextend(ctx, from, to);
 }
 
-struct ir_value *ir_select(struct ir_builder *ctx, struct ir_value *cond, struct ir_value *lhs, struct ir_value *rhs)
-{
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_select(ctx, cond, lhs, rhs);
-}
-
 struct ir_value *ir_fcvt_from_sint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
 {
     if (block_terminated(ctx))
@@ -1013,4 +1040,12 @@ struct ir_value *ir_int_to_ptr(struct ir_builder *ctx, struct ir_value *from)
         return nullptr;
 
     return ctx->vtable->fn_int_to_ptr(ctx, from);
+}
+
+struct ir_value *ir_select(struct ir_builder *ctx, struct ir_value *cond, struct ir_value *lhs, struct ir_value *rhs)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return ctx->vtable->fn_select(ctx, cond, lhs, rhs);
 }

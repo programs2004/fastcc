@@ -9,6 +9,7 @@ struct CraneliftModule;
 struct CraneliftBuilder;
 struct CraneliftSignature;
 
+typedef u32 CraneliftInst;
 typedef u32 CraneliftBlock;
 typedef u32 CraneliftValue;
 typedef u32 CraneliftGlobal;
@@ -100,7 +101,19 @@ void cranelift_switch_to_block(struct CraneliftBuilder *ctx, CraneliftBlock bloc
 
 CraneliftValue cranelift_block_param(struct CraneliftBuilder *ctx, CraneliftBlock block, size_t index);
 
-bool cranelift_block_incoming(struct CraneliftBuilder *ctx, CraneliftBlock block);
+bool cranelift_block_pred(struct CraneliftBuilder *ctx, CraneliftBlock block, bool has_prev, CraneliftBlock prev,
+                          CraneliftBlock *iter);
+
+bool cranelift_block_empty(struct CraneliftBuilder *ctx, CraneliftBlock block);
+
+void cranelift_block_replace(struct CraneliftBuilder *ctx, CraneliftBlock from, CraneliftBlock to);
+
+CraneliftInst cranelift_last_inst(struct CraneliftBuilder *ctx);
+
+void cranelift_inst_remove(struct CraneliftBuilder *ctx, CraneliftInst inst);
+
+bool cranelift_store_value(struct CraneliftBuilder *ctx, CraneliftInst inst, CraneliftValue addr,
+                           CraneliftValue *value);
 
 CraneliftValue cranelift_iconst(struct CraneliftBuilder *ctx, CraneliftType type, i64 value);
 
