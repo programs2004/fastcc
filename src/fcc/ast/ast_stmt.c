@@ -13,7 +13,7 @@ struct Stmt *CreateAttributedStmt(struct ASTContext *ctx, struct SrcLoc Loc, str
     struct AttributedStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, AttributedStmt);
     new->Sub = Sub;
-    list_replace_init(attrs, &new->attrs);
+    list_cut_before(&new->attrs, attrs, attrs);
     return &new->stmt;
 }
 
@@ -32,7 +32,7 @@ struct Stmt *CreateCompoundStmt(struct ASTContext *ctx, struct SrcLoc Loc, struc
 {
     struct CompoundStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, CompoundStmt);
-    list_replace_init(stmts, &new->stmts);
+    list_cut_before(&new->stmts, stmts, stmts);
     return &new->stmt;
 }
 
@@ -218,20 +218,18 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_de
     return &new->stmt;
 }
 
-struct SwitchContext *CreateSwitchContext(struct ASTContext *ctx, struct QualType *ty_cond)
+void InitSwitchContext(struct SwitchContext *ctx, struct ASTContext *ast, struct QualType *ty_cond)
 {
-    struct SwitchContext *new = arena_bump(&ctx->arena, sizeof *new);
-    new->ty_cond = UsualUnaryConversions(ctx, ty_cond);
-    new->exist_default = false;
-    INIT_LIST_HEAD(&new->cases);
-    return new;
+    ctx->cond = UsualUnaryConversions(ast, ty_cond);
+    ctx->has_default = false;
+    INIT_LIST_HEAD(&ctx->cases);
 }
 
 struct Stmt *CreateSwitchStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *cond,
                               struct Stmt *body)
 {
     if (IsIntegerExpr(ctx, cond)) {
-        cond = TryImplicitConversion(ctx, cond, scope->ty_cond);
+        cond = TryImplicitConversion(ctx, cond, scope->cond);
     } else {
         report_error(ctx->report, cond->Loc, "statement requires expression of integer type ('%T' invalid)",
                      cond->type);
@@ -241,7 +239,7 @@ struct Stmt *CreateSwitchStmt(struct ASTContext *ctx, struct SwitchContext *scop
     stmt_init(&new->stmt, Loc, SwitchStmt);
     new->cond = cond;
     new->body = body;
-    new->scope = scope;
+    new->has_default = scope->has_default;
 
     return &new->stmt;
 }
@@ -260,12 +258,13 @@ static inline struct CaseStmt *switch_lookup(struct SwitchContext *scope, struct
     return nullptr;
 }
 
-struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *LHS)
+struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *LHS,
+                            struct Stmt *Sub)
 {
     struct CaseStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, CaseStmt);
 
-    new->Sub = nullptr;
+    new->Sub = Sub;
     new->Cond = LHS;
     new->Cond_v = nullptr;
 
@@ -275,7 +274,7 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
         if (!IsIntegerExpr(ctx, LHS)) {
             report_error(ctx->report, Loc, "integer constant expression must have integer type, not '%T'", LHS->type);
         } else {
-            new->Cond = TryImplicitConversion(ctx, LHS, scope->ty_cond);
+            new->Cond = TryImplicitConversion(ctx, LHS, scope->cond);
             new->Cond_v = EvalIntegerExpr(ctx, new->Cond);
 
             if (new->Cond_v && switch_lookup(scope, new->Cond_v)) {
@@ -289,18 +288,18 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
     return &new->stmt;
 }
 
-struct Stmt *CreateDefaultStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc)
+struct Stmt *CreateDefaultStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Stmt *Sub)
 {
     struct DefaultStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, DefaultStmt);
-    new->Sub = nullptr;
+    new->Sub = Sub;
 
     if (scope == nullptr) {
         report_error(ctx->report, Loc, "'default' statement not in switch statement");
-    } else if (scope->exist_default) {
+    } else if (scope->has_default) {
         report_error(ctx->report, Loc, "multiple default labels in one switch");
     } else {
-        scope->exist_default = true;
+        scope->has_default = true;
     }
 
     return &new->stmt;

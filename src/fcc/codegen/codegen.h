@@ -12,21 +12,21 @@ struct codegen {
     struct break_ctx *brk;
     struct ASTContext *ast;
 
-    struct ir_module *module;
-    struct ir_builder *builder;
+    struct IrModule *module;
+    struct IrBuilder builder;
 
-    struct ir_value *fn_return;
-    struct ir_block *fn_return_block;
+    struct FunctionDecl *fn_decl;
+    struct IrValue *fn_return;
+    struct IrBlock *fn_return_block;
 
     struct rb_root types;
     struct rb_root blocks;
-    struct rb_root consts;
     struct rb_root values;
     struct rb_root globals;
     struct rb_root functions;
 };
 
-void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct ir_module *module);
+void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct IrModule *module);
 
 struct break_ctx {
     enum break_kind {
@@ -35,7 +35,7 @@ struct break_ctx {
     } kind;
 
     struct break_ctx *prev;
-    struct ir_block *bb_break;
+    struct IrBlock *bb_break;
 };
 
 struct loop_ctx {
@@ -44,10 +44,10 @@ struct loop_ctx {
         struct break_ctx brk;
     };
 
-    struct ir_block *bb_continue;
+    struct IrBlock *bb_continue;
 };
 
-void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct ir_block *bb_break, struct ir_block *bb_continue);
+void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct IrBlock *bb_break, struct IrBlock *bb_continue);
 
 struct switch_ctx {
     union {
@@ -55,21 +55,30 @@ struct switch_ctx {
         struct break_ctx brk;
     };
 
-    size_t bb_offset;
-    struct ir_block **bb_cases;
-    struct ir_block *bb_default;
+    struct CaseStmt *entry;
+    struct SwitchInst *inst;
+    struct IrBlock *bb_case;
+    struct IrBlock *bb_default;
 };
 
-void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct ir_block *bb_break, struct ir_block *bb_default,
-                 struct ir_block *bb_cases[]);
+void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct IrBlock *bb_break, struct IrBlock *bb_default,
+                 struct SwitchInst *inst);
 
 void break_pop(struct codegen *ctx);
 
-struct ir_value *codegen_alloca(struct codegen *ctx, struct QualType *type);
+struct IrBlock *codegen_block_new(struct codegen *ctx);
 
-struct ir_value *codegen_load(struct codegen *ctx, struct QualType *type, struct ir_value *addr);
+void codegen_block(struct codegen *ctx, struct IrBlock *block);
 
-void codegen_store(struct codegen *ctx, struct QualType *type, struct ir_value *dst, struct ir_value *value);
+void codegen_branch(struct codegen *ctx, struct IrBlock *block);
+
+void codegen_branch_with(struct codegen *ctx, struct IrBlock *block, struct IrValue *args[]);
+
+struct IrValue *codegen_alloca(struct codegen *ctx, struct QualType *type);
+
+struct IrValue *codegen_load(struct codegen *ctx, struct QualType *type, struct IrValue *addr);
+
+void codegen_store(struct codegen *ctx, struct QualType *type, struct IrValue *dst, struct IrValue *value);
 
 enum abi_type_kind {
     ABI_TYPE_COERCE,
@@ -80,9 +89,9 @@ enum abi_type_kind {
 struct abi_type {
     enum abi_type_kind kind;
     bool noundef;
-    struct ir_type *type;
-    struct ir_type *byval;
-    enum ir_extend_kind extend;
+    struct IrType *type;
+    struct IrType *byval;
+    enum IrExtendKind extend;
 };
 
 struct abi_registers {
@@ -97,37 +106,33 @@ void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struc
 
 void codegen_classify_registers(struct codegen *ctx, struct QualType *type, struct abi_registers *abi);
 
-struct ir_value *codegen_argument_store(struct codegen *ctx, struct QualType *type, struct ir_value *value);
+struct IrValue *codegen_argument_store(struct codegen *ctx, struct QualType *type, struct IrValue *value);
 
-struct ir_signature *codegen_function_signature(struct codegen *ctx, struct FunctionProtoType *proto_ty);
+struct IrSignature *codegen_function_signature(struct codegen *ctx, struct FunctionProtoType *proto_ty, bool noreturn);
 
-struct ir_value *codegen_call(struct codegen *ctx, struct CallExpr *expr);
+struct IrValue *codegen_call(struct codegen *ctx, struct CallExpr *expr);
 
-void codegen_call_aggregate(struct codegen *ctx, struct CallExpr *expr, struct ir_value *dst);
+void codegen_call_aggregate(struct codegen *ctx, struct CallExpr *expr, struct IrValue *dst);
 
-struct ir_type *codegen_get_type(struct codegen *ctx, struct Decl *key);
+struct IrType *codegen_get_type(struct codegen *ctx, struct Decl *key);
 
-void codegen_put_type(struct codegen *ctx, struct Decl *key, struct ir_type *addr);
+void codegen_put_type(struct codegen *ctx, struct Decl *key, struct IrType *addr);
 
-struct ir_block *codegen_get_block(struct codegen *ctx, struct Decl *key);
+struct IrBlock *codegen_get_block(struct codegen *ctx, struct Decl *key);
 
-void codegen_put_block(struct codegen *ctx, struct Decl *key, struct ir_block *addr);
+void codegen_put_block(struct codegen *ctx, struct Decl *key, struct IrBlock *addr);
 
-struct ir_const *codegen_get_const(struct codegen *ctx, struct Decl *key);
+struct IrValue *codegen_get_value(struct codegen *ctx, struct Decl *key);
 
-void codegen_put_const(struct codegen *ctx, struct Decl *key, struct ir_const *cnst);
+void codegen_put_value(struct codegen *ctx, struct Decl *key, struct IrValue *addr);
 
-struct ir_value *codegen_get_value(struct codegen *ctx, struct Decl *key);
+struct IrGlobal *codegen_get_global(struct codegen *ctx, struct Decl *key);
 
-void codegen_put_value(struct codegen *ctx, struct Decl *key, struct ir_value *addr);
+void codegen_put_global(struct codegen *ctx, struct Decl *key, struct IrGlobal *addr);
 
-struct ir_global *codegen_get_global(struct codegen *ctx, struct Decl *key);
+struct IrFunction *codegen_get_function(struct codegen *ctx, struct Decl *key);
 
-void codegen_put_global(struct codegen *ctx, struct Decl *key, struct ir_global *addr);
-
-struct ir_function *codegen_get_function(struct codegen *ctx, struct Decl *key);
-
-void codegen_put_function(struct codegen *ctx, struct Decl *key, struct ir_function *addr);
+void codegen_put_function(struct codegen *ctx, struct Decl *key, struct IrFunction *addr);
 
 void codegen_translation_unit(struct codegen *ctx, struct TranslationUnitDecl *unit);
 

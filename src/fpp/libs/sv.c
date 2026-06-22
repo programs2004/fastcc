@@ -39,10 +39,17 @@ char *sv_strcpy(char *restrict s1, struct sv s2)
     return s1;
 }
 
-char *sv_strdup(struct arena *arena, struct sv s)
+char *sv_cstr(struct arena *arena, struct sv s)
 {
     char *new = arena_bump(arena, s.size + 1);
     return sv_strcpy(new, s);
+}
+
+struct sv sv_strdup(struct arena *arena, struct sv s)
+{
+    char *new = arena_bump(arena, s.size);
+    memcpy(new, s.data, s.size);
+    return sv_new(s.size, new);
 }
 
 bool sv_empty(struct sv s)

@@ -1,1051 +1,1339 @@
 #include "ir.h"
+#include "target.h"
 
-struct ir_type *ir_type_i1(struct ir_module *ctx)
+#include <assert.h>
+#include <string.h>
+
+void ir_module_init(struct IrModule *ctx, struct target *target)
 {
-    return ctx->vtable->fn_type_i1(ctx);
+    ctx->target = target;
+    arena_init(&ctx->arena);
+    INIT_LIST_HEAD(&ctx->globals);
+    INIT_LIST_HEAD(&ctx->functions);
 }
 
-struct ir_type *ir_type_i8(struct ir_module *ctx)
+void ir_module_dispose(struct IrModule *ctx)
 {
-    return ctx->vtable->fn_type_i8(ctx);
+    arena_free(&ctx->arena);
 }
 
-struct ir_type *ir_type_i16(struct ir_module *ctx)
+struct IrType *ir_type_i1(void)
 {
-    return ctx->vtable->fn_type_i16(ctx);
+    static struct IrType ty_i1 = {IR_TYPE_I1};
+    return &ty_i1;
 }
 
-struct ir_type *ir_type_i32(struct ir_module *ctx)
+struct IrType *ir_type_i8(void)
 {
-    return ctx->vtable->fn_type_i32(ctx);
+    static struct IrType ty_i8 = {IR_TYPE_I8};
+    return &ty_i8;
 }
 
-struct ir_type *ir_type_i64(struct ir_module *ctx)
+struct IrType *ir_type_i16(void)
 {
-    return ctx->vtable->fn_type_i64(ctx);
+    static struct IrType ty_i16 = {IR_TYPE_I16};
+    return &ty_i16;
 }
 
-struct ir_type *ir_type_i128(struct ir_module *ctx)
+struct IrType *ir_type_i32(void)
 {
-    return ctx->vtable->fn_type_i128(ctx);
+    static struct IrType ty_i32 = {IR_TYPE_I32};
+    return &ty_i32;
 }
 
-struct ir_type *ir_type_f32(struct ir_module *ctx)
+struct IrType *ir_type_i64(void)
 {
-    return ctx->vtable->fn_type_f32(ctx);
+    static struct IrType ty_i64 = {IR_TYPE_I64};
+    return &ty_i64;
 }
 
-struct ir_type *ir_type_f64(struct ir_module *ctx)
+struct IrType *ir_type_i128(void)
 {
-    return ctx->vtable->fn_type_f64(ctx);
+    static struct IrType ty_i128 = {IR_TYPE_I128};
+    return &ty_i128;
 }
 
-struct ir_type *ir_type_f80(struct ir_module *ctx)
+struct IrType *ir_type_f32(void)
 {
-    return ctx->vtable->fn_type_f80(ctx);
+    static struct IrType ty_f32 = {IR_TYPE_F32};
+    return &ty_f32;
 }
 
-struct ir_type *ir_type_f128(struct ir_module *ctx)
+struct IrType *ir_type_f64(void)
 {
-    return ctx->vtable->fn_type_f128(ctx);
+    static struct IrType ty_f64 = {IR_TYPE_F64};
+    return &ty_f64;
 }
 
-struct ir_type *ir_type_ptr(struct ir_module *ctx)
+struct IrType *ir_type_f80(void)
 {
-    return ctx->vtable->fn_type_ptr(ctx);
+    static struct IrType ty_f80 = {IR_TYPE_F80};
+    return &ty_f80;
 }
 
-struct ir_type *ir_type_array(struct ir_module *ctx, size_t num_elem, struct ir_type *elem_ty)
+struct IrType *ir_type_f128(void)
 {
-    return ctx->vtable->fn_type_array(ctx, num_elem, elem_ty);
+    static struct IrType ty_f128 = {IR_TYPE_F128};
+    return &ty_f128;
 }
 
-struct ir_type *ir_type_struct(struct ir_module *ctx, const char *name, size_t num_fields, struct ir_type *fields[])
+struct IrType *ir_type_ptr(void)
 {
-    return ctx->vtable->fn_type_struct(ctx, name, num_fields, fields);
+    static struct IrType ty_ptr = {IR_TYPE_PTR};
+    return &ty_ptr;
 }
 
-struct ir_signature *ir_signature_new(struct ir_module *ctx, bool is_vararg)
+static inline size_t max(size_t a, size_t b)
 {
-    return ctx->vtable->fn_signature_new(ctx, is_vararg);
+    return a > b ? a : b;
 }
 
-void ir_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
-                             enum ir_extend_kind extend)
+size_t ir_type_sizeof(struct IrModule *ctx, struct IrType *type)
 {
-    ctx->vtable->fn_signature_set_return(ctx, sig, type, extend);
+    switch (type->kind) {
+    case IR_TYPE_I1:
+    case IR_TYPE_I8:
+        return 1;
+
+    case IR_TYPE_I16:
+        return 2;
+
+    case IR_TYPE_F32:
+    case IR_TYPE_I32:
+        return 4;
+
+    case IR_TYPE_F64:
+    case IR_TYPE_I64:
+    case IR_TYPE_PTR:
+        return 8;
+
+    case IR_TYPE_F80:
+    case IR_TYPE_F128:
+    case IR_TYPE_I128:
+        return 16;
+
+    case IR_TYPE_ARRAY: {
+        auto array_ty = container_of(type, struct IrArrayType, type);
+        return array_ty->num_elems * ir_type_sizeof(ctx, array_ty->elem);
+    }
+
+    case IR_TYPE_STRUCT: {
+        auto struct_ty = container_of(type, struct IrStructType, type);
+        size_t size = 0;
+        for (size_t i = 0; i < struct_ty->num_fields; i++) {
+            struct IrType *field = struct_ty->fields[i];
+            size = aligned(size + ir_type_sizeof(ctx, field), ir_type_alignof(ctx, field));
+        }
+        return aligned(size, ir_type_alignof(ctx, type));
+    }
+
+    default:
+        unreachable();
+    }
 }
 
-void ir_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
-                            enum ir_param_kind kind, enum ir_extend_kind extend, bool noundef, bool is_variadic)
+size_t ir_type_alignof(struct IrModule *ctx, struct IrType *type)
 {
-    ctx->vtable->fn_signature_add_param(ctx, sig, type, kind, extend, noundef, is_variadic);
+    switch (type->kind) {
+    case IR_TYPE_I1:
+    case IR_TYPE_I8:
+        return 1;
+
+    case IR_TYPE_I16:
+        return 2;
+
+    case IR_TYPE_F32:
+    case IR_TYPE_I32:
+        return 4;
+
+    case IR_TYPE_F64:
+    case IR_TYPE_I64:
+    case IR_TYPE_PTR:
+        return 8;
+
+    case IR_TYPE_F80:
+    case IR_TYPE_F128:
+    case IR_TYPE_I128:
+        return 16;
+
+    case IR_TYPE_ARRAY: {
+        auto array_ty = container_of(type, struct IrArrayType, type);
+        return ir_type_alignof(ctx, array_ty->elem);
+    }
+
+    case IR_TYPE_STRUCT: {
+        auto struct_ty = container_of(type, struct IrStructType, type);
+        size_t align = 1;
+        for (size_t i = 0; i < struct_ty->num_fields; i++) {
+            size_t field = ir_type_alignof(ctx, struct_ty->fields[i]);
+            align = max(align, field);
+        }
+        return align;
+    }
+
+    default:
+        unreachable();
+    }
 }
 
-struct ir_function *ir_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
-                                       enum ir_linkage linkage, bool noreturn)
+struct IrArrayType *ir_type_array(struct IrModule *ctx, size_t num_elem, struct IrType *elem)
 {
-    return ctx->vtable->fn_function(ctx, sig, name, linkage, noreturn);
+    struct IrArrayType *new = arena_bump(&ctx->arena, sizeof *new);
+    new->kind = IR_TYPE_ARRAY;
+    new->elem = elem;
+    new->num_elems = num_elem;
+    return new;
 }
 
-struct ir_const *ir_module_function_addr(struct ir_module *ctx, struct ir_function *fn)
+struct IrStructType *ir_type_struct(struct IrModule *ctx, const char *name, size_t num_fields, struct IrType *fields[])
 {
-    return ctx->vtable->fn_function_addr(ctx, fn);
+    struct IrStructType *new = arena_bump(&ctx->arena, sizeof *new + num_fields * sizeof(*new->fields));
+    new->kind = IR_TYPE_STRUCT;
+    new->name = arena_strdup(&ctx->arena, name);
+    new->num_fields = num_fields;
+    memcpy(new->fields, fields, num_fields * sizeof(*new->fields));
+    return new;
 }
 
-struct ir_global *ir_module_global(struct ir_module *ctx, const char *name, struct ir_type *type, struct ir_const *init,
-                                   enum ir_linkage linkage, bool is_const)
+struct IrSignature *ir_signature_new(struct IrModule *ctx, bool noreturn, bool variadic)
 {
-    return ctx->vtable->fn_global(ctx, name, type, init, linkage, is_const);
+    struct IrSignature *new = arena_bump(&ctx->arena, sizeof *new);
+    new->noreturn = noreturn;
+    new->variadic = variadic;
+    new->return_ty = nullptr;
+    new->num_params = 0;
+    new->return_ext = IR_EXT_NONE;
+    INIT_LIST_HEAD(&new->params);
+    return new;
 }
 
-struct ir_const *ir_module_global_addr(struct ir_module *ctx, struct ir_global *global)
+void ir_signature_set_return(struct IrSignature *signature, struct IrType *type, enum IrExtendKind extend)
 {
-    return ctx->vtable->fn_global_addr(ctx, global);
+    signature->return_ty = type;
+    signature->return_ext = extend;
 }
 
-struct ir_const *ir_module_string(struct ir_module *ctx, size_t len, const char *str)
+void ir_signature_add_param(struct IrModule *ctx, struct IrSignature *signature, struct IrType *type,
+                            enum IrParamKind param, enum IrExtendKind extend, bool noundef, bool variadic)
 {
-    return ctx->vtable->fn_string(ctx, len, str);
+    struct IrSignatureParam *new = arena_bump(&ctx->arena, sizeof *new);
+    new->type = type;
+    new->param = param;
+    new->extend = extend;
+    new->noundef = noundef;
+    new->variadic = variadic;
+
+    signature->num_params++;
+    list_add_tail(&new->node, &signature->params);
 }
 
-struct ir_const *ir_module_pconst(struct ir_module *ctx, u64 value)
+struct IrGlobal *ir_module_global(struct IrModule *ctx, const char *name, struct IrType *type, struct IrValue *init,
+                                  enum IrLinkageKind linkage, bool is_const)
 {
-    return ctx->vtable->fn_pconst(ctx, value);
+    struct IrGlobal *new = arena_bump(&ctx->arena, sizeof *new);
+    new->name = arena_strdup(&ctx->arena, name);
+    new->type = type;
+    new->init = init;
+    new->linkage = linkage;
+    new->is_const = is_const;
+    list_add_tail(&new->node, &ctx->globals);
+    return new;
 }
 
-struct ir_const *ir_module_iconst(struct ir_module *ctx, struct ir_type *type, struct mpi value)
+struct IrFunction *ir_module_function(struct IrModule *ctx, struct IrSignature *signature, const char *name,
+                                      enum IrLinkageKind linkage)
 {
-    return ctx->vtable->fn_iconst(ctx, type, value);
+    struct IrFunction *new = arena_bump(&ctx->arena, sizeof *new);
+    new->name = arena_strdup(&ctx->arena, name);
+    new->linkage = linkage;
+    new->signature = signature;
+    INIT_LIST_HEAD(&new->blocks);
+    list_add_tail(&new->node, &ctx->functions);
+    return new;
 }
 
-struct ir_const *ir_module_fconst(struct ir_module *ctx, struct ir_type *type, f64 value)
+static inline void ir_value_init(struct IrValue *new, enum IrValueKind kind, struct IrType *type)
 {
-    return ctx->vtable->fn_fconst(ctx, type, value);
+    new->kind = kind;
+    new->type = type;
+    new->num_uses = 0;
 }
 
-struct ir_const *ir_module_array(struct ir_module *ctx, struct ir_type *arr_ty, size_t num_elems,
-                                 struct ir_const *elems[])
+struct IrValue *ir_value_zero(struct IrModule *ctx, struct IrType *type)
 {
-    return ctx->vtable->fn_array(ctx, arr_ty, num_elems, elems);
+    struct IrValue *new = arena_bump(&ctx->arena, sizeof *new);
+    ir_value_init(new, IR_VALUE_ZERO, type);
+    return new;
 }
 
-struct ir_const *ir_module_struct(struct ir_module *ctx, struct ir_type *struct_ty, size_t num_fields,
-                                  struct ir_const *fields[])
+struct IrValue *ir_value_fconst(struct IrModule *ctx, struct IrType *type, f64 value)
 {
-    return ctx->vtable->fn_struct(ctx, struct_ty, num_fields, fields);
+    struct IrFloatValue *new = arena_bump(&ctx->arena, sizeof *new);
+    ir_value_init(&new->value, IR_VALUE_FCONST, type);
+    new->number = value;
+    return &new->value;
 }
 
-bool ir_module_write_ir(struct ir_module *ctx, const char *path)
+struct IrValue *ir_value_iconst(struct IrModule *ctx, struct IrType *type, struct mpi value)
 {
-    return ctx->vtable->fn_write_ir(ctx, path);
+    struct IrIntegerValue *new = arena_bump(&ctx->arena, sizeof *new);
+    ir_value_init(&new->value, IR_VALUE_ICONST, type);
+    new->number = value;
+    return &new->value;
 }
 
-bool ir_module_write_obj(struct ir_module *ctx, const char *path)
+struct IrValue *ir_value_string(struct IrModule *ctx, struct sv value)
 {
-    return ctx->vtable->fn_write_obj(ctx, path);
+    struct IrStringValue *new = arena_bump(&ctx->arena, sizeof *new);
+    struct IrArrayType *array_ty = ir_type_array(ctx, value.size + 1, ir_type_i8());
+    ir_value_init(&new->value, IR_VALUE_STRING, &array_ty->type);
+    new->string = sv_strdup(&ctx->arena, value);
+    return &new->value;
 }
 
-void ir_module_finish(struct ir_module *ctx)
+struct IrValue *ir_value_array(struct IrModule *ctx, struct IrArrayType *type, struct IrValue *elems[])
 {
-    ctx->vtable->fn_finish(ctx);
+    struct IrArrayValue *new = arena_bump(&ctx->arena, sizeof *new + type->num_elems * sizeof(*new->elems));
+    ir_value_init(&new->value, IR_VALUE_ARRAY, &type->type);
+    memcpy(new->elems, elems, type->num_elems * sizeof(*new->elems));
+    return &new->value;
 }
 
-struct ir_builder *ir_builder_new(struct ir_module *ctx, struct ir_function *fn)
+struct IrValue *ir_value_struct(struct IrModule *ctx, struct IrStructType *type, struct IrValue *fields[])
 {
-    return ctx->vtable->fn_builder_new(ctx, fn);
+    struct IrStructValue *new = arena_bump(&ctx->arena, sizeof *new + type->num_fields * sizeof(*new->fields));
+    ir_value_init(&new->value, IR_VALUE_STRUCT, &type->type);
+    memcpy(new->fields, fields, type->num_fields * sizeof(*new->fields));
+    return &new->value;
 }
 
-void ir_builder_finish(struct ir_builder *ctx)
+struct IrValue *ir_value_global(struct IrModule *ctx, struct IrGlobal *global)
 {
-    ctx->vtable->fn_del(ctx);
+    struct IrGlobalValue *new = arena_bump(&ctx->arena, sizeof *new);
+    ir_value_init(&new->value, IR_VALUE_GLOBAL, ir_type_ptr());
+    new->global = global;
+    return &new->value;
 }
 
-struct ir_block *ir_block_current(struct ir_builder *ctx)
+struct IrValue *ir_value_function(struct IrModule *ctx, struct IrFunction *function)
 {
-    return ctx->vtable->fn_block_current(ctx);
+    struct IrFunctionValue *new = arena_bump(&ctx->arena, sizeof *new);
+    ir_value_init(&new->value, IR_VALUE_FUNCTION, ir_type_ptr());
+    new->function = function;
+    return &new->value;
 }
 
-struct ir_block *ir_block_new(struct ir_builder *ctx, size_t num_params, struct ir_type *params[])
+static inline void ir_builder_clear(struct IrBuilder *ctx)
 {
-    return ctx->vtable->fn_block_new(ctx, num_params, params);
+    ctx->current = nullptr;
 }
 
-struct ir_block *ir_block_pred(struct ir_builder *ctx, struct ir_block *block, struct ir_block *iter)
+void ir_builder_init(struct IrBuilder *ctx, struct IrModule *module, struct IrFunction *function)
 {
-    return ctx->vtable->fn_block_pred(ctx, block, iter);
+    ctx->module = module;
+    ctx->function = function;
+    ir_builder_clear(ctx);
 }
 
-struct ir_value *ir_block_param(struct ir_builder *ctx, struct ir_block *block, size_t index)
+void ir_builder_dispose(struct IrBuilder *ctx)
 {
-    return ctx->vtable->fn_block_param(ctx, block, index);
+    ctx->module = nullptr;
+    ctx->function = nullptr;
+    ir_builder_clear(ctx);
 }
 
-bool ir_block_empty(struct ir_builder *ctx, struct ir_block *block)
+static struct IrValue *ir_value_new(struct IrModule *module, struct IrInst *inst, struct IrType *type)
 {
-    return ctx->vtable->fn_block_empty(ctx, block);
+    struct IrInstValue *new = arena_bump(&module->arena, sizeof *new);
+    ir_value_init(&new->value, IR_VALUE_INST, type);
+    new->inst = inst;
+    return &new->value;
 }
 
-void ir_block_append(struct ir_builder *ctx, struct ir_block *block)
+static struct IrParamValue *ir_block_param_new(struct IrModule *module, struct IrBlock *block, struct IrType *type)
 {
-    ctx->vtable->fn_block(ctx, block);
+    struct IrParamValue *new = arena_bump(&module->arena, sizeof *new);
+    ir_value_init(&new->value, IR_VALUE_BLOCK_PARAM, type);
+    block->num_params++;
+    list_add_tail(&new->node, &block->params);
+    return new;
 }
 
-void ir_block_switch(struct ir_builder *ctx, struct ir_block *block)
+struct IrInst *ir_value_inst(struct IrValue *value)
 {
-    ctx->vtable->fn_block_switch(ctx, block);
-}
-
-void ir_block_replace(struct ir_builder *ctx, struct ir_block *from, struct ir_block *to)
-{
-    ctx->vtable->fn_block_replace(ctx, from, to);
-}
-
-static inline bool block_terminated(struct ir_builder *ctx)
-{
-    return ir_block_current(ctx) == nullptr;
-}
-
-struct ir_value *ir_global_addr(struct ir_builder *ctx, struct ir_global *global)
-{
-    if (block_terminated(ctx))
+    if (value->kind != IR_VALUE_INST)
         return nullptr;
 
-    return ctx->vtable->fn_global_addr(ctx, global);
+    return container_of(value, struct IrInstValue, value)->inst;
 }
 
-struct ir_value *ir_function_addr(struct ir_builder *ctx, struct ir_function *fn)
+struct IrBlock *ir_block_new(struct IrBuilder *ctx, size_t num_params, struct IrType *params[])
 {
-    if (block_terminated(ctx))
-        return nullptr;
+    struct IrBlock *new = arena_bump(&ctx->module->arena, sizeof *new);
 
-    return ctx->vtable->fn_function_addr(ctx, fn);
+    new->num_params = 0;
+    INIT_LIST_HEAD(&new->insts);
+    INIT_LIST_HEAD(&new->preds);
+    INIT_LIST_HEAD(&new->params);
+
+    for (size_t i = 0; i < num_params; i++)
+        ir_block_param_new(ctx->module, new, params[i]);
+
+    return new;
 }
 
-struct ir_value *ir_iconst(struct ir_builder *ctx, struct ir_type *type, struct mpi value)
+void ir_builder_append(struct IrBuilder *ctx, struct IrBlock *block)
 {
-    if (block_terminated(ctx))
-        return nullptr;
+    struct IrFunction *fn = ctx->function;
+    if (list_empty(&fn->blocks)) {
+        struct IrSignatureParam *it;
+        list_for_each_entry (it, &fn->signature->params, node) {
+            if (it->variadic)
+                break;
 
-    return ctx->vtable->fn_iconst(ctx, type, value);
+            struct IrType *type = (it->param == IR_PARAM_NONE) ? it->type : ir_type_ptr();
+            ir_block_param_new(ctx->module, block, type);
+        }
+    }
+
+    ir_builder_switch(ctx, block);
+    list_add_tail(&block->node, &fn->blocks);
 }
 
-struct ir_value *ir_fconst(struct ir_builder *ctx, struct ir_type *type, f64 value)
+void ir_builder_switch(struct IrBuilder *ctx, struct IrBlock *block)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fconst(ctx, type, value);
+    ctx->current = block;
 }
 
-struct ir_value *ir_last_inst(struct ir_builder *ctx)
+static struct IrBlockPred *ir_block_pred_new(struct IrModule *module, struct IrBlock *pred, struct IrValue *args[])
 {
-    return ctx->vtable->fn_last_inst(ctx);
+    struct IrBlockPred *new = arena_bump(&module->arena, sizeof *new);
+    new->args = args;
+    new->block = pred;
+    return new;
 }
 
-bool ir_value_unused(struct ir_builder *ctx, struct ir_value *value)
+static void ir_block_del_pred(struct IrBlock *block, struct IrBlock *pred)
 {
-    return ctx->vtable->fn_value_unused(ctx, value);
+    struct IrBlockPred *it, *next;
+    list_for_each_entry_safe (it, next, &block->preds, node) {
+        if (it->block == pred) {
+            list_del(&it->node);
+            return;
+        }
+    }
 }
 
-void ir_value_remove(struct ir_builder *ctx, struct ir_value *value)
+static inline void ir_branch_replace(struct IrInst *base, struct IrBlock *from, struct IrBlock *to)
 {
-    ctx->vtable->fn_value_remove(ctx, value);
-}
-
-void ir_unreachable(struct ir_builder *ctx)
-{
-    if (block_terminated(ctx))
+    switch (base->kind) {
+    case IR_INST_BR: {
+        auto inst = container_of(base, struct BrInst, inst);
+        inst->block = to;
         return;
+    }
 
-    ctx->vtable->fn_unreachable(ctx);
-}
-
-void ir_return(struct ir_builder *ctx, struct ir_value *value)
-{
-    if (block_terminated(ctx))
-        return;
-
-    ctx->vtable->fn_return(ctx, value);
-}
-
-void ir_br(struct ir_builder *ctx, struct ir_block *block, struct ir_value *values[])
-{
-    if (block_terminated(ctx))
-        return;
-
-    ctx->vtable->fn_br(ctx, block, values);
-}
-
-void ir_brif(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *true_block, struct ir_block *false_block,
-             struct ir_value *true_values[], struct ir_value *false_values[])
-{
-    if (block_terminated(ctx))
-        return;
-
-    ctx->vtable->fn_brif(ctx, cond, true_block, false_block, true_values, false_values);
-}
-
-void ir_br_table(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *default_block, size_t num_cases,
-                 struct mpi values[], struct ir_block *blocks[])
-{
-    if (block_terminated(ctx))
-        return;
-
-    ctx->vtable->fn_br_table(ctx, cond, default_block, num_cases, values, blocks);
-}
-
-struct ir_value *ir_alloca(struct ir_builder *ctx, struct ir_type *type, u64 align)
-{
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_alloca(ctx, type, align);
-}
-
-struct ir_value *ir_load(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 offset, u64 align)
-{
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_load(ctx, type, ptr, offset, align);
-}
-
-void ir_store(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *value, u64 offset,
-              u64 align)
-{
-    if (block_terminated(ctx))
-        return;
-
-    ctx->vtable->fn_store(ctx, type, ptr, value, offset, align);
-}
-
-struct ir_value *ir_store_value(struct ir_builder *ctx, struct ir_value *store, struct ir_value *ptr)
-{
-    return ctx->vtable->fn_store_value(ctx, store, ptr);
-}
-
-void ir_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len, u64 align)
-{
-    if (block_terminated(ctx))
-        return;
-
-    ctx->vtable->fn_memcpy(ctx, dest, src, len, align);
-}
-
-void ir_memset(struct ir_builder *ctx, struct ir_value *dest, u8 value, u64 len, u64 align)
-{
-    if (block_terminated(ctx))
-        return;
-
-    ctx->vtable->fn_memset(ctx, dest, value, len, align);
-}
-
-void ir_va_start(struct ir_builder *ctx, struct ir_value *ptr)
-{
-    if (block_terminated(ctx))
-        return;
-
-    ctx->vtable->fn_va_start(ctx, ptr);
-}
-
-void ir_va_end(struct ir_builder *ctx, struct ir_value *ptr)
-{
-    if (block_terminated(ctx))
-        return;
-
-    ctx->vtable->fn_va_end(ctx, ptr);
-}
-
-struct ir_value *ir_ptradd(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value)
-{
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_ptradd(ctx, ptr, value);
-}
+    case IR_INST_BRIF: {
+        auto inst = container_of(base, struct BrIfInst, inst);
+        if (inst->true_block == from) {
+            inst->true_block = to;
+            return;
+        }
 
-struct ir_value *ir_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *index,
-                        bool nuw)
-{
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_gep(ctx, type, ptr, index, nuw);
-}
-
-struct ir_value *ir_array_gep(struct ir_builder *ctx, struct ir_type *array_ty, struct ir_type *elem_ty,
-                              struct ir_value *ptr, struct ir_value *index, bool nuw)
-{
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_array_gep(ctx, array_ty, elem_ty, ptr, index, nuw);
-}
-
-struct ir_value *ir_struct_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 index,
-                               u64 offset, bool nuw)
-{
-    if (block_terminated(ctx))
-        return nullptr;
+        if (inst->false_block == from) {
+            inst->false_block = to;
+            return;
+        }
 
-    return ctx->vtable->fn_struct_gep(ctx, type, ptr, index, offset, nuw);
-}
+        unreachable();
+    }
 
-struct ir_value *ir_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value)
-{
-    if (block_terminated(ctx))
-        return nullptr;
+    case IR_INST_SWITCH: {
+        auto inst = container_of(base, struct SwitchInst, inst);
+        if (inst->default_block == from) {
+            inst->default_block = to;
+            return;
+        }
 
-    return ctx->vtable->fn_ptrmask(ctx, ptr, value);
-}
+        struct SwitchCase *it;
+        list_for_each_entry (it, &inst->cases, node) {
+            if (it->block != from)
+                continue;
 
-struct ir_value *ir_call(struct ir_builder *ctx, struct ir_function *fn, struct ir_signature *sig,
-                         struct ir_value *args[], bool noreturn)
-{
-    if (block_terminated(ctx))
-        return nullptr;
+            it->block = to;
+            return;
+        }
 
-    return ctx->vtable->fn_call(ctx, fn, sig, args, noreturn);
-}
+        unreachable();
+    }
 
-struct ir_value *ir_call_indirect(struct ir_builder *ctx, struct ir_signature *sig, struct ir_value *callee,
-                                  struct ir_value *args[], bool noreturn)
-{
-    if (block_terminated(ctx))
-        return nullptr;
+    default:
+        unreachable();
+    }
+}
 
-    return ctx->vtable->fn_call_indirect(ctx, sig, callee, args, noreturn);
-}
+void ir_block_replace(struct IrBlock *from, struct IrBlock *to)
+{
+    struct IrBlockPred *it;
+    list_for_each_entry (it, &from->preds, node) {
+        struct IrInst *inst = list_last_entry_or_null(&it->block->insts, struct IrInst, node);
+        ir_branch_replace(inst, from, to);
+    }
+
+    list_splice_tail_init(&from->preds, &to->preds);
+}
+
+static inline void ir_value_unuse(struct IrValue *value)
+{
+    if (value) {
+        assert(value->num_uses > 0);
+        value->num_uses--;
+    }
+}
+
+static inline void ir_value_use(struct IrValue **dest, struct IrValue *src)
+{
+    if (src) {
+        src->num_uses++;
+    }
+    *dest = src;
+}
+
+static inline void ir_values_unuse(size_t num_values, struct IrValue *values[])
+{
+    for (size_t i = 0; i < num_values; i++)
+        ir_value_unuse(values[i]);
+}
+
+static inline void ir_values_use(struct IrValue *dest[], size_t num_values, struct IrValue *values[])
+{
+    for (size_t i = 0; i < num_values; i++)
+        ir_value_use(&dest[i], values[i]);
+}
+
+static void ir_inst_drop(struct IrBlock *block, struct IrInst *base)
+{
+    switch (base->kind) {
+    case IR_INST_LOAD: {
+        auto inst = container_of(base, struct LoadInst, inst);
+        ir_value_unuse(inst->ptr);
+        break;
+    }
+
+    case IR_INST_STORE: {
+        auto inst = container_of(base, struct StoreInst, inst);
+        ir_value_unuse(inst->ptr);
+        ir_value_unuse(inst->src);
+        break;
+    }
+
+    case IR_INST_BR: {
+        auto inst = container_of(base, struct BrInst, inst);
+        ir_values_unuse(inst->block->num_params, inst->args);
+        ir_block_del_pred(inst->block, block);
+        break;
+    }
+
+    case IR_INST_BRIF: {
+        auto inst = container_of(base, struct BrIfInst, inst);
+        ir_value_unuse(inst->cond);
+        ir_values_unuse(inst->true_block->num_params, inst->args);
+        ir_values_unuse(inst->false_block->num_params, &inst->args[inst->true_block->num_params]);
+        ir_block_del_pred(inst->true_block, block);
+        ir_block_del_pred(inst->false_block, block);
+        break;
+    }
+
+    case IR_INST_SWITCH: {
+        auto inst = container_of(base, struct SwitchInst, inst);
+        ir_value_unuse(inst->cond);
+        ir_values_unuse(inst->default_block->num_params, inst->default_args);
+        ir_block_del_pred(inst->default_block, block);
+
+        struct SwitchCase *it;
+        list_for_each_entry (it, &inst->cases, node) {
+            ir_values_unuse(it->block->num_params, it->args);
+            ir_block_del_pred(it->block, block);
+        }
+        break;
+    }
+
+    case IR_INST_RETURN: {
+        auto inst = container_of(base, struct ReturnInst, inst);
+        ir_value_unuse(inst->result);
+        break;
+    }
+
+    case IR_INST_MEMCPY: {
+        auto inst = container_of(base, struct MemCpyInst, inst);
+        ir_value_unuse(inst->dest);
+        ir_value_unuse(inst->src);
+        break;
+    }
+
+    case IR_INST_MEMSET: {
+        auto inst = container_of(base, struct MemSetInst, inst);
+        ir_value_unuse(inst->dest);
+        break;
+    }
+
+    case IR_INST_VA_START:
+    case IR_INST_VA_END: {
+        auto inst = container_of(base, struct VAInst, inst);
+        ir_value_unuse(inst->ptr);
+        break;
+    }
+
+    case IR_INST_GEP: {
+        auto inst = container_of(base, struct GepInst, inst);
+        ir_value_unuse(inst->ptr);
+        ir_value_unuse(inst->index);
+        break;
+    }
+
+    case IR_INST_ARRAY_GEP: {
+        auto inst = container_of(base, struct ArrayGepInst, inst);
+        ir_value_unuse(inst->ptr);
+        ir_value_unuse(inst->index);
+        break;
+    }
+
+    case IR_INST_STRUCT_GEP: {
+        auto inst = container_of(base, struct StructGepInst, inst);
+        ir_value_unuse(inst->ptr);
+        break;
+    }
+
+    case IR_INST_PTRMASK: {
+        auto inst = container_of(base, struct PtrMaskInst, inst);
+        ir_value_unuse(inst->ptr);
+        ir_value_unuse(inst->mask);
+        break;
+    }
+
+    case IR_INST_CALL: {
+        auto inst = container_of(base, struct CallInst, inst);
+        ir_value_unuse(inst->callee);
+        ir_values_unuse(inst->signature->num_params, inst->args);
+        break;
+    }
+
+    case IR_INST_FADD:
+    case IR_INST_FSUB:
+    case IR_INST_FMUL:
+    case IR_INST_FDIV:
+    case IR_INST_IADD:
+    case IR_INST_ISUB:
+    case IR_INST_IMUL:
+    case IR_INST_SDIV:
+    case IR_INST_UDIV:
+    case IR_INST_SREM:
+    case IR_INST_UREM:
+    case IR_INST_AND:
+    case IR_INST_OR:
+    case IR_INST_XOR:
+    case IR_INST_SHL:
+    case IR_INST_LSHR:
+    case IR_INST_ASHR:
+    case IR_INST_FCMP_OEQ:
+    case IR_INST_FCMP_ONE:
+    case IR_INST_FCMP_OGT:
+    case IR_INST_FCMP_OGE:
+    case IR_INST_FCMP_OLT:
+    case IR_INST_FCMP_OLE:
+    case IR_INST_FCMP_UEQ:
+    case IR_INST_FCMP_UNE:
+    case IR_INST_FCMP_UGT:
+    case IR_INST_FCMP_UGE:
+    case IR_INST_FCMP_ULT:
+    case IR_INST_FCMP_ULE:
+    case IR_INST_ICMP_EQ:
+    case IR_INST_ICMP_NE:
+    case IR_INST_ICMP_SGT:
+    case IR_INST_ICMP_SGE:
+    case IR_INST_ICMP_SLT:
+    case IR_INST_ICMP_SLE:
+    case IR_INST_ICMP_UGT:
+    case IR_INST_ICMP_UGE:
+    case IR_INST_ICMP_ULT:
+    case IR_INST_ICMP_ULE: {
+        auto inst = container_of(base, struct BinaryInst, inst);
+        ir_value_unuse(inst->lhs);
+        ir_value_unuse(inst->rhs);
+        break;
+    }
+
+    case IR_INST_FNEG:
+    case IR_INST_INEG:
+    case IR_INST_BNOT: {
+        auto inst = container_of(base, struct UnaryInst, inst);
+        ir_value_unuse(inst->value);
+        break;
+    }
+
+    case IR_INST_IREDUCE:
+    case IR_INST_SEXTEND:
+    case IR_INST_UEXTEND:
+    case IR_INST_FCVT_FROM_SINT:
+    case IR_INST_FCVT_FROM_UINT:
+    case IR_INST_FCVT_TO_SINT:
+    case IR_INST_FCVT_TO_UINT:
+    case IR_INST_FPROMOTE:
+    case IR_INST_FDEMOTE:
+    case IR_INST_REINTERPRET:
+    case IR_INST_PTR_TO_INT:
+    case IR_INST_INT_TO_PTR: {
+        auto inst = container_of(base, struct CastInst, inst);
+        ir_value_unuse(inst->value);
+        break;
+    }
+
+    case IR_INST_SELECT: {
+        auto inst = container_of(base, struct SelectInst, inst);
+        ir_value_unuse(inst->cond);
+        ir_value_unuse(inst->true_value);
+        ir_value_unuse(inst->false_value);
+        break;
+    }
+
+    case IR_INST_FMULADD: {
+        auto inst = container_of(base, struct FMulAddInst, inst);
+        ir_value_unuse(inst->lhs);
+        ir_value_unuse(inst->mul);
+        ir_value_unuse(inst->add);
+        break;
+    }
+
+    default:
+        break;
+    }
+}
+
+void ir_block_unlink(struct IrBlock *block, struct IrInst *inst)
+{
+    if (!list_empty(&inst->node)) {
+        ir_inst_drop(block, inst);
+        list_del_init(&inst->node);
+    }
+}
+
+static inline bool block_terminated(struct IrBuilder *ctx)
+{
+    return !ctx->current;
+}
+
+static inline void ir_inst_init(struct IrBuilder *ctx, struct IrInst *new, enum IrInstKind kind)
+{
+    new->kind = kind;
+    list_add_tail(&new->node, &ctx->current->insts);
+}
+
+struct IrInst *ir_emit_unreachable(struct IrBuilder *ctx)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct IrInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, new, IR_INST_UNREACHABLE);
+    ir_builder_clear(ctx);
+    return new;
+}
 
-struct ir_value *ir_fadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
-{
-    if (block_terminated(ctx))
-        return nullptr;
+struct IrInst *ir_emit_br(struct IrBuilder *ctx, struct IrBlock *block, struct IrValue *args[])
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct BrInst *new = arena_bump(&ctx->module->arena, sizeof *new + block->num_params * sizeof(*new->args));
+    ir_inst_init(ctx, &new->inst, IR_INST_BR);
+    new->block = block;
+    ir_values_use(new->args, block->num_params, args);
+
+    struct IrBlockPred *pred = ir_block_pred_new(ctx->module, ctx->current, new->args);
+    list_add_tail(&pred->node, &block->preds);
 
-    return ctx->vtable->fn_fadd(ctx, lhs, rhs);
+    ir_builder_clear(ctx);
+    return &new->inst;
 }
 
-struct ir_value *ir_fsub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrInst *ir_emit_brif(struct IrBuilder *ctx, struct IrValue *cond, struct IrBlock *true_block,
+                            struct IrBlock *false_block, struct IrValue *true_args[], struct IrValue *false_args[])
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_fsub(ctx, lhs, rhs);
-}
+    size_t num_args = true_block->num_params + false_block->num_params;
+    struct BrIfInst *new = arena_bump(&ctx->module->arena, sizeof *new + num_args * sizeof(*new->args));
+    ir_inst_init(ctx, &new->inst, IR_INST_BRIF);
 
-struct ir_value *ir_fneg(struct ir_builder *ctx, struct ir_value *value)
-{
-    if (block_terminated(ctx))
-        return nullptr;
+    new->true_block = true_block;
+    new->false_block = false_block;
+    ir_value_use(&new->cond, cond);
+    ir_values_use(new->args, true_block->num_params, true_args);
+    ir_values_use(&new->args[true_block->num_params], false_block->num_params, false_args);
 
-    return ctx->vtable->fn_fneg(ctx, value);
-}
+    struct IrBlockPred *true_pred = ir_block_pred_new(ctx->module, ctx->current, new->args);
+    list_add(&true_pred->node, &true_block->preds);
 
-struct ir_value *ir_fmul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
-{
-    if (block_terminated(ctx))
-        return nullptr;
+    struct IrBlockPred *false_pred = ir_block_pred_new(ctx->module, ctx->current, &new->args[true_block->num_params]);
+    list_add(&false_pred->node, &false_block->preds);
 
-    return ctx->vtable->fn_fmul(ctx, lhs, rhs);
+    ir_builder_clear(ctx);
+    return &new->inst;
 }
 
-struct ir_value *ir_fmuladd(struct ir_builder *ctx, struct ir_value *value, struct ir_value *mul, struct ir_value *add)
+struct IrInst *ir_emit_switch(struct IrBuilder *ctx, struct IrValue *cond, struct IrBlock *default_block,
+                              struct IrValue *default_args[])
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_fmuladd(ctx, value, mul, add);
-}
+    struct SwitchInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_SWITCH);
 
-struct ir_value *ir_fdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
-{
-    if (block_terminated(ctx))
-        return nullptr;
+    INIT_LIST_HEAD(&new->cases);
+    new->current = ctx->current;
+    new->default_block = default_block;
+    new->default_args = arena_bump(&ctx->module->arena, default_block->num_params * sizeof(*new->default_args));
 
-    return ctx->vtable->fn_fdiv(ctx, lhs, rhs);
-}
+    ir_value_use(&new->cond, cond);
+    ir_values_use(new->default_args, default_block->num_params, default_args);
 
-struct ir_value *ir_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
-{
-    if (block_terminated(ctx))
-        return nullptr;
+    struct IrBlockPred *pred = ir_block_pred_new(ctx->module, ctx->current, new->default_args);
+    list_add_tail(&pred->node, &default_block->preds);
 
-    return ctx->vtable->fn_iadd(ctx, lhs, rhs, nsw);
+    ir_builder_clear(ctx);
+    return &new->inst;
 }
 
-struct ir_value *ir_iadd_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
+void ir_switch_add_case(struct IrBuilder *ctx, struct SwitchInst *inst, struct mpi value, struct IrBlock *block,
+                        struct IrValue *args[])
 {
-    if (block_terminated(ctx))
-        return nullptr;
+    struct SwitchCase *new = arena_bump(&ctx->module->arena, sizeof *new + block->num_params * sizeof(*new->args));
+    list_add_tail(&new->node, &inst->cases);
+    new->value = value;
+    new->block = block;
+    ir_values_use(new->args, block->num_params, args);
 
-    return ctx->vtable->fn_iadd_imm(ctx, value, imm, nsw);
+    struct IrBlockPred *pred = ir_block_pred_new(ctx->module, inst->current, new->args);
+    list_add_tail(&pred->node, &block->preds);
 }
 
-struct ir_value *ir_isub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
+struct IrInst *ir_emit_store(struct IrBuilder *ctx, struct IrValue *ptr, struct IrValue *value, u64 offset, u64 align)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_isub(ctx, lhs, rhs, nsw);
+    struct StoreInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_STORE);
+    new->align = align;
+    new->offset = offset;
+    ir_value_use(&new->ptr, ptr);
+    ir_value_use(&new->src, value);
+    return &new->inst;
 }
 
-struct ir_value *ir_isub_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
+struct IrInst *ir_emit_memcpy(struct IrBuilder *ctx, struct IrValue *dest, struct IrValue *src, u64 len, u64 align)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_isub_imm(ctx, value, imm, nsw);
+    struct MemCpyInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_MEMCPY);
+    new->len = len;
+    new->align = align;
+    ir_value_use(&new->src, src);
+    ir_value_use(&new->dest, dest);
+    return &new->inst;
 }
 
-struct ir_value *ir_ineg(struct ir_builder *ctx, struct ir_value *value, bool nsw)
+struct IrInst *ir_emit_memset(struct IrBuilder *ctx, struct IrValue *dest, u8 value, u64 len, u64 align)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_ineg(ctx, value, nsw);
+    struct MemSetInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_MEMSET);
+    new->len = len;
+    new->align = align;
+    new->value = value;
+    ir_value_use(&new->dest, dest);
+    return &new->inst;
 }
 
-struct ir_value *ir_imul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
+struct IrInst *ir_emit_return(struct IrBuilder *ctx, struct IrValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_imul(ctx, lhs, rhs, nsw);
+    struct ReturnInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_RETURN);
+    ir_value_use(&new->result, value);
+    ir_builder_clear(ctx);
+    return &new->inst;
 }
 
-struct ir_value *ir_imul_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
+struct IrInst *ir_emit_va_start(struct IrBuilder *ctx, struct IrValue *ptr)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_imul_imm(ctx, value, imm, nsw);
+    struct VAInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_VA_START);
+    ir_value_use(&new->ptr, ptr);
+    return &new->inst;
 }
 
-struct ir_value *ir_sdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
+struct IrInst *ir_emit_va_end(struct IrBuilder *ctx, struct IrValue *ptr)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_sdiv(ctx, lhs, rhs, exact);
+    struct VAInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_VA_END);
+    ir_value_use(&new->ptr, ptr);
+    return &new->inst;
 }
 
-struct ir_value *ir_sdiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
+struct IrValue *ir_emit_alloca(struct IrBuilder *ctx, struct IrType *type, u64 align)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_sdiv_imm(ctx, value, imm, exact);
+    struct AllocaInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_ALLOCA);
+    new->align = align;
+    new->mem_type = type;
+    return ir_value_new(ctx->module, &new->inst, ir_type_ptr());
 }
 
-struct ir_value *ir_udiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
+struct IrValue *ir_emit_load(struct IrBuilder *ctx, struct IrType *type, struct IrValue *ptr, u64 offset, u64 align)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_udiv(ctx, lhs, rhs, exact);
+    struct LoadInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_LOAD);
+    new->type = type;
+    new->align = align;
+    new->offset = offset;
+    ir_value_use(&new->ptr, ptr);
+    return ir_value_new(ctx->module, &new->inst, type);
 }
 
-struct ir_value *ir_udiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
+struct IrValue *ir_emit_gep(struct IrBuilder *ctx, struct IrType *type, struct IrValue *ptr, struct IrValue *index,
+                            bool nuw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_udiv_imm(ctx, value, imm, exact);
+    struct GepInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_GEP);
+    new->nuw = nuw;
+    new->type = type;
+    ir_value_use(&new->ptr, ptr);
+    ir_value_use(&new->index, index);
+    return ir_value_new(ctx->module, &new->inst, ir_type_ptr());
 }
 
-struct ir_value *ir_srem(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_array_gep(struct IrBuilder *ctx, struct IrArrayType *type, struct IrValue *ptr,
+                                  struct IrValue *index, bool nuw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_srem(ctx, lhs, rhs);
+    struct ArrayGepInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_ARRAY_GEP);
+    new->nuw = nuw;
+    new->type = type;
+    ir_value_use(&new->ptr, ptr);
+    ir_value_use(&new->index, index);
+    return ir_value_new(ctx->module, &new->inst, ir_type_ptr());
 }
 
-struct ir_value *ir_srem_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct IrValue *ir_emit_struct_gep(struct IrBuilder *ctx, struct IrStructType *type, struct IrValue *ptr, u64 index,
+                                   bool nuw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_srem_imm(ctx, value, imm);
+    struct StructGepInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_STRUCT_GEP);
+    new->nuw = nuw;
+    new->type = type;
+    new->index = index;
+    ir_value_use(&new->ptr, ptr);
+    return ir_value_new(ctx->module, &new->inst, ir_type_ptr());
 }
 
-struct ir_value *ir_urem(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_bnot(struct IrBuilder *ctx, struct IrValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_urem(ctx, lhs, rhs);
+    struct UnaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_BNOT);
+    new->nsw = false;
+    ir_value_use(&new->value, value);
+    return ir_value_new(ctx->module, &new->inst, value->type);
 }
 
-struct ir_value *ir_urem_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct IrValue *ir_emit_fneg(struct IrBuilder *ctx, struct IrValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_urem_imm(ctx, value, imm);
+    struct UnaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_FNEG);
+    new->nsw = false;
+    ir_value_use(&new->value, value);
+    return ir_value_new(ctx->module, &new->inst, value->type);
 }
 
-struct ir_value *ir_band(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_ineg(struct IrBuilder *ctx, struct IrValue *value, bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_band(ctx, lhs, rhs);
+    struct UnaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_INEG);
+    new->nsw = nsw;
+    ir_value_use(&new->value, value);
+    return ir_value_new(ctx->module, &new->inst, value->type);
 }
 
-struct ir_value *ir_band_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+static struct IrValue *ir_binary(struct IrBuilder *ctx, enum IrInstKind kind, struct IrType *type, struct IrValue *lhs,
+                                 struct IrValue *rhs, bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_band_imm(ctx, value, imm);
+    struct BinaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, kind);
+    new->nsw = nsw;
+    ir_value_use(&new->lhs, lhs);
+    ir_value_use(&new->rhs, rhs);
+    return ir_value_new(ctx->module, &new->inst, type);
 }
 
-struct ir_value *ir_bnot(struct ir_builder *ctx, struct ir_value *value)
+struct IrValue *ir_emit_fadd(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_bnot(ctx, value);
+    return ir_binary(ctx, IR_INST_FADD, lhs->type, lhs, rhs, false);
 }
 
-struct ir_value *ir_bor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool disjoint)
+struct IrValue *ir_emit_fsub(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_bor(ctx, lhs, rhs, disjoint);
+    return ir_binary(ctx, IR_INST_FSUB, lhs->type, lhs, rhs, false);
 }
 
-struct ir_value *ir_bor_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool disjoint)
+struct IrValue *ir_emit_fmul(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_bor_imm(ctx, value, imm, disjoint);
+    return ir_binary(ctx, IR_INST_FMUL, lhs->type, lhs, rhs, false);
 }
 
-struct ir_value *ir_bxor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_fdiv(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_bxor(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_FDIV, lhs->type, lhs, rhs, false);
 }
 
-struct ir_value *ir_bxor_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct IrValue *ir_emit_iadd(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool nsw)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_bxor_imm(ctx, value, imm);
+    return ir_binary(ctx, IR_INST_IADD, lhs->type, lhs, rhs, nsw);
 }
 
-struct ir_value *ir_ishl(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw)
+struct IrValue *ir_emit_isub(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool nsw)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_ishl(ctx, lhs, rhs, nsw);
+    return ir_binary(ctx, IR_INST_ISUB, lhs->type, lhs, rhs, nsw);
 }
 
-struct ir_value *ir_ishl_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw)
+struct IrValue *ir_emit_imul(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool nsw)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_ishl_imm(ctx, value, imm, nsw);
+    return ir_binary(ctx, IR_INST_IMUL, lhs->type, lhs, rhs, nsw);
 }
 
-struct ir_value *ir_ushr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
+struct IrValue *ir_emit_sdiv(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool exact)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_ushr(ctx, lhs, rhs, exact);
+    return ir_binary(ctx, IR_INST_SDIV, lhs->type, lhs, rhs, exact);
 }
 
-struct ir_value *ir_ushr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
+struct IrValue *ir_emit_udiv(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool exact)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_ushr_imm(ctx, value, imm, exact);
+    return ir_binary(ctx, IR_INST_UDIV, lhs->type, lhs, rhs, exact);
 }
 
-struct ir_value *ir_sshr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact)
+struct IrValue *ir_emit_srem(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_sshr(ctx, lhs, rhs, exact);
+    return ir_binary(ctx, IR_INST_SREM, lhs->type, lhs, rhs, false);
 }
 
-struct ir_value *ir_sshr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact)
+struct IrValue *ir_emit_urem(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_sshr_imm(ctx, value, imm, exact);
+    return ir_binary(ctx, IR_INST_UREM, lhs->type, lhs, rhs, false);
 }
 
-struct ir_value *ir_fcmp_eq(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_band(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcmp_eq(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_AND, lhs->type, lhs, rhs, false);
 }
 
-struct ir_value *ir_fcmp_ne(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_bor(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool disjoint)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcmp_ne(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_OR, lhs->type, lhs, rhs, disjoint);
 }
 
-struct ir_value *ir_fcmp_gt(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_bxor(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcmp_gt(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_XOR, lhs->type, lhs, rhs, false);
 }
 
-struct ir_value *ir_fcmp_ge(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_ishl(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool nsw)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcmp_ge(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_SHL, lhs->type, lhs, rhs, nsw);
 }
 
-struct ir_value *ir_fcmp_lt(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_ushr(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool exact)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcmp_lt(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_LSHR, lhs->type, lhs, rhs, exact);
 }
 
-struct ir_value *ir_fcmp_le(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_sshr(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool exact)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcmp_le(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_ASHR, lhs->type, lhs, rhs, exact);
 }
 
-struct ir_value *ir_fcmp_ueq(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_fcmp_eq(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcmp_ueq(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_FCMP_OEQ, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_fcmp_une(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_fcmp_ne(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcmp_une(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_FCMP_ONE, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_fcmp_ugt(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_fcmp_gt(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcmp_ugt(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_FCMP_OGT, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_fcmp_uge(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_fcmp_ge(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcmp_uge(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_FCMP_OGE, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_fcmp_ult(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_fcmp_lt(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcmp_ult(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_FCMP_OLT, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_fcmp_ule(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_fcmp_le(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcmp_ule(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_FCMP_OLE, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_eq(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_fcmp_ueq(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_eq(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_FCMP_UEQ, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_eq_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct IrValue *ir_emit_fcmp_une(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_eq_imm(ctx, value, imm);
+    return ir_binary(ctx, IR_INST_FCMP_UNE, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_ne(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_fcmp_ugt(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_ne(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_FCMP_UGT, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_ne_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct IrValue *ir_emit_fcmp_uge(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_ne_imm(ctx, value, imm);
+    return ir_binary(ctx, IR_INST_FCMP_UGE, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_sgt(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_fcmp_ult(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_sgt(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_FCMP_ULT, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_sgt_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct IrValue *ir_emit_fcmp_ule(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_sgt_imm(ctx, value, imm);
+    return ir_binary(ctx, IR_INST_FCMP_ULE, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_sge(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_icmp_eq(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_sge(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_ICMP_EQ, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_sge_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct IrValue *ir_emit_icmp_ne(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_sge_imm(ctx, value, imm);
+    return ir_binary(ctx, IR_INST_ICMP_NE, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_slt(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_icmp_sgt(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_slt(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_ICMP_SGT, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_slt_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct IrValue *ir_emit_icmp_sge(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_slt_imm(ctx, value, imm);
+    return ir_binary(ctx, IR_INST_ICMP_SGE, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_sle(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_icmp_slt(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_sle(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_ICMP_SLT, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_sle_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct IrValue *ir_emit_icmp_sle(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_sle_imm(ctx, value, imm);
+    return ir_binary(ctx, IR_INST_ICMP_SLE, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_ugt(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_icmp_ugt(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_ugt(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_ICMP_UGT, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_ugt_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct IrValue *ir_emit_icmp_uge(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_ugt_imm(ctx, value, imm);
+    return ir_binary(ctx, IR_INST_ICMP_UGE, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_uge(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_icmp_ult(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_uge(ctx, lhs, rhs);
+    return ir_binary(ctx, IR_INST_ICMP_ULT, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_uge_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct IrValue *ir_emit_icmp_ule(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_uge_imm(ctx, value, imm);
+    return ir_binary(ctx, IR_INST_ICMP_ULE, ir_type_i1(), lhs, rhs, false);
 }
 
-struct ir_value *ir_icmp_ult(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+static struct IrValue *ir_cast(struct IrBuilder *ctx, enum IrInstKind kind, struct IrValue *from, struct IrType *to,
+                               bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_icmp_ult(ctx, lhs, rhs);
+    struct CastInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, kind);
+    new->type = to;
+    new->nsw = nsw;
+    ir_value_use(&new->value, from);
+    return ir_value_new(ctx->module, &new->inst, to);
 }
 
-struct ir_value *ir_icmp_ult_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct IrValue *ir_emit_ireduce(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to, bool nsw)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_ult_imm(ctx, value, imm);
+    return ir_cast(ctx, IR_INST_IREDUCE, from, to, nsw);
 }
 
-struct ir_value *ir_icmp_ule(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_sextend(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_ule(ctx, lhs, rhs);
+    return ir_cast(ctx, IR_INST_SEXTEND, from, to, false);
 }
 
-struct ir_value *ir_icmp_ule_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm)
+struct IrValue *ir_emit_uextend(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_icmp_ule_imm(ctx, value, imm);
+    return ir_cast(ctx, IR_INST_UEXTEND, from, to, false);
 }
 
-struct ir_value *ir_ireduce(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to, bool nsw)
+struct IrValue *ir_emit_fcvt_from_sint(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_ireduce(ctx, from, to, nsw);
+    return ir_cast(ctx, IR_INST_FCVT_FROM_SINT, from, to, false);
 }
 
-struct ir_value *ir_sextend(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
+struct IrValue *ir_emit_fcvt_from_uint(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_sextend(ctx, from, to);
+    return ir_cast(ctx, IR_INST_FCVT_FROM_UINT, from, to, false);
 }
 
-struct ir_value *ir_uextend(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
+struct IrValue *ir_emit_fcvt_to_sint(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_uextend(ctx, from, to);
+    return ir_cast(ctx, IR_INST_FCVT_TO_SINT, from, to, false);
 }
 
-struct ir_value *ir_fcvt_from_sint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
+struct IrValue *ir_emit_fcvt_to_uint(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcvt_from_sint(ctx, from, to);
+    return ir_cast(ctx, IR_INST_FCVT_TO_UINT, from, to, false);
 }
 
-struct ir_value *ir_fcvt_from_uint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
+struct IrValue *ir_emit_fpromote(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcvt_from_uint(ctx, from, to);
+    return ir_cast(ctx, IR_INST_FPROMOTE, from, to, false);
 }
 
-struct ir_value *ir_fcvt_to_sint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
+struct IrValue *ir_emit_fdemote(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcvt_to_sint(ctx, from, to);
+    return ir_cast(ctx, IR_INST_FDEMOTE, from, to, false);
 }
 
-struct ir_value *ir_fcvt_to_uint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
+struct IrValue *ir_emit_reinterpret(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fcvt_to_uint(ctx, from, to);
+    return ir_cast(ctx, IR_INST_REINTERPRET, from, to, false);
 }
 
-struct ir_value *ir_fpromote(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
+struct IrValue *ir_emit_ptr_to_int(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fpromote(ctx, from, to);
+    return ir_cast(ctx, IR_INST_PTR_TO_INT, from, to, false);
 }
 
-struct ir_value *ir_fdemote(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
+struct IrValue *ir_emit_int_to_ptr(struct IrBuilder *ctx, struct IrValue *from)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    return ctx->vtable->fn_fdemote(ctx, from, to);
+    return ir_cast(ctx, IR_INST_INT_TO_PTR, from, ir_type_ptr(), false);
 }
 
-struct ir_value *ir_reinterpret(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
+struct IrValue *ir_emit_call(struct IrBuilder *ctx, struct IrSignature *signature, struct IrValue *callee,
+                             struct IrValue *args[])
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_reinterpret(ctx, from, to);
+    size_t num_args = signature->num_params;
+    struct CallInst *new = arena_bump(&ctx->module->arena, sizeof *new + num_args * sizeof(*new->args));
+    ir_inst_init(ctx, &new->inst, IR_INST_CALL);
+    new->signature = signature;
+    ir_value_use(&new->callee, callee);
+    ir_values_use(new->args, num_args, args);
+    return ir_value_new(ctx->module, &new->inst, signature->return_ty);
 }
 
-struct ir_value *ir_ptr_to_int(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to)
+struct IrValue *ir_emit_select(struct IrBuilder *ctx, struct IrValue *cond, struct IrValue *lhs, struct IrValue *rhs)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_ptr_to_int(ctx, from, to);
+    struct SelectInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_SELECT);
+    ir_value_use(&new->cond, cond);
+    ir_value_use(&new->true_value, lhs);
+    ir_value_use(&new->false_value, rhs);
+    return ir_value_new(ctx->module, &new->inst, lhs->type);
 }
 
-struct ir_value *ir_int_to_ptr(struct ir_builder *ctx, struct ir_value *from)
+struct IrValue *ir_emit_ptrmask(struct IrBuilder *ctx, struct IrValue *ptr, struct IrValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_int_to_ptr(ctx, from);
+    struct PtrMaskInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_PTRMASK);
+    ir_value_use(&new->ptr, ptr);
+    ir_value_use(&new->mask, value);
+    return ir_value_new(ctx->module, &new->inst, ir_type_ptr());
 }
 
-struct ir_value *ir_select(struct ir_builder *ctx, struct ir_value *cond, struct ir_value *lhs, struct ir_value *rhs)
+struct IrValue *ir_emit_fmuladd(struct IrBuilder *ctx, struct IrValue *value, struct IrValue *mul, struct IrValue *add)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    return ctx->vtable->fn_select(ctx, cond, lhs, rhs);
+    struct FMulAddInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_FMULADD);
+    ir_value_use(&new->lhs, value);
+    ir_value_use(&new->mul, mul);
+    ir_value_use(&new->add, add);
+    return ir_value_new(ctx->module, &new->inst, value->type);
 }

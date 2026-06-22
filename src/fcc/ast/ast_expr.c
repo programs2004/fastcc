@@ -734,12 +734,19 @@ struct Expr *CreateFloatingLiteral(struct ASTContext *ctx, struct SrcLoc Loc, f6
     return &new->expr;
 }
 
+static inline struct mps apint_cast(struct ASTContext *ctx, struct mps value, struct QualType *type)
+{
+    struct QualType *canon = type_canonical(ctx, type);
+    value = mps_resize(value, type_bitsof(ctx, canon));
+    return mps_signed(value, IsSignedIntegerOrEnumerationType(ctx, canon));
+}
+
 struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct mps val)
 {
     struct IntegerLiteral *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, IntegerLiteral, false, false, false);
     new->type = type;
-    new->val = mps_signed(val, IsSignedInteger(type));
+    new->val = apint_cast(ctx, val, type);
     return &new->expr;
 }
 
@@ -1735,7 +1742,7 @@ struct Expr *CreateGenericExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct
     new->cond = cond;
     new->selected = nullptr;
     new->type = CreateErrorType(ctx);
-    list_replace_init(assocs, &new->assocs);
+    list_cut_before(&new->assocs, assocs, assocs);
 
     struct Assoc *default_assoc = nullptr;
     struct Assoc *selected_assoc = nullptr;
@@ -1888,7 +1895,7 @@ struct Expr *CreateInitListExpr(struct ASTContext *ctx, struct SrcLoc Loc, struc
 
     new->type = type;
     new->field = nullptr;
-    list_replace_init(inits, &new->inits);
+    list_cut_before(&new->inits, inits, inits);
 
     InitListExpr_cast(ctx, new, type);
     return &new->expr;
@@ -1969,9 +1976,8 @@ struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool is
     }
 
     auto record_ty = type_container_of(canon, struct RecordType);
-    struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
+    struct RecordDecl *decl = type_record_decl(record_ty);
 
-    auto decl = container_of(redecl, struct RecordDecl, redecl);
     if (!decl) {
         report_error(ctx->report, Loc, "incomplete definition of type '%T'", base->type);
         return CreateRecoveryExpr(ctx, Loc, 1, base);
@@ -2135,7 +2141,7 @@ static inline struct Expr *NewCallExpr(struct ASTContext *ctx, struct SrcLoc Loc
     expr_init(&new->expr, Loc, CallExpr, false, false, false);
     new->type = type;
     new->callee = callee;
-    list_replace_init(args, &new->args);
+    list_cut_before(&new->args, args, args);
     return &new->expr;
 }
 
@@ -2286,7 +2292,7 @@ struct Expr *CreateOffsetOfExpr(struct ASTContext *ctx, struct SrcLoc Loc, struc
     expr_init(&new->expr, Loc, OffsetOfExpr, false, false, false);
     new->base = base;
     new->type = GetSizeType(ctx);
-    list_replace_init(nodes, &new->nodes);
+    list_cut_before(&new->nodes, nodes, nodes);
     return &new->expr;
 }
 
@@ -2560,9 +2566,8 @@ static struct APValue *APValue_Zero(struct ASTContext *ctx, struct QualType *typ
 
     if (IsRecordType(canon)) {
         auto record_ty = type_container_of(canon, struct RecordType);
-        struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
+        struct RecordDecl *record = type_record_decl(record_ty);
 
-        auto record = container_of(redecl, struct RecordDecl, redecl);
         if (record->is_union) {
             struct ValueDecl *it = nullptr;
             while ((it = record_next(it, record))) {
@@ -2632,9 +2637,10 @@ static void record_set_path(struct ASTContext *ctx, struct APValue *record, stru
 
 static struct APValue *eval_init_record(struct ASTContext *ctx, struct InitListExpr *init, struct RecordType *type)
 {
+    struct RecordDecl *record = type_record_decl(type);
     struct APValue *result = APValue_Zero(ctx, init->type);
 
-    if (type->decl->is_union) {
+    if (record->is_union) {
         if (list_empty(&init->inits))
             return result;
 
@@ -2650,7 +2656,7 @@ static struct APValue *eval_init_record(struct ASTContext *ctx, struct InitListE
         struct ValueDecl *field = nullptr;
 
         list_for_each_entry (it, &init->inits, node) {
-            while ((field = record_next(field, type->decl))) {
+            while ((field = record_next(field, record))) {
                 if (field->kind == FieldDecl)
                     break;
             }
@@ -2792,51 +2798,58 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
         }
     }
 
-    auto vLHS = container_of(LHS, struct APInt, base);
-    auto vRHS = container_of(RHS, struct APInt, base);
+    if (IsAPInt(LHS) || IsAPInt(RHS)) {
+        auto iLHS = container_of(LHS, struct APInt, base);
+        auto iRHS = container_of(RHS, struct APInt, base);
 
-    switch (expr->opcode) {
-    case BE_Mul:
-        return CreateAPInt(ctx, mps_mul(vLHS->value, vRHS->value));
-    case BE_Div:
-        return CreateAPInt(ctx, mps_div(vLHS->value, vRHS->value));
-    case BE_Rem:
-        return CreateAPInt(ctx, mps_rem(vLHS->value, vRHS->value));
-    case BE_Add:
-        return CreateAPInt(ctx, mps_add(vLHS->value, vRHS->value));
-    case BE_Sub:
-        return CreateAPInt(ctx, mps_sub(vLHS->value, vRHS->value));
-    case BE_Shl:
-        return CreateAPInt(ctx, mps_shl(vLHS->value, vRHS->value));
-    case BE_Shr:
-        return CreateAPInt(ctx, mps_shr(vLHS->value, vRHS->value));
-    case BE_LT:
-        return apint_u64(ctx, expr->type, mps_cmp(vLHS->value, vRHS->value) < 0);
-    case BE_GT:
-        return apint_u64(ctx, expr->type, mps_cmp(vLHS->value, vRHS->value) > 0);
-    case BE_LE:
-        return apint_u64(ctx, expr->type, mps_cmp(vLHS->value, vRHS->value) <= 0);
-    case BE_GE:
-        return apint_u64(ctx, expr->type, mps_cmp(vLHS->value, vRHS->value) >= 0);
-    case BE_EQ:
-        return apint_u64(ctx, expr->type, mps_cmp(vLHS->value, vRHS->value) == 0);
-    case BE_NE:
-        return apint_u64(ctx, expr->type, mps_cmp(vLHS->value, vRHS->value) != 0);
-    case BE_And:
-        return CreateAPInt(ctx, mps_and(vLHS->value, vRHS->value));
-    case BE_Xor:
-        return CreateAPInt(ctx, mps_xor(vLHS->value, vRHS->value));
-    case BE_Or:
-        return CreateAPInt(ctx, mps_or(vLHS->value, vRHS->value));
-    case BE_LAnd:
-        return apint_u64(ctx, expr->type, mps_sign(vLHS->value) && mps_sign(vRHS->value));
-    case BE_LOr:
-        return apint_u64(ctx, expr->type, mps_sign(vLHS->value) || mps_sign(vRHS->value));
-    case BE_Comma:
-        return RHS;
-    default:
-        unreachable();
+        struct mps lhs = apint_cast(ctx, iLHS->value, expr->LHS->type);
+        struct mps rhs = apint_cast(ctx, iRHS->value, expr->RHS->type);
+
+        switch (expr->opcode) {
+        case BE_Mul:
+            return CreateAPInt(ctx, mps_mul(lhs, rhs));
+        case BE_Div:
+            return CreateAPInt(ctx, mps_div(lhs, rhs));
+        case BE_Rem:
+            return CreateAPInt(ctx, mps_rem(lhs, rhs));
+        case BE_Add:
+            return CreateAPInt(ctx, mps_add(lhs, rhs));
+        case BE_Sub:
+            return CreateAPInt(ctx, mps_sub(lhs, rhs));
+        case BE_Shl:
+            return CreateAPInt(ctx, mps_shl(lhs, rhs));
+        case BE_Shr:
+            return CreateAPInt(ctx, mps_shr(lhs, rhs));
+        case BE_LT:
+            return apint_u64(ctx, expr->type, mps_cmp(lhs, rhs) < 0);
+        case BE_GT:
+            return apint_u64(ctx, expr->type, mps_cmp(lhs, rhs) > 0);
+        case BE_LE:
+            return apint_u64(ctx, expr->type, mps_cmp(lhs, rhs) <= 0);
+        case BE_GE:
+            return apint_u64(ctx, expr->type, mps_cmp(lhs, rhs) >= 0);
+        case BE_EQ:
+            return apint_u64(ctx, expr->type, mps_cmp(lhs, rhs) == 0);
+        case BE_NE:
+            return apint_u64(ctx, expr->type, mps_cmp(lhs, rhs) != 0);
+        case BE_And:
+            return CreateAPInt(ctx, mps_and(lhs, rhs));
+        case BE_Xor:
+            return CreateAPInt(ctx, mps_xor(lhs, rhs));
+        case BE_Or:
+            return CreateAPInt(ctx, mps_or(lhs, rhs));
+        case BE_LAnd:
+            return apint_u64(ctx, expr->type, mps_sign(lhs) && mps_sign(rhs));
+        case BE_LOr:
+            return apint_u64(ctx, expr->type, mps_sign(lhs) || mps_sign(rhs));
+        case BE_Comma:
+            return RHS;
+        default:
+            unreachable();
+        }
     }
+
+    unreachable();
 }
 
 static struct APValue *eval_conditional_expr(struct ASTContext *ctx, struct ConditionalExpr *expr)
@@ -2907,15 +2920,8 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
         if (!IsAPInt(val))
             return CreateAPInvalid(ctx);
 
-        struct QualType *canon = type_canonical(ctx, expr->type);
-        u1 sign = IsSignedIntegerOrEnumerationType(ctx, canon);
-        u8 width = type_bitsof(ctx, canon);
-
         auto ival = container_of(val, struct APInt, base);
-        struct mps value = ival->value;
-        value = mps_signed(value, sign);
-        value = mps_resize(value, width);
-
+        struct mps value = apint_cast(ctx, ival->value, expr->type);
         return CreateAPInt(ctx, value);
     }
 
@@ -2984,9 +2990,7 @@ static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetO
         if (it->field) {
             assert(IsRecordType(canon));
             auto record_ty = type_container_of(canon, struct RecordType);
-
-            struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
-            auto record = container_of(redecl, struct RecordDecl, redecl);
+            struct RecordDecl *record = type_record_decl(record_ty);
 
             offset += record_offset(ctx, record, it->field);
             type = it->field->type;

@@ -34,24 +34,29 @@ bool target_init(struct target *ctx, const char *triple);
 
 const char *target_default_sysroot(struct target *ctx);
 
-static inline bool target_is_linux(struct target *ctx)
+static inline bool target_linux(struct target *ctx)
 {
     return ctx->os == TRIPLE_OS_LINUX;
 }
 
-static inline bool target_is_darwin(struct target *ctx)
+static inline bool target_darwin(struct target *ctx)
 {
     return ctx->os == TRIPLE_OS_DARWIN;
 }
 
-static inline bool target_is_x86_64(struct target *ctx)
+static inline bool target_x86_64(struct target *ctx)
 {
     return ctx->arch == TRIPLE_ARCH_X86_64;
 }
 
-static inline bool target_is_aarch64(struct target *ctx)
+static inline bool target_aarch64(struct target *ctx)
 {
     return ctx->arch == TRIPLE_ARCH_AARCH64;
+}
+
+static inline bool target_apple_aarch64(struct target *ctx)
+{
+    return target_darwin(ctx) && target_aarch64(ctx);
 }
 
 #endif

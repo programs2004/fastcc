@@ -313,7 +313,7 @@ void declarator_init(struct declarator *ctx, struct declspec *spec, struct list_
     INIT_LIST_HEAD(&ctx->tails);
 
     if (attrs) {
-        list_replace_init(attrs, &ctx->attrs);
+        list_cut_before(&ctx->attrs, attrs, attrs);
     }
 }
 
@@ -360,7 +360,7 @@ struct decltail *GetFunctionTail(struct parser *ctx, struct list_head *params, b
     struct function_tail *new = arena_bump(&ctx->arena, sizeof *new);
     InitDeclTail(&new->tail, FunctionTail);
     new->is_vararg = is_vararg;
-    list_replace_init(params, &new->params);
+    list_cut_before(&new->params, params, params);
     return &new->tail;
 }
 

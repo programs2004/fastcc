@@ -27,4 +27,6 @@ void arena_free(struct arena *ctx);
 
 void *arena_bump(struct arena *ctx, size_t size);
 
+char *arena_strdup(struct arena *ctx, const char *str);
+
 #endif

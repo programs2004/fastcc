@@ -210,7 +210,7 @@ static struct sv source_filename_dirname(struct sv path)
 static const char *source_filename_join(struct source_map *map, struct sv path, struct sv filename)
 {
     if (sv_empty(path) || !sv_strcmp(path, sv("."))) {
-        return sv_strdup(&map->arena, filename);
+        return sv_cstr(&map->arena, filename);
     }
 
     size_t len_path = path.size;
@@ -287,7 +287,7 @@ const char *source_map_fullpath(struct source_map *map, struct sv filename, stru
 
 time_t source_mtime(struct arena *arena, struct sv path)
 {
-    const char *dup = sv_strdup(arena, path);
+    const char *dup = sv_cstr(arena, path);
 
     struct stat st;
     if (stat(dup, &st) == 0) {

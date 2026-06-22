@@ -70,37 +70,43 @@ static int compile_obj(struct driver *driver, struct source *src, const char *pa
         struct ASTDumper dump;
         InitASTDumper(&dump, &ast);
         ast_dump(&dump, unit);
+        DisposeASTContext(&ast);
         goto cleanup;
     }
 
-    if (driver->cc_only || report->num_error > 0)
+    if (driver->cc_only || report->num_error > 0) {
+        DisposeASTContext(&ast);
         goto cleanup;
-
-    struct ir_module *module = nullptr;
-    if (driver->use_llvm) {
-        module = llvm_module_new(driver, driver->level);
-    } else {
-        module = cranelift_module_new(driver, driver->level);
     }
+
+    struct IrModule module;
+    ir_module_init(&module, &driver->target);
 
     struct codegen codegen;
-    codegen_init(&codegen, &ast, module);
+    codegen_init(&codegen, &ast, &module);
 
     codegen_translation_unit(&codegen, unit);
+    DisposeASTContext(&ast);
 
     if (driver->asm_only) {
         // todo: cranelift cannot emit assembly yet, so both backends emit IR here.
-        ir_module_write_ir(module, path ? path : setext(driver, src->path, "ll"));
+        if (driver->use_llvm) {
+            llvm_module_write_ir(&module, driver, path ? path : setext(driver, src->path, "ll"));
+        } else {
+            cranelift_module_write_ir(&module, driver, path ? path : setext(driver, src->path, "ll"));
+        }
     } else {
-        ir_module_write_obj(module, path ? path : setext(driver, src->path, "o"));
+        if (driver->use_llvm) {
+            llvm_module_write_obj(&module, driver, path ? path : setext(driver, src->path, "o"));
+        } else {
+            cranelift_module_write_obj(&module, driver, path ? path : setext(driver, src->path, "o"));
+        }
     }
 
-    ir_module_finish(module);
+    ir_module_dispose(&module);
 
 cleanup:
     lexer_dispose(&lexer);
-    DisposeASTContext(&ast);
-
     report_print(report);
     return report->num_error > 0;
 }
@@ -201,8 +207,8 @@ static bool link_executable(struct driver *driver)
 {
     const char *output = driver->output ? driver->output : "a.out";
 
-    bool is_linux = target_is_linux(&driver->target);
-    bool is_x86_64 = target_is_x86_64(&driver->target);
+    bool is_linux = target_linux(&driver->target);
+    bool is_x86_64 = target_x86_64(&driver->target);
 
     const char *linux_arch = nullptr;
     const char *sysroot = driver->sysroot;

@@ -112,7 +112,7 @@ static inline bool parse_arch(const char *target, enum target_arch *arch)
 
 static inline void target_layout(struct target *ctx)
 {
-    if (target_is_x86_64(ctx)) {
+    if (target_x86_64(ctx)) {
         ctx->num_gpregs = 6;
         ctx->num_fpregs = 8;
     } else {
@@ -120,11 +120,11 @@ static inline void target_layout(struct target *ctx)
         ctx->num_fpregs = 8;
     }
 
-    if (target_is_x86_64(ctx)) {
+    if (target_x86_64(ctx)) {
         ctx->size_valist = 24;
         ctx->bits_long_double = 80;
         ctx->size_long_double = 16;
-    } else if (target_is_darwin(ctx)) {
+    } else if (target_darwin(ctx)) {
         ctx->size_valist = 8;
         ctx->bits_long_double = 64;
         ctx->size_long_double = 8;
@@ -156,10 +156,10 @@ static inline const char *darwin_default_sysroot(void)
 
 const char *target_default_sysroot(struct target *ctx)
 {
-    if (target_is_linux(ctx))
+    if (target_linux(ctx))
         return "";
 
-    if (target_is_darwin(ctx))
+    if (target_darwin(ctx))
         return darwin_default_sysroot();
 
     unreachable();

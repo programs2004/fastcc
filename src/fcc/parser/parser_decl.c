@@ -425,7 +425,7 @@ void parse_member_decls(struct parser *ctx, struct list_head *decls, bool is_uni
         if (lexer_is(ctx->lexer, SemicolonToken)) {
             if (canon && IsRecordType(canon)) {
                 auto record_ty = type_container_of(canon, struct RecordType);
-                struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
+                struct RecordDecl *record = type_record_decl(record_ty);
 
                 LIST_HEAD(field_attrs);
                 merge_decl_attrs(ctx, &field_attrs, &spec, &attrs);
@@ -435,8 +435,6 @@ void parse_member_decls(struct parser *ctx, struct list_head *decls, bool is_uni
                 list_add_tail(&fdecl->node, decls);
 
                 struct ValueDecl *it = nullptr;
-                auto record = container_of(redecl, struct RecordDecl, redecl);
-
                 while ((it = record_next(it, record))) {
                     struct Decl *indirect = CreateIndirectFieldDecl(ctx->ast, it->Loc, it, fdecl);
                     list_add_tail(&indirect->node, decls);

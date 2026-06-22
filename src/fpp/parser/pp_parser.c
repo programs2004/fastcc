@@ -238,7 +238,7 @@ static void predefine_tokens(struct pp_parser *ctx, struct list_head *tokens, st
         .space = false,
         .newline = false,
         .Loc = BuiltinLoc,
-        .source = sv_strdup(&ctx->arena, text),
+        .source = sv_cstr(&ctx->arena, text),
     };
 
     struct pp_token token;
@@ -324,12 +324,12 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     predefine_macro(ctx, sv("__STDC_NO_VLA__"), sv("1"), true);
 
     struct target target = ctx->driver->target;
-    if (target_is_x86_64(&target)) {
+    if (target_x86_64(&target)) {
         predefine_macro(ctx, sv("__amd64"), sv("1"), true);
         predefine_macro(ctx, sv("__amd64__"), sv("1"), true);
         predefine_macro(ctx, sv("__x86_64"), sv("1"), true);
         predefine_macro(ctx, sv("__x86_64__"), sv("1"), true);
-    } else if (target_is_aarch64(&target)) {
+    } else if (target_aarch64(&target)) {
         predefine_macro(ctx, sv("__aarch64__"), sv("1"), true);
         predefine_macro(ctx, sv("__arm64"), sv("1"), true);
         predefine_macro(ctx, sv("__arm64__"), sv("1"), true);
@@ -337,12 +337,12 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
         unreachable();
     }
 
-    if (target_is_linux(&target)) {
+    if (target_linux(&target)) {
         predefine_macro(ctx, sv("__linux"), sv("1"), true);
         predefine_macro(ctx, sv("__linux__"), sv("1"), true);
         predefine_macro(ctx, sv("__unix"), sv("1"), true);
         predefine_macro(ctx, sv("__unix__"), sv("1"), true);
-    } else if (target_is_darwin(&target)) {
+    } else if (target_darwin(&target)) {
         predefine_macro(ctx, sv("__APPLE__"), sv("1"), true);
     } else {
         unreachable();
@@ -563,7 +563,7 @@ static void expand_argument(struct pp_parser *ctx, struct macro_arg *arg)
     struct pp_token token;
     while (pp_parser_expand(&parser, &token)) {
         struct pp_token *dup = pp_token_dup(&ctx->arena, &token);
-        dup->lexeme = sv_new(token.lexeme.size, sv_strdup(&ctx->arena, token.lexeme));
+        dup->lexeme = sv_strdup(&ctx->arena, token.lexeme);
         list_add_tail(&dup->node, &arg->expanded);
     }
 

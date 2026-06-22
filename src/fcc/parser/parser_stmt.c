@@ -199,17 +199,12 @@ struct Stmt *parse_case_stmt(struct parser *ctx, enum StmtContext stmt_ctx)
         return nullptr;
     }
 
-    struct Scope *scope = ctx->fn_scope.scope;
-    struct Stmt *new = CreateCaseStmt(ctx->ast, scope->swctx, tt.Loc, cond);
-
     struct Stmt *body = parse_stmt_impl(ctx, stmt_ctx);
     if (stmt_invalid(body))
         return nullptr;
 
-    auto stmt = container_of(new, struct CaseStmt, stmt);
-    UpdateCaseStmt(stmt, body);
-
-    return new;
+    struct Scope *scope = ctx->fn_scope.scope;
+    return CreateCaseStmt(ctx->ast, scope->swctx, tt.Loc, cond, body);
 }
 
 struct Stmt *parse_default_stmt(struct parser *ctx, enum StmtContext stmt_ctx)
@@ -233,17 +228,12 @@ struct Stmt *parse_default_stmt(struct parser *ctx, enum StmtContext stmt_ctx)
         return nullptr;
     }
 
-    struct Scope *scope = ctx->fn_scope.scope;
-    struct Stmt *new = CreateDefaultStmt(ctx->ast, scope->swctx, tt.Loc);
-
     struct Stmt *body = parse_stmt_impl(ctx, stmt_ctx);
     if (stmt_invalid(body))
         return nullptr;
 
-    auto stmt = container_of(new, struct DefaultStmt, stmt);
-    UpdateDefaultStmt(stmt, body);
-
-    return new;
+    struct Scope *scope = ctx->fn_scope.scope;
+    return CreateDefaultStmt(ctx->ast, scope->swctx, tt.Loc, body);
 }
 
 struct Stmt *parse_decl_stmt(struct parser *ctx, struct list_head *attrs)
@@ -407,13 +397,14 @@ struct Stmt *parse_switch_stmt(struct parser *ctx)
     if (expr_invalid(cond))
         return nullptr;
 
-    struct SwitchContext *scope = CreateSwitchContext(ctx->ast, cond->type);
+    struct SwitchContext scope;
+    InitSwitchContext(&scope, ctx->ast, cond->type);
 
-    struct Stmt *body = parse_switch_body(ctx, scope);
+    struct Stmt *body = parse_switch_body(ctx, &scope);
     if (stmt_invalid(body))
         return nullptr;
 
-    return CreateSwitchStmt(ctx->ast, scope, tt.Loc, cond, body);
+    return CreateSwitchStmt(ctx->ast, &scope, tt.Loc, cond, body);
 }
 
 struct Stmt *parse_while_stmt(struct parser *ctx)

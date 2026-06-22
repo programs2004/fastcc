@@ -193,7 +193,7 @@ struct DeclGroup *CreateDeclGroup(struct ASTContext *ctx, struct list_head *decl
 {
     struct DeclGroup *new = arena_bump(&ctx->arena, sizeof *new);
     INIT_LIST_HEAD(&new->node);
-    list_replace_init(decls, &new->decls);
+    list_cut_before(&new->decls, decls, decls);
     return new;
 }
 
@@ -359,8 +359,8 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struc
     struct FunctionDecl *new = arena_bump(&ctx->arena, sizeof *new);
     InitRedecl(&new->redecl, Loc, FunctionDecl, false);
 
-    list_replace_init(attrs, &new->attrs);
-    list_replace_init(params, &new->params);
+    list_cut_before(&new->attrs, attrs, attrs);
+    list_cut_before(&new->params, params, params);
 
     new->type = type;
     new->body = nullptr;
@@ -488,7 +488,7 @@ struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *fn_decl,
     new->is_register = is_register;
     new->is_constexpr = is_constexpr;
     new->is_file_scope = !fn_decl;
-    list_replace_init(attrs, &new->attrs);
+    list_cut_before(&new->attrs, attrs, attrs);
 
     bool is_vla = IsVariableArrayType(type);
     if (!fn_decl && is_vla) {
@@ -611,11 +611,11 @@ struct Decl *CreateParmVarDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct
 {
     struct ParmVarDecl *new = arena_bump(&ctx->arena, sizeof *new);
     InitValueDecl(&new->vdecl, Loc, ParmVarDecl);
-    list_replace_init(attrs, &new->attrs);
 
     new->symbol = symbol;
     new->type = type_decay(ctx, type);
     new->is_register = is_register;
+    list_cut_before(&new->attrs, attrs, attrs);
 
     if (IsAutoType(type)) {
         report_error(ctx->report, Loc, "'auto' not allowed in function prototype");
@@ -805,8 +805,8 @@ struct Decl *CreateEnumDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv
     new->compatible = enum_compatible_type(ctx, Loc, underlying, enums);
     new->underlying = underlying;
 
-    list_replace_init(attrs, &new->attrs);
-    list_replace_init(enums, &new->enums);
+    list_cut_before(&new->attrs, attrs, attrs);
+    list_cut_before(&new->enums, enums, enums);
 
     enum_complete(ctx, Loc, new);
     return &new->decl;
@@ -820,7 +820,7 @@ struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, s
 
     new->type = type;
     new->symbol = symbol;
-    list_replace_init(attrs, &new->attrs);
+    list_cut_before(&new->attrs, attrs, attrs);
 
     if (expr) {
         new->expr = CreateConstantExpr(ctx, expr);
@@ -1094,8 +1094,8 @@ struct Decl *CreateRecordDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct 
     new->num_fields = 0;
     new->symbol = symbol;
 
-    list_replace_init(attrs, &new->attrs);
-    list_replace_init(fields, &new->fields);
+    list_cut_before(&new->attrs, attrs, attrs);
+    list_cut_before(&new->fields, fields, fields);
 
     if (new->is_definition) {
         record_complete(ctx, new);
@@ -1127,7 +1127,7 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
     new->symbol = symbol;
     new->is_invalid = false;
     new->bit_width = bit_width;
-    list_replace_init(attrs, &new->attrs);
+    list_cut_before(&new->attrs, attrs, attrs);
 
     if (IsVariablyModifiedType(ctx, type)) {
         new->is_invalid = true;
@@ -1235,7 +1235,7 @@ struct Decl *CreateTypedefDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct
 
     new->type = type;
     new->symbol = symbol;
-    list_replace_init(attrs, &new->attrs);
+    list_cut_before(&new->attrs, attrs, attrs);
 
     if (IsAutoType(type)) {
         report_error(ctx->report, Loc, "'auto' not allowed in typedef");
@@ -1249,6 +1249,6 @@ struct TranslationUnitDecl *CreateTranslationUnitDecl(struct ASTContext *ctx, st
 {
     struct TranslationUnitDecl *new = arena_bump(&ctx->arena, sizeof *new);
     InitDecl(&new->decl, Loc, TranslationUnitDecl);
-    list_replace_init(groups, &new->groups);
+    list_cut_before(&new->groups, groups, groups);
     return new;
 }

@@ -3,6 +3,8 @@
 
 #include "sv.h"
 
+#define mpi(imm) mpi_new(0, imm, 64)
+
 struct mpi {
     u8 bits;
     u64 lo, hi;

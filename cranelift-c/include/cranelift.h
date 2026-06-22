@@ -5,27 +5,17 @@
 
 #include <stddef.h>
 
+struct CraneliftData;
 struct CraneliftModule;
 struct CraneliftBuilder;
 struct CraneliftSignature;
 
-typedef u32 CraneliftInst;
 typedef u32 CraneliftBlock;
 typedef u32 CraneliftValue;
 typedef u32 CraneliftGlobal;
 typedef u32 CraneliftContext;
 typedef u32 CraneliftFunction;
 typedef u32 CraneliftStackSlot;
-
-struct CraneliftFuncRef {
-    size_t offset;
-    CraneliftFunction func;
-};
-
-struct CraneliftGlobalRef {
-    size_t offset;
-    CraneliftGlobal global;
-};
 
 enum CraneliftType {
     CRANELIFT_TYPE_I8 = 0,
@@ -75,8 +65,6 @@ CraneliftContext cranelift_context_create(struct CraneliftModule *ctx, struct Cr
 
 struct CraneliftSignature *cranelift_signature_create(struct CraneliftModule *module);
 
-void cranelift_signature_destroy(struct CraneliftSignature *sig);
-
 void cranelift_signature_add_param(struct CraneliftSignature *ctx, CraneliftType type);
 
 void cranelift_signature_add_param_by_val(struct CraneliftSignature *ctx, CraneliftType type, u32 size);
@@ -85,9 +73,17 @@ void cranelift_signature_add_param_struct_return(struct CraneliftSignature *ctx,
 
 void cranelift_signature_add_return(struct CraneliftSignature *ctx, CraneliftType type);
 
-void cranelift_global_init(struct CraneliftModule *ctx, CraneliftGlobal global, size_t num_bytes, u8 bytes[],
-                           size_t num_globals, struct CraneliftGlobalRef globals[], size_t num_funcs,
-                           struct CraneliftFuncRef funcs[]);
+struct CraneliftData *cranelift_data_create(size_t num_bytes);
+
+void cranelift_data_write(struct CraneliftData *ctx, size_t offset, size_t num_bytes, const u8 bytes[]);
+
+void cranelift_data_write_global_addr(struct CraneliftModule *ctx, struct CraneliftData *data, size_t offset,
+                                      CraneliftGlobal global);
+
+void cranelift_data_write_function_addr(struct CraneliftModule *ctx, struct CraneliftData *data, size_t offset,
+                                        CraneliftFunction func);
+
+void cranelift_global_init(struct CraneliftModule *ctx, CraneliftGlobal global, struct CraneliftData *data);
 
 struct CraneliftBuilder *cranelift_builder_create(struct CraneliftModule *ctx, CraneliftContext context);
 
@@ -100,20 +96,6 @@ CraneliftValue cranelift_append_block_param(struct CraneliftBuilder *ctx, Cranel
 void cranelift_switch_to_block(struct CraneliftBuilder *ctx, CraneliftBlock block);
 
 CraneliftValue cranelift_block_param(struct CraneliftBuilder *ctx, CraneliftBlock block, size_t index);
-
-bool cranelift_block_pred(struct CraneliftBuilder *ctx, CraneliftBlock block, bool has_prev, CraneliftBlock prev,
-                          CraneliftBlock *iter);
-
-bool cranelift_block_empty(struct CraneliftBuilder *ctx, CraneliftBlock block);
-
-void cranelift_block_replace(struct CraneliftBuilder *ctx, CraneliftBlock from, CraneliftBlock to);
-
-CraneliftInst cranelift_last_inst(struct CraneliftBuilder *ctx);
-
-void cranelift_inst_remove(struct CraneliftBuilder *ctx, CraneliftInst inst);
-
-bool cranelift_store_value(struct CraneliftBuilder *ctx, CraneliftInst inst, CraneliftValue addr,
-                           CraneliftValue *value);
 
 CraneliftValue cranelift_iconst(struct CraneliftBuilder *ctx, CraneliftType type, i64 value);
 
@@ -156,7 +138,7 @@ size_t cranelift_call(struct CraneliftBuilder *ctx, struct CraneliftModule *modu
 CraneliftValue cranelift_function_addr(struct CraneliftBuilder *ctx, struct CraneliftModule *module,
                                        CraneliftFunction func);
 
-size_t cranelift_call_indirect(struct CraneliftBuilder *ctx, struct CraneliftSignature **sig, CraneliftValue addr,
+size_t cranelift_call_indirect(struct CraneliftBuilder *ctx, struct CraneliftSignature *sig, CraneliftValue addr,
                                size_t num_args, CraneliftValue args[], CraneliftValue results[]);
 
 void cranelift_emit_small_memory_copy(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftValue dest,
@@ -189,45 +171,25 @@ CraneliftValue cranelift_imul_imm(struct CraneliftBuilder *ctx, CraneliftValue l
 
 CraneliftValue cranelift_sdiv(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
-CraneliftValue cranelift_sdiv_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
-
 CraneliftValue cranelift_udiv(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
-
-CraneliftValue cranelift_udiv_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
 
 CraneliftValue cranelift_srem(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
-CraneliftValue cranelift_srem_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
-
 CraneliftValue cranelift_urem(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
-CraneliftValue cranelift_urem_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
-
 CraneliftValue cranelift_band(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
-
-CraneliftValue cranelift_band_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
 
 CraneliftValue cranelift_bnot(struct CraneliftBuilder *ctx, CraneliftValue val);
 
 CraneliftValue cranelift_bor(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
-CraneliftValue cranelift_bor_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
-
 CraneliftValue cranelift_bxor(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
-
-CraneliftValue cranelift_bxor_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
 
 CraneliftValue cranelift_ishl(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
-CraneliftValue cranelift_ishl_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
-
 CraneliftValue cranelift_ushr(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
-CraneliftValue cranelift_ushr_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
-
 CraneliftValue cranelift_sshr(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
-
-CraneliftValue cranelift_sshr_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
 
 CraneliftValue cranelift_fcmp_eq(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
@@ -255,43 +217,23 @@ CraneliftValue cranelift_fcmp_ule(struct CraneliftBuilder *ctx, CraneliftValue l
 
 CraneliftValue cranelift_icmp_eq(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
-CraneliftValue cranelift_icmp_eq_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
-
 CraneliftValue cranelift_icmp_ne(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
-
-CraneliftValue cranelift_icmp_ne_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
 
 CraneliftValue cranelift_icmp_sgt(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
-CraneliftValue cranelift_icmp_sgt_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
-
 CraneliftValue cranelift_icmp_sge(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
-
-CraneliftValue cranelift_icmp_sge_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
 
 CraneliftValue cranelift_icmp_slt(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
-CraneliftValue cranelift_icmp_slt_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
-
 CraneliftValue cranelift_icmp_sle(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
-
-CraneliftValue cranelift_icmp_sle_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
 
 CraneliftValue cranelift_icmp_ugt(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
-CraneliftValue cranelift_icmp_ugt_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
-
 CraneliftValue cranelift_icmp_uge(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
-
-CraneliftValue cranelift_icmp_uge_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
 
 CraneliftValue cranelift_icmp_ult(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
-CraneliftValue cranelift_icmp_ult_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
-
 CraneliftValue cranelift_icmp_ule(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
-
-CraneliftValue cranelift_icmp_ule_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);
 
 CraneliftType cranelift_typeof(struct CraneliftBuilder *ctx, CraneliftValue val);
 

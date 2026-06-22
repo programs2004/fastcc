@@ -183,12 +183,12 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_de
                               struct Expr *result);
 
 struct SwitchContext {
-    bool exist_default;
-    struct QualType *ty_cond;
+    bool has_default;
+    struct QualType *cond;
     struct list_head cases;
 };
 
-struct SwitchContext *CreateSwitchContext(struct ASTContext *ctx, struct QualType *ty_cond);
+void InitSwitchContext(struct SwitchContext *ctx, struct ASTContext *ast, struct QualType *cond);
 
 struct SwitchStmt {
     union {
@@ -198,7 +198,7 @@ struct SwitchStmt {
 
     struct Expr *cond;
     struct Stmt *body;
-    struct SwitchContext *scope;
+    bool has_default;
 };
 
 struct Stmt *CreateSwitchStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *cond,
@@ -216,12 +216,8 @@ struct CaseStmt {
     struct list_head sw_node;
 };
 
-struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *LHS);
-
-static inline void UpdateCaseStmt(struct CaseStmt *stmt, struct Stmt *Sub)
-{
-    stmt->Sub = Sub;
-}
+struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *LHS,
+                            struct Stmt *Sub);
 
 struct DefaultStmt {
     union {
@@ -232,12 +228,8 @@ struct DefaultStmt {
     struct Stmt *Sub;
 };
 
-struct Stmt *CreateDefaultStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc);
-
-static inline void UpdateDefaultStmt(struct DefaultStmt *stmt, struct Stmt *Sub)
-{
-    stmt->Sub = Sub;
-}
+struct Stmt *CreateDefaultStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc,
+                               struct Stmt *Sub);
 
 struct WhileStmt {
     union {

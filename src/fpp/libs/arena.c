@@ -1,6 +1,7 @@
 #include "arena.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #define BLOCK_SIZE 4096
 
@@ -71,4 +72,12 @@ void *arena_bump(struct arena *ctx, size_t size)
     ctx->offset = offset + size;
 
     return ptr;
+}
+
+char *arena_strdup(struct arena *ctx, const char *str)
+{
+    size_t len = strlen(str);
+    char *new = arena_bump(ctx, len + 1);
+    memcpy(new, str, len + 1);
+    return new;
 }

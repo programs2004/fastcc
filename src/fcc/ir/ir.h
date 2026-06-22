@@ -1,489 +1,769 @@
 #ifndef IR_H
 #define IR_H
 
+#include "list.h"
 #include "mpi.h"
 
-enum ir_param_kind {
+struct IrModule {
+    struct arena arena;
+    struct target *target;
+    struct list_head globals;
+    struct list_head functions;
+};
+
+void ir_module_init(struct IrModule *ctx, struct target *target);
+
+void ir_module_dispose(struct IrModule *ctx);
+
+struct IrType {
+    enum IrTypeKind {
+        IR_TYPE_I1,
+        IR_TYPE_I8,
+        IR_TYPE_I16,
+        IR_TYPE_I32,
+        IR_TYPE_I64,
+        IR_TYPE_I128,
+        IR_TYPE_F32,
+        IR_TYPE_F64,
+        IR_TYPE_F80,
+        IR_TYPE_F128,
+        IR_TYPE_PTR,
+        IR_TYPE_ARRAY,
+        IR_TYPE_STRUCT,
+    } kind;
+};
+
+struct IrType *ir_type_i1(void);
+
+struct IrType *ir_type_i8(void);
+
+struct IrType *ir_type_i16(void);
+
+struct IrType *ir_type_i32(void);
+
+struct IrType *ir_type_i64(void);
+
+struct IrType *ir_type_i128(void);
+
+struct IrType *ir_type_f32(void);
+
+struct IrType *ir_type_f64(void);
+
+struct IrType *ir_type_f80(void);
+
+struct IrType *ir_type_f128(void);
+
+struct IrType *ir_type_ptr(void);
+
+size_t ir_type_sizeof(struct IrModule *ctx, struct IrType *type);
+
+size_t ir_type_alignof(struct IrModule *ctx, struct IrType *type);
+
+struct IrArrayType {
+    union {
+        struct IrType;
+        struct IrType type;
+    };
+
+    size_t num_elems;
+    struct IrType *elem;
+};
+
+struct IrArrayType *ir_type_array(struct IrModule *ctx, size_t num_elem, struct IrType *elem);
+
+struct IrStructType {
+    union {
+        struct IrType;
+        struct IrType type;
+    };
+
+    const char *name;
+    size_t num_fields;
+    struct IrType *fields[];
+};
+
+struct IrStructType *ir_type_struct(struct IrModule *ctx, const char *name, size_t num_fields, struct IrType *fields[]);
+
+enum IrExtendKind {
+    IR_EXT_NONE,
+    IR_EXT_SIGN,
+    IR_EXT_ZERO,
+};
+
+enum IrParamKind {
     IR_PARAM_NONE,
     IR_PARAM_SRET,
     IR_PARAM_BYVAL,
     IR_PARAM_DEAD_ON_RETURN,
 };
 
-enum ir_extend_kind {
-    IR_EXT_NONE,
-    IR_EXT_SIGN,
-    IR_EXT_ZERO,
+struct IrSignature {
+    bool noreturn;
+    bool variadic;
+    size_t num_params;
+    struct list_head params;
+    struct IrType *return_ty;
+    enum IrExtendKind return_ext;
 };
 
-enum ir_linkage {
+struct IrSignature *ir_signature_new(struct IrModule *ctx, bool noreturn, bool variadic);
+
+struct IrSignatureParam {
+    bool noundef;
+    bool variadic;
+    struct IrType *type;
+    enum IrParamKind param;
+    enum IrExtendKind extend;
+    struct list_head node;
+};
+
+void ir_signature_set_return(struct IrSignature *signature, struct IrType *type, enum IrExtendKind extend);
+
+void ir_signature_add_param(struct IrModule *ctx, struct IrSignature *signature, struct IrType *type,
+                            enum IrParamKind param, enum IrExtendKind extend, bool noundef, bool variadic);
+
+enum IrLinkageKind {
     IR_LINKAGE_LOCAL,
     IR_LINKAGE_EXPORT,
     IR_LINKAGE_IMPORT,
     IR_LINKAGE_INLINE,
 };
 
-struct ir_module {
-    struct ir_module_vtable *vtable;
+struct IrGlobal {
+    bool is_const;
+    const char *name;
+    struct IrType *type;
+    struct IrValue *init;
+    enum IrLinkageKind linkage;
+    struct list_head node;
 };
 
-struct ir_type *ir_type_i1(struct ir_module *ctx);
+struct IrGlobal *ir_module_global(struct IrModule *ctx, const char *name, struct IrType *type, struct IrValue *init,
+                                  enum IrLinkageKind linkage, bool is_const);
 
-struct ir_type *ir_type_i8(struct ir_module *ctx);
-
-struct ir_type *ir_type_i16(struct ir_module *ctx);
-
-struct ir_type *ir_type_i32(struct ir_module *ctx);
-
-struct ir_type *ir_type_i64(struct ir_module *ctx);
-
-struct ir_type *ir_type_i128(struct ir_module *ctx);
-
-struct ir_type *ir_type_f32(struct ir_module *ctx);
-
-struct ir_type *ir_type_f64(struct ir_module *ctx);
-
-struct ir_type *ir_type_f80(struct ir_module *ctx);
-
-struct ir_type *ir_type_f128(struct ir_module *ctx);
-
-struct ir_type *ir_type_ptr(struct ir_module *ctx);
-
-struct ir_type *ir_type_array(struct ir_module *ctx, size_t num_elem, struct ir_type *elem_ty);
-
-struct ir_type *ir_type_struct(struct ir_module *ctx, const char *name, size_t num_fields, struct ir_type *fields[]);
-
-struct ir_signature *ir_signature_new(struct ir_module *ctx, bool is_vararg);
-
-void ir_signature_set_return(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
-                             enum ir_extend_kind extend);
-
-void ir_signature_add_param(struct ir_module *ctx, struct ir_signature *sig, struct ir_type *type,
-                            enum ir_param_kind kind, enum ir_extend_kind extend, bool noundef, bool is_variadic);
-
-struct ir_function *ir_module_function(struct ir_module *ctx, struct ir_signature *sig, const char *name,
-                                       enum ir_linkage linkage, bool noreturn);
-
-struct ir_const *ir_module_function_addr(struct ir_module *ctx, struct ir_function *fn);
-
-struct ir_global *ir_module_global(struct ir_module *ctx, const char *name, struct ir_type *type, struct ir_const *init,
-                                   enum ir_linkage linkage, bool is_const);
-
-struct ir_const *ir_module_global_addr(struct ir_module *ctx, struct ir_global *global);
-
-struct ir_const *ir_module_string(struct ir_module *ctx, size_t len, const char *str);
-
-struct ir_const *ir_module_pconst(struct ir_module *ctx, u64 value);
-
-struct ir_const *ir_module_iconst(struct ir_module *ctx, struct ir_type *type, struct mpi value);
-
-struct ir_const *ir_module_fconst(struct ir_module *ctx, struct ir_type *type, f64 value);
-
-struct ir_const *ir_module_array(struct ir_module *ctx, struct ir_type *arr_ty, size_t num_elems,
-                                 struct ir_const *elems[]);
-
-struct ir_const *ir_module_struct(struct ir_module *ctx, struct ir_type *struct_ty, size_t num_fields,
-                                  struct ir_const *fields[]);
-
-bool ir_module_write_ir(struct ir_module *ctx, const char *path);
-
-bool ir_module_write_obj(struct ir_module *ctx, const char *path);
-
-void ir_module_finish(struct ir_module *ctx);
-
-struct ir_builder *ir_builder_new(struct ir_module *ctx, struct ir_function *fn);
-
-struct ir_module_vtable {
-    typeof(ir_builder_new) *fn_builder_new;
-    typeof(ir_module_array) *fn_array;
-    typeof(ir_module_fconst) *fn_fconst;
-    typeof(ir_module_finish) *fn_finish;
-    typeof(ir_module_function_addr) *fn_function_addr;
-    typeof(ir_module_function) *fn_function;
-    typeof(ir_module_global_addr) *fn_global_addr;
-    typeof(ir_module_global) *fn_global;
-    typeof(ir_module_iconst) *fn_iconst;
-    typeof(ir_module_pconst) *fn_pconst;
-    typeof(ir_module_string) *fn_string;
-    typeof(ir_module_struct) *fn_struct;
-    typeof(ir_module_write_ir) *fn_write_ir;
-    typeof(ir_module_write_obj) *fn_write_obj;
-    typeof(ir_signature_add_param) *fn_signature_add_param;
-    typeof(ir_signature_new) *fn_signature_new;
-    typeof(ir_signature_set_return) *fn_signature_set_return;
-    typeof(ir_type_array) *fn_type_array;
-    typeof(ir_type_f128) *fn_type_f128;
-    typeof(ir_type_f32) *fn_type_f32;
-    typeof(ir_type_f64) *fn_type_f64;
-    typeof(ir_type_f80) *fn_type_f80;
-    typeof(ir_type_i1) *fn_type_i1;
-    typeof(ir_type_i128) *fn_type_i128;
-    typeof(ir_type_i16) *fn_type_i16;
-    typeof(ir_type_i32) *fn_type_i32;
-    typeof(ir_type_i64) *fn_type_i64;
-    typeof(ir_type_i8) *fn_type_i8;
-    typeof(ir_type_ptr) *fn_type_ptr;
-    typeof(ir_type_struct) *fn_type_struct;
+struct IrFunction {
+    const char *name;
+    enum IrLinkageKind linkage;
+    struct IrSignature *signature;
+    struct list_head blocks;
+    struct list_head node;
 };
 
-struct ir_builder {
-    struct ir_builder_vtable *vtable;
+struct IrFunction *ir_module_function(struct IrModule *ctx, struct IrSignature *signature, const char *name,
+                                      enum IrLinkageKind linkage);
+
+struct IrValue {
+    enum IrValueKind {
+        IR_VALUE_ZERO,
+        IR_VALUE_FCONST,
+        IR_VALUE_ICONST,
+        IR_VALUE_STRING,
+        IR_VALUE_ARRAY,
+        IR_VALUE_STRUCT,
+        IR_VALUE_GLOBAL,
+        IR_VALUE_FUNCTION,
+        IR_VALUE_INST,
+        IR_VALUE_BLOCK_PARAM,
+    } kind;
+
+    size_t num_uses;
+    struct IrType *type;
 };
 
-void ir_builder_finish(struct ir_builder *ctx);
-
-struct ir_block *ir_block_current(struct ir_builder *ctx);
-
-struct ir_block *ir_block_new(struct ir_builder *ctx, size_t num_params, struct ir_type *params[]);
-
-struct ir_block *ir_block_pred(struct ir_builder *ctx, struct ir_block *block, struct ir_block *iter);
-
-struct ir_value *ir_block_param(struct ir_builder *ctx, struct ir_block *block, size_t index);
-
-bool ir_block_empty(struct ir_builder *ctx, struct ir_block *block);
-
-void ir_block_append(struct ir_builder *ctx, struct ir_block *block);
-
-void ir_block_switch(struct ir_builder *ctx, struct ir_block *block);
-
-void ir_block_replace(struct ir_builder *ctx, struct ir_block *from, struct ir_block *to);
-
-struct ir_value *ir_global_addr(struct ir_builder *ctx, struct ir_global *global);
-
-struct ir_value *ir_function_addr(struct ir_builder *ctx, struct ir_function *fn);
-
-struct ir_value *ir_iconst(struct ir_builder *ctx, struct ir_type *type, struct mpi value);
-
-struct ir_value *ir_fconst(struct ir_builder *ctx, struct ir_type *type, f64 value);
-
-struct ir_value *ir_last_inst(struct ir_builder *ctx);
-
-bool ir_value_unused(struct ir_builder *ctx, struct ir_value *value);
-
-void ir_value_remove(struct ir_builder *ctx, struct ir_value *value);
-
-void ir_unreachable(struct ir_builder *ctx);
-
-void ir_return(struct ir_builder *ctx, struct ir_value *value);
-
-void ir_br(struct ir_builder *ctx, struct ir_block *block, struct ir_value *values[]);
-
-void ir_brif(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *true_block, struct ir_block *false_block,
-             struct ir_value *true_values[], struct ir_value *false_values[]);
-
-void ir_br_table(struct ir_builder *ctx, struct ir_value *cond, struct ir_block *default_block, size_t num_cases,
-                 struct mpi values[], struct ir_block *blocks[]);
-
-struct ir_value *ir_alloca(struct ir_builder *ctx, struct ir_type *type, u64 align);
-
-struct ir_value *ir_load(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 offset, u64 align);
-
-void ir_store(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *value, u64 offset,
-              u64 align);
-
-struct ir_value *ir_store_value(struct ir_builder *ctx, struct ir_value *store, struct ir_value *ptr);
-
-void ir_memcpy(struct ir_builder *ctx, struct ir_value *dest, struct ir_value *src, u64 len, u64 align);
-
-void ir_memset(struct ir_builder *ctx, struct ir_value *dest, u8 value, u64 len, u64 align);
-
-void ir_va_start(struct ir_builder *ctx, struct ir_value *ptr);
-
-void ir_va_end(struct ir_builder *ctx, struct ir_value *ptr);
-
-struct ir_value *ir_ptradd(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value);
-
-struct ir_value *ir_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, struct ir_value *index,
-                        bool nuw);
-
-struct ir_value *ir_array_gep(struct ir_builder *ctx, struct ir_type *array_ty, struct ir_type *elem_ty,
-                              struct ir_value *ptr, struct ir_value *index, bool nuw);
-
-struct ir_value *ir_struct_gep(struct ir_builder *ctx, struct ir_type *type, struct ir_value *ptr, u64 index,
-                               u64 offset, bool nuw);
-
-struct ir_value *ir_ptrmask(struct ir_builder *ctx, struct ir_value *ptr, struct ir_value *value);
-
-struct ir_value *ir_call(struct ir_builder *ctx, struct ir_function *fn, struct ir_signature *sig,
-                         struct ir_value *args[], bool noreturn);
-
-struct ir_value *ir_call_indirect(struct ir_builder *ctx, struct ir_signature *sig, struct ir_value *callee,
-                                  struct ir_value *args[], bool noreturn);
-
-struct ir_value *ir_fadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fsub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fneg(struct ir_builder *ctx, struct ir_value *value);
-
-struct ir_value *ir_fmul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fmuladd(struct ir_builder *ctx, struct ir_value *value, struct ir_value *mul, struct ir_value *add);
-
-struct ir_value *ir_fdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_iadd(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw);
-
-struct ir_value *ir_iadd_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw);
-
-struct ir_value *ir_isub(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw);
-
-struct ir_value *ir_isub_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw);
-
-struct ir_value *ir_ineg(struct ir_builder *ctx, struct ir_value *value, bool nsw);
-
-struct ir_value *ir_imul(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw);
-
-struct ir_value *ir_imul_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw);
-
-struct ir_value *ir_sdiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact);
-
-struct ir_value *ir_sdiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact);
-
-struct ir_value *ir_udiv(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact);
-
-struct ir_value *ir_udiv_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact);
-
-struct ir_value *ir_srem(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_srem_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_urem(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_urem_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_band(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_band_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_bnot(struct ir_builder *ctx, struct ir_value *value);
-
-struct ir_value *ir_bor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool disjoint);
-
-struct ir_value *ir_bor_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool disjoint);
-
-struct ir_value *ir_bxor(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_bxor_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_ishl(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool nsw);
-
-struct ir_value *ir_ishl_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool nsw);
-
-struct ir_value *ir_ushr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact);
-
-struct ir_value *ir_ushr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact);
-
-struct ir_value *ir_sshr(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs, bool exact);
-
-struct ir_value *ir_sshr_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm, bool exact);
-
-struct ir_value *ir_fcmp_eq(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fcmp_ne(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fcmp_gt(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fcmp_ge(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fcmp_lt(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fcmp_le(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fcmp_ueq(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fcmp_une(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fcmp_ugt(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fcmp_uge(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fcmp_ult(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_fcmp_ule(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_icmp_eq(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_icmp_eq_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_icmp_ne(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_icmp_ne_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_icmp_sgt(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_icmp_sgt_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_icmp_sge(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_icmp_sge_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_icmp_slt(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_icmp_slt_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_icmp_sle(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_icmp_sle_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_icmp_ugt(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_icmp_ugt_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_icmp_uge(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_icmp_uge_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_icmp_ult(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_icmp_ult_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_icmp_ule(struct ir_builder *ctx, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_value *ir_icmp_ule_imm(struct ir_builder *ctx, struct ir_value *value, u64 imm);
-
-struct ir_value *ir_ireduce(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to, bool nsw);
-
-struct ir_value *ir_sextend(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
-
-struct ir_value *ir_uextend(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
-
-struct ir_value *ir_fcvt_from_sint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
-
-struct ir_value *ir_fcvt_from_uint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
-
-struct ir_value *ir_fcvt_to_sint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
-
-struct ir_value *ir_fcvt_to_uint(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
-
-struct ir_value *ir_fpromote(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
-
-struct ir_value *ir_fdemote(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
-
-struct ir_value *ir_reinterpret(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
-
-struct ir_value *ir_ptr_to_int(struct ir_builder *ctx, struct ir_value *from, struct ir_type *to);
-
-struct ir_value *ir_int_to_ptr(struct ir_builder *ctx, struct ir_value *from);
-
-struct ir_value *ir_select(struct ir_builder *ctx, struct ir_value *cond, struct ir_value *lhs, struct ir_value *rhs);
-
-struct ir_builder_vtable {
-    typeof(ir_alloca) *fn_alloca;
-    typeof(ir_band_imm) *fn_band_imm;
-    typeof(ir_band) *fn_band;
-    typeof(ir_block_append) *fn_block;
-    typeof(ir_block_current) *fn_block_current;
-    typeof(ir_block_empty) *fn_block_empty;
-    typeof(ir_array_gep) *fn_array_gep;
-    typeof(ir_block_new) *fn_block_new;
-    typeof(ir_block_param) *fn_block_param;
-    typeof(ir_block_pred) *fn_block_pred;
-    typeof(ir_block_replace) *fn_block_replace;
-    typeof(ir_block_switch) *fn_block_switch;
-    typeof(ir_bnot) *fn_bnot;
-    typeof(ir_bor_imm) *fn_bor_imm;
-    typeof(ir_bor) *fn_bor;
-    typeof(ir_br_table) *fn_br_table;
-    typeof(ir_br) *fn_br;
-    typeof(ir_brif) *fn_brif;
-    typeof(ir_builder_finish) *fn_del;
-    typeof(ir_bxor_imm) *fn_bxor_imm;
-    typeof(ir_bxor) *fn_bxor;
-    typeof(ir_call_indirect) *fn_call_indirect;
-    typeof(ir_call) *fn_call;
-    typeof(ir_fadd) *fn_fadd;
-    typeof(ir_fcmp_eq) *fn_fcmp_eq;
-    typeof(ir_fcmp_ge) *fn_fcmp_ge;
-    typeof(ir_fcmp_gt) *fn_fcmp_gt;
-    typeof(ir_fcmp_le) *fn_fcmp_le;
-    typeof(ir_fcmp_lt) *fn_fcmp_lt;
-    typeof(ir_fcmp_ne) *fn_fcmp_ne;
-    typeof(ir_fcmp_ueq) *fn_fcmp_ueq;
-    typeof(ir_fcmp_uge) *fn_fcmp_uge;
-    typeof(ir_fcmp_ugt) *fn_fcmp_ugt;
-    typeof(ir_fcmp_ule) *fn_fcmp_ule;
-    typeof(ir_fcmp_ult) *fn_fcmp_ult;
-    typeof(ir_fcmp_une) *fn_fcmp_une;
-    typeof(ir_fconst) *fn_fconst;
-    typeof(ir_fcvt_from_sint) *fn_fcvt_from_sint;
-    typeof(ir_fcvt_from_uint) *fn_fcvt_from_uint;
-    typeof(ir_fcvt_to_sint) *fn_fcvt_to_sint;
-    typeof(ir_fcvt_to_uint) *fn_fcvt_to_uint;
-    typeof(ir_fdemote) *fn_fdemote;
-    typeof(ir_fdiv) *fn_fdiv;
-    typeof(ir_fmul) *fn_fmul;
-    typeof(ir_fmuladd) *fn_fmuladd;
-    typeof(ir_fneg) *fn_fneg;
-    typeof(ir_fpromote) *fn_fpromote;
-    typeof(ir_fsub) *fn_fsub;
-    typeof(ir_function_addr) *fn_function_addr;
-    typeof(ir_gep) *fn_gep;
-    typeof(ir_global_addr) *fn_global_addr;
-    typeof(ir_iadd_imm) *fn_iadd_imm;
-    typeof(ir_iadd) *fn_iadd;
-    typeof(ir_icmp_eq_imm) *fn_icmp_eq_imm;
-    typeof(ir_icmp_eq) *fn_icmp_eq;
-    typeof(ir_icmp_ne_imm) *fn_icmp_ne_imm;
-    typeof(ir_icmp_ne) *fn_icmp_ne;
-    typeof(ir_icmp_sge_imm) *fn_icmp_sge_imm;
-    typeof(ir_icmp_sge) *fn_icmp_sge;
-    typeof(ir_icmp_sgt_imm) *fn_icmp_sgt_imm;
-    typeof(ir_icmp_sgt) *fn_icmp_sgt;
-    typeof(ir_icmp_sle_imm) *fn_icmp_sle_imm;
-    typeof(ir_icmp_sle) *fn_icmp_sle;
-    typeof(ir_icmp_slt_imm) *fn_icmp_slt_imm;
-    typeof(ir_icmp_slt) *fn_icmp_slt;
-    typeof(ir_icmp_uge_imm) *fn_icmp_uge_imm;
-    typeof(ir_icmp_uge) *fn_icmp_uge;
-    typeof(ir_icmp_ugt_imm) *fn_icmp_ugt_imm;
-    typeof(ir_icmp_ugt) *fn_icmp_ugt;
-    typeof(ir_icmp_ule_imm) *fn_icmp_ule_imm;
-    typeof(ir_icmp_ule) *fn_icmp_ule;
-    typeof(ir_icmp_ult_imm) *fn_icmp_ult_imm;
-    typeof(ir_icmp_ult) *fn_icmp_ult;
-    typeof(ir_iconst) *fn_iconst;
-    typeof(ir_imul_imm) *fn_imul_imm;
-    typeof(ir_imul) *fn_imul;
-    typeof(ir_ineg) *fn_ineg;
-    typeof(ir_int_to_ptr) *fn_int_to_ptr;
-    typeof(ir_ireduce) *fn_ireduce;
-    typeof(ir_ishl_imm) *fn_ishl_imm;
-    typeof(ir_ishl) *fn_ishl;
-    typeof(ir_isub_imm) *fn_isub_imm;
-    typeof(ir_isub) *fn_isub;
-    typeof(ir_last_inst) *fn_last_inst;
-    typeof(ir_load) *fn_load;
-    typeof(ir_memcpy) *fn_memcpy;
-    typeof(ir_memset) *fn_memset;
-    typeof(ir_ptr_to_int) *fn_ptr_to_int;
-    typeof(ir_ptradd) *fn_ptradd;
-    typeof(ir_ptrmask) *fn_ptrmask;
-    typeof(ir_reinterpret) *fn_reinterpret;
-    typeof(ir_return) *fn_return;
-    typeof(ir_sdiv_imm) *fn_sdiv_imm;
-    typeof(ir_sdiv) *fn_sdiv;
-    typeof(ir_select) *fn_select;
-    typeof(ir_sextend) *fn_sextend;
-    typeof(ir_srem_imm) *fn_srem_imm;
-    typeof(ir_srem) *fn_srem;
-    typeof(ir_sshr_imm) *fn_sshr_imm;
-    typeof(ir_sshr) *fn_sshr;
-    typeof(ir_store) *fn_store;
-    typeof(ir_store_value) *fn_store_value;
-    typeof(ir_struct_gep) *fn_struct_gep;
-    typeof(ir_udiv_imm) *fn_udiv_imm;
-    typeof(ir_udiv) *fn_udiv;
-    typeof(ir_uextend) *fn_uextend;
-    typeof(ir_unreachable) *fn_unreachable;
-    typeof(ir_urem_imm) *fn_urem_imm;
-    typeof(ir_urem) *fn_urem;
-    typeof(ir_ushr_imm) *fn_ushr_imm;
-    typeof(ir_ushr) *fn_ushr;
-    typeof(ir_va_end) *fn_va_end;
-    typeof(ir_va_start) *fn_va_start;
-    typeof(ir_value_remove) *fn_value_remove;
-    typeof(ir_value_unused) *fn_value_unused;
+struct IrValue *ir_value_zero(struct IrModule *ctx, struct IrType *type);
+
+struct IrFloatValue {
+    union {
+        struct IrValue;
+        struct IrValue value;
+    };
+
+    f64 number;
 };
+
+struct IrValue *ir_value_fconst(struct IrModule *ctx, struct IrType *type, f64 value);
+
+struct IrIntegerValue {
+    union {
+        struct IrValue;
+        struct IrValue value;
+    };
+
+    struct mpi number;
+};
+
+struct IrValue *ir_value_iconst(struct IrModule *ctx, struct IrType *type, struct mpi value);
+
+struct IrStringValue {
+    union {
+        struct IrValue;
+        struct IrValue value;
+    };
+
+    struct sv string;
+};
+
+struct IrValue *ir_value_string(struct IrModule *ctx, struct sv value);
+
+struct IrArrayValue {
+    union {
+        struct IrValue;
+        struct IrValue value;
+    };
+
+    struct IrValue *elems[];
+};
+
+struct IrValue *ir_value_array(struct IrModule *ctx, struct IrArrayType *type, struct IrValue *elems[]);
+
+struct IrStructValue {
+    union {
+        struct IrValue;
+        struct IrValue value;
+    };
+
+    struct IrValue *fields[];
+};
+
+struct IrValue *ir_value_struct(struct IrModule *ctx, struct IrStructType *type, struct IrValue *fields[]);
+
+struct IrGlobalValue {
+    union {
+        struct IrValue;
+        struct IrValue value;
+    };
+
+    struct IrGlobal *global;
+};
+
+struct IrValue *ir_value_global(struct IrModule *ctx, struct IrGlobal *global);
+
+struct IrFunctionValue {
+    union {
+        struct IrValue;
+        struct IrValue value;
+    };
+
+    struct IrFunction *function;
+};
+
+struct IrValue *ir_value_function(struct IrModule *ctx, struct IrFunction *function);
+
+struct IrInstValue {
+    union {
+        struct IrValue;
+        struct IrValue value;
+    };
+
+    struct IrInst *inst;
+};
+
+struct IrInst *ir_value_inst(struct IrValue *value);
+
+struct IrParamValue {
+    union {
+        struct IrValue;
+        struct IrValue value;
+    };
+
+    struct list_head node;
+};
+
+struct IrBuilder {
+    struct IrBlock *current;
+    struct IrModule *module;
+    struct IrFunction *function;
+};
+
+void ir_builder_init(struct IrBuilder *ctx, struct IrModule *module, struct IrFunction *function);
+
+void ir_builder_dispose(struct IrBuilder *ctx);
+
+struct IrBlock {
+    size_t num_params;
+    struct list_head insts;
+    struct list_head preds;
+    struct list_head params;
+    struct list_head node;
+};
+
+struct IrBlockPred {
+    struct IrBlock *block;
+    struct IrValue **args;
+    struct list_head node;
+};
+
+struct IrBlock *ir_block_new(struct IrBuilder *ctx, size_t num_params, struct IrType *params[]);
+
+void ir_block_unlink(struct IrBlock *block, struct IrInst *inst);
+
+void ir_block_replace(struct IrBlock *from, struct IrBlock *to);
+
+void ir_builder_append(struct IrBuilder *ctx, struct IrBlock *block);
+
+void ir_builder_switch(struct IrBuilder *ctx, struct IrBlock *block);
+
+struct IrInst {
+    enum IrInstKind {
+        IR_INST_UNREACHABLE,
+        IR_INST_BR,
+        IR_INST_BRIF,
+        IR_INST_SWITCH,
+        IR_INST_STORE,
+        IR_INST_MEMCPY,
+        IR_INST_MEMSET,
+        IR_INST_RETURN,
+        IR_INST_VA_START,
+        IR_INST_VA_END,
+        IR_INST_ALLOCA,
+        IR_INST_LOAD,
+        IR_INST_GEP,
+        IR_INST_ARRAY_GEP,
+        IR_INST_STRUCT_GEP,
+        IR_INST_BNOT,
+        IR_INST_FNEG,
+        IR_INST_INEG,
+        IR_INST_FADD,
+        IR_INST_FSUB,
+        IR_INST_FMUL,
+        IR_INST_FDIV,
+        IR_INST_IADD,
+        IR_INST_ISUB,
+        IR_INST_IMUL,
+        IR_INST_SDIV,
+        IR_INST_UDIV,
+        IR_INST_SREM,
+        IR_INST_UREM,
+        IR_INST_AND,
+        IR_INST_OR,
+        IR_INST_XOR,
+        IR_INST_SHL,
+        IR_INST_LSHR,
+        IR_INST_ASHR,
+        IR_INST_FCMP_OEQ,
+        IR_INST_FCMP_ONE,
+        IR_INST_FCMP_OGT,
+        IR_INST_FCMP_OGE,
+        IR_INST_FCMP_OLT,
+        IR_INST_FCMP_OLE,
+        IR_INST_FCMP_UEQ,
+        IR_INST_FCMP_UNE,
+        IR_INST_FCMP_UGT,
+        IR_INST_FCMP_UGE,
+        IR_INST_FCMP_ULT,
+        IR_INST_FCMP_ULE,
+        IR_INST_ICMP_EQ,
+        IR_INST_ICMP_NE,
+        IR_INST_ICMP_SGT,
+        IR_INST_ICMP_SGE,
+        IR_INST_ICMP_SLT,
+        IR_INST_ICMP_SLE,
+        IR_INST_ICMP_UGT,
+        IR_INST_ICMP_UGE,
+        IR_INST_ICMP_ULT,
+        IR_INST_ICMP_ULE,
+        IR_INST_IREDUCE,
+        IR_INST_SEXTEND,
+        IR_INST_UEXTEND,
+        IR_INST_FCVT_FROM_SINT,
+        IR_INST_FCVT_FROM_UINT,
+        IR_INST_FCVT_TO_SINT,
+        IR_INST_FCVT_TO_UINT,
+        IR_INST_FPROMOTE,
+        IR_INST_FDEMOTE,
+        IR_INST_REINTERPRET,
+        IR_INST_PTR_TO_INT,
+        IR_INST_INT_TO_PTR,
+        IR_INST_CALL,
+        IR_INST_SELECT,
+        IR_INST_PTRMASK,
+        IR_INST_FMULADD,
+    } kind;
+    struct list_head node;
+};
+
+struct IrInst *ir_emit_unreachable(struct IrBuilder *ctx);
+
+struct BrInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    struct IrBlock *block;
+    struct IrValue *args[];
+};
+
+struct IrInst *ir_emit_br(struct IrBuilder *ctx, struct IrBlock *block, struct IrValue *args[]);
+
+struct BrIfInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    struct IrValue *cond;
+    struct IrBlock *true_block;
+    struct IrBlock *false_block;
+    struct IrValue *args[];
+};
+
+struct IrInst *ir_emit_brif(struct IrBuilder *ctx, struct IrValue *cond, struct IrBlock *true_block,
+                            struct IrBlock *false_block, struct IrValue *true_args[], struct IrValue *false_args[]);
+
+struct SwitchInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    struct IrValue *cond;
+    struct IrBlock *current;
+    struct IrBlock *default_block;
+    struct IrValue **default_args;
+    struct list_head cases;
+};
+
+struct IrInst *ir_emit_switch(struct IrBuilder *ctx, struct IrValue *cond, struct IrBlock *default_block,
+                              struct IrValue *default_args[]);
+
+struct SwitchCase {
+    struct mpi value;
+    struct IrBlock *block;
+    struct list_head node;
+    struct IrValue *args[];
+};
+
+void ir_switch_add_case(struct IrBuilder *ctx, struct SwitchInst *inst, struct mpi value, struct IrBlock *block,
+                        struct IrValue *args[]);
+
+struct StoreInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    u64 align;
+    u64 offset;
+    struct IrValue *ptr;
+    struct IrValue *src;
+};
+
+struct IrInst *ir_emit_store(struct IrBuilder *ctx, struct IrValue *ptr, struct IrValue *value, u64 offset, u64 align);
+
+struct MemCpyInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    u64 align;
+    u64 len;
+    struct IrValue *dest;
+    struct IrValue *src;
+};
+
+struct IrInst *ir_emit_memcpy(struct IrBuilder *ctx, struct IrValue *dest, struct IrValue *src, u64 len, u64 align);
+
+struct MemSetInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    u8 value;
+    u64 align;
+    u64 len;
+    struct IrValue *dest;
+};
+
+struct IrInst *ir_emit_memset(struct IrBuilder *ctx, struct IrValue *dest, u8 value, u64 len, u64 align);
+
+struct ReturnInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    struct IrValue *result;
+};
+
+struct IrInst *ir_emit_return(struct IrBuilder *ctx, struct IrValue *value);
+
+struct VAInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    struct IrValue *ptr;
+};
+
+struct IrInst *ir_emit_va_start(struct IrBuilder *ctx, struct IrValue *ptr);
+
+struct IrInst *ir_emit_va_end(struct IrBuilder *ctx, struct IrValue *ptr);
+
+struct AllocaInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    u64 align;
+    struct IrType *mem_type;
+};
+
+struct IrValue *ir_emit_alloca(struct IrBuilder *ctx, struct IrType *type, u64 align);
+
+struct LoadInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    u64 align;
+    u64 offset;
+    struct IrValue *ptr;
+    struct IrType *type;
+};
+
+struct IrValue *ir_emit_load(struct IrBuilder *ctx, struct IrType *type, struct IrValue *ptr, u64 offset, u64 align);
+
+struct GepInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    bool nuw;
+    struct IrType *type;
+    struct IrValue *ptr;
+    struct IrValue *index;
+};
+
+struct IrValue *ir_emit_gep(struct IrBuilder *ctx, struct IrType *type, struct IrValue *ptr, struct IrValue *index,
+                            bool nuw);
+
+struct ArrayGepInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    bool nuw;
+    struct IrArrayType *type;
+    struct IrValue *ptr;
+    struct IrValue *index;
+};
+
+struct IrValue *ir_emit_array_gep(struct IrBuilder *ctx, struct IrArrayType *type, struct IrValue *ptr,
+                                  struct IrValue *index, bool nuw);
+
+struct StructGepInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    bool nuw;
+    u64 index;
+    struct IrStructType *type;
+    struct IrValue *ptr;
+};
+
+struct IrValue *ir_emit_struct_gep(struct IrBuilder *ctx, struct IrStructType *type, struct IrValue *ptr, u64 index,
+                                   bool nuw);
+
+struct UnaryInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    bool nsw;
+    struct IrValue *value;
+};
+
+struct IrValue *ir_emit_bnot(struct IrBuilder *ctx, struct IrValue *value);
+
+struct IrValue *ir_emit_fneg(struct IrBuilder *ctx, struct IrValue *value);
+
+struct IrValue *ir_emit_ineg(struct IrBuilder *ctx, struct IrValue *value, bool nsw);
+
+struct BinaryInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    bool nsw;
+    struct IrValue *lhs;
+    struct IrValue *rhs;
+};
+
+struct IrValue *ir_emit_fadd(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fsub(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fmul(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fdiv(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_iadd(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool nsw);
+
+struct IrValue *ir_emit_isub(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool nsw);
+
+struct IrValue *ir_emit_imul(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool nsw);
+
+struct IrValue *ir_emit_sdiv(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool exact);
+
+struct IrValue *ir_emit_udiv(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool exact);
+
+struct IrValue *ir_emit_srem(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_urem(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_band(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_bor(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool disjoint);
+
+struct IrValue *ir_emit_bxor(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_ishl(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool nsw);
+
+struct IrValue *ir_emit_ushr(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool exact);
+
+struct IrValue *ir_emit_sshr(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs, bool exact);
+
+struct IrValue *ir_emit_fcmp_eq(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fcmp_ne(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fcmp_gt(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fcmp_ge(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fcmp_lt(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fcmp_le(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fcmp_ueq(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fcmp_une(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fcmp_ugt(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fcmp_uge(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fcmp_ult(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_fcmp_ule(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_icmp_eq(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_icmp_ne(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_icmp_sgt(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_icmp_sge(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_icmp_slt(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_icmp_sle(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_icmp_ugt(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_icmp_uge(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_icmp_ult(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct IrValue *ir_emit_icmp_ule(struct IrBuilder *ctx, struct IrValue *lhs, struct IrValue *rhs);
+
+struct CastInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    bool nsw;
+    struct IrType *type;
+    struct IrValue *value;
+};
+
+struct IrValue *ir_emit_ireduce(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to, bool nsw);
+
+struct IrValue *ir_emit_sextend(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to);
+
+struct IrValue *ir_emit_uextend(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to);
+
+struct IrValue *ir_emit_fcvt_from_sint(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to);
+
+struct IrValue *ir_emit_fcvt_from_uint(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to);
+
+struct IrValue *ir_emit_fcvt_to_sint(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to);
+
+struct IrValue *ir_emit_fcvt_to_uint(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to);
+
+struct IrValue *ir_emit_fpromote(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to);
+
+struct IrValue *ir_emit_fdemote(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to);
+
+struct IrValue *ir_emit_reinterpret(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to);
+
+struct IrValue *ir_emit_ptr_to_int(struct IrBuilder *ctx, struct IrValue *from, struct IrType *to);
+
+struct IrValue *ir_emit_int_to_ptr(struct IrBuilder *ctx, struct IrValue *from);
+
+struct CallInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    struct IrSignature *signature;
+    struct IrValue *callee;
+    struct IrValue *args[];
+};
+
+struct IrValue *ir_emit_call(struct IrBuilder *ctx, struct IrSignature *signature, struct IrValue *callee,
+                             struct IrValue *args[]);
+
+struct SelectInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    struct IrValue *cond;
+    struct IrValue *true_value;
+    struct IrValue *false_value;
+};
+
+struct IrValue *ir_emit_select(struct IrBuilder *ctx, struct IrValue *cond, struct IrValue *lhs, struct IrValue *rhs);
+
+struct PtrMaskInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    struct IrValue *ptr;
+    struct IrValue *mask;
+};
+
+struct IrValue *ir_emit_ptrmask(struct IrBuilder *ctx, struct IrValue *ptr, struct IrValue *value);
+
+struct FMulAddInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    struct IrValue *lhs;
+    struct IrValue *mul;
+    struct IrValue *add;
+};
+
+struct IrValue *ir_emit_fmuladd(struct IrBuilder *ctx, struct IrValue *value, struct IrValue *mul, struct IrValue *add);
 
 #endif

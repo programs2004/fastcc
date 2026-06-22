@@ -26,9 +26,8 @@ static void InitSlot(struct ASTContext *ast, struct InitSlot *new, struct InitSl
     struct QualType *canon = type_canonical(ast, type);
     if (IsRecordType(canon)) {
         auto record_ty = type_container_of(canon, struct RecordType);
-        struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
+        struct RecordDecl *record = type_record_decl(record_ty);
 
-        auto record = container_of(redecl, struct RecordDecl, redecl);
         if (record->is_union) {
             new->field = record_indexof(record, 0);
         }
@@ -50,9 +49,8 @@ static struct QualType *type_indexof(struct ASTContext *ast, struct QualType *ty
 
     if (IsRecordType(canon)) {
         auto record_ty = type_container_of(canon, struct RecordType);
-        struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
+        struct RecordDecl *record = type_record_decl(record_ty);
 
-        auto record = container_of(redecl, struct RecordDecl, redecl);
         if (record->is_union && index > 0)
             return nullptr;
 
@@ -92,9 +90,8 @@ static struct InitSlot *slot_field(struct ASTContext *ast, struct InitSlot *curr
     assert(IsRecordType(canon));
 
     auto record_ty = type_container_of(canon, struct RecordType);
-    struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
+    struct RecordDecl *record = type_record_decl(record_ty);
 
-    auto record = container_of(redecl, struct RecordDecl, redecl);
     if (record->is_union) {
         struct InitSlot *slot = slot_index(ast, current, 0);
         current->field = field;
@@ -223,9 +220,8 @@ static struct Expr *InitBuilderExpr(struct InitBuilder *ctx, struct InitSlot *sl
 
     if (IsRecordType(canon)) {
         auto record_ty = type_container_of(canon, struct RecordType);
-        struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
+        struct RecordDecl *record = type_record_decl(record_ty);
 
-        auto record = container_of(redecl, struct RecordDecl, redecl);
         if (record->is_union) {
             struct Expr *expr = InitBuilderAggregate(ctx, slot, slot->num_slots);
             auto init = container_of(expr, struct InitListExpr, expr);
@@ -616,7 +612,7 @@ static struct Expr *parse_integer_number(struct parser *ctx, struct SrcLoc Loc, 
 static inline struct Expr *parse_number(struct parser *ctx, struct SrcLoc Loc, struct sv lexeme)
 {
     if (token_is_float(lexeme)) {
-        char *buf = sv_strdup(&ctx->arena, lexeme);
+        char *buf = sv_cstr(&ctx->arena, lexeme);
         return parse_float_number(ctx, Loc, buf);
     }
 
@@ -746,11 +742,9 @@ static bool offsetof_builder_field(struct parser *ctx, struct OffsetOfBuilder *b
     }
 
     auto record_ty = type_container_of(type, struct RecordType);
-    struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
+    struct RecordDecl *record = type_record_decl(record_ty);
 
-    auto record = container_of(redecl, struct RecordDecl, redecl);
     struct ValueDecl *member = record_lookup(record, field_name);
-
     if (!member) {
         report_error(builder->ast->report, Loc, "no member named '%S' in '%S'", field_name, record->symbol);
         return false;

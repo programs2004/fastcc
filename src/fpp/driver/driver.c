@@ -109,7 +109,7 @@ static inline void driver_set_sysroot(struct driver *ctx, const char *exec, cons
     }
 
     struct sv real = sv_realpath(&ctx->arena, path);
-    ctx->sysroot = sv_strdup(&ctx->arena, real);
+    ctx->sysroot = sv_cstr(&ctx->arena, real);
 }
 
 static inline void driver_add_sysroot(struct driver *ctx, const char *suffix)
@@ -122,15 +122,15 @@ static inline void driver_builtin_includes(struct driver *ctx)
 {
     driver_add_include(ctx, STANDARD_INCLUDE_DIR, true);
 
-    if (target_is_linux(&ctx->target)) {
-        if (target_is_x86_64(&ctx->target)) {
+    if (target_linux(&ctx->target)) {
+        if (target_x86_64(&ctx->target)) {
             driver_add_sysroot(ctx, "/usr/local/include");
             driver_add_sysroot(ctx, "/usr/include/x86_64-linux-gnu");
             driver_add_sysroot(ctx, "/usr/include");
             return;
         }
 
-        if (target_is_aarch64(&ctx->target)) {
+        if (target_aarch64(&ctx->target)) {
             driver_add_sysroot(ctx, "/usr/local/include");
             driver_add_sysroot(ctx, "/usr/include/aarch64-linux-gnu");
             driver_add_sysroot(ctx, "/usr/include");
@@ -140,7 +140,7 @@ static inline void driver_builtin_includes(struct driver *ctx)
         unreachable();
     }
 
-    if (target_is_darwin(&ctx->target)) {
+    if (target_darwin(&ctx->target)) {
         driver_add_sysroot(ctx, "/usr/include");
         driver_add_sysroot(ctx, "/System/Library/Frameworks");
         driver_add_sysroot(ctx, "/System/Library/SubFrameworks");
@@ -266,7 +266,7 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
                 const char *end = comma ? comma : p + strlen(p);
 
                 if (end != p) {
-                    const char *new = sv_strdup(&ctx->arena, sv_new(end - p, p));
+                    const char *new = sv_cstr(&ctx->arena, sv_new(end - p, p));
                     driver_add_linkarg(ctx, new);
                 }
 

@@ -361,6 +361,8 @@ struct RecordType {
     struct RecordDecl *decl;
 };
 
+struct RecordDecl *type_record_decl(struct RecordType *type);
+
 struct QualType *CreateRecordType(struct ASTContext *ctx, struct RecordDecl *decl);
 
 static inline bool IsRecordType(struct QualType *type)

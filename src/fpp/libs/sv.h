@@ -20,7 +20,9 @@ int sv_strcmp(struct sv s1, struct sv s2);
 
 char *sv_strcpy(char *restrict s1, struct sv s2);
 
-char *sv_strdup(struct arena *arena, struct sv s);
+char *sv_cstr(struct arena *arena, struct sv s);
+
+struct sv sv_strdup(struct arena *arena, struct sv s);
 
 bool sv_empty(struct sv s);
 

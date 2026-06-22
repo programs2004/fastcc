@@ -145,9 +145,7 @@ bool IsCompleteType(struct ASTContext *ctx, struct QualType *type)
 
     case RecordType: {
         auto type = type_container_of(canon, struct RecordType);
-        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
-
-        auto record = container_of(redecl, struct RecordDecl, redecl);
+        struct RecordDecl *record = type_record_decl(type);
         return !list_empty(&record->fields);
     }
 
@@ -218,9 +216,8 @@ bool IsHomogeneousType(struct ASTContext *ctx, struct QualType *type, struct Qua
 
     if (IsRecordType(canon)) {
         auto record_ty = type_container_of(canon, struct RecordType);
-        struct Redecl *redecl = redecl_definition(&record_ty->decl->redecl);
+        struct RecordDecl *record = type_record_decl(record_ty);
 
-        auto record = container_of(redecl, struct RecordDecl, redecl);
         if (record->is_union)
             return false;
 
@@ -466,11 +463,9 @@ static void type_prefix(FFILE *ctx, struct QualType *base, bool empty)
 
     case RecordType: {
         auto type = type_container_of(base, struct RecordType);
-        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
+        struct RecordDecl *decl = type_record_decl(type);
 
-        auto decl = container_of(redecl, struct RecordDecl, redecl);
         struct sv symbol = decl->symbol;
-
         if (!sv_empty(symbol)) {
             fcc_putf(ctx, decl->is_union ? "union %S" : "struct %S", symbol);
         } else {
@@ -755,9 +750,8 @@ size_t type_sizeof(struct ASTContext *ctx, struct QualType *type)
 
     case RecordType: {
         auto type = type_container_of(canon, struct RecordType);
-        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
+        struct RecordDecl *record = type_record_decl(type);
 
-        auto record = container_of(redecl, struct RecordDecl, redecl);
         if (record->is_union) {
             size_t max_size = 0;
             struct ValueDecl *it = nullptr;
@@ -831,12 +825,11 @@ size_t type_alignof(struct ASTContext *ctx, struct QualType *type)
 
     case RecordType: {
         auto type = type_container_of(canon, struct RecordType);
-        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
 
         size_t max = 1;
-        struct ValueDecl *it = nullptr;
+        struct RecordDecl *record = type_record_decl(type);
 
-        auto record = container_of(redecl, struct RecordDecl, redecl);
+        struct ValueDecl *it = nullptr;
         while ((it = record_next(it, record))) {
             if (it->kind != FieldDecl)
                 continue;
@@ -998,7 +991,7 @@ bool type_unqual_equals(struct ASTContext *ctx, struct QualType *a, struct QualT
     case RecordType: {
         auto ta = type_container_of(a, struct RecordType);
         auto tb = type_container_of(b, struct RecordType);
-        return redecl_definition(&ta->decl->redecl) == redecl_definition(&tb->decl->redecl);
+        return type_record_decl(ta) == type_record_decl(tb);
     }
 
     case FunctionProto: {
@@ -1518,17 +1511,17 @@ static inline struct QualType *GetVaListTagTypeAapcs64(struct ASTContext *ctx)
 
 struct QualType *GetVaListType(struct ASTContext *ctx)
 {
-    if (target_is_x86_64(ctx->target)) {
+    if (target_x86_64(ctx->target)) {
         struct QualType *va_list_tag = GetVaListTagTypeSysvAmd64(ctx);
         return CreateConstantArrayType(ctx, va_list_tag, 1, false, false, false);
     }
 
-    if (target_is_linux(ctx->target)) {
+    if (target_linux(ctx->target)) {
         struct QualType *va_list_tag = GetVaListTagTypeAapcs64(ctx);
         return CreateConstantArrayType(ctx, va_list_tag, 1, false, false, false);
     }
 
-    if (target_is_darwin(ctx->target))
+    if (target_darwin(ctx->target))
         return CreatePointerType(ctx, GetVoidType(ctx));
 
     unreachable();
@@ -1602,6 +1595,12 @@ struct QualType *CreateEnumType(struct ASTContext *ctx, struct EnumDecl *Decl)
     return CreateQualType(ctx, &new->type, false, false, false);
 }
 
+struct RecordDecl *type_record_decl(struct RecordType *type)
+{
+    struct Redecl *redecl = redecl_definition(&type->decl->redecl);
+    return container_of(redecl, struct RecordDecl, redecl);
+}
+
 struct QualType *CreateRecordType(struct ASTContext *ctx, struct RecordDecl *Decl)
 {
     struct RecordType *new = arena_bump(&ctx->arena, sizeof *new);
@@ -1663,7 +1662,7 @@ struct QualType *CreateFunctionProtoType(struct ASTContext *ctx, struct QualType
     new->num_params = 0;
     new->is_vararg = is_vararg;
     new->return_ty = return_ty;
-    list_replace_init(params, &new->params);
+    list_cut_before(&new->params, params, params);
 
     struct QualType *it, *next;
     list_for_each_entry_safe (it, next, &new->params, node) {

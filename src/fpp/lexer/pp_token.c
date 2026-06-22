@@ -138,7 +138,7 @@ void pp_buffer_init(struct pp_buffer *ctx, struct list_head *tokens)
     INIT_LIST_HEAD(&ctx->tokens);
     pp_stream_init(&ctx->stream, pp_buffer_stream_next);
 
-    list_replace_init(tokens, &ctx->tokens);
+    list_cut_before(&ctx->tokens, tokens, tokens);
     ctx->current = list_first_entry_or_null(&ctx->tokens, struct pp_token, node);
 }
 
