@@ -325,6 +325,7 @@ struct IrValue *ir_value_function(struct IrModule *ctx, struct IrFunction *funct
 
 static inline void ir_builder_clear(struct IrBuilder *ctx)
 {
+    ctx->insert = nullptr;
     ctx->current = nullptr;
 }
 
@@ -333,6 +334,11 @@ void ir_builder_init(struct IrBuilder *ctx, struct IrModule *module, struct IrFu
     ctx->module = module;
     ctx->function = function;
     ir_builder_clear(ctx);
+}
+
+void ir_builder_move(struct IrBuilder *ctx, struct list_head *insert)
+{
+    ctx->insert = insert;
 }
 
 void ir_builder_dispose(struct IrBuilder *ctx)
@@ -403,6 +409,7 @@ void ir_builder_append(struct IrBuilder *ctx, struct IrBlock *block)
 void ir_builder_switch(struct IrBuilder *ctx, struct IrBlock *block)
 {
     ctx->current = block;
+    ir_builder_move(ctx, &block->insts);
 }
 
 static struct IrBlockPred *ir_block_pred_new(struct IrModule *module, struct IrBlock *pred, struct IrValue *args[])
@@ -584,6 +591,13 @@ static void ir_inst_drop(struct IrBlock *block, struct IrInst *base)
         break;
     }
 
+    case IR_INST_VA_COPY: {
+        auto inst = container_of(base, struct VACopyInst, inst);
+        ir_value_unuse(inst->dest);
+        ir_value_unuse(inst->src);
+        break;
+    }
+
     case IR_INST_GEP: {
         auto inst = container_of(base, struct GepInst, inst);
         ir_value_unuse(inst->ptr);
@@ -725,7 +739,7 @@ static inline bool block_terminated(struct IrBuilder *ctx)
 static inline void ir_inst_init(struct IrBuilder *ctx, struct IrInst *new, enum IrInstKind kind)
 {
     new->kind = kind;
-    list_add_tail(&new->node, &ctx->current->insts);
+    list_add_tail(&new->node, ctx->insert);
 }
 
 struct IrInst *ir_emit_unreachable(struct IrBuilder *ctx)
@@ -893,6 +907,32 @@ struct IrInst *ir_emit_va_end(struct IrBuilder *ctx, struct IrValue *ptr)
     ir_inst_init(ctx, &new->inst, IR_INST_VA_END);
     ir_value_use(&new->ptr, ptr);
     return &new->inst;
+}
+
+struct IrInst *ir_emit_va_copy(struct IrBuilder *ctx, struct IrValue *dest, struct IrValue *src)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct VACopyInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_VA_COPY);
+    ir_value_use(&new->dest, dest);
+    ir_value_use(&new->src, src);
+    return &new->inst;
+}
+
+struct IrInst *ir_decay_va_copy(struct IrBuilder *ctx, struct VACopyInst *inst)
+{
+    struct list_head *insert = ctx->insert;
+    ir_builder_move(ctx, &inst->node);
+
+    struct target *target = ctx->module->target;
+    struct IrInst *new = ir_emit_memcpy(ctx, inst->dest, inst->src, target->size_valist, 8);
+    ir_builder_move(ctx, insert);
+
+    struct IrBlock *block = ctx->current;
+    ir_block_unlink(block, &inst->inst);
+    return new;
 }
 
 struct IrValue *ir_emit_alloca(struct IrBuilder *ctx, struct IrType *type, u64 align)

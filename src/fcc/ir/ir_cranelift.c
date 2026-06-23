@@ -105,6 +105,7 @@ struct CLBuilder {
     struct rb_root values;
 
     struct CLModule *module;
+    struct IrBuilder ir_builder;
     struct IrFunction *function;
 
     CraneliftContext context;
@@ -125,6 +126,7 @@ static void cl_builder_init(struct CLBuilder *ctx, struct CLModule *module, stru
 
     ctx->module = module;
     ctx->function = function;
+    ir_builder_init(&ctx->ir_builder, module->ir_module, function);
 
     struct CraneliftSignature *sig = function_signature_create(module, function->signature);
     ctx->context = cranelift_context_create(module->module, &sig, function->name);
@@ -133,6 +135,7 @@ static void cl_builder_init(struct CLBuilder *ctx, struct CLModule *module, stru
 
 static void cl_builder_append(struct CLBuilder *fn, struct IrBlock *block)
 {
+    ir_builder_switch(&fn->ir_builder, block);
     cranelift_switch_to_block(fn->builder, cl_block(fn, block));
     cl_block_params(fn, block);
 }
@@ -141,6 +144,7 @@ static void cl_builder_dispose(struct CLBuilder *ctx)
 {
     CraneliftFunction function = ptr_entry_get(&ctx->module->functions, ctx->function);
     arena_free(&ctx->arena);
+    ir_builder_dispose(&ctx->ir_builder);
     cranelift_finalize(ctx->builder);
     cranelift_define_function(ctx->module->module, function, ctx->context);
 }
@@ -1370,7 +1374,7 @@ static CraneliftValue cl_emit_fmuladd(struct CLBuilder *ctx, struct FMulAddInst 
     return cranelift_fadd(ctx->builder, mul, cl_value(ctx, inst->add));
 }
 
-static void cl_emit_inst(struct CLBuilder *ctx, struct IrInst *inst)
+static void cl_emit_inst(struct CLBuilder *ctx, struct IrInst *inst, struct IrInst **next)
 {
     switch (inst->kind) {
     case IR_INST_ALLOCA: {
@@ -1513,6 +1517,12 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct IrInst *inst)
 
     case IR_INST_VA_END:
         break;
+
+    case IR_INST_VA_COPY: {
+        auto va_copy = container_of(inst, struct VACopyInst, inst);
+        *next = ir_decay_va_copy(&ctx->ir_builder, va_copy);
+        break;
+    }
 
     case IR_INST_GEP: {
         auto gep = container_of(inst, struct GepInst, inst);
@@ -1700,9 +1710,9 @@ static void cl_emit_functions(struct CLModule *ctx)
         list_for_each_entry (block, &fn->blocks, node) {
             cl_builder_append(&builder, block);
 
-            struct IrInst *inst;
-            list_for_each_entry (inst, &block->insts, node) {
-                cl_emit_inst(&builder, inst);
+            struct IrInst *inst, *next;
+            list_for_each_entry_safe (inst, next, &block->insts, node) {
+                cl_emit_inst(&builder, inst, &next);
             }
         }
 

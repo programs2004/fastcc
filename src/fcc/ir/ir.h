@@ -270,12 +270,15 @@ struct IrParamValue {
 };
 
 struct IrBuilder {
-    struct IrBlock *current;
     struct IrModule *module;
+    struct list_head *insert;
+    struct IrBlock *current;
     struct IrFunction *function;
 };
 
 void ir_builder_init(struct IrBuilder *ctx, struct IrModule *module, struct IrFunction *function);
+
+void ir_builder_move(struct IrBuilder *ctx, struct list_head *insert);
 
 void ir_builder_dispose(struct IrBuilder *ctx);
 
@@ -315,6 +318,7 @@ struct IrInst {
         IR_INST_RETURN,
         IR_INST_VA_START,
         IR_INST_VA_END,
+        IR_INST_VA_COPY,
         IR_INST_ALLOCA,
         IR_INST_LOAD,
         IR_INST_GEP,
@@ -502,6 +506,20 @@ struct VAInst {
 struct IrInst *ir_emit_va_start(struct IrBuilder *ctx, struct IrValue *ptr);
 
 struct IrInst *ir_emit_va_end(struct IrBuilder *ctx, struct IrValue *ptr);
+
+struct VACopyInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    struct IrValue *dest;
+    struct IrValue *src;
+};
+
+struct IrInst *ir_emit_va_copy(struct IrBuilder *ctx, struct IrValue *dest, struct IrValue *src);
+
+struct IrInst *ir_decay_va_copy(struct IrBuilder *ctx, struct VACopyInst *inst);
 
 struct AllocaInst {
     union {

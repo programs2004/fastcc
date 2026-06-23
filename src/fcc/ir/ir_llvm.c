@@ -565,6 +565,17 @@ static LLVMValueRef llvm_emit_va(struct LLVMBuilder *ctx, struct VAInst *inst)
     return llvm_build_intrinsic(ctx, name, &ty_ptr, 1, &arg, 1);
 }
 
+static LLVMValueRef llvm_emit_va_copy(struct LLVMBuilder *ctx, struct VACopyInst *inst)
+{
+    LLVMValueRef args[2] = {
+        llvm_value(ctx->module, inst->dest),
+        llvm_value(ctx->module, inst->src),
+    };
+
+    LLVMTypeRef ty_ptr = LLVMPointerTypeInContext(ctx->module->context, 0);
+    return llvm_build_intrinsic(ctx, "llvm.va_copy", &ty_ptr, 1, args, 2);
+}
+
 static LLVMValueRef llvm_emit_alloca(struct LLVMBuilder *ctx, struct AllocaInst *inst)
 {
     struct LLVMModule *module = ctx->module;
@@ -900,6 +911,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct IrInst *inst)
     case IR_INST_VA_START:
     case IR_INST_VA_END:
         return llvm_emit_va(ctx, container_of(inst, struct VAInst, inst));
+
+    case IR_INST_VA_COPY:
+        return llvm_emit_va_copy(ctx, container_of(inst, struct VACopyInst, inst));
 
     case IR_INST_GEP:
         return llvm_emit_gep(ctx, container_of(inst, struct GepInst, inst));

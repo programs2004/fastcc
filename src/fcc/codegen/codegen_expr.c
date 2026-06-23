@@ -1555,18 +1555,6 @@ static struct IrValue *codegen_va_arg(struct codegen *ctx, struct VaArgExpr *exp
     unreachable();
 }
 
-static void codegen_va_copy(struct codegen *ctx, struct Expr *dst, struct Expr *src)
-{
-    if (!ctx->builder.current)
-        return;
-
-    struct IrValue *dst_v = codegen_lvalue(ctx, dst);
-    struct IrValue *src_v = codegen_lvalue(ctx, src);
-
-    size_t size_valist = ctx->target->size_valist;
-    ir_emit_memcpy(&ctx->builder, dst_v, src_v, size_valist, 8);
-}
-
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr)
 {
     struct Expr *callee = expr->callee;
@@ -1593,7 +1581,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr)
     if (!sv_strcmp(name, sv("__builtin_va_copy"))) {
         auto dst = list_first_entry(&expr->args, struct Expr, node);
         auto src = list_next_entry(dst, node);
-        codegen_va_copy(ctx, dst, src);
+
+        struct IrValue *dst_v = codegen_lvalue(ctx, dst);
+        struct IrValue *src_v = codegen_lvalue(ctx, src);
+        ir_emit_va_copy(&ctx->builder, dst_v, src_v);
         return true;
     }
 
