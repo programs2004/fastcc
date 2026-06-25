@@ -136,6 +136,7 @@ struct LLVMBuilder {
 
     struct IrBlock *entry;
     struct LLVMModule *module;
+    struct IrBuilder ir_builder;
 
     LLVMValueRef alloca;
     LLVMValueRef function;
@@ -156,6 +157,7 @@ static void llvm_builder_init(struct LLVMBuilder *ctx, struct LLVMModule *module
     ctx->builder = LLVMCreateBuilderInContext(module->context);
     ctx->entry = list_first_entry(&function->blocks, struct IrBlock, node);
     ctx->function = ptr_entry_lookup(&module->functions, function);
+    ir_builder_init(&ctx->ir_builder, module->ir_module, function);
 }
 
 static void llvm_builder_append(struct LLVMBuilder *ctx, struct IrBlock *block)
@@ -163,12 +165,14 @@ static void llvm_builder_append(struct LLVMBuilder *ctx, struct IrBlock *block)
     LLVMBasicBlockRef llvm = llvm_block(ctx, block);
     LLVMAppendExistingBasicBlock(ctx->function, llvm);
     LLVMPositionBuilderAtEnd(ctx->builder, llvm);
+    ir_builder_switch(&ctx->ir_builder, block);
 }
 
 static void llvm_builder_dispose(struct LLVMBuilder *ctx)
 {
     arena_free(&ctx->arena);
     LLVMDisposeBuilder(ctx->builder);
+    ir_builder_dispose(&ctx->ir_builder);
 }
 
 static inline LLVMLinkage llvm_linkage(enum IrLinkageKind linkage)
@@ -406,6 +410,34 @@ static LLVMValueRef llvm_build_intrinsic(struct LLVMBuilder *ctx, const char *na
     return LLVMBuildCall2(ctx->builder, type, func, args, num_args, "");
 }
 
+static LLVMValueRef llvm_build_alloca(struct LLVMBuilder *ctx, struct IrType *type, u64 align)
+{
+    struct LLVMModule *module = ctx->module;
+    LLVMBasicBlockRef entry = llvm_block(ctx, ctx->entry);
+
+    LLVMValueRef insert;
+    if (ctx->alloca) {
+        insert = LLVMGetNextInstruction(ctx->alloca);
+    } else {
+        insert = LLVMGetFirstInstruction(entry);
+    }
+
+    LLVMBasicBlockRef current = LLVMGetInsertBlock(ctx->builder);
+    if (insert) {
+        LLVMPositionBuilderBefore(ctx->builder, insert);
+    } else {
+        LLVMPositionBuilderAtEnd(ctx->builder, entry);
+    }
+
+    LLVMValueRef value = LLVMBuildAlloca(ctx->builder, llvm_type(module, type), "");
+    LLVMSetAlignment(value, align);
+
+    ctx->alloca = value;
+    LLVMPositionBuilderAtEnd(ctx->builder, current);
+
+    return value;
+}
+
 static inline LLVMAttributeRef llvm_enum_attr(LLVMContextRef ctx, const char *name, uint64_t value)
 {
     unsigned kind = LLVMGetEnumAttributeKindForName(name, strlen(name));
@@ -576,32 +608,31 @@ static LLVMValueRef llvm_emit_va_copy(struct LLVMBuilder *ctx, struct VACopyInst
     return llvm_build_intrinsic(ctx, "llvm.va_copy", &ty_ptr, 1, args, 2);
 }
 
-static LLVMValueRef llvm_emit_alloca(struct LLVMBuilder *ctx, struct AllocaInst *inst)
+static inline bool ir_type_is_aggregate(struct IrType *type)
 {
-    struct LLVMModule *module = ctx->module;
-    LLVMBasicBlockRef entry = llvm_block(ctx, ctx->entry);
+    return type->kind == IR_TYPE_ARRAY || type->kind == IR_TYPE_STRUCT;
+}
 
-    LLVMValueRef position;
-    if (ctx->alloca) {
-        position = LLVMGetNextInstruction(ctx->alloca);
-    } else {
-        position = LLVMGetFirstInstruction(entry);
+static LLVMValueRef llvm_emit_va_arg(struct LLVMBuilder *ctx, struct VAArgInst *inst, struct IrInst **next)
+{
+    struct IrModule *module = ctx->module->ir_module;
+    if (target_apple_aarch64(module->target) && !ir_type_is_aggregate(inst->type)) {
+        LLVMTypeRef type = llvm_type(ctx->module, inst->type);
+        LLVMValueRef va_arg = LLVMBuildVAArg(ctx->builder, llvm_value(ctx->module, inst->ptr), type, "");
+
+        size_t align = ir_type_alignof(ctx->module->ir_module, inst->type);
+        LLVMValueRef alloca = llvm_build_alloca(ctx, inst->type, align);
+
+        LLVMValueRef store = LLVMBuildStore(ctx->builder, va_arg, alloca);
+        LLVMSetAlignment(store, align);
+
+        LLVMValueRef load = LLVMBuildLoad2(ctx->builder, type, alloca, "");
+        LLVMSetAlignment(load, align);
+        return load;
     }
 
-    LLVMBasicBlockRef current = LLVMGetInsertBlock(ctx->builder);
-    if (position) {
-        LLVMPositionBuilderBefore(ctx->builder, position);
-    } else {
-        LLVMPositionBuilderAtEnd(ctx->builder, entry);
-    }
-
-    LLVMValueRef value = LLVMBuildAlloca(ctx->builder, llvm_type(module, inst->mem_type), "");
-    LLVMSetAlignment(value, inst->align);
-
-    ctx->alloca = value;
-    LLVMPositionBuilderAtEnd(ctx->builder, current);
-
-    return value;
+    *next = ir_decay_va_arg(&ctx->ir_builder, inst);
+    return nullptr;
 }
 
 static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *inst)
@@ -875,11 +906,13 @@ static LLVMValueRef llvm_emit_fmuladd(struct LLVMBuilder *ctx, struct FMulAddIns
     return llvm_build_intrinsic(ctx, "llvm.fmuladd", &type, 1, args, 3);
 }
 
-static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct IrInst *inst)
+static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct IrInst *inst, struct IrInst **next)
 {
     switch (inst->kind) {
-    case IR_INST_ALLOCA:
-        return llvm_emit_alloca(ctx, container_of(inst, struct AllocaInst, inst));
+    case IR_INST_ALLOCA: {
+        auto alloca = container_of(inst, struct AllocaInst, inst);
+        return llvm_build_alloca(ctx, alloca->mem_type, alloca->align);
+    }
 
     case IR_INST_LOAD:
         return llvm_emit_load(ctx, container_of(inst, struct LoadInst, inst));
@@ -914,6 +947,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct IrInst *inst)
 
     case IR_INST_VA_COPY:
         return llvm_emit_va_copy(ctx, container_of(inst, struct VACopyInst, inst));
+
+    case IR_INST_VA_ARG:
+        return llvm_emit_va_arg(ctx, container_of(inst, struct VAArgInst, inst), next);
 
     case IR_INST_GEP:
         return llvm_emit_gep(ctx, container_of(inst, struct GepInst, inst));
@@ -1091,9 +1127,9 @@ static void llvm_emit_functions(struct LLVMModule *ctx, struct IrModule *module)
         list_for_each_entry (block, &fn->blocks, node) {
             llvm_builder_append(&builder, block);
 
-            struct IrInst *inst;
-            list_for_each_entry (inst, &block->insts, node) {
-                LLVMValueRef value = llvm_emit_inst(&builder, inst);
+            struct IrInst *inst, *next;
+            list_for_each_entry_safe (inst, next, &block->insts, node) {
+                LLVMValueRef value = llvm_emit_inst(&builder, inst, &next);
                 ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
             }
 

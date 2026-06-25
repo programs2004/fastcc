@@ -298,6 +298,8 @@ struct IrBlockPred {
 
 struct IrBlock *ir_block_new(struct IrBuilder *ctx, size_t num_params, struct IrType *params[]);
 
+struct IrBlock *ir_block_split(struct IrBuilder *ctx, struct IrInst *inst, size_t num_params, struct IrType *params[]);
+
 void ir_block_unlink(struct IrBlock *block, struct IrInst *inst);
 
 void ir_block_replace(struct IrBlock *from, struct IrBlock *to);
@@ -305,6 +307,8 @@ void ir_block_replace(struct IrBlock *from, struct IrBlock *to);
 void ir_builder_append(struct IrBuilder *ctx, struct IrBlock *block);
 
 void ir_builder_switch(struct IrBuilder *ctx, struct IrBlock *block);
+
+void ir_builder_insert(struct IrBuilder *ctx, struct IrBlock *block, struct IrBlock *after);
 
 struct IrInst {
     enum IrInstKind {
@@ -319,6 +323,7 @@ struct IrInst {
         IR_INST_VA_START,
         IR_INST_VA_END,
         IR_INST_VA_COPY,
+        IR_INST_VA_ARG,
         IR_INST_ALLOCA,
         IR_INST_LOAD,
         IR_INST_GEP,
@@ -520,6 +525,20 @@ struct VACopyInst {
 struct IrInst *ir_emit_va_copy(struct IrBuilder *ctx, struct IrValue *dest, struct IrValue *src);
 
 struct IrInst *ir_decay_va_copy(struct IrBuilder *ctx, struct VACopyInst *inst);
+
+struct VAArgInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    struct IrType *type;
+    struct IrValue *ptr;
+};
+
+struct IrValue *ir_emit_va_arg(struct IrBuilder *ctx, struct IrValue *ptr, struct IrType *type);
+
+struct IrInst *ir_decay_va_arg(struct IrBuilder *ctx, struct VAArgInst *inst);
 
 struct AllocaInst {
     union {

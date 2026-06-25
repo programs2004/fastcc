@@ -155,23 +155,24 @@ struct CLType {
     struct list_head node;
 };
 
-static bool ir_type_is_float(struct IrType *type)
+static inline bool ir_type_is_pointer(struct IrType *type)
 {
-    return type->kind == IR_TYPE_F32 || type->kind == IR_TYPE_F64 || type->kind == IR_TYPE_F128;
+    return type->kind == IR_TYPE_PTR;
 }
 
-static bool ir_type_is_integer(struct IrType *type)
+static inline bool ir_type_is_float(struct IrType *type)
+{
+    return type->kind == IR_TYPE_F32 || type->kind == IR_TYPE_F64 || type->kind == IR_TYPE_F80 ||
+           type->kind == IR_TYPE_F128;
+}
+
+static inline bool ir_type_is_integer(struct IrType *type)
 {
     return type->kind == IR_TYPE_I1 || type->kind == IR_TYPE_I8 || type->kind == IR_TYPE_I16 ||
            type->kind == IR_TYPE_I32 || type->kind == IR_TYPE_I64 || type->kind == IR_TYPE_I128;
 }
 
-static bool ir_type_is_pointer(struct IrType *type)
-{
-    return type->kind == IR_TYPE_PTR;
-}
-
-static bool ir_type_is_aggregate(struct IrType *type)
+static inline bool ir_type_is_aggregate(struct IrType *type)
 {
     return type->kind == IR_TYPE_ARRAY || type->kind == IR_TYPE_STRUCT;
 }
@@ -1521,6 +1522,12 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct IrInst *inst, struct IrIn
     case IR_INST_VA_COPY: {
         auto va_copy = container_of(inst, struct VACopyInst, inst);
         *next = ir_decay_va_copy(&ctx->ir_builder, va_copy);
+        break;
+    }
+
+    case IR_INST_VA_ARG: {
+        auto va_arg = container_of(inst, struct VAArgInst, inst);
+        *next = ir_decay_va_arg(&ctx->ir_builder, va_arg);
         break;
     }
 

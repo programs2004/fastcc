@@ -388,6 +388,65 @@ struct IrBlock *ir_block_new(struct IrBuilder *ctx, size_t num_params, struct Ir
     return new;
 }
 
+static void ir_block_replace_pred(struct IrBlock *succ, struct IrBlock *from, struct IrBlock *to)
+{
+    struct IrBlockPred *it;
+    list_for_each_entry (it, &succ->preds, node) {
+        if (it->block != from)
+            continue;
+
+        it->block = to;
+        break;
+    }
+}
+
+static void ir_block_replace_preds(struct IrInst *base, struct IrBlock *from, struct IrBlock *to)
+{
+    switch (base->kind) {
+    case IR_INST_BR: {
+        auto inst = container_of(base, struct BrInst, inst);
+        ir_block_replace_pred(inst->block, from, to);
+        break;
+    }
+
+    case IR_INST_BRIF: {
+        auto inst = container_of(base, struct BrIfInst, inst);
+        ir_block_replace_pred(inst->true_block, from, to);
+        ir_block_replace_pred(inst->false_block, from, to);
+        break;
+    }
+
+    case IR_INST_SWITCH: {
+        auto inst = container_of(base, struct SwitchInst, inst);
+        ir_block_replace_pred(inst->default_block, from, to);
+
+        struct SwitchCase *it;
+        list_for_each_entry (it, &inst->cases, node) {
+            ir_block_replace_pred(it->block, from, to);
+        }
+        break;
+    }
+
+    default:
+        break;
+    }
+}
+
+struct IrBlock *ir_block_split(struct IrBuilder *ctx, struct IrInst *inst, size_t num_params, struct IrType *params[])
+{
+    struct IrBlock *block = ctx->current;
+    struct IrBlock *new = ir_block_new(ctx, num_params, params);
+    list_add(&new->node, &block->node);
+
+    auto tail = list_last_entry(&block->insts, struct IrInst, node);
+    list_bulk_move_tail(&new->insts, &inst->node, &tail->node);
+
+    ir_builder_switch(ctx, block);
+    ir_block_replace_preds(tail, block, new);
+
+    return new;
+}
+
 void ir_builder_append(struct IrBuilder *ctx, struct IrBlock *block)
 {
     struct IrFunction *fn = ctx->function;
@@ -410,6 +469,12 @@ void ir_builder_switch(struct IrBuilder *ctx, struct IrBlock *block)
 {
     ctx->current = block;
     ir_builder_move(ctx, &block->insts);
+}
+
+void ir_builder_insert(struct IrBuilder *ctx, struct IrBlock *block, struct IrBlock *before)
+{
+    ir_builder_switch(ctx, block);
+    list_add_tail(&block->node, &before->node);
 }
 
 static struct IrBlockPred *ir_block_pred_new(struct IrModule *module, struct IrBlock *pred, struct IrValue *args[])
@@ -518,6 +583,239 @@ static inline void ir_values_use(struct IrValue *dest[], size_t num_values, stru
         ir_value_use(&dest[i], values[i]);
 }
 
+static inline void ir_replace_inst_value(struct IrValue **value, struct IrInst *from, struct IrValue *to)
+{
+    if (*value && ir_value_inst(*value) == from) {
+        ir_value_unuse(*value);
+        ir_value_use(value, to);
+    }
+}
+
+static inline void ir_replace_inst_values(size_t num_values, struct IrValue *values[], struct IrInst *from,
+                                          struct IrValue *to)
+{
+    for (size_t i = 0; i < num_values; i++) {
+        ir_replace_inst_value(&values[i], from, to);
+    }
+}
+
+static void ir_replace_value(struct IrInst *base, struct IrInst *from, struct IrValue *to)
+{
+    switch (base->kind) {
+    case IR_INST_LOAD: {
+        auto inst = container_of(base, struct LoadInst, inst);
+        ir_replace_inst_value(&inst->ptr, from, to);
+        break;
+    }
+
+    case IR_INST_STORE: {
+        auto inst = container_of(base, struct StoreInst, inst);
+        ir_replace_inst_value(&inst->ptr, from, to);
+        ir_replace_inst_value(&inst->src, from, to);
+        break;
+    }
+
+    case IR_INST_BR: {
+        auto inst = container_of(base, struct BrInst, inst);
+        ir_replace_inst_values(inst->block->num_params, inst->args, from, to);
+        break;
+    }
+
+    case IR_INST_BRIF: {
+        auto inst = container_of(base, struct BrIfInst, inst);
+        ir_replace_inst_value(&inst->cond, from, to);
+        ir_replace_inst_values(inst->true_block->num_params, inst->args, from, to);
+        ir_replace_inst_values(inst->false_block->num_params, &inst->args[inst->true_block->num_params], from, to);
+        break;
+    }
+
+    case IR_INST_SWITCH: {
+        auto inst = container_of(base, struct SwitchInst, inst);
+        ir_replace_inst_value(&inst->cond, from, to);
+        ir_replace_inst_values(inst->default_block->num_params, inst->default_args, from, to);
+
+        struct SwitchCase *it;
+        list_for_each_entry (it, &inst->cases, node) {
+            ir_replace_inst_values(it->block->num_params, it->args, from, to);
+        }
+        break;
+    }
+
+    case IR_INST_RETURN: {
+        auto inst = container_of(base, struct ReturnInst, inst);
+        ir_replace_inst_value(&inst->result, from, to);
+        break;
+    }
+
+    case IR_INST_MEMCPY: {
+        auto inst = container_of(base, struct MemCpyInst, inst);
+        ir_replace_inst_value(&inst->dest, from, to);
+        ir_replace_inst_value(&inst->src, from, to);
+        break;
+    }
+
+    case IR_INST_MEMSET: {
+        auto inst = container_of(base, struct MemSetInst, inst);
+        ir_replace_inst_value(&inst->dest, from, to);
+        break;
+    }
+
+    case IR_INST_VA_START:
+    case IR_INST_VA_END: {
+        auto inst = container_of(base, struct VAInst, inst);
+        ir_replace_inst_value(&inst->ptr, from, to);
+        break;
+    }
+
+    case IR_INST_VA_COPY: {
+        auto inst = container_of(base, struct VACopyInst, inst);
+        ir_replace_inst_value(&inst->dest, from, to);
+        ir_replace_inst_value(&inst->src, from, to);
+        break;
+    }
+
+    case IR_INST_VA_ARG: {
+        auto inst = container_of(base, struct VAArgInst, inst);
+        ir_replace_inst_value(&inst->ptr, from, to);
+        break;
+    }
+
+    case IR_INST_GEP: {
+        auto inst = container_of(base, struct GepInst, inst);
+        ir_replace_inst_value(&inst->ptr, from, to);
+        ir_replace_inst_value(&inst->index, from, to);
+        break;
+    }
+
+    case IR_INST_ARRAY_GEP: {
+        auto inst = container_of(base, struct ArrayGepInst, inst);
+        ir_replace_inst_value(&inst->ptr, from, to);
+        ir_replace_inst_value(&inst->index, from, to);
+        break;
+    }
+
+    case IR_INST_STRUCT_GEP: {
+        auto inst = container_of(base, struct StructGepInst, inst);
+        ir_replace_inst_value(&inst->ptr, from, to);
+        break;
+    }
+
+    case IR_INST_PTRMASK: {
+        auto inst = container_of(base, struct PtrMaskInst, inst);
+        ir_replace_inst_value(&inst->ptr, from, to);
+        ir_replace_inst_value(&inst->mask, from, to);
+        break;
+    }
+
+    case IR_INST_CALL: {
+        auto inst = container_of(base, struct CallInst, inst);
+        ir_replace_inst_value(&inst->callee, from, to);
+        ir_replace_inst_values(inst->signature->num_params, inst->args, from, to);
+        break;
+    }
+
+    case IR_INST_FADD:
+    case IR_INST_FSUB:
+    case IR_INST_FMUL:
+    case IR_INST_FDIV:
+    case IR_INST_IADD:
+    case IR_INST_ISUB:
+    case IR_INST_IMUL:
+    case IR_INST_SDIV:
+    case IR_INST_UDIV:
+    case IR_INST_SREM:
+    case IR_INST_UREM:
+    case IR_INST_AND:
+    case IR_INST_OR:
+    case IR_INST_XOR:
+    case IR_INST_SHL:
+    case IR_INST_LSHR:
+    case IR_INST_ASHR:
+    case IR_INST_FCMP_OEQ:
+    case IR_INST_FCMP_ONE:
+    case IR_INST_FCMP_OGT:
+    case IR_INST_FCMP_OGE:
+    case IR_INST_FCMP_OLT:
+    case IR_INST_FCMP_OLE:
+    case IR_INST_FCMP_UEQ:
+    case IR_INST_FCMP_UNE:
+    case IR_INST_FCMP_UGT:
+    case IR_INST_FCMP_UGE:
+    case IR_INST_FCMP_ULT:
+    case IR_INST_FCMP_ULE:
+    case IR_INST_ICMP_EQ:
+    case IR_INST_ICMP_NE:
+    case IR_INST_ICMP_SGT:
+    case IR_INST_ICMP_SGE:
+    case IR_INST_ICMP_SLT:
+    case IR_INST_ICMP_SLE:
+    case IR_INST_ICMP_UGT:
+    case IR_INST_ICMP_UGE:
+    case IR_INST_ICMP_ULT:
+    case IR_INST_ICMP_ULE: {
+        auto inst = container_of(base, struct BinaryInst, inst);
+        ir_replace_inst_value(&inst->lhs, from, to);
+        ir_replace_inst_value(&inst->rhs, from, to);
+        break;
+    }
+
+    case IR_INST_FNEG:
+    case IR_INST_INEG:
+    case IR_INST_BNOT: {
+        auto inst = container_of(base, struct UnaryInst, inst);
+        ir_replace_inst_value(&inst->value, from, to);
+        break;
+    }
+
+    case IR_INST_IREDUCE:
+    case IR_INST_SEXTEND:
+    case IR_INST_UEXTEND:
+    case IR_INST_FCVT_FROM_SINT:
+    case IR_INST_FCVT_FROM_UINT:
+    case IR_INST_FCVT_TO_SINT:
+    case IR_INST_FCVT_TO_UINT:
+    case IR_INST_FPROMOTE:
+    case IR_INST_FDEMOTE:
+    case IR_INST_REINTERPRET:
+    case IR_INST_PTR_TO_INT:
+    case IR_INST_INT_TO_PTR: {
+        auto inst = container_of(base, struct CastInst, inst);
+        ir_replace_inst_value(&inst->value, from, to);
+        break;
+    }
+
+    case IR_INST_SELECT: {
+        auto inst = container_of(base, struct SelectInst, inst);
+        ir_replace_inst_value(&inst->cond, from, to);
+        ir_replace_inst_value(&inst->true_value, from, to);
+        ir_replace_inst_value(&inst->false_value, from, to);
+        break;
+    }
+
+    case IR_INST_FMULADD: {
+        auto inst = container_of(base, struct FMulAddInst, inst);
+        ir_replace_inst_value(&inst->lhs, from, to);
+        ir_replace_inst_value(&inst->mul, from, to);
+        ir_replace_inst_value(&inst->add, from, to);
+        break;
+    }
+
+    default:
+        break;
+    }
+}
+
+static void ir_builder_replace_value(struct IrBuilder *ctx, struct IrInst *from, struct IrValue *to)
+{
+    struct IrBlock *block;
+    list_for_each_entry (block, &ctx->function->blocks, node) {
+        struct IrInst *inst;
+        list_for_each_entry (inst, &block->insts, node) {
+            ir_replace_value(inst, from, to);
+        }
+    }
+}
+
 static void ir_inst_drop(struct IrBlock *block, struct IrInst *base)
 {
     switch (base->kind) {
@@ -595,6 +893,12 @@ static void ir_inst_drop(struct IrBlock *block, struct IrInst *base)
         auto inst = container_of(base, struct VACopyInst, inst);
         ir_value_unuse(inst->dest);
         ir_value_unuse(inst->src);
+        break;
+    }
+
+    case IR_INST_VA_ARG: {
+        auto inst = container_of(base, struct VAArgInst, inst);
+        ir_value_unuse(inst->ptr);
         break;
     }
 
@@ -933,6 +1237,453 @@ struct IrInst *ir_decay_va_copy(struct IrBuilder *ctx, struct VACopyInst *inst)
     struct IrBlock *block = ctx->current;
     ir_block_unlink(block, &inst->inst);
     return new;
+}
+
+struct IrValue *ir_emit_va_arg(struct IrBuilder *ctx, struct IrValue *ptr, struct IrType *type)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct VAArgInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_VA_ARG);
+    new->type = type;
+    ir_value_use(&new->ptr, ptr);
+    return ir_value_new(ctx->module, &new->inst, type);
+}
+
+enum SlotSystemV {
+    SLOT_SYSV_NONE,
+    SLOT_SYSV_GP,
+    SLOT_SYSV_FP,
+};
+
+static inline bool ir_type_is_float(struct IrType *type)
+{
+    return type->kind == IR_TYPE_F32 || type->kind == IR_TYPE_F64 || type->kind == IR_TYPE_F80 ||
+           type->kind == IR_TYPE_F128;
+}
+
+static inline bool ir_type_is_aggregate(struct IrType *type)
+{
+    return type->kind == IR_TYPE_ARRAY || type->kind == IR_TYPE_STRUCT;
+}
+
+static bool ir_type_classify(struct IrModule *module, struct IrType *type, size_t offset, enum SlotSystemV slots[])
+{
+    if (type->kind == IR_TYPE_F80)
+        return false;
+
+    if (type->kind == IR_TYPE_ARRAY) {
+        auto array_ty = container_of(type, struct IrArrayType, type);
+        size_t elem = ir_type_sizeof(module, array_ty->elem);
+
+        for (size_t i = 0; i < array_ty->num_elems; i++) {
+            if (!ir_type_classify(module, array_ty->elem, offset + i * elem, slots))
+                return false;
+        }
+
+        return true;
+    }
+
+    if (type->kind == IR_TYPE_STRUCT) {
+        auto struct_ty = container_of(type, struct IrStructType, type);
+
+        for (size_t i = 0; i < struct_ty->num_fields; i++) {
+            struct IrType *field = struct_ty->fields[i];
+            offset = aligned(offset, ir_type_alignof(module, field));
+            if (!ir_type_classify(module, field, offset, slots))
+                return false;
+
+            offset += ir_type_sizeof(module, field);
+        }
+
+        return true;
+    }
+
+    size_t size = ir_type_sizeof(module, type);
+    if (size + offset > 16)
+        return false;
+
+    size_t begin = offset / 8;
+    size_t end = (offset + size - 1) / 8;
+
+    enum SlotSystemV slot = ir_type_is_float(type) ? SLOT_SYSV_FP : SLOT_SYSV_GP;
+    for (size_t i = begin; i <= end; i++) {
+        if (slots[i] == SLOT_SYSV_NONE) {
+            slots[i] = slot;
+        } else if (slots[i] != slot) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static inline struct IrValue *ir_iadd_imm(struct IrBuilder *ctx, struct IrValue *lhs, u64 rhs)
+{
+    struct IrValue *imm = ir_value_iconst(ctx->module, lhs->type, mpi(rhs));
+    return ir_emit_iadd(ctx, lhs, imm, false);
+}
+
+static inline struct IrValue *ir_icmp_sge_imm(struct IrBuilder *ctx, struct IrValue *lhs, u64 rhs)
+{
+    struct IrValue *imm = ir_value_iconst(ctx->module, lhs->type, mpi(rhs));
+    return ir_emit_icmp_sge(ctx, lhs, imm);
+}
+
+static inline struct IrValue *ir_icmp_sle_imm(struct IrBuilder *ctx, struct IrValue *lhs, u64 rhs)
+{
+    struct IrValue *imm = ir_value_iconst(ctx->module, lhs->type, mpi(rhs));
+    return ir_emit_icmp_sle(ctx, lhs, imm);
+}
+
+static inline struct IrValue *ir_icmp_ule_imm(struct IrBuilder *ctx, struct IrValue *lhs, u64 rhs)
+{
+    struct IrValue *imm = ir_value_iconst(ctx->module, lhs->type, mpi(rhs));
+    return ir_emit_icmp_ule(ctx, lhs, imm);
+}
+
+static inline struct IrValue *ir_ptradd(struct IrBuilder *ctx, struct IrValue *addr, struct IrValue *offset)
+{
+    return ir_emit_gep(ctx, ir_type_i8(), addr, offset, false);
+}
+
+static inline struct IrValue *ir_ptradd_imm(struct IrBuilder *ctx, struct IrValue *addr, u64 offset)
+{
+    struct IrValue *imm = ir_value_iconst(ctx->module, ir_type_i64(), mpi(offset));
+    return ir_ptradd(ctx, addr, imm);
+}
+
+static struct IrValue *va_arg_sysv_from_memory(struct IrBuilder *ctx, struct VAArgInst *inst, size_t ty_size)
+{
+    struct IrType *ty_ptr = ir_type_ptr();
+
+    struct IrValue *overflow_arg_area_ptr = ir_ptradd_imm(ctx, inst->ptr, 8);
+    struct IrValue *overflow_arg_area = ir_emit_load(ctx, ty_ptr, overflow_arg_area_ptr, 0, 8);
+
+    size_t align = ir_type_alignof(ctx->module, inst->type);
+    if (align > 8) {
+        overflow_arg_area = ir_ptradd_imm(ctx, overflow_arg_area, align - 1);
+        struct IrValue *mask = ir_value_iconst(ctx->module, ir_type_i64(), mpi(-align));
+        overflow_arg_area = ir_emit_ptrmask(ctx, overflow_arg_area, mask);
+    }
+
+    struct IrValue *next_overflow_arg_area = ir_ptradd_imm(ctx, overflow_arg_area, ty_size);
+    ir_emit_store(ctx, overflow_arg_area_ptr, next_overflow_arg_area, 0, 8);
+    return overflow_arg_area;
+}
+
+static struct IrValue *va_arg_sysv(struct IrBuilder *ctx, struct VAArgInst *inst)
+{
+    struct IrType *ty_i32 = ir_type_i32();
+    struct IrType *ty_i64 = ir_type_i64();
+    struct IrType *ty_f64 = ir_type_f64();
+    struct IrType *ty_ptr = ir_type_ptr();
+
+    enum SlotSystemV slots[2] = {
+        SLOT_SYSV_NONE,
+        SLOT_SYSV_NONE,
+    };
+
+    bool gp_first = false;
+    unsigned needed_int = 0;
+    unsigned needed_sse = 0;
+
+    if (ir_type_classify(ctx->module, inst->type, 0, slots)) {
+        gp_first = (slots[0] == SLOT_SYSV_GP);
+        for (size_t i = 0; i < 2; i++) {
+            needed_int += (slots[i] == SLOT_SYSV_GP);
+            needed_sse += (slots[i] == SLOT_SYSV_FP);
+        }
+    }
+
+    size_t size = ir_type_sizeof(ctx->module, inst->type);
+    if (!needed_int && !needed_sse) {
+        struct IrValue *addr = va_arg_sysv_from_memory(ctx, inst, size);
+        if (ir_type_is_aggregate(inst->type))
+            return addr;
+
+        size_t align = ir_type_alignof(ctx->module, inst->type);
+        return ir_emit_load(ctx, inst->type, addr, 0, align);
+    }
+
+    struct IrValue *b_inregs = nullptr;
+    struct IrValue *gp_offset = nullptr, *gp_offset_p = nullptr;
+    struct IrValue *fp_offset = nullptr, *fp_offset_p = nullptr;
+
+    if (needed_int) {
+        gp_offset_p = ir_ptradd_imm(ctx, inst->ptr, 0);
+        gp_offset = ir_emit_load(ctx, ty_i32, gp_offset_p, 0, 4);
+        b_inregs = ir_icmp_ule_imm(ctx, gp_offset, 48 - needed_int * 8);
+    }
+
+    if (needed_sse) {
+        fp_offset_p = ir_ptradd_imm(ctx, inst->ptr, 4);
+        fp_offset = ir_emit_load(ctx, ty_i32, fp_offset_p, 0, 4);
+        struct IrValue *b_infp = ir_icmp_ule_imm(ctx, fp_offset, 176 - needed_sse * 16);
+        b_inregs = b_inregs ? ir_emit_band(ctx, b_inregs, b_infp) : b_infp;
+    }
+
+    struct IrBlock *bb_inreg = ir_block_new(ctx, 0, nullptr);
+    struct IrBlock *bb_inmem = ir_block_new(ctx, 0, nullptr);
+    struct IrBlock *bb_next = ir_block_split(ctx, &inst->inst, 1, &ty_ptr);
+
+    ir_emit_brif(ctx, b_inregs, bb_inreg, bb_inmem, nullptr, nullptr);
+
+    ir_builder_insert(ctx, bb_inreg, bb_next);
+    struct IrValue *reg_save_area = ir_emit_load(ctx, ty_ptr, inst->ptr, 16, 8);
+    struct IrValue *reg_addr = nullptr;
+
+    if (needed_int && needed_sse) {
+        size_t align = ir_type_alignof(ctx->module, inst->type);
+        reg_addr = ir_emit_alloca(ctx, inst->type, align);
+
+        struct IrValue *gp_addr = ir_ptradd(ctx, reg_save_area, gp_offset);
+        struct IrValue *fp_addr = ir_ptradd(ctx, reg_save_area, fp_offset);
+
+        struct IrType *src1_ty = gp_first ? ty_i64 : ty_f64;
+        struct IrType *src2_ty = gp_first ? ty_f64 : ty_i64;
+
+        struct IrValue *src1_ptr = gp_first ? gp_addr : fp_addr;
+        struct IrValue *src2_ptr = gp_first ? fp_addr : gp_addr;
+
+        struct IrValue *src1 = ir_emit_load(ctx, src1_ty, src1_ptr, 0, 8);
+        struct IrValue *dst1 = ir_ptradd_imm(ctx, reg_addr, 0);
+        ir_emit_store(ctx, dst1, src1, 0, 8);
+
+        struct IrValue *src2 = ir_emit_load(ctx, src2_ty, src2_ptr, 0, 8);
+        struct IrValue *dst2 = ir_ptradd_imm(ctx, reg_addr, 8);
+        ir_emit_store(ctx, dst2, src2, 0, 8);
+    } else if (needed_sse == 2) {
+        size_t align = ir_type_alignof(ctx->module, inst->type);
+        reg_addr = ir_emit_alloca(ctx, inst->type, align);
+
+        struct IrValue *src1_ptr = ir_ptradd(ctx, reg_save_area, fp_offset);
+        struct IrValue *src2_ptr = ir_ptradd_imm(ctx, src1_ptr, 16);
+
+        struct IrValue *src1 = ir_emit_load(ctx, ty_f64, src1_ptr, 0, 8);
+        struct IrValue *dst1 = ir_ptradd_imm(ctx, reg_addr, 0);
+        ir_emit_store(ctx, dst1, src1, 0, 8);
+
+        struct IrValue *src2 = ir_emit_load(ctx, ty_f64, src2_ptr, 0, 8);
+        struct IrValue *dst2 = ir_ptradd_imm(ctx, reg_addr, 8);
+        ir_emit_store(ctx, dst2, src2, 0, 8);
+    } else if (needed_int) {
+        reg_addr = ir_ptradd(ctx, reg_save_area, gp_offset);
+    } else {
+        assert(needed_sse == 1);
+        reg_addr = ir_ptradd(ctx, reg_save_area, fp_offset);
+    }
+
+    if (needed_int) {
+        struct IrValue *next_gp = ir_iadd_imm(ctx, gp_offset, needed_int * 8);
+        ir_emit_store(ctx, gp_offset_p, next_gp, 0, 4);
+    }
+
+    if (needed_sse) {
+        struct IrValue *next_fp = ir_iadd_imm(ctx, fp_offset, needed_sse * 16);
+        ir_emit_store(ctx, fp_offset_p, next_fp, 0, 4);
+    }
+
+    ir_emit_br(ctx, bb_next, &reg_addr);
+
+    ir_builder_insert(ctx, bb_inmem, bb_next);
+    struct IrValue *overflow_arg_area = va_arg_sysv_from_memory(ctx, inst, size);
+    ir_emit_br(ctx, bb_next, &overflow_arg_area);
+
+    ir_builder_switch(ctx, bb_next);
+    ir_builder_move(ctx, &inst->node);
+
+    auto param = list_first_entry(&bb_next->params, struct IrParamValue, node);
+    struct IrValue *addr = &param->value;
+
+    if (ir_type_is_aggregate(inst->type))
+        return addr;
+
+    size_t align = ir_type_alignof(ctx->module, inst->type);
+    return ir_emit_load(ctx, inst->type, addr, 0, align);
+}
+
+static bool ir_type_is_homogeneous(struct IrType *type, struct IrType **member, size_t *num_members)
+{
+    switch (type->kind) {
+    case IR_TYPE_F32:
+    case IR_TYPE_F64:
+    case IR_TYPE_F128:
+        if (*member == nullptr) {
+            *member = type;
+            *num_members = 1;
+            return true;
+        }
+
+        if ((*member)->kind == type->kind) {
+            *num_members += 1;
+            return *num_members <= 4;
+        }
+
+        return false;
+
+    case IR_TYPE_ARRAY: {
+        auto array_ty = container_of(type, struct IrArrayType, type);
+        for (size_t i = 0; i < array_ty->num_elems; i++) {
+            if (!ir_type_is_homogeneous(array_ty->elem, member, num_members))
+                return false;
+        }
+
+        return true;
+    }
+
+    case IR_TYPE_STRUCT: {
+        auto struct_ty = container_of(type, struct IrStructType, type);
+        for (size_t i = 0; i < struct_ty->num_fields; i++) {
+            if (!ir_type_is_homogeneous(struct_ty->fields[i], member, num_members))
+                return false;
+        }
+
+        return true;
+    }
+
+    default:
+        return false;
+    }
+}
+
+static struct IrValue *va_arg_aapcs64(struct IrBuilder *ctx, struct VAArgInst *inst)
+{
+    size_t size = ir_type_sizeof(ctx->module, inst->type);
+
+    size_t num_member = 0;
+    struct IrType *member = nullptr;
+
+    bool is_fpr = ir_type_is_homogeneous(inst->type, &member, &num_member);
+    bool is_hfa = is_fpr && ir_type_is_aggregate(inst->type);
+
+    struct IrType *ty_i32 = ir_type_i32();
+    struct IrType *ty_ptr = ir_type_ptr();
+
+    size_t reg_step;
+    size_t reg_top_offset;
+    size_t reg_offs_offset;
+
+    if (!is_fpr) {
+        reg_step = aligned(size, 8);
+        reg_top_offset = 8;
+        reg_offs_offset = 24;
+    } else {
+        reg_step = is_hfa ? num_member * 16 : 16;
+        reg_top_offset = 16;
+        reg_offs_offset = 28;
+    }
+
+    struct IrBlock *bb_reg_step = ir_block_new(ctx, 0, nullptr);
+    struct IrBlock *bb_register = ir_block_new(ctx, 0, nullptr);
+    struct IrBlock *bb_overflow = ir_block_new(ctx, 0, nullptr);
+    struct IrBlock *bb_next = ir_block_split(ctx, &inst->inst, 1, &ty_ptr);
+
+    struct IrValue *reg_offs_ptr = ir_ptradd_imm(ctx, inst->ptr, reg_offs_offset);
+    struct IrValue *reg_offs = ir_emit_load(ctx, ty_i32, reg_offs_ptr, 0, 4);
+    struct IrValue *b_overflow = ir_icmp_sge_imm(ctx, reg_offs, 0);
+    ir_emit_brif(ctx, b_overflow, bb_overflow, bb_reg_step, nullptr, nullptr);
+
+    ir_builder_insert(ctx, bb_reg_step, bb_next);
+    struct IrValue *next_reg_offs = ir_iadd_imm(ctx, reg_offs, reg_step);
+    ir_emit_store(ctx, reg_offs_ptr, next_reg_offs, 0, 4);
+    struct IrValue *b_register = ir_icmp_sle_imm(ctx, next_reg_offs, 0);
+    ir_emit_brif(ctx, b_register, bb_register, bb_overflow, nullptr, nullptr);
+
+    ir_builder_insert(ctx, bb_register, bb_next);
+    struct IrValue *reg_top = ir_emit_load(ctx, ty_ptr, inst->ptr, reg_top_offset, 8);
+    struct IrValue *register_addr = ir_ptradd(ctx, reg_top, reg_offs);
+
+    if (is_hfa && num_member > 1) {
+        size_t member_size = ir_type_sizeof(ctx->module, member);
+        struct IrArrayType *array_ty = ir_type_array(ctx->module, num_member, member);
+        struct IrValue *addr = ir_emit_alloca(ctx, &array_ty->type, ir_type_alignof(ctx->module, inst->type));
+
+        for (size_t i = 0; i < num_member; i++) {
+            struct IrValue *src = ir_ptradd_imm(ctx, register_addr, i * 16);
+            struct IrValue *dst = ir_ptradd_imm(ctx, addr, i * member_size);
+            struct IrValue *value = ir_emit_load(ctx, member, src, 0, ir_type_alignof(ctx->module, member));
+            ir_emit_store(ctx, dst, value, 0, ir_type_alignof(ctx->module, member));
+        }
+
+        ir_emit_br(ctx, bb_next, &addr);
+    } else {
+        ir_emit_br(ctx, bb_next, &register_addr);
+    }
+
+    ir_builder_insert(ctx, bb_overflow, bb_next);
+    struct IrValue *stack_ptr = ir_ptradd_imm(ctx, inst->ptr, 0);
+    struct IrValue *stack = ir_emit_load(ctx, ty_ptr, stack_ptr, 0, 8);
+    struct IrValue *next_stack = ir_ptradd_imm(ctx, stack, aligned(size, 8));
+    ir_emit_store(ctx, stack_ptr, next_stack, 0, 8);
+    ir_emit_br(ctx, bb_next, &stack);
+
+    ir_builder_switch(ctx, bb_next);
+    ir_builder_move(ctx, &inst->node);
+
+    auto param = list_first_entry(&bb_next->params, struct IrParamValue, node);
+    struct IrValue *addr = &param->value;
+
+    if (ir_type_is_aggregate(inst->type)) {
+        if (is_hfa || size <= 16)
+            return addr;
+
+        return ir_emit_load(ctx, ty_ptr, addr, 0, 8);
+    }
+
+    size_t align = ir_type_alignof(ctx->module, inst->type);
+    return ir_emit_load(ctx, inst->type, addr, 0, align);
+}
+
+static struct IrValue *va_arg_apple_aapcs64(struct IrBuilder *ctx, struct VAArgInst *inst)
+{
+    size_t size = ir_type_sizeof(ctx->module, inst->type);
+    struct IrValue *stack = ir_emit_load(ctx, ir_type_ptr(), inst->ptr, 0, 8);
+
+    struct IrValue *ap_next;
+    if (size > 16) {
+        ap_next = ir_ptradd_imm(ctx, stack, 8);
+    } else {
+        size_t align = aligned(size, 8);
+        ap_next = ir_ptradd_imm(ctx, stack, align);
+    }
+
+    ir_emit_store(ctx, inst->ptr, ap_next, 0, 8);
+
+    if (ir_type_is_aggregate(inst->type)) {
+        if (size <= 16)
+            return stack;
+
+        return ir_emit_load(ctx, ir_type_ptr(), stack, 0, 8);
+    }
+
+    size_t align = ir_type_alignof(ctx->module, inst->type);
+    return ir_emit_load(ctx, inst->type, stack, 0, align);
+}
+
+struct IrInst *ir_decay_va_arg(struct IrBuilder *ctx, struct VAArgInst *inst)
+{
+    struct target *target = ctx->module->target;
+    auto prev = list_prev_entry(&inst->inst, node);
+
+    struct list_head *insert = ctx->insert;
+    ir_builder_move(ctx, &inst->node);
+
+    struct IrValue *result;
+    if (target_apple_aarch64(target)) {
+        result = va_arg_apple_aapcs64(ctx, inst);
+    } else if (target_aarch64(target)) {
+        result = va_arg_aapcs64(ctx, inst);
+    } else {
+        result = va_arg_sysv(ctx, inst);
+    }
+
+    ir_builder_replace_value(ctx, &inst->inst, result);
+    ir_block_unlink(ctx->current, &inst->inst);
+
+    ir_builder_move(ctx, insert);
+    return list_next_entry(prev, node);
 }
 
 struct IrValue *ir_emit_alloca(struct IrBuilder *ctx, struct IrType *type, u64 align)

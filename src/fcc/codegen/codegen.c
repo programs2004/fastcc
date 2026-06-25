@@ -5,7 +5,7 @@
 
 #include <assert.h>
 
-enum sysv_slot {
+enum SystemVSlot {
     SYSV_SLOT_NONE,
     SYSV_SLOT_GP,
     SYSV_SLOT_FP,
@@ -49,7 +49,7 @@ void codegen_store(struct codegen *ctx, struct QualType *type, struct IrValue *d
     ir_emit_store(&ctx->builder, dst, value, 0, type_alignof(ctx->ast, canon));
 }
 
-static void sysv_merge_arguments(enum sysv_slot slots[2], size_t offset, size_t size, enum sysv_slot kind)
+static void sysv_merge_arguments(enum SystemVSlot slots[2], size_t offset, size_t size, enum SystemVSlot kind)
 {
     if (size + offset > 16) {
         slots[0] = SYSV_SLOT_STACK;
@@ -70,7 +70,7 @@ static void sysv_merge_arguments(enum sysv_slot slots[2], size_t offset, size_t 
 }
 
 static void codegen_sysv_classify_slots(struct codegen *ctx, struct QualType *type, size_t base,
-                                        enum sysv_slot slots[2])
+                                        enum SystemVSlot slots[2])
 {
     size_t size = type_sizeof(ctx->ast, type);
 
@@ -165,7 +165,7 @@ void codegen_classify_registers(struct codegen *ctx, struct QualType *type, stru
         return;
     }
 
-    enum sysv_slot slots[2] = {
+    enum SystemVSlot slots[2] = {
         SYSV_SLOT_NONE,
         SYSV_SLOT_NONE,
     };
