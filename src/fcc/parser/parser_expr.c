@@ -302,7 +302,7 @@ static struct InitSlot *parse_designation_index(struct parser *ctx, struct InitB
         return nullptr;
     }
 
-    struct APValue *val = expr_evaluate(ctx->ast, index);
+    struct APValue *val = EvalExpr(ctx->ast, index);
     if (!IsAPInt(val)) {
         report_error(ctx->report, index->Loc, "integer constant expression must have integer type, not '%T'",
                      index->type);

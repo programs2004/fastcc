@@ -12,7 +12,7 @@ enum const_bool {
 
 static enum const_bool expr_const_bool(struct codegen *ctx, struct Expr *expr)
 {
-    struct APValue *value = expr_evaluate(ctx->ast, expr);
+    struct APValue *value = EvalExpr(ctx->ast, expr);
     if (IsAPInvalid(value) || IsAPLValue(value))
         return CONST_BOOL_NONE;
 
@@ -189,6 +189,36 @@ static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt)
     codegen_block(ctx, bb_next);
 }
 
+static inline void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct IrValue *dst)
+{
+    if (!var->expr)
+        return;
+
+    if (var->is_constexpr) {
+        struct IrValue *init = codegen_constexpr(ctx, var->expr);
+        codegen_store(ctx, var->type, dst, init);
+        return;
+    }
+
+    struct QualType *canon = type_canonical(ctx->ast, var->type);
+    if (IsRecordType(canon)) {
+        struct APValue *value = EvalExpr(ctx->ast, var->expr);
+        if (!IsAPZero(value) && IsAPConst(value)) {
+            struct IrType *type = codegen_memory_type(ctx, var->type);
+            struct IrValue *init = codegen_constexpr(ctx, var->expr);
+
+            const char *sym = fcc_aprintf(&ctx->arena, "__const.%S.%S", ctx->fn_decl->symbol, var->symbol);
+            struct IrGlobal *global = ir_module_global(ctx->module, sym, type, init, IR_LINKAGE_LOCAL, true);
+
+            struct IrValue *src = ir_value_global(ctx->module, global);
+            ir_emit_memcpy(&ctx->builder, dst, src, type_sizeof(ctx->ast, canon), type_alignof(ctx->ast, canon));
+            return;
+        }
+    }
+
+    codegen_store_expr(ctx, var->type, var->expr, dst);
+}
+
 static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
 {
     struct DeclGroup *group = stmt->decls;
@@ -231,15 +261,7 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
         }
 
         codegen_put_value(ctx, it, alloca);
-
-        if (var->expr) {
-            if (var->is_constexpr) {
-                struct IrValue *init = codegen_constexpr(ctx, var->expr);
-                codegen_store(ctx, var->type, alloca, init);
-            } else {
-                codegen_store_expr(ctx, var->type, var->expr, alloca);
-            }
-        }
+        codegen_var_init(ctx, var, alloca);
     }
 }
 

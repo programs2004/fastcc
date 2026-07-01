@@ -822,7 +822,7 @@ struct Expr *CreateConstantExpr(struct ASTContext *ctx, struct Expr *Sub)
         return NewConstantExpr(ctx, Sub->Loc, Sub, CreateAPInvalid(ctx), CreateErrorType(ctx));
 
     Sub = LValueConversion(ctx, Sub);
-    struct APValue *val = expr_evaluate(ctx, Sub);
+    struct APValue *val = EvalExpr(ctx, Sub);
 
     return NewConstantExpr(ctx, Sub->Loc, Sub, val, Sub->type);
 }
@@ -2319,7 +2319,7 @@ struct APValue *CreateAPInvalid(struct ASTContext *ctx)
     return new;
 }
 
-struct APValue *expr_evaluate(struct ASTContext *ctx, struct Expr *base)
+struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *base)
 {
     switch (base->kind) {
     case NullptrLiteralExpr:
@@ -2371,7 +2371,7 @@ struct APValue *expr_evaluate(struct ASTContext *ctx, struct Expr *base)
 
     case ParenExpr: {
         auto expr = container_of(base, struct ParenExpr, expr);
-        return expr_evaluate(ctx, expr->Sub);
+        return EvalExpr(ctx, expr->Sub);
     }
 
     case ImplicitValueInitExpr:
@@ -2392,7 +2392,7 @@ struct APValue *expr_evaluate(struct ASTContext *ctx, struct Expr *base)
 
             struct Expr *it;
             list_for_each_entry (it, &expr->inits, node) {
-                struct APValue *value = expr_evaluate(ctx, it);
+                struct APValue *value = EvalExpr(ctx, it);
                 list_add_tail(&value->node, &arr->elems);
             }
 
@@ -2404,7 +2404,7 @@ struct APValue *expr_evaluate(struct ASTContext *ctx, struct Expr *base)
 
     case CompoundLiteralExpr: {
         auto expr = container_of(base, struct CompoundLiteralExpr, expr);
-        return expr_evaluate(ctx, &expr->init->expr);
+        return EvalExpr(ctx, &expr->init->expr);
     }
 
     case UnaryExpr: {
@@ -2445,7 +2445,7 @@ struct APValue *expr_evaluate(struct ASTContext *ctx, struct Expr *base)
 
     case GenericSelectionExpr: {
         auto expr = container_of(base, struct GenericExpr, expr);
-        return expr_evaluate(ctx, expr->selected);
+        return EvalExpr(ctx, expr->selected);
     }
 
     default:
@@ -2463,7 +2463,7 @@ struct APValue *CreateAPInt(struct ASTContext *ctx, struct mps value)
 
 struct APInt *EvalIntegerExpr(struct ASTContext *ctx, struct Expr *expr)
 {
-    struct APValue *val = expr_evaluate(ctx, expr);
+    struct APValue *val = EvalExpr(ctx, expr);
 
     if (IsAPInvalid(val) || IsAPLValue(val)) {
         report_error(ctx->report, expr->Loc, "expression is not an integer constant expression");
@@ -2504,6 +2504,14 @@ struct APValue *CreateAPFloat(struct ASTContext *ctx, f64 val)
     return &new->base;
 }
 
+struct APValue *CreateAPString(struct ASTContext *ctx, struct sv val)
+{
+    struct APString *new = arena_bump(&ctx->arena, sizeof *new);
+    InitAPValue(&new->base, APV_String);
+    new->val = val;
+    return &new->base;
+}
+
 struct APValue *CreateAPArray(struct ASTContext *ctx)
 {
     struct APArray *new = arena_bump(&ctx->arena, sizeof(struct APArray));
@@ -2535,6 +2543,95 @@ struct APValue *CreateAPLValue(struct ASTContext *ctx, struct ValueDecl *symbol)
     InitAPValue(&new->base, APV_LValue);
     new->symbol = symbol;
     return &new->base;
+}
+
+bool IsAPZero(struct APValue *base)
+{
+    switch (base->kind) {
+    case APV_Int: {
+        auto value = container_of(base, struct APInt, base);
+        return !mps_sign(value->value);
+    }
+
+    case APV_Float: {
+        auto value = container_of(base, struct APFloat, base);
+        return value->val == 0;
+    }
+
+    case APV_Array: {
+        auto value = container_of(base, struct APArray, base);
+
+        struct APValue *it;
+        list_for_each_entry (it, &value->elems, node) {
+            if (!IsAPZero(it))
+                return false;
+        }
+
+        return true;
+    }
+
+    case APV_Struct: {
+        auto value = container_of(base, struct APStruct, base);
+
+        struct APValue *it;
+        list_for_each_entry (it, &value->fields, node) {
+            if (!IsAPZero(it))
+                return false;
+        }
+
+        return true;
+    }
+
+    case APV_Union: {
+        auto value = container_of(base, struct APUnion, base);
+        return !value->field || IsAPZero(value->value);
+    }
+
+    default:
+        return false;
+    }
+}
+
+bool IsAPConst(struct APValue *base)
+{
+    switch (base->kind) {
+    case APV_Int:
+    case APV_Float:
+    case APV_String:
+        return true;
+
+    case APV_Array: {
+        auto value = container_of(base, struct APArray, base);
+
+        struct APValue *it;
+        list_for_each_entry (it, &value->elems, node) {
+            if (!IsAPConst(it))
+                return false;
+        }
+
+        return true;
+    }
+
+    case APV_Struct: {
+        auto value = container_of(base, struct APStruct, base);
+
+        struct APValue *it;
+        list_for_each_entry (it, &value->fields, node) {
+            if (!IsAPConst(it))
+                return false;
+        }
+
+        return true;
+    }
+
+    case APV_Union: {
+        auto value = container_of(base, struct APUnion, base);
+        return !value->field || IsAPConst(value->value);
+    }
+
+    default:
+        return false;
+    }
 }
 
 static struct APValue *APValue_Zero(struct ASTContext *ctx, struct QualType *type)
@@ -2646,7 +2743,7 @@ static struct APValue *eval_init_record(struct ASTContext *ctx, struct InitListE
 
         auto expr = list_first_entry(&init->inits, struct Expr, node);
         if (expr->kind != ImplicitValueInitExpr) {
-            struct APValue *v = expr_evaluate(ctx, expr);
+            struct APValue *v = EvalExpr(ctx, expr);
             record_set_path(ctx, result, &init->field, 1, v);
         }
 
@@ -2667,7 +2764,7 @@ static struct APValue *eval_init_record(struct ASTContext *ctx, struct InitListE
             if (it->kind == ImplicitValueInitExpr)
                 continue;
 
-            struct APValue *v = expr_evaluate(ctx, it);
+            struct APValue *v = EvalExpr(ctx, it);
             if (field->kind == FieldDecl) {
                 auto decl = container_of(field, struct FieldDecl, vdecl);
                 record_set_path(ctx, result, &decl, 1, v);
@@ -2703,7 +2800,7 @@ static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr 
         return CreateAPLValue(ctx, ref->decl);
     }
 
-    struct APValue *val = expr_evaluate(ctx, expr->Sub);
+    struct APValue *val = EvalExpr(ctx, expr->Sub);
     if (IsAPFloat(val)) {
         auto fval = container_of(val, struct APFloat, base);
         switch (expr->opcode) {
@@ -2739,8 +2836,8 @@ static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr 
 
 static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExpr *expr)
 {
-    struct APValue *LHS = expr_evaluate(ctx, expr->LHS);
-    struct APValue *RHS = expr_evaluate(ctx, expr->RHS);
+    struct APValue *LHS = EvalExpr(ctx, expr->LHS);
+    struct APValue *RHS = EvalExpr(ctx, expr->RHS);
 
     if (IsAPInvalid(LHS) || IsAPInvalid(RHS))
         return CreateAPInvalid(ctx);
@@ -2854,7 +2951,7 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
 
 static struct APValue *eval_conditional_expr(struct ASTContext *ctx, struct ConditionalExpr *expr)
 {
-    struct APValue *cond = expr_evaluate(ctx, expr->Cond);
+    struct APValue *cond = EvalExpr(ctx, expr->Cond);
 
     if (IsAPInvalid(cond) || IsAPLValue(cond))
         return CreateAPInvalid(ctx);
@@ -2869,9 +2966,9 @@ static struct APValue *eval_conditional_expr(struct ASTContext *ctx, struct Cond
     }
 
     if (b_true) {
-        return expr_evaluate(ctx, expr->LHS);
+        return EvalExpr(ctx, expr->LHS);
     } else {
-        return expr_evaluate(ctx, expr->RHS);
+        return EvalExpr(ctx, expr->RHS);
     }
 }
 
@@ -2898,14 +2995,13 @@ static struct APValue *eval_decl_ref_expr(struct ASTContext *ctx, struct DeclRef
 
 static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *expr)
 {
-    struct APValue *val = expr_evaluate(ctx, expr->Sub);
+    struct APValue *val = EvalExpr(ctx, expr->Sub);
     if (IsAPInvalid(val) || IsAPLValue(val))
         return val;
 
     switch (expr->cast_kind) {
     case CE_NoOp:
     case CE_LValueToRValue:
-    case CE_ArrayToPointerDecay:
     case CE_FunctionToPointerDecay:
         return val;
 
@@ -2973,6 +3069,14 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
         return apint_u64(ctx, expr->type, mps_sign(ival->value));
     }
 
+    case CE_ArrayToPointerDecay: {
+        struct Expr *sub = expr_unsugar(expr->Sub);
+        if (sub->kind == StringLiteral || sub->kind == PredefinedExpr) {
+            auto str = container_of(sub, struct StringLiteral, expr);
+            return CreateAPString(ctx, str->val);
+        }
+    }
+
     default:
         unreachable();
     }
@@ -3001,7 +3105,7 @@ static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetO
             assert(IsArrayType(canon));
             auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
 
-            struct APValue *val = expr_evaluate(ctx, it->index);
+            struct APValue *val = EvalExpr(ctx, it->index);
             if (!IsAPInt(val))
                 return CreateAPLValue(ctx, nullptr);
 

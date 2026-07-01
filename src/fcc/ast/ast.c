@@ -1513,11 +1513,14 @@ static void ast_dump_apvalue(struct APValue *base)
             continue;
         }
 
+        case APV_String:
+            report_printf(AEC_CYAN, "LValue Base=StringLiteral");
+            return;
+
         case APV_LValue: {
             auto value = container_of(base, struct APLValue, base);
             report_printf(AEC_CYAN, "LValue Base=%sDecl ", vdecl_str[value->symbol->kind]);
             ast_dump_pointer(value->symbol);
-            fcc_printf(", Null=0, Offset=0, HasPath=1, PathLength=0, Path=()");
             return;
         }
 

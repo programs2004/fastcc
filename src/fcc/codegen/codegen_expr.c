@@ -446,6 +446,16 @@ static struct IrValue *codegen_decl_addr(struct codegen *ctx, struct ValueDecl *
     unreachable();
 }
 
+static struct IrValue *codegen_string_literal(struct codegen *ctx, struct sv val)
+{
+    static size_t num_strings;
+    const char *sym = fcc_aprintf(&ctx->arena, ".str.%zu", num_strings++);
+
+    struct IrValue *init = ir_value_string(ctx->module, val);
+    struct IrGlobal *global = ir_module_global(ctx->module, sym, init->type, init, IR_LINKAGE_LOCAL, true);
+    return ir_value_global(ctx->module, global);
+}
+
 static struct IrValue *codegen_lvalue(struct codegen *ctx, struct Expr *base)
 {
     switch (base->kind) {
@@ -476,14 +486,7 @@ static struct IrValue *codegen_lvalue(struct codegen *ctx, struct Expr *base)
     case StringLiteral:
     case PredefinedExpr: {
         auto expr = container_of(base, struct StringLiteral, expr);
-
-        static size_t num_strings;
-        const char *sym = fcc_aprintf(&ctx->arena, ".str.%zu", num_strings++);
-
-        struct IrValue *init = ir_value_string(ctx->module, expr->val);
-        struct IrGlobal *global = ir_module_global(ctx->module, sym, init->type, init, IR_LINKAGE_LOCAL, true);
-
-        return ir_value_global(ctx->module, global);
+        return codegen_string_literal(ctx, expr->val);
     }
 
     case DeclRefExpr: {
@@ -852,7 +855,9 @@ static struct IrValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
         struct IrValue *RHS = codegen_expr(ctx, expr->RHS);
 
         if (IsPointerType(LT) && IsIntegerType(RT)) {
+            RHS = codegen_int_cast(ctx, RHS, RT, GetIntPtrType(ctx->ast));
             struct IrValue *offset = ir_emit_ineg(&ctx->builder, RHS, false);
+
             auto ptr_ty = type_container_of(LT, struct PointerType);
             return codegen_gep(ctx, ptr_ty, LHS, offset, false);
         }
@@ -1358,8 +1363,8 @@ struct IrValue *codegen_expr(struct codegen *ctx, struct Expr *base)
     case ConditionalExpr: {
         auto expr = container_of(base, struct ConditionalExpr, expr);
 
-        struct APValue *LHS = expr_evaluate(ctx->ast, expr->LHS);
-        struct APValue *RHS = expr_evaluate(ctx->ast, expr->RHS);
+        struct APValue *LHS = EvalExpr(ctx->ast, expr->LHS);
+        struct APValue *RHS = EvalExpr(ctx->ast, expr->RHS);
 
         if (!IsAPInvalid(LHS) && !IsAPInvalid(RHS)) {
             struct IrValue *cond = codegen_expr_to_bool(ctx, expr->Cond);
@@ -1483,6 +1488,11 @@ static struct IrValue *codegen_constexpr_as(struct codegen *ctx, struct APValue 
         return codegen_fconst(ctx, type, value->val);
     }
 
+    case APV_String: {
+        auto value = container_of(base, struct APString, base);
+        return codegen_string_literal(ctx, value->val);
+    }
+
     case APV_Array: {
         auto value = container_of(base, struct APArray, base);
         struct QualType *elem = GetElementType(ctx->ast, type);
@@ -1524,14 +1534,17 @@ static struct IrValue *codegen_constexpr_as(struct codegen *ctx, struct APValue 
         assert(record->is_union);
 
         struct FieldDecl *field = value->field;
-        if (!field) {
-            field = codegen_union_field(ctx, record);
-            struct IrValue *value = codegen_zero(ctx, field->type);
-            return codegen_union(ctx, record_ty, field, value);
-        } else {
-            struct IrValue *value = codegen_constexpr_as(ctx, base, field->type);
-            return codegen_union(ctx, record_ty, field, value);
+        if (!field)
+            return codegen_zero(ctx, canon);
+
+        struct IrValue *field_value = codegen_constexpr_as(ctx, value->value, field->type);
+        if (field == codegen_union_field(ctx, record)) {
+            struct IrType *ir_type = codegen_type(ctx, canon);
+            auto struct_ty = container_of(ir_type, struct IrStructType, type);
+            return ir_value_struct(ctx->module, struct_ty, &field_value);
         }
+
+        return codegen_union(ctx, record_ty, field, field_value);
     }
 
     case APV_Struct: {
@@ -1570,7 +1583,7 @@ static struct IrValue *codegen_constexpr_as(struct codegen *ctx, struct APValue 
 
 struct IrValue *codegen_constexpr(struct codegen *ctx, struct Expr *expr)
 {
-    struct APValue *val = expr_evaluate(ctx->ast, expr);
+    struct APValue *val = EvalExpr(ctx->ast, expr);
     return codegen_constexpr_as(ctx, val, expr->type);
 }
 

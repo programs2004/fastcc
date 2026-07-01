@@ -272,7 +272,7 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
                 break;
             }
 
-            struct APValue *val = expr_evaluate(ctx->ast, size);
+            struct APValue *val = EvalExpr(ctx->ast, size);
             if (IsAPInt(val)) {
                 auto ival = container_of(val, struct APInt, base);
                 if (!mps_sign(ival->value)) {

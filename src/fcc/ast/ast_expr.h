@@ -485,6 +485,7 @@ struct APValue {
         APV_Invalid,
         APV_Int,
         APV_Float,
+        APV_String,
         APV_Array,
         APV_Struct,
         APV_Union,
@@ -500,7 +501,11 @@ static inline bool IsAPInvalid(struct APValue *value)
 
 struct APValue *CreateAPInvalid(struct ASTContext *ctx);
 
-struct APValue *expr_evaluate(struct ASTContext *ctx, struct Expr *expr);
+bool IsAPZero(struct APValue *value);
+
+bool IsAPConst(struct APValue *value);
+
+struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *expr);
 
 struct APInt {
     union {
@@ -537,6 +542,22 @@ static inline bool IsAPFloat(struct APValue *value)
 }
 
 struct APValue *CreateAPFloat(struct ASTContext *ctx, f64 val);
+
+struct APString {
+    union {
+        struct APValue;
+        struct APValue base;
+    };
+
+    struct sv val;
+};
+
+static inline bool IsAPString(struct APValue *value)
+{
+    return value->kind == APV_String;
+}
+
+struct APValue *CreateAPString(struct ASTContext *ctx, struct sv val);
 
 struct APArray {
     union {
@@ -576,8 +597,8 @@ struct APUnion {
         struct APValue base;
     };
 
-    struct FieldDecl *field;
     struct APValue *value;
+    struct FieldDecl *field;
 };
 
 static inline bool IsAPUnion(struct APValue *value)
