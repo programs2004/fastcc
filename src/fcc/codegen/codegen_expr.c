@@ -49,30 +49,6 @@ static inline struct IrValue *codegen_bxor_imm(struct IrBuilder *ctx, struct IrV
     return ir_emit_bxor(ctx, lhs, imm);
 }
 
-static inline struct IrValue *codegen_gep(struct codegen *ctx, struct QualType *type, struct IrValue *ptr,
-                                          struct IrValue *idx, bool nuw)
-{
-    return ir_emit_gep(&ctx->builder, codegen_memory_type(ctx, type), ptr, idx, nuw);
-}
-
-static inline struct IrValue *codegen_pointer_gep(struct codegen *ctx, struct PointerType *ptr_ty, struct IrValue *ptr,
-                                                  struct IrValue *idx, bool nuw)
-{
-    return codegen_gep(ctx, ptr_ty->pointee, ptr, idx, nuw);
-}
-
-static inline struct IrValue *codegen_array_gep(struct codegen *ctx, struct IncompleteArrayType *type,
-                                                struct IrValue *ptr, struct IrValue *idx, bool nuw)
-{
-    return ir_emit_array_gep(&ctx->builder, codegen_array_type(ctx, type), ptr, idx, nuw);
-}
-
-static inline struct IrValue *codegen_struct_gep(struct codegen *ctx, struct RecordType *type, struct FieldDecl *field,
-                                                 struct IrValue *ptr)
-{
-    return ir_emit_struct_gep(&ctx->builder, codegen_struct_type(ctx, type), ptr, field->idx_field, true);
-}
-
 static inline void codegen_zero_init(struct codegen *ctx, struct QualType *type, struct IrValue *dst)
 {
     size_t size = type_sizeof(ctx->ast, type);
@@ -128,40 +104,6 @@ static struct IrValue *codegen_union(struct codegen *ctx, struct RecordType *uni
     return ir_value_struct(ctx->module, struct_ty, values);
 }
 
-static struct IrValue *codegen_member_path(struct codegen *ctx, struct IrValue *ptr, struct RecordType *record_ty,
-                                           struct FieldDecl **paths, size_t num_paths)
-{
-    for (size_t i = 0; i < num_paths; i++) {
-        struct FieldDecl *path = paths[i];
-        struct RecordDecl *record = record_ty->decl;
-
-        if (!record->is_union) {
-            ptr = codegen_struct_gep(ctx, record_ty, path, ptr);
-        }
-
-        if (i + 1 == num_paths)
-            return ptr;
-
-        assert(IsRecordType(path->type));
-        record_ty = type_container_of(path->type, struct RecordType);
-    }
-
-    return ptr;
-}
-
-static struct IrValue *codegen_member(struct codegen *ctx, struct IrValue *ptr, struct RecordType *record_ty,
-                                      struct Decl *decl)
-{
-    if (decl->kind == FieldDecl) {
-        auto field = container_of(decl, struct FieldDecl, decl);
-        return codegen_member_path(ctx, ptr, record_ty, &field, 1);
-    } else {
-        assert(decl->kind == IndirectFieldDecl);
-        auto field = container_of(decl, struct IndirectFieldDecl, decl);
-        return codegen_member_path(ctx, ptr, record_ty, field->paths, field->num_paths);
-    }
-}
-
 static inline bool init_needs_zero(struct InitListExpr *init)
 {
     if (list_empty(&init->inits))
@@ -200,7 +142,7 @@ static void codegen_init_expr(struct codegen *ctx, struct QualType *type, struct
             auto expr = list_first_entry(&init->inits, struct Expr, node);
             if (expr->kind != ImplicitValueInitExpr) {
                 struct FieldDecl *field = init->field;
-                struct IrValue *elem = codegen_member(ctx, dst, record_ty, &field->decl);
+                struct IrValue *elem = codegen_member(ctx, record_ty, &field->vdecl, dst);
                 codegen_store_expr(ctx, field->type, expr, elem);
             }
         } else {
@@ -220,7 +162,7 @@ static void codegen_init_expr(struct codegen *ctx, struct QualType *type, struct
                     continue;
 
                 auto field = container_of(decl, struct FieldDecl, decl);
-                struct IrValue *elem = codegen_member(ctx, dst, record_ty, &field->decl);
+                struct IrValue *elem = codegen_member(ctx, record_ty, &field->vdecl, dst);
                 codegen_store_expr(ctx, field->type, it, elem);
             }
         }
@@ -231,6 +173,9 @@ static void codegen_init_expr(struct codegen *ctx, struct QualType *type, struct
     if (IsArrayType(canon)) {
         auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
 
+        struct QualType *decay = type_decay(ctx->ast, canon);
+        auto ptr_ty = type_container_of(decay, struct PointerType);
+
         size_t i = 0;
         struct Expr *it;
 
@@ -239,7 +184,7 @@ static void codegen_init_expr(struct codegen *ctx, struct QualType *type, struct
                 struct IrValue *elem = dst;
                 if (i > 0) {
                     struct IrValue *idx = codegen_iconst(ctx, GetIntPtrType(ctx->ast), mpi(i));
-                    elem = codegen_gep(ctx, arr_ty->elem, dst, idx, false);
+                    elem = codegen_gep(ctx, ptr_ty, dst, idx, false);
                 }
 
                 codegen_store_expr(ctx, arr_ty->elem, it, elem);
@@ -569,7 +514,7 @@ static struct IrValue *codegen_lvalue(struct codegen *ctx, struct Expr *base)
         struct IrValue *addr = codegen_expr(ctx, expr->base);
         struct ValueDecl *member = record_lookup(record, expr->member->symbol);
 
-        return codegen_member(ctx, addr, record_ty, &member->decl);
+        return codegen_member(ctx, record_ty, member, addr);
     }
 
     case ArraySubscriptExpr: {
@@ -595,7 +540,7 @@ static struct IrValue *codegen_lvalue(struct codegen *ctx, struct Expr *base)
         bool nuw = !IsSignedIntegerOrEnumerationType(ctx->ast, RT);
         if (IsPointerType(LT)) {
             auto ptr_ty = type_container_of(LT, struct PointerType);
-            return codegen_pointer_gep(ctx, ptr_ty, addr, idx, nuw);
+            return codegen_gep(ctx, ptr_ty, addr, idx, nuw);
         } else {
             assert(IsArrayType(LT));
             auto arr_ty = type_container_of(LT, struct IncompleteArrayType);
@@ -786,7 +731,7 @@ static struct IrValue *codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
             struct IrValue *idx = ir_value_iconst(ctx->module, ty_i32, mpi(is_inc ? 1 : -1));
 
             auto ptr_ty = type_container_of(canon, struct PointerType);
-            next = codegen_pointer_gep(ctx, ptr_ty, value, idx, is_inc);
+            next = codegen_gep(ctx, ptr_ty, value, idx, is_inc);
         }
 
         codegen_store(ctx, canon, addr, next);
@@ -886,13 +831,13 @@ static struct IrValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
         if (IsPointerType(LT) && IsIntegerType(RT)) {
             RHS = codegen_int_cast(ctx, RHS, RT, GetIntPtrType(ctx->ast));
             auto ptr_ty = type_container_of(LT, struct PointerType);
-            return codegen_pointer_gep(ctx, ptr_ty, LHS, RHS, !IsSignedIntegerOrEnumerationType(ctx->ast, RT));
+            return codegen_gep(ctx, ptr_ty, LHS, RHS, !IsSignedIntegerOrEnumerationType(ctx->ast, RT));
         }
 
         if (IsIntegerType(LT) && IsPointerType(RT)) {
             LHS = codegen_int_cast(ctx, LHS, LT, GetIntPtrType(ctx->ast));
             auto ptr_ty = type_container_of(RT, struct PointerType);
-            return codegen_pointer_gep(ctx, ptr_ty, RHS, LHS, !IsSignedIntegerOrEnumerationType(ctx->ast, LT));
+            return codegen_gep(ctx, ptr_ty, RHS, LHS, !IsSignedIntegerOrEnumerationType(ctx->ast, LT));
         }
 
         if (IsIntegerType(ResultTy)) {
@@ -909,7 +854,7 @@ static struct IrValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
         if (IsPointerType(LT) && IsIntegerType(RT)) {
             struct IrValue *offset = ir_emit_ineg(&ctx->builder, RHS, false);
             auto ptr_ty = type_container_of(LT, struct PointerType);
-            return codegen_pointer_gep(ctx, ptr_ty, LHS, offset, false);
+            return codegen_gep(ctx, ptr_ty, LHS, offset, false);
         }
 
         if (IsPointerType(LT) && IsPointerType(RT)) {
@@ -1160,8 +1105,7 @@ static struct IrValue *codegen_compound_assign(struct codegen *ctx, struct Compo
 
         auto ptr_ty = type_container_of(result_ty, struct PointerType);
         struct IrValue *offset = codegen_int_cast(ctx, RHS, RT, GetIntPtrType(ctx->ast));
-        struct IrValue *value =
-            codegen_pointer_gep(ctx, ptr_ty, LHS, offset, !IsSignedIntegerOrEnumerationType(ctx->ast, RT));
+        struct IrValue *value = codegen_gep(ctx, ptr_ty, LHS, offset, !IsSignedIntegerOrEnumerationType(ctx->ast, RT));
 
         struct IrValue *stored = codegen_cast(ctx, value, expr->ComputeLHSTy, LT);
         codegen_store(ctx, LT, addr, stored);

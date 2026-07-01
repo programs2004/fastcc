@@ -22,28 +22,27 @@ static void codegen_leave_function(struct codegen *ctx)
     ir_builder_dispose(&ctx->builder);
 }
 
-static inline struct IrValue *codegen_return_value(struct codegen *ctx, struct QualType *return_ty, struct IrType *type)
+static inline struct IrValue *codegen_return_value(struct codegen *ctx, struct QualType *return_ty)
 {
     struct IrValue *alloca = ctx->fn_return;
-    size_t align = type_alignof(ctx->ast, return_ty);
 
     if (IsAggregateType(return_ty))
-        return ir_emit_load(&ctx->builder, type, alloca, 0, align);
+        return codegen_load_return(ctx, return_ty, alloca);
 
     struct IrBlock *current = ctx->builder.current;
     if (!current)
-        return ir_emit_load(&ctx->builder, type, alloca, 0, align);
+        return codegen_load_return(ctx, return_ty, alloca);
 
     struct IrInst *last = list_last_entry_or_null(&current->insts, struct IrInst, node);
     if (!last)
-        return ir_emit_load(&ctx->builder, type, alloca, 0, align);
+        return codegen_load_return(ctx, return_ty, alloca);
 
     if (last->kind != IR_INST_STORE)
-        return ir_emit_load(&ctx->builder, type, alloca, 0, align);
+        return codegen_load_return(ctx, return_ty, alloca);
 
     auto store = container_of(last, struct StoreInst, inst);
     if (store->ptr != alloca)
-        return ir_emit_load(&ctx->builder, type, alloca, 0, align);
+        return codegen_load_return(ctx, return_ty, alloca);
 
     ir_block_unlink(current, last);
     if (alloca->num_uses == 0) {
@@ -70,7 +69,7 @@ static inline void codegen_return(struct codegen *ctx, struct QualType *return_t
         return;
     }
 
-    struct IrValue *value = codegen_return_value(ctx, canon, abi.type);
+    struct IrValue *value = codegen_return_value(ctx, canon);
     ir_emit_return(&ctx->builder, value);
 }
 

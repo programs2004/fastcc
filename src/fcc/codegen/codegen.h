@@ -80,6 +80,18 @@ struct IrValue *codegen_load(struct codegen *ctx, struct QualType *type, struct 
 
 void codegen_store(struct codegen *ctx, struct QualType *type, struct IrValue *dst, struct IrValue *value);
 
+struct IrValue *codegen_gep(struct codegen *ctx, struct PointerType *type, struct IrValue *ptr, struct IrValue *idx,
+                            bool nuw);
+
+struct IrValue *codegen_array_gep(struct codegen *ctx, struct IncompleteArrayType *type, struct IrValue *ptr,
+                                  struct IrValue *idx, bool nuw);
+
+struct IrValue *codegen_struct_gep(struct codegen *ctx, struct RecordType *type, struct FieldDecl *field,
+                                   struct IrValue *ptr);
+
+struct IrValue *codegen_member(struct codegen *ctx, struct RecordType *type, struct ValueDecl *decl,
+                               struct IrValue *ptr);
+
 enum abi_type_kind {
     ABI_TYPE_COERCE,
     ABI_TYPE_DIRECT,
@@ -105,6 +117,8 @@ void codegen_classify_return(struct codegen *ctx, struct QualType *type, struct 
 void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struct abi_type *abi);
 
 void codegen_classify_registers(struct codegen *ctx, struct QualType *type, struct abi_registers *abi);
+
+struct IrValue *codegen_load_return(struct codegen *ctx, struct QualType *type, struct IrValue *value);
 
 struct IrValue *codegen_argument_store(struct codegen *ctx, struct QualType *type, struct IrValue *value);
 

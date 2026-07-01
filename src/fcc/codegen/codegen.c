@@ -49,6 +49,58 @@ void codegen_store(struct codegen *ctx, struct QualType *type, struct IrValue *d
     ir_emit_store(&ctx->builder, dst, value, 0, type_alignof(ctx->ast, canon));
 }
 
+struct IrValue *codegen_gep(struct codegen *ctx, struct PointerType *type, struct IrValue *ptr, struct IrValue *idx,
+                            bool nuw)
+{
+    return ir_emit_gep(&ctx->builder, codegen_memory_type(ctx, type->pointee), ptr, idx, nuw);
+}
+
+struct IrValue *codegen_array_gep(struct codegen *ctx, struct IncompleteArrayType *type, struct IrValue *ptr,
+                                  struct IrValue *idx, bool nuw)
+{
+    return ir_emit_array_gep(&ctx->builder, codegen_array_type(ctx, type), ptr, idx, nuw);
+}
+
+struct IrValue *codegen_struct_gep(struct codegen *ctx, struct RecordType *type, struct FieldDecl *field,
+                                   struct IrValue *ptr)
+{
+    return ir_emit_struct_gep(&ctx->builder, codegen_struct_type(ctx, type), ptr, field->idx_field, true);
+}
+
+static struct IrValue *codegen_member_path(struct codegen *ctx, struct RecordType *type, struct IrValue *ptr,
+                                           size_t num_paths, struct FieldDecl **paths)
+{
+    for (size_t i = 0; i < num_paths; i++) {
+        struct FieldDecl *path = paths[i];
+        struct RecordDecl *record = type->decl;
+
+        if (!record->is_union) {
+            ptr = codegen_struct_gep(ctx, type, path, ptr);
+        }
+
+        if (i + 1 == num_paths)
+            break;
+
+        assert(IsRecordType(path->type));
+        type = type_container_of(path->type, struct RecordType);
+    }
+
+    return ptr;
+}
+
+struct IrValue *codegen_member(struct codegen *ctx, struct RecordType *type, struct ValueDecl *decl,
+                               struct IrValue *ptr)
+{
+    if (decl->kind == FieldDecl) {
+        auto field = container_of(decl, struct FieldDecl, decl);
+        return codegen_member_path(ctx, type, ptr, 1, &field);
+    }
+
+    assert(decl->kind == IndirectFieldDecl);
+    auto field = container_of(decl, struct IndirectFieldDecl, decl);
+    return codegen_member_path(ctx, type, ptr, field->num_paths, field->paths);
+}
+
 static void sysv_merge_arguments(enum SystemVSlot slots[2], size_t offset, size_t size, enum SystemVSlot kind)
 {
     if (size + offset > 16) {
@@ -209,6 +261,148 @@ static inline void abi_argument_init_indirect(struct abi_type *abi, struct IrTyp
     abi->extend = IR_EXT_NONE;
 }
 
+static inline bool ir_type_is_integer(struct IrType *type)
+{
+    switch (type->kind) {
+    case IR_TYPE_I1:
+    case IR_TYPE_I8:
+    case IR_TYPE_I16:
+    case IR_TYPE_I32:
+    case IR_TYPE_I64:
+    case IR_TYPE_I128:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static inline size_t ir_type_bitsof(struct IrType *type)
+{
+    switch (type->kind) {
+    case IR_TYPE_I1:
+        return 1;
+    case IR_TYPE_I8:
+        return 8;
+    case IR_TYPE_I16:
+        return 16;
+    case IR_TYPE_I32:
+        return 32;
+    case IR_TYPE_I64:
+        return 64;
+    case IR_TYPE_I128:
+        return 128;
+    default:
+        unreachable();
+    }
+}
+
+static struct IrValue *codegen_cast_coerce(struct codegen *ctx, struct IrValue *value, struct IrType *type)
+{
+    struct IrType *from = value->type;
+    if (from == type)
+        return value;
+
+    if (type == ir_type_ptr() && ir_type_is_integer(from))
+        return ir_emit_int_to_ptr(&ctx->builder, value);
+
+    if (from == ir_type_ptr() && ir_type_is_integer(type))
+        return ir_emit_ptr_to_int(&ctx->builder, value, type);
+
+    if (ir_type_is_integer(from) && ir_type_is_integer(type)) {
+        size_t src_bits = ir_type_bitsof(from);
+        size_t dst_bits = ir_type_bitsof(type);
+
+        if (dst_bits < src_bits)
+            return ir_emit_ireduce(&ctx->builder, value, type, false);
+
+        if (dst_bits > src_bits)
+            return ir_emit_uextend(&ctx->builder, value, type);
+    }
+
+    return value;
+}
+
+static inline bool abi_is_direct_scalar(struct abi_type *abi)
+{
+    if (abi->kind != ABI_TYPE_DIRECT)
+        return false;
+
+    return abi->type == ir_type_ptr() || ir_type_is_integer(abi->type);
+}
+
+static inline struct ValueDecl *record_single(struct RecordDecl *record)
+{
+    if (record->num_fields != 1)
+        return nullptr;
+
+    struct ValueDecl *it = nullptr;
+    while ((it = record_next(it, record))) {
+        if (sv_empty(it->symbol))
+            continue;
+
+        return it;
+    }
+
+    unreachable();
+}
+
+struct IrValue *codegen_load_return(struct codegen *ctx, struct QualType *type, struct IrValue *src)
+{
+    struct abi_type abi;
+    codegen_classify_return(ctx, type, &abi);
+
+    if (!abi_is_direct_scalar(&abi))
+        goto fallback;
+
+    struct QualType *canon = type_canonical(ctx->ast, type);
+    if (!IsRecordType(canon))
+        goto fallback;
+
+    auto record_ty = type_container_of(canon, struct RecordType);
+    struct RecordDecl *record = type_record_decl(record_ty);
+
+    struct ValueDecl *field = record_single(record);
+    if (!field)
+        goto fallback;
+
+    struct IrValue *addr = codegen_member(ctx, record_ty, field, src);
+    struct IrValue *value = codegen_load(ctx, field->type, addr);
+    return codegen_cast_coerce(ctx, value, abi.type);
+
+fallback:
+    size_t align = type_alignof(ctx->ast, type);
+    return ir_emit_load(&ctx->builder, abi.type, src, 0, align);
+}
+
+static void codegen_store_return(struct codegen *ctx, struct QualType *type, struct IrValue *dst, struct IrValue *value)
+{
+    struct abi_type abi;
+    codegen_classify_return(ctx, type, &abi);
+
+    if (!abi_is_direct_scalar(&abi))
+        goto fallback;
+
+    struct QualType *canon = type_canonical(ctx->ast, type);
+    if (!IsRecordType(canon))
+        goto fallback;
+
+    auto record_ty = type_container_of(canon, struct RecordType);
+    struct RecordDecl *record = type_record_decl(record_ty);
+
+    struct ValueDecl *field = record_single(record);
+    if (!field)
+        goto fallback;
+
+    struct IrValue *addr = codegen_member(ctx, record_ty, field, dst);
+    struct IrValue *cast = codegen_cast_coerce(ctx, value, codegen_type(ctx, field->type));
+    codegen_store(ctx, field->type, addr, cast);
+    return;
+
+fallback:
+    size_t align = type_alignof(ctx->ast, type);
+    ir_emit_store(&ctx->builder, dst, value, 0, align);
+}
+
 static enum IrExtendKind codegen_integer_extend(struct codegen *ctx, struct QualType *type)
 {
     if (target_aarch64(ctx->target) && target_linux(ctx->target))
@@ -222,6 +416,26 @@ static enum IrExtendKind codegen_integer_extend(struct codegen *ctx, struct Qual
         return IR_EXT_NONE;
 
     return IsUnsignedIntegerOrEnumerationType(ctx->ast, canon) ? IR_EXT_ZERO : IR_EXT_SIGN;
+}
+
+static inline struct IrType *small_argument_type(struct codegen *ctx, struct QualType *type)
+{
+    struct QualType *canon = type_canonical(ctx->ast, type);
+    if (!IsRecordType(canon))
+        return ir_type_i64();
+
+    auto record_ty = type_container_of(canon, struct RecordType);
+    struct RecordDecl *record = type_record_decl(record_ty);
+
+    struct ValueDecl *field = record_single(record);
+    if (!field)
+        return ir_type_i64();
+
+    struct QualType *member_ty = type_canonical(ctx->ast, field->type);
+    if (!IsPointerType(member_ty))
+        return ir_type_i64();
+
+    return ir_type_ptr();
 }
 
 void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struct abi_type *abi)
@@ -260,17 +474,15 @@ void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struc
             return;
         }
 
-        size_t ty_size = type_sizeof(ctx->ast, canon);
-        struct IrType *ty_i64 = ir_type_i64();
-
-        if (ty_size <= 8) {
-            abi_argument_init_coerce(abi, ty_i64);
+        size_t size = type_sizeof(ctx->ast, canon);
+        if (size <= 8) {
+            abi_argument_init_coerce(abi, small_argument_type(ctx, canon));
             return;
         }
 
-        if (ty_size <= 16) {
-            struct IrArrayType *param_ty = ir_type_array(ctx->module, 2, ty_i64);
-            abi_argument_init_coerce(abi, &param_ty->type);
+        if (size <= 16) {
+            struct IrArrayType *i64x2 = ir_type_array(ctx->module, 2, ir_type_i64());
+            abi_argument_init_coerce(abi, &i64x2->type);
             return;
         }
 
@@ -341,6 +553,22 @@ struct IrValue *codegen_argument_store(struct codegen *ctx, struct QualType *typ
     return dst;
 }
 
+static inline struct IrType *codegen_integer_type(size_t size)
+{
+    switch (size) {
+    case 1:
+        return ir_type_i8();
+    case 2:
+        return ir_type_i16();
+    case 4:
+        return ir_type_i32();
+    case 8:
+        return ir_type_i64();
+    default:
+        unreachable();
+    }
+}
+
 void codegen_classify_return(struct codegen *ctx, struct QualType *type, struct abi_type *abi)
 {
     struct QualType *canon = type_canonical(ctx->ast, type);
@@ -385,16 +613,14 @@ void codegen_classify_return(struct codegen *ctx, struct QualType *type, struct 
             return;
         }
 
-        struct IrType *ty_i64 = ir_type_i64();
         size_t size = type_sizeof(ctx->ast, canon);
-
         if (size <= 8) {
-            abi_argument_init_direct(abi, ty_i64, false);
+            abi_argument_init_direct(abi, codegen_integer_type(size), false);
             return;
         }
 
         if (size <= 16) {
-            struct IrArrayType *i64x2 = ir_type_array(ctx->module, 2, ty_i64);
+            struct IrArrayType *i64x2 = ir_type_array(ctx->module, 2, ir_type_i64());
             abi_argument_init_coerce(abi, &i64x2->type);
             return;
         }
@@ -517,8 +743,7 @@ static struct IrValue *codegen_call_internal(struct codegen *ctx, struct CallExp
         return result;
 
     if (return_abi.kind != ABI_TYPE_INDIRECT) {
-        size_t align = type_alignof(ctx->ast, expr->type);
-        ir_emit_store(&ctx->builder, dst, result, 0, align);
+        codegen_store_return(ctx, expr->type, dst, result);
     }
 
     return dst;
@@ -526,11 +751,10 @@ static struct IrValue *codegen_call_internal(struct codegen *ctx, struct CallExp
 
 struct IrValue *codegen_call(struct codegen *ctx, struct CallExpr *expr)
 {
-    struct abi_type return_abi;
-    codegen_classify_return(ctx, expr->type, &return_abi);
+    struct QualType *canon = type_canonical(ctx->ast, expr->type);
 
     struct IrValue *dst = nullptr;
-    if (return_abi.kind != ABI_TYPE_DIRECT) {
+    if (IsAggregateType(canon)) {
         dst = codegen_alloca(ctx, expr->type);
     }
 
