@@ -130,13 +130,11 @@ struct FunctionDecl {
         struct Redecl redecl;
     };
 
-    bool has_return;
     bool is_inline;
     bool is_invalid;
     bool is_noreturn;
 
     struct Stmt *body;
-    struct VarDecl *nrvo;
     struct list_head params;
 };
 
@@ -145,8 +143,6 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struc
                                 bool is_inline, bool is_noreturn);
 
 void UpdateFunctionDecl(struct FunctionDecl *fn_decl, struct Stmt *body);
-
-void UpdateFunctionDeclNRVO(struct FunctionDecl *decl, struct VarDecl *nrvo);
 
 struct VarDecl {
     union {
@@ -158,6 +154,7 @@ struct VarDecl {
     bool is_constexpr;
     struct Expr *expr;
     struct APValue *value;
+    struct list_head nrvo;
 };
 
 struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *fn_decl, struct SrcLoc Loc, struct sv symbol,

@@ -653,8 +653,11 @@ struct Stmt *parse_return_stmt(struct parser *ctx)
     struct token tt = ctx->lexer->current;
     lexer_assert(ctx->lexer, ReturnToken);
 
-    if (lexer_match(ctx->lexer, SemicolonToken))
-        return CreateReturnStmt(ctx->ast, ctx->fn_scope.fn_decl, tt.Loc, nullptr);
+    if (lexer_match(ctx->lexer, SemicolonToken)) {
+        struct Stmt *new = CreateReturnStmt(ctx->ast, ctx->fn_scope.fn_decl, tt.Loc, nullptr);
+        parser_update_nrvo(ctx, nullptr);
+        return new;
+    }
 
     struct Expr *ret_value = parse_expr(ctx);
     if (expr_invalid(ret_value))
@@ -666,5 +669,9 @@ struct Stmt *parse_return_stmt(struct parser *ctx)
         return nullptr;
     }
 
-    return CreateReturnStmt(ctx->ast, ctx->fn_scope.fn_decl, tt.Loc, ret_value);
+    struct Stmt *new = CreateReturnStmt(ctx->ast, ctx->fn_scope.fn_decl, tt.Loc, ret_value);
+    auto stmt = container_of(new, struct ReturnStmt, stmt);
+
+    parser_update_nrvo(ctx, stmt->nrvo);
+    return new;
 }

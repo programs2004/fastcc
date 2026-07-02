@@ -155,6 +155,9 @@ void parser_push(struct parser *ctx)
     new->jump.scope_break = false;
     new->jump.scope_continue = false;
 
+    new->nrvo = nullptr;
+    INIT_LIST_HEAD(&new->nrvos);
+
     struct Scope *prev = ctx->fn_scope.scope;
     new->prev = prev;
 
@@ -167,9 +170,50 @@ void parser_push(struct parser *ctx)
     ctx->fn_scope.scope = new;
 }
 
+static bool scope_lookup(struct Scope *scope, struct VarDecl *decl)
+{
+    struct VarDecl *it;
+    list_for_each_entry (it, &scope->nrvos, nrvo) {
+        if (it == decl)
+            return true;
+    }
+
+    return false;
+}
+
+static void scope_complete(struct Scope *scope)
+{
+    struct VarDecl *nrvo = scope->nrvo;
+    if (!nrvo)
+        return;
+
+    if (scope_lookup(scope, nrvo)) {
+        nrvo->is_nrvo = true;
+    }
+
+    if (scope->prev) {
+        scope->prev->nrvo = nrvo;
+    }
+}
+
+void parser_update_nrvo(struct parser *ctx, struct VarDecl *decl)
+{
+    struct Scope *scope = ctx->fn_scope.scope;
+    for (struct Scope *it = scope; it; it = it->prev) {
+        bool found = scope_lookup(it, decl);
+        INIT_LIST_HEAD(&it->nrvos);
+
+        if (found) {
+            scope->nrvo = decl;
+            list_add_tail(&decl->nrvo, &it->nrvos);
+        }
+    }
+}
+
 void parser_pop(struct parser *ctx)
 {
     struct Scope *scope = ctx->fn_scope.scope;
+    scope_complete(scope);
     ctx->fn_scope.scope = scope->prev;
 }
 
@@ -180,8 +224,15 @@ bool parser_put(struct parser *ctx, struct sv symbol, struct Decl *decl, enum Na
     case NS_TAG:
         return scope_put_root(ctx, &scope->tag, decl);
 
-    case NS_IDENT:
-        return scope_put_root(ctx, &scope->ident, decl);
+    case NS_IDENT: {
+        bool inserted = scope_put_root(ctx, &scope->ident, decl);
+        if (inserted && decl->kind == VarDecl) {
+            auto var = container_of(decl, struct VarDecl, decl);
+            list_add_tail(&var->nrvo, &scope->nrvos);
+        }
+
+        return inserted;
+    }
 
     case NS_LABEL_RESOLVED:
         struct Decl *unresolved = scope_get_root(&ctx->fn_scope.unresolved, symbol);

@@ -15,6 +15,8 @@ enum Namespace {
 struct Scope {
     struct rb_root tag;
     struct rb_root ident;
+    struct VarDecl *nrvo;
+    struct list_head nrvos;
     struct JumpContext jump;
     struct SwitchContext *swctx;
     struct Scope *prev;
@@ -55,6 +57,8 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
 void parser_pop(struct parser *ctx);
 
 void parser_push(struct parser *ctx);
+
+void parser_update_nrvo(struct parser *ctx, struct VarDecl *decl);
 
 struct Decl *parser_get(struct parser *ctx, struct sv symbol, enum Namespace namespace);
 

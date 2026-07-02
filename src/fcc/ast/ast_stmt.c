@@ -167,7 +167,6 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_de
     new->nrvo = nullptr;
     new->result = result;
     new->nrvo = return_nrvo_candidate(ctx, result);
-    UpdateFunctionDeclNRVO(fn_decl, new->nrvo);
 
     auto proto_ty = type_container_of(fn_decl->type, struct FunctionProtoType);
     struct QualType *return_ty = proto_ty->return_ty;

@@ -364,7 +364,6 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struc
 
     new->type = type;
     new->body = nullptr;
-    new->nrvo = nullptr;
     new->symbol = symbol;
 
     new->is_static = is_static;
@@ -373,7 +372,6 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struc
     new->is_noreturn = is_noreturn;
 
     new->is_invalid = false;
-    new->has_return = false;
 
     auto proto_ty = type_container_of(type, struct FunctionProtoType);
     if (IsAutoType(proto_ty->return_ty)) {
@@ -413,23 +411,6 @@ void UpdateFunctionDecl(struct FunctionDecl *decl, struct Stmt *body)
 {
     decl->body = body;
     decl->is_definition = true;
-
-    if (decl->nrvo) {
-        decl->nrvo->is_nrvo = true;
-    }
-}
-
-void UpdateFunctionDeclNRVO(struct FunctionDecl *decl, struct VarDecl *nrvo)
-{
-    if (!decl->has_return) {
-        decl->has_return = true;
-        decl->nrvo = nrvo;
-        return;
-    }
-
-    if (decl->nrvo != nrvo) {
-        decl->nrvo = nullptr;
-    }
 }
 
 static void diagnose_array_type(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol,
@@ -481,6 +462,7 @@ struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *fn_decl,
     new->symbol = symbol;
     new->expr = nullptr;
     new->value = nullptr;
+    INIT_LIST_HEAD(&new->nrvo);
 
     new->is_nrvo = false;
     new->is_static = is_static;
