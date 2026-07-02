@@ -189,7 +189,7 @@ static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt)
     codegen_block(ctx, bb_next);
 }
 
-static inline void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct IrValue *dst)
+static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct IrValue *dst)
 {
     if (!var->expr)
         return;
@@ -201,9 +201,16 @@ static inline void codegen_var_init(struct codegen *ctx, struct VarDecl *var, st
     }
 
     struct QualType *canon = type_canonical(ctx->ast, var->type);
-    if (IsRecordType(canon)) {
+    if (IsAggregateType(canon)) {
         struct APValue *value = EvalExpr(ctx->ast, var->expr);
-        if (!IsAPZero(value) && IsAPConst(value)) {
+        if (IsAPZero(value)) {
+            size_t size = type_sizeof(ctx->ast, var->type);
+            size_t align = decl_alignof(ctx->ast, &var->vdecl);
+            ir_emit_memset(&ctx->builder, dst, 0, size, align);
+            return;
+        }
+
+        if (IsAPConst(value)) {
             struct IrType *type = codegen_memory_type(ctx, var->type);
             struct IrValue *init = codegen_constexpr(ctx, var->expr);
 

@@ -466,14 +466,8 @@ static struct IrValue *codegen_lvalue(struct codegen *ctx, struct Expr *base)
 
     case CompoundLiteralExpr: {
         auto expr = container_of(base, struct CompoundLiteralExpr, expr);
-        struct InitListExpr *init = expr->init;
-        return codegen_lvalue(ctx, &init->expr);
-    }
-
-    case InitListExpr: {
-        auto expr = container_of(base, struct InitListExpr, expr);
         struct IrValue *alloca = codegen_alloca(ctx, expr->type);
-        codegen_init_expr(ctx, expr->type, expr, alloca);
+        codegen_aggregate_expr(ctx, expr->type, base, alloca);
         return alloca;
     }
 
