@@ -135,6 +135,19 @@ static inline void codegen_array_tail(struct codegen *ctx, struct PointerType *t
     codegen_block(ctx, bb_next);
 }
 
+static inline size_t min(size_t a, size_t b)
+{
+    return a < b ? a : b;
+}
+
+static inline size_t offset_alignof(size_t offset, size_t align)
+{
+    if (offset == 0)
+        return align;
+
+    return min(align, offset & -offset);
+}
+
 static inline void codegen_zero_padding(struct codegen *ctx, struct QualType *type, struct AggValueSlot *slot,
                                         size_t lo, size_t hi)
 {
@@ -147,7 +160,7 @@ static inline void codegen_zero_padding(struct codegen *ctx, struct QualType *ty
         dst = ir_emit_gep(&ctx->builder, ir_type_i8(), dst, offset, false);
     }
 
-    size_t align = type_alignof(ctx->ast, type);
+    size_t align = offset_alignof(lo, type_alignof(ctx->ast, type));
     ir_emit_memset(&ctx->builder, dst, 0, hi - lo, align);
 }
 
@@ -465,7 +478,7 @@ static struct IrValue *codegen_string_literal(struct codegen *ctx, struct sv val
     const char *sym = fcc_aprintf(&ctx->arena, ".str.%zu", num_strings++);
 
     struct IrValue *init = ir_value_string(ctx->module, val);
-    struct IrGlobal *global = ir_module_global(ctx->module, sym, init->type, init, IR_LINKAGE_LOCAL, true);
+    struct IrGlobal *global = ir_module_global(ctx->module, sym, init->type, init, IR_LINKAGE_LOCAL, true, false);
     return ir_value_global(ctx->module, global);
 }
 
@@ -1534,7 +1547,7 @@ static struct IrValue *codegen_constexpr_as(struct codegen *ctx, struct APValue 
             static int num_array;
             const char *sym = fcc_aprintf(&ctx->arena, ".const.arr.%d", num_array++);
 
-            struct IrGlobal *global = ir_module_global(ctx->module, sym, new->type, new, IR_LINKAGE_LOCAL, true);
+            struct IrGlobal *global = ir_module_global(ctx->module, sym, new->type, new, IR_LINKAGE_LOCAL, true, false);
             return ir_value_global(ctx->module, global);
         }
 

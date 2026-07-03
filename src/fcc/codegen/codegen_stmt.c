@@ -215,7 +215,7 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Ir
             struct IrValue *init = codegen_constexpr(ctx, var->expr);
 
             const char *sym = fcc_aprintf(&ctx->arena, "__const.%S.%S", ctx->fn_decl->symbol, var->symbol);
-            struct IrGlobal *global = ir_module_global(ctx->module, sym, type, init, IR_LINKAGE_LOCAL, true);
+            struct IrGlobal *global = ir_module_global(ctx->module, sym, type, init, IR_LINKAGE_LOCAL, true, false);
 
             struct IrValue *src = ir_value_global(ctx->module, global);
             ir_emit_memcpy(&ctx->builder, dst, src, type_sizeof(ctx->ast, canon), type_alignof(ctx->ast, canon));
@@ -250,7 +250,7 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
                 init = codegen_constexpr(ctx, var->expr);
             }
 
-            struct IrGlobal *global = ir_module_global(ctx->module, sym, type, init, IR_LINKAGE_LOCAL, false);
+            struct IrGlobal *global = ir_module_global(ctx->module, sym, type, init, IR_LINKAGE_LOCAL, false, false);
             codegen_put_global(ctx, it, global);
             continue;
         }

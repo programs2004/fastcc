@@ -1090,8 +1090,10 @@ static void llvm_emit_globals(struct LLVMModule *ctx, struct IrModule *module)
 {
     struct IrGlobal *it;
     list_for_each_entry (it, &module->globals, node) {
+        const char *name = it->mangling ? fcc_aprintf(&ctx->arena, "\001%s", it->name) : it->name;
+
         LLVMTypeRef type = llvm_type(ctx, it->type);
-        LLVMValueRef global = LLVMAddGlobal(ctx->module, type, it->name);
+        LLVMValueRef global = LLVMAddGlobal(ctx->module, type, name);
         ptr_entry_put(&ctx->arena, &ctx->globals, it, global);
 
         unsigned align = ir_type_alignof(ctx->ir_module, it->type);
@@ -1109,8 +1111,10 @@ static void llvm_emit_functions(struct LLVMModule *ctx, struct IrModule *module)
 {
     struct IrFunction *fn;
     list_for_each_entry (fn, &module->functions, node) {
+        const char *name = fn->mangling ? fcc_aprintf(&ctx->arena, "\001%s", fn->name) : fn->name;
+
         LLVMTypeRef type = llvm_signature_type(ctx, fn->signature);
-        LLVMValueRef func = LLVMAddFunction(ctx->module, fn->name, type);
+        LLVMValueRef func = LLVMAddFunction(ctx->module, name, type);
         LLVMSetLinkage(func, llvm_linkage(fn->linkage));
         llvm_signature_attrs(ctx, func, fn->signature);
         ptr_entry_put(&ctx->arena, &ctx->functions, fn, func);

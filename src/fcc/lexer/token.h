@@ -62,6 +62,7 @@ enum token_kind {
 
     AlignasToken,
     AlignofToken,
+    AsmToken,
     AtomicToken,
     AttributeToken,
     AutoToken,

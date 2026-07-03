@@ -228,7 +228,7 @@ void ir_signature_add_param(struct IrModule *ctx, struct IrSignature *signature,
 }
 
 struct IrGlobal *ir_module_global(struct IrModule *ctx, const char *name, struct IrType *type, struct IrValue *init,
-                                  enum IrLinkageKind linkage, bool is_const)
+                                  enum IrLinkageKind linkage, bool is_const, bool mangling)
 {
     struct IrGlobal *new = arena_bump(&ctx->arena, sizeof *new);
     new->name = arena_strdup(&ctx->arena, name);
@@ -236,16 +236,18 @@ struct IrGlobal *ir_module_global(struct IrModule *ctx, const char *name, struct
     new->init = init;
     new->linkage = linkage;
     new->is_const = is_const;
+    new->mangling = mangling;
     list_add_tail(&new->node, &ctx->globals);
     return new;
 }
 
 struct IrFunction *ir_module_function(struct IrModule *ctx, struct IrSignature *signature, const char *name,
-                                      enum IrLinkageKind linkage)
+                                      enum IrLinkageKind linkage, bool mangling)
 {
     struct IrFunction *new = arena_bump(&ctx->arena, sizeof *new);
     new->name = arena_strdup(&ctx->arena, name);
     new->linkage = linkage;
+    new->mangling = mangling;
     new->signature = signature;
     INIT_LIST_HEAD(&new->blocks);
     list_add_tail(&new->node, &ctx->functions);

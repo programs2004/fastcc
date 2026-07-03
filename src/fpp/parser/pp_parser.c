@@ -348,7 +348,6 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
         unreachable();
     }
 
-    predefine_fn_macro(ctx, sv("__asm"), sv(""));
     predefine_fn_macro(ctx, sv("__has_builtin"), sv("0"));
     predefine_fn_macro(ctx, sv("__has_feature"), sv("0"));
     predefine_fn_macro(ctx, sv("__has_attribute"), sv("0"));

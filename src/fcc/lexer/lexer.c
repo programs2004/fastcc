@@ -6,6 +6,8 @@ static enum token_kind lexer_ident(struct sv lexeme)
 {
     switch (lexeme.data[0]) {
     case 'a':
+        if (!sv_strcmp(lexeme, sv("asm")))
+            return AsmToken;
         if (!sv_strcmp(lexeme, sv("auto")))
             return AutoToken;
         if (!sv_strcmp(lexeme, sv("alignas")))
@@ -174,6 +176,8 @@ static enum token_kind lexer_ident(struct sv lexeme)
             return StaticAssertToken;
         if (!sv_strcmp(lexeme, sv("_Thread_local")))
             return ThreadLocalToken;
+        if (!sv_strcmp(lexeme, sv("__asm")) || !sv_strcmp(lexeme, sv("__asm__")))
+            return AsmToken;
         if (!sv_strcmp(lexeme, sv("__attribute")) || !sv_strcmp(lexeme, sv("__attribute__")))
             return AttributeToken;
         if (!sv_strcmp(lexeme, sv("__builtin_offsetof")))

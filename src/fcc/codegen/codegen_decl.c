@@ -22,6 +22,24 @@ static void codegen_leave_function(struct codegen *ctx)
     ir_builder_dispose(&ctx->builder);
 }
 
+static const char *codegen_global_name(struct codegen *ctx, struct Redecl *redecl, bool *is_asm_label)
+{
+    struct Redecl *it = redecl;
+    do {
+        struct Attr *found = attrs_lookup(&it->attrs, AsmLabelAttr);
+        if (found) {
+            *is_asm_label = true;
+            auto attr = container_of(found, struct AsmLabelAttr, attr);
+            return sv_cstr(&ctx->arena, attr->label);
+        }
+
+        it = it->prev;
+    } while (it != redecl);
+
+    *is_asm_label = false;
+    return sv_cstr(&ctx->arena, redecl->symbol);
+}
+
 static inline struct IrValue *codegen_return_value(struct codegen *ctx, struct QualType *return_ty)
 {
     struct IrValue *alloca = ctx->fn_return;
@@ -138,10 +156,11 @@ struct IrFunction *codegen_get_or_create_function(struct codegen *ctx, struct Fu
             linkage = IR_LINKAGE_EXPORT;
         }
 
-        const char *name = sv_cstr(&ctx->arena, def->symbol);
+        bool is_asm_label;
+        const char *name = codegen_global_name(ctx, &def->redecl, &is_asm_label);
         struct IrSignature *sig = codegen_function_signature(ctx, proto_ty, def->is_noreturn);
 
-        fn = ir_module_function(ctx->module, sig, name, linkage);
+        fn = ir_module_function(ctx->module, sig, name, linkage, is_asm_label);
         codegen_put_function(ctx, &def->decl, fn);
     }
 
@@ -164,7 +183,8 @@ struct IrGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDec
             linkage = IR_LINKAGE_EXPORT;
         }
 
-        const char *name = sv_cstr(&ctx->arena, def->symbol);
+        bool is_asm_label;
+        const char *name = codegen_global_name(ctx, &def->redecl, &is_asm_label);
         struct IrType *type = codegen_memory_type(ctx, def->type);
 
         struct IrValue *init = nullptr;
@@ -174,7 +194,7 @@ struct IrGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDec
             init = ir_value_zero(ctx->module, type);
         }
 
-        global = ir_module_global(ctx->module, name, type, init, linkage, false);
+        global = ir_module_global(ctx->module, name, type, init, linkage, false, is_asm_label);
         codegen_put_global(ctx, &def->decl, global);
     }
 

@@ -30,7 +30,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
 
     LIST_HEAD(attrs);
     merge_decl_attrs(ctx, &attrs, spec, &decl->attrs);
-    bool has_noreturn_attr = attrs_has(&attrs, NoreturnAttr);
+    bool has_noreturn_attr = attrs_lookup(&attrs, NoreturnAttr);
 
     if (is_typedef && declspec_empty(spec)) {
         report_error(ctx->report, spec->Loc, "a type specifier is required for all declarations");
@@ -596,6 +596,47 @@ static bool parse_parameters(struct parser *ctx, struct list_head *params)
     return is_vararg;
 }
 
+static void parse_asm_label(struct parser *ctx, struct declarator *decl)
+{
+    struct token tt = ctx->lexer->current;
+    lexer_advance(ctx->lexer);
+
+    if (!lexer_match(ctx->lexer, LeftParenToken)) {
+        lexer_error(ctx->lexer, "expected '('");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return;
+    }
+
+    struct token label = ctx->lexer->current;
+    if (!lexer_match(ctx->lexer, StringToken)) {
+        report_error(ctx->report, label.Loc, "expected string literal in asm label");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return;
+    }
+
+    if (!lexer_match(ctx->lexer, RightParenToken)) {
+        lexer_error(ctx->lexer, "expected ')'");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return;
+    }
+
+    struct Expr *expr = CreateStringLiteral(ctx->ast, label.Loc, label.lexeme);
+    auto str = container_of(expr, struct StringLiteral, expr);
+
+    struct Attr *found = attrs_lookup(&decl->attrs, AsmLabelAttr);
+    if (found) {
+        auto attr = container_of(found, struct AsmLabelAttr, attr);
+        if (sv_strcmp(attr->label, str->val) != 0) {
+            report_error(ctx->report, tt.Loc, "conflicting asm label for '%S'", decl->symbol);
+            parser_skip(ctx, StopAtSemi | StopAtBrace);
+            return;
+        }
+    }
+
+    struct Attr *attr = CreateAsmLabelAttr(ctx->ast, tt.Loc, str->val);
+    list_add_tail(&attr->node, &decl->attrs);
+}
+
 void parse_declarator(struct parser *ctx, struct declarator *decl)
 {
     LIST_HEAD(ptr_list);
@@ -616,6 +657,10 @@ void parse_declarator(struct parser *ctx, struct declarator *decl)
     struct decltail *it, *next;
     list_for_each_entry_safe_reverse (it, next, &ptr_list, node) {
         list_add_tail(&it->node, &decl->tails);
+    }
+
+    if (lexer_is(ctx->lexer, AsmToken)) {
+        parse_asm_label(ctx, decl);
     }
 }
 

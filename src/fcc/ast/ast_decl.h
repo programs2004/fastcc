@@ -13,6 +13,7 @@ struct Attr {
         UnsequencedAttr,
         ReproducibleAttr,
         AlignedAttr,
+        AsmLabelAttr,
     } kind;
 
     struct SrcLoc Loc;
@@ -23,7 +24,7 @@ struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr);
 
 struct Attr *CreateAttr(struct ASTContext *ctx, enum AttrClass kind, struct SrcLoc Loc);
 
-bool attrs_has(struct list_head *attrs, enum AttrClass kind);
+struct Attr *attrs_lookup(struct list_head *attrs, enum AttrClass kind);
 
 struct AlignedAttr {
     union {
@@ -42,6 +43,17 @@ struct AlignedAttr *attrs_max_aligned(struct list_head *attrs);
 struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *expr);
 
 struct Attr *CreateAlignedTypeAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type);
+
+struct AsmLabelAttr {
+    union {
+        struct Attr;
+        struct Attr attr;
+    };
+
+    struct sv label;
+};
+
+struct Attr *CreateAsmLabelAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct sv label);
 
 struct Decl {
     enum DeclClass {

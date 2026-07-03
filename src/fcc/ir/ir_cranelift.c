@@ -1685,7 +1685,8 @@ static void cl_emit_globals(struct CLModule *ctx)
 {
     struct IrGlobal *it;
     list_for_each_entry (it, &ctx->ir_module->globals, node) {
-        CraneliftGlobal global = cranelift_declare_global(ctx->module, it->name, cl_linkage(it->linkage), it->is_const);
+        CraneliftLinkage linkage = cl_linkage(it->linkage);
+        CraneliftGlobal global = cranelift_declare_global(ctx->module, it->name, linkage, it->is_const, !it->mangling);
         ptr_entry_put(&ctx->arena, &ctx->globals, it, global);
 
         if (it->init) {
@@ -1701,8 +1702,9 @@ static void cl_emit_functions(struct CLModule *ctx)
 {
     struct IrFunction *fn;
     list_for_each_entry (fn, &ctx->ir_module->functions, node) {
+        CraneliftLinkage linkage = cl_linkage(fn->linkage);
         struct CraneliftSignature *sig = function_signature_create(ctx, fn->signature);
-        CraneliftFunction value = cranelift_declare_function(ctx->module, sig, fn->name, cl_linkage(fn->linkage));
+        CraneliftFunction value = cranelift_declare_function(ctx->module, sig, fn->name, linkage, !fn->mangling);
         ptr_entry_put(&ctx->arena, &ctx->functions, fn, value);
     }
 

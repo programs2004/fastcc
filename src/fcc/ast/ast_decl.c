@@ -33,6 +33,12 @@ struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr)
         return &new->attr;
     }
 
+    if (attr->kind == AsmLabelAttr) {
+        struct AsmLabelAttr *new = arena_bump(&ctx->arena, sizeof *new);
+        memcpy(new, attr, sizeof *new);
+        return &new->attr;
+    }
+
     return CreateAttr(ctx, attr->kind, attr->Loc);
 }
 
@@ -45,15 +51,15 @@ struct Attr *CreateAttr(struct ASTContext *ctx, enum AttrClass kind, struct SrcL
     return attr;
 }
 
-bool attrs_has(struct list_head *attrs, enum AttrClass kind)
+struct Attr *attrs_lookup(struct list_head *attrs, enum AttrClass kind)
 {
     struct Attr *it;
     list_for_each_entry (it, attrs, node) {
         if (it->kind == kind)
-            return true;
+            return it;
     }
 
-    return false;
+    return nullptr;
 }
 
 struct AlignedAttr *attrs_max_aligned(struct list_head *attrs)
@@ -124,6 +130,16 @@ struct Attr *CreateAlignedTypeAttr(struct ASTContext *ctx, struct SrcLoc Loc, st
     InitAlignedAttr(new, Loc);
     new->type = type;
     new->align = type_alignof(ctx, type);
+    return &new->attr;
+}
+
+struct Attr *CreateAsmLabelAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct sv label)
+{
+    struct AsmLabelAttr *new = arena_bump(&ctx->arena, sizeof *new);
+    new->kind = AsmLabelAttr;
+    new->Loc = Loc;
+    new->label = label;
+    INIT_LIST_HEAD(&new->node);
     return &new->attr;
 }
 

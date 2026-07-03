@@ -147,6 +147,8 @@ pub struct CraneliftModule {
     module: Option<ObjectModule>,
     builder: FunctionBuilderContext,
     contexts: Vec<Context>,
+    exact_global_names: Vec<(DataId, Vec<u8>)>,
+    exact_function_names: Vec<(FuncId, Vec<u8>)>,
 }
 
 fn encode_macho_version(major: u16, minor: u8, patch: u8) -> u32 {
@@ -241,6 +243,8 @@ pub extern "C" fn cranelift_module_create(
         module: Some(module),
         builder: FunctionBuilderContext::new(),
         contexts: Vec::new(),
+        exact_global_names: Vec::new(),
+        exact_function_names: Vec::new(),
     }))
 }
 
@@ -1067,7 +1071,17 @@ pub extern "C" fn cranelift_write_obj(
 
         if let Some(obj_module) = module.module.take() {
             let triple = obj_module.isa().triple().clone();
+            let exact_global_names = std::mem::take(&mut module.exact_global_names);
+            let exact_function_names = std::mem::take(&mut module.exact_function_names);
             let mut product = obj_module.finish();
+            for (data_id, name) in exact_global_names {
+                let symbol = product.data_symbol(data_id);
+                product.object.symbol_mut(symbol).name = name;
+            }
+            for (func_id, name) in exact_function_names {
+                let symbol = product.function_symbol(func_id);
+                product.object.symbol_mut(symbol).name = name;
+            }
             if let Some(info) = macho_build_version(&triple) {
                 product.object.set_macho_build_version(info);
             }
@@ -1086,6 +1100,7 @@ pub extern "C" fn cranelift_declare_function(
     sig: *mut CraneliftSignature,
     name: *const c_char,
     linkage: CraneliftLinkage,
+    mangling: bool,
 ) -> CraneliftFunction {
     unsafe {
         let signature = &*sig;
@@ -1097,10 +1112,23 @@ pub extern "C" fn cranelift_declare_function(
             .as_mut()
             .unwrap()
             .declare_function(&func_name, linkage.into(), signature)
-            .unwrap()
-            .as_u32();
+            .unwrap();
 
-        func
+        if !mangling {
+            if let Some((_, exact_name)) = module
+                .exact_function_names
+                .iter_mut()
+                .find(|(func_id, _)| *func_id == func)
+            {
+                *exact_name = func_name.as_bytes().to_vec();
+            } else {
+                module
+                    .exact_function_names
+                    .push((func, func_name.as_bytes().to_vec()));
+            }
+        }
+
+        func.as_u32()
     }
 }
 
@@ -1129,6 +1157,7 @@ pub extern "C" fn cranelift_declare_global(
     name: *const c_char,
     linkage: CraneliftLinkage,
     is_const: bool,
+    mangling: bool,
 ) -> CraneliftGlobal {
     unsafe {
         let module = &mut *module;
@@ -1141,6 +1170,21 @@ pub extern "C" fn cranelift_declare_global(
             .unwrap()
             .declare_data(&name_str, linkage, !is_const, false)
             .unwrap();
+
+        if !mangling {
+            if let Some((_, exact_name)) = module
+                .exact_global_names
+                .iter_mut()
+                .find(|(id, _)| *id == data_id)
+            {
+                *exact_name = name_str.as_bytes().to_vec();
+            } else {
+                module
+                    .exact_global_names
+                    .push((data_id, name_str.as_bytes().to_vec()));
+            }
+        }
+
         data_id.as_u32()
     }
 }
