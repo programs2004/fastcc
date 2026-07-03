@@ -28,6 +28,15 @@ struct codegen {
 
 void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct IrModule *module);
 
+struct AggValueSlot {
+    bool zeroed;
+    struct IrValue *addr;
+};
+
+void value_slot_init(struct AggValueSlot *slot, struct IrValue *addr);
+
+void codegen_zero_init(struct codegen *ctx, struct QualType *type, struct AggValueSlot *slot);
+
 struct break_ctx {
     enum break_kind {
         BREAK_LOOP,

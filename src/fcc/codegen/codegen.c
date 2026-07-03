@@ -5,12 +5,30 @@
 
 #include <assert.h>
 
-enum SystemVSlot {
-    SYSV_SLOT_NONE,
-    SYSV_SLOT_GP,
-    SYSV_SLOT_FP,
-    SYSV_SLOT_STACK,
-};
+void value_slot_init(struct AggValueSlot *slot, struct IrValue *addr)
+{
+    slot->addr = addr;
+    slot->zeroed = false;
+}
+
+void codegen_zero_init(struct codegen *ctx, struct QualType *type, struct AggValueSlot *dst)
+{
+    if (dst->zeroed)
+        return;
+
+    struct QualType *canon = type_canonical(ctx->ast, type);
+    if (IsAggregateType(canon)) {
+        size_t size = type_sizeof(ctx->ast, canon);
+        size_t align = type_alignof(ctx->ast, canon);
+        ir_emit_memset(&ctx->builder, dst->addr, 0, size, align);
+    } else {
+        struct IrType *type = codegen_type(ctx, canon);
+        struct IrValue *zero = ir_value_zero(ctx->module, type);
+        codegen_store(ctx, canon, dst->addr, zero);
+    }
+
+    dst->zeroed = true;
+}
 
 struct IrValue *codegen_alloca(struct codegen *ctx, struct QualType *type)
 {
@@ -100,6 +118,13 @@ struct IrValue *codegen_member(struct codegen *ctx, struct RecordType *type, str
     auto field = container_of(decl, struct IndirectFieldDecl, decl);
     return codegen_member_path(ctx, type, ptr, field->num_paths, field->paths);
 }
+
+enum SystemVSlot {
+    SYSV_SLOT_NONE,
+    SYSV_SLOT_GP,
+    SYSV_SLOT_FP,
+    SYSV_SLOT_STACK,
+};
 
 static void sysv_merge_arguments(enum SystemVSlot slots[2], size_t offset, size_t size, enum SystemVSlot kind)
 {

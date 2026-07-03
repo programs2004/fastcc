@@ -49,20 +49,6 @@ static inline struct IrValue *codegen_bxor_imm(struct IrBuilder *ctx, struct IrV
     return ir_emit_bxor(ctx, lhs, imm);
 }
 
-static void codegen_zero_init(struct codegen *ctx, struct QualType *type, struct IrValue *dst)
-{
-    struct QualType *canon = type_canonical(ctx->ast, type);
-    if (IsScalarType(canon)) {
-        struct IrValue *zero = codegen_zero(ctx, canon);
-        codegen_store(ctx, canon, dst, zero);
-        return;
-    }
-
-    size_t size = type_sizeof(ctx->ast, type);
-    size_t align = type_alignof(ctx->ast, type);
-    ir_emit_memset(&ctx->builder, dst, 0, size, align);
-}
-
 static struct FieldDecl *codegen_union_field(struct codegen *ctx, struct RecordDecl *record)
 {
     size_t field_size = 0;
@@ -121,13 +107,14 @@ static struct IrValue *codegen_gep_imm(struct codegen *ctx, struct PointerType *
     return codegen_gep(ctx, type, ptr, idx, false);
 }
 
-static void codegen_array_tail(struct codegen *ctx, struct PointerType *type, struct IrValue *dst, size_t lo, size_t hi)
+static inline void codegen_array_tail(struct codegen *ctx, struct PointerType *type, struct AggValueSlot *dst,
+                                      size_t lo, size_t hi)
 {
-    if (lo >= hi)
+    if (dst->zeroed || lo >= hi)
         return;
 
-    struct IrValue *begin = codegen_gep_imm(ctx, type, dst, lo);
-    struct IrValue *end = codegen_gep_imm(ctx, type, dst, hi);
+    struct IrValue *begin = codegen_gep_imm(ctx, type, dst->addr, lo);
+    struct IrValue *end = codegen_gep_imm(ctx, type, dst->addr, hi);
 
     struct IrType *ty_ptr = ir_type_ptr();
     struct IrBlock *bb_body = ir_block_new(&ctx->builder, 1, &ty_ptr);
@@ -136,7 +123,10 @@ static void codegen_array_tail(struct codegen *ctx, struct PointerType *type, st
 
     codegen_block(ctx, bb_body);
     struct IrValue *current = codegen_block_param(bb_body);
-    codegen_zero_init(ctx, type->pointee, current);
+
+    struct AggValueSlot slot;
+    value_slot_init(&slot, current);
+    codegen_zero_init(ctx, type->pointee, &slot);
 
     struct IrValue *next = codegen_gep_imm(ctx, type, current, 1);
     struct IrValue *cond = ir_emit_icmp_eq(&ctx->builder, next, end);
@@ -145,7 +135,23 @@ static void codegen_array_tail(struct codegen *ctx, struct PointerType *type, st
     codegen_block(ctx, bb_next);
 }
 
-static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, struct IrValue *dst)
+static inline void codegen_zero_padding(struct codegen *ctx, struct QualType *type, struct AggValueSlot *slot,
+                                        size_t lo, size_t hi)
+{
+    if (slot->zeroed || lo >= hi)
+        return;
+
+    struct IrValue *dst = slot->addr;
+    if (lo != 0) {
+        struct IrValue *offset = ir_value_iconst(ctx->module, ir_type_i64(), mpi(lo));
+        dst = ir_emit_gep(&ctx->builder, ir_type_i8(), dst, offset, false);
+    }
+
+    size_t align = type_alignof(ctx->ast, type);
+    ir_emit_memset(&ctx->builder, dst, 0, hi - lo, align);
+}
+
+static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, struct AggValueSlot *dst)
 {
     struct QualType *canon = type_canonical(ctx->ast, expr->type);
     if (IsArrayType(canon)) {
@@ -158,7 +164,7 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
         struct Expr *it;
 
         list_for_each_entry (it, &expr->inits, node) {
-            struct IrValue *elem = codegen_gep_imm(ctx, ptr_ty, dst, i++);
+            struct IrValue *elem = codegen_gep_imm(ctx, ptr_ty, dst->addr, i++);
             codegen_store_expr(ctx, arr_ty->elem, it, elem);
         }
 
@@ -176,20 +182,28 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
 
         if (record->is_union) {
             auto init = list_first_entry(&expr->inits, struct Expr, node);
-            struct IrValue *elem = codegen_member(ctx, record_ty, &expr->field->vdecl, dst);
+            struct IrValue *elem = codegen_member(ctx, record_ty, &expr->field->vdecl, dst->addr);
             codegen_store_expr(ctx, expr->field->type, init, elem);
             return;
         }
 
         size_t i = 0;
-        struct Expr *it;
+        size_t prev = 0;
 
+        struct Expr *it;
         list_for_each_entry (it, &expr->inits, node) {
             struct FieldDecl *field = record_indexof(record, i++);
-            struct IrValue *elem = codegen_member(ctx, record_ty, &field->vdecl, dst);
+            size_t offset = record_offset(ctx->ast, record, field);
+            codegen_zero_padding(ctx, canon, dst, prev, offset);
+
+            struct IrValue *elem = codegen_member(ctx, record_ty, &field->vdecl, dst->addr);
             codegen_store_expr(ctx, field->type, it, elem);
+
+            prev = offset + type_sizeof(ctx->ast, field->type);
         }
 
+        size_t size = type_sizeof(ctx->ast, canon);
+        codegen_zero_padding(ctx, canon, dst, prev, size);
         return;
     }
 
@@ -198,7 +212,7 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
 
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr);
 
-static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *base, struct IrValue *dst)
+static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *base, struct AggValueSlot *dst)
 {
     switch (base->kind) {
     case ParenExpr: {
@@ -267,7 +281,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *base, struc
         if (codegen_builtin_expr(ctx, expr))
             return;
 
-        codegen_call_aggregate(ctx, expr, dst);
+        codegen_call_aggregate(ctx, expr, dst->addr);
         return;
     }
 
@@ -287,14 +301,16 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *base, struc
     }
 
     struct IrValue *value = codegen_expr(ctx, base);
-    codegen_store(ctx, base->type, dst, value);
+    codegen_store(ctx, base->type, dst->addr, value);
 }
 
 void codegen_store_expr(struct codegen *ctx, struct QualType *type, struct Expr *expr, struct IrValue *dst)
 {
     struct QualType *canon = type_canonical(ctx->ast, type);
     if (IsAggregateType(canon)) {
-        codegen_aggregate_expr(ctx, expr, dst);
+        struct AggValueSlot slot;
+        value_slot_init(&slot, dst);
+        codegen_aggregate_expr(ctx, expr, &slot);
         return;
     }
 
@@ -464,7 +480,10 @@ static struct IrValue *codegen_lvalue(struct codegen *ctx, struct Expr *base)
     case CompoundLiteralExpr: {
         auto expr = container_of(base, struct CompoundLiteralExpr, expr);
         struct IrValue *alloca = codegen_alloca(ctx, expr->type);
-        codegen_aggregate_expr(ctx, base, alloca);
+
+        struct AggValueSlot slot;
+        value_slot_init(&slot, alloca);
+        codegen_aggregate_expr(ctx, base, &slot);
         return alloca;
     }
 
