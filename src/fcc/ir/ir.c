@@ -1091,10 +1091,18 @@ struct IrInst *ir_emit_brif(struct IrBuilder *ctx, struct IrValue *cond, struct 
     ir_values_use(&new->args[true_block->num_params], false_block->num_params, false_args);
 
     struct IrBlockPred *true_pred = ir_block_pred_new(ctx->module, ctx->current, new->args);
-    list_add(&true_pred->node, &true_block->preds);
+    if (true_block != ctx->current) {
+        list_add(&true_pred->node, &true_block->preds);
+    } else {
+        list_add_tail(&true_pred->node, &true_block->preds);
+    }
 
     struct IrBlockPred *false_pred = ir_block_pred_new(ctx->module, ctx->current, &new->args[true_block->num_params]);
-    list_add(&false_pred->node, &false_block->preds);
+    if (false_block != ctx->current) {
+        list_add(&false_pred->node, &false_block->preds);
+    } else {
+        list_add_tail(&false_pred->node, &false_block->preds);
+    }
 
     ir_builder_clear(ctx);
     return &new->inst;
