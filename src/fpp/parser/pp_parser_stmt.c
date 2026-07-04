@@ -618,7 +618,7 @@ void pp_parser_embed(struct pp_parser *ctx, struct pp_token *directive)
     }
 
     struct pp_embed *embed = arena_bump(&ctx->arena, sizeof *embed);
-    pp_embed_init(embed, ctx->report, source, params);
+    pp_embed_init(embed, ctx->driver, source, params);
     pp_parser_push_stream(ctx, &embed->stream);
 }
 

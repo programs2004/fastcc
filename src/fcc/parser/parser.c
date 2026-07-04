@@ -492,6 +492,6 @@ struct TranslationUnitDecl *parse_translation_unit(struct parser *ctx)
         list_add_tail(&group->node, &groups);
     }
 
-    arena_free(&ctx->arena);
+    arena_dispose(&ctx->arena);
     return CreateTranslationUnitDecl(ctx->ast, BuiltinLoc, &groups);
 }

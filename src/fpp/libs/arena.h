@@ -23,7 +23,7 @@ static inline size_t aligned(size_t n, size_t alignment)
 
 void arena_init(struct arena *ctx);
 
-void arena_free(struct arena *ctx);
+void arena_dispose(struct arena *ctx);
 
 void *arena_bump(struct arena *ctx, size_t size);
 

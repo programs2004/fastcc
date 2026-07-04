@@ -188,7 +188,7 @@ void source_map_init(struct source_map *ctx)
 
 void source_map_dispose(struct source_map *ctx)
 {
-    arena_free(&ctx->arena);
+    arena_dispose(&ctx->arena);
 }
 
 static struct sv source_filename_dirname(struct sv path)

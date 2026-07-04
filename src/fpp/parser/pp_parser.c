@@ -182,13 +182,15 @@ static bool pp_macro_stream_next(struct pp_stream *stream, struct pp_token *toke
     return pp_macro_next(macro, token);
 }
 
-struct pp_macro *pp_macro_new(struct driver *ctx, struct macro *macro, struct list_head *expanded)
+struct pp_macro *pp_macro_new(struct arena *arena, struct driver *driver, struct macro *macro,
+                              struct list_head *expanded)
 {
-    struct pp_macro *new = arena_bump(&ctx->arena, sizeof *new);
+    struct pp_macro *new = arena_bump(arena, sizeof *new);
 
     new->m = macro;
-    new->arena = &ctx->arena;
-    new->report = &ctx->report;
+    new->arena = arena;
+    new->driver = driver;
+    new->report = &driver->report;
 
     macro->usable = false;
     pp_buffer_init(&new->buffer, expanded);
@@ -210,7 +212,7 @@ bool pp_macro_next(struct pp_macro *ctx, struct pp_token *token)
 
         struct pp_token append;
         pp_buffer_next(&ctx->buffer, &append);
-        pp_token_concat(ctx->arena, ctx->report, token, &append);
+        pp_token_concat(&ctx->driver->arena, ctx->report, token, &append);
     }
 
     return true;
@@ -246,7 +248,7 @@ static void predefine_tokens(struct pp_parser *ctx, struct list_head *tokens, st
         if (pp_token_is(&token, PP_EOL))
             break;
 
-        struct pp_token *new = pp_token_dup(&ctx->arena, &token);
+        struct pp_token *new = pp_token_dup(&ctx->driver->arena, &token);
         list_add_tail(&new->node, tokens);
     }
 }
@@ -280,13 +282,13 @@ static inline void pp_parser_init_time(struct pp_parser *ctx)
     struct tm tm;
     localtime_r(&now, &tm);
 
-    static char datebuf[100];
+    char datebuf[100];
     strftime(datebuf, sizeof(datebuf), "\"%b %e %Y\"", &tm);
-    ctx->date = sv_from(datebuf);
+    ctx->date = sv_strdup(&ctx->driver->arena, sv_from(datebuf));
 
-    static char timebuf[100];
+    char timebuf[100];
     strftime(timebuf, sizeof(timebuf), "\"%H:%M:%S\"", &tm);
-    ctx->time = sv_from(timebuf);
+    ctx->time = sv_strdup(&ctx->driver->arena, sv_from(timebuf));
 }
 
 static inline void pp_parser_init_macro(struct pp_parser *ctx)
@@ -396,11 +398,6 @@ static void pp_parser_from(struct pp_parser *new, struct pp_parser *old, struct 
     arena_init(&new->arena);
 }
 
-void pp_parser_dispose(struct pp_parser *ctx)
-{
-    arena_free(&ctx->arena);
-}
-
 void pp_cond_init(struct pp_cond *info, struct pp_cond *parent, struct SrcLoc Loc)
 {
     info->Loc = Loc;
@@ -480,7 +477,7 @@ bool pp_parser_next(struct pp_parser *ctx, struct pp_token *token)
         }
 
         if (!pp_parser_expand_token(ctx, token))
-            return false;
+            break;
 
         if (pp_token_is(token, PP_PRAGMA_OP)) {
             pp_parser_pragma_op(ctx, token);
@@ -493,6 +490,7 @@ bool pp_parser_next(struct pp_parser *ctx, struct pp_token *token)
         return true;
     }
 
+    arena_dispose(&ctx->arena);
     return false;
 }
 
@@ -571,14 +569,13 @@ static void expand_argument(struct pp_parser *ctx, struct macro_arg *arg)
     pp_parser_from(&parser, ctx, &buffer.stream);
 
     struct pp_token token;
-    while (pp_parser_expand(&parser, &token)) {
+    while (pp_parser_next(&parser, &token)) {
         struct pp_token *dup = pp_token_dup(&ctx->arena, &token);
-        dup->lexeme = sv_strdup(&ctx->arena, token.lexeme);
+        dup->lexeme = sv_strdup(&ctx->driver->arena, token.lexeme);
         list_add_tail(&dup->node, &arg->expanded);
     }
 
     ctx->counter = parser.counter;
-    pp_parser_dispose(&parser);
 }
 
 static struct pp_token *substitute_token(struct pp_parser *ctx, struct list_head *tokens, struct pp_token *it,
@@ -622,7 +619,7 @@ static struct pp_token *handle_stringize(struct pp_parser *ctx, struct list_head
     list_add_tail(&dup->node, tokens);
 
     dup->Loc = origin;
-    pp_tokens_stringfy(&ctx->arena, dup, &arg->unexpand);
+    pp_tokens_stringfy(&ctx->driver->arena, dup, &arg->unexpand);
 
     return next;
 }
@@ -920,7 +917,7 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
             pp_parser_substitute(ctx, m, &args, &expanded, Loc);
             pp_tokens_apply(&expanded, token);
 
-            struct pp_macro *new = pp_macro_new(ctx->driver, m, &expanded);
+            struct pp_macro *new = pp_macro_new(&ctx->arena, ctx->driver, m, &expanded);
             pp_parser_push_stream(ctx, &new->stream);
             break;
         }
@@ -944,7 +941,7 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
                 pp_parser_substitute(ctx, m, &args, &expanded, Loc);
                 pp_tokens_apply(&expanded, token);
 
-                struct pp_macro *new = pp_macro_new(ctx->driver, m, &expanded);
+                struct pp_macro *new = pp_macro_new(&ctx->arena, ctx->driver, m, &expanded);
                 pp_parser_push_stream(ctx, &new->stream);
             }
 
@@ -952,7 +949,7 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
         }
 
         case MACRO_LINE: {
-            struct sv number = sv_itoa(&ctx->arena, Loc.line);
+            struct sv number = sv_itoa(&ctx->driver->arena, Loc.line);
             pp_token_init(token, PP_NUMBER, Loc, number, false, false);
             return true;
         }
@@ -966,32 +963,32 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
             return true;
 
         case MACRO_FILE: {
-            struct sv quoted = sv_quote(&ctx->arena, Loc.path);
+            struct sv quoted = sv_quote(&ctx->driver->arena, Loc.path);
             pp_token_init(token, PP_STRING, Loc, quoted, false, false);
             return true;
         }
 
         case MACRO_FILE_NAME: {
             const char *path = strrchr(Loc.path, '/');
-            struct sv quoted = sv_quote(&ctx->arena, path ? path + 1 : path);
+            struct sv quoted = sv_quote(&ctx->driver->arena, path ? path + 1 : path);
             pp_token_init(token, PP_STRING, Loc, quoted, false, false);
             return true;
         }
 
         case MACRO_BASE_FILE: {
-            struct sv quoted = sv_quote(&ctx->arena, ctx->base_file);
+            struct sv quoted = sv_quote(&ctx->driver->arena, ctx->base_file);
             pp_token_init(token, PP_STRING, Loc, quoted, false, false);
             return true;
         }
 
         case MACRO_COUNTER: {
-            struct sv number = sv_itoa(&ctx->arena, ctx->counter++);
+            struct sv number = sv_itoa(&ctx->driver->arena, ctx->counter++);
             pp_token_init(token, PP_NUMBER, Loc, number, false, false);
             return true;
         }
 
         case MACRO_INCLUDE_LEVEL: {
-            struct sv number = sv_itoa(&ctx->arena, ctx->include_level);
+            struct sv number = sv_itoa(&ctx->driver->arena, ctx->include_level);
             pp_token_init(token, PP_NUMBER, Loc, number, false, false);
             return true;
         }
@@ -1000,7 +997,7 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
             struct sv real = sv_realpath(&ctx->arena, Loc.path);
             time_t time = source_mtime(&ctx->arena, real);
 
-            struct sv quoted = sv_timestamp(&ctx->arena, &time);
+            struct sv quoted = sv_timestamp(&ctx->driver->arena, &time);
             pp_token_init(token, PP_STRING, Loc, quoted, false, false);
             return true;
         }

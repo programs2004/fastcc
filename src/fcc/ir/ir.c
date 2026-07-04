@@ -14,7 +14,7 @@ void ir_module_init(struct IrModule *ctx, struct target *target)
 
 void ir_module_dispose(struct IrModule *ctx)
 {
-    arena_free(&ctx->arena);
+    arena_dispose(&ctx->arena);
 }
 
 struct IrType *ir_type_i1(void)

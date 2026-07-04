@@ -11,7 +11,7 @@ void arena_init(struct arena *ctx)
     ctx->offset = 0;
 }
 
-void arena_free(struct arena *ctx)
+void arena_dispose(struct arena *ctx)
 {
     struct block *item, *next;
     for (item = ctx->head; item; item = next) {

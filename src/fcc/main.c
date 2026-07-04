@@ -48,9 +48,7 @@ static int compile_obj(struct driver *driver, struct source *src, const char *pa
 
         struct pp_parser pp_parser;
         pp_parser_init(&pp_parser, driver, &pp_lexer.stream, src->path);
-
         pp_parser_preprocess(&pp_parser);
-        pp_parser_dispose(&pp_parser);
 
         report_print(report);
         return report->num_error > 0;
@@ -106,7 +104,6 @@ static int compile_obj(struct driver *driver, struct source *src, const char *pa
     ir_module_dispose(&module);
 
 cleanup:
-    lexer_dispose(&lexer);
     report_print(report);
     return report->num_error > 0;
 }

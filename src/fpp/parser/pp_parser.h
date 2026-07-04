@@ -69,11 +69,13 @@ struct pp_macro {
 
     struct macro *m;
     struct arena *arena;
+    struct driver *driver;
     struct report *report;
     struct pp_buffer buffer;
 };
 
-struct pp_macro *pp_macro_new(struct driver *ctx, struct macro *macro, struct list_head *expanded);
+struct pp_macro *pp_macro_new(struct arena *arena, struct driver *driver, struct macro *macro,
+                              struct list_head *expanded);
 
 bool pp_macro_next(struct pp_macro *ctx, struct pp_token *token);
 
@@ -106,8 +108,6 @@ struct pp_parser {
 };
 
 void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_stream *stream, const char *base_file);
-
-void pp_parser_dispose(struct pp_parser *ctx);
 
 void pp_parser_preprocess(struct pp_parser *ctx);
 

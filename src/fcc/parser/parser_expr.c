@@ -34,6 +34,25 @@ static void InitSlot(struct ASTContext *ast, struct InitSlot *new, struct InitSl
     }
 }
 
+struct InitBuilder {
+    struct arena *arena;
+    struct ASTContext *ast;
+
+    struct InitSlot root;
+    struct InitSlot *next;
+    struct InitSlot *span;
+};
+
+static void InitBuilder(struct InitBuilder *new, struct parser *ctx, struct QualType *type)
+{
+    new->ast = ctx->ast;
+    new->arena = &ctx->arena;
+    InitSlot(new->ast, &new->root, nullptr, type);
+
+    new->next = nullptr;
+    new->span = &new->root;
+}
+
 static struct QualType *type_indexof(struct ASTContext *ast, struct QualType *type, size_t index)
 {
     auto canon = type_canonical(ast, type);
@@ -61,20 +80,20 @@ static struct QualType *type_indexof(struct ASTContext *ast, struct QualType *ty
     return nullptr;
 }
 
-static struct InitSlot *slot_index(struct ASTContext *ast, struct InitSlot *current, size_t index)
+static struct InitSlot *slot_index(struct InitBuilder *ctx, struct InitSlot *current, size_t index)
 {
-    if (!type_indexof(ast, current->type, index))
+    if (!type_indexof(ctx->ast, current->type, index))
         return nullptr;
 
     size_t num_slots = index + 1;
     if (num_slots > current->num_slots) {
-        struct InitSlot *resized = arena_bump(&ast->arena, num_slots * sizeof(struct InitSlot));
+        struct InitSlot *resized = arena_bump(ctx->arena, num_slots * sizeof(struct InitSlot));
         if (current->num_slots > 0) {
             memcpy(resized, current->slots, current->num_slots * sizeof(struct InitSlot));
         }
 
         for (size_t i = current->num_slots; i < num_slots; i++) {
-            InitSlot(ast, &resized[i], current, type_indexof(ast, current->type, i));
+            InitSlot(ctx->ast, &resized[i], current, type_indexof(ctx->ast, current->type, i));
         }
 
         current->slots = resized;
@@ -84,74 +103,56 @@ static struct InitSlot *slot_index(struct ASTContext *ast, struct InitSlot *curr
     return &current->slots[index];
 }
 
-static struct InitSlot *slot_field(struct ASTContext *ast, struct InitSlot *current, struct FieldDecl *field)
+static struct InitSlot *slot_field(struct InitBuilder *ctx, struct InitSlot *current, struct FieldDecl *field)
 {
-    struct QualType *canon = type_canonical(ast, current->type);
+    struct QualType *canon = type_canonical(ctx->ast, current->type);
     assert(IsRecordType(canon));
 
     auto record_ty = type_container_of(canon, struct RecordType);
     struct RecordDecl *record = type_record_decl(record_ty);
 
     if (record->is_union) {
-        struct InitSlot *slot = slot_index(ast, current, 0);
+        struct InitSlot *slot = slot_index(ctx, current, 0);
         current->field = field;
         slot->type = field->type;
         return slot;
     }
 
-    return slot_index(ast, current, field->idx_field);
+    return slot_index(ctx, current, field->idx_field);
 }
 
-static struct InitSlot *slot_first(struct ASTContext *ast, struct InitSlot *root)
+static struct InitSlot *slot_first(struct InitBuilder *ctx, struct InitSlot *root)
 {
-    while (root && type_indexof(ast, root->type, 0)) {
-        root = slot_index(ast, root, 0);
+    while (root && type_indexof(ctx->ast, root->type, 0)) {
+        root = slot_index(ctx, root, 0);
     }
 
     return root;
 }
 
-static struct InitSlot *slot_next(struct ASTContext *ast, struct InitSlot *root, struct InitSlot *current)
+static struct InitSlot *slot_next(struct InitBuilder *ctx, struct InitSlot *root, struct InitSlot *current)
 {
     for (struct InitSlot *it = current; it != root; it = it->parent) {
         struct InitSlot *parent = it->parent;
         size_t idx = it - parent->slots;
 
-        if (!type_indexof(ast, parent->type, idx + 1))
+        if (!type_indexof(ctx->ast, parent->type, idx + 1))
             continue;
 
-        struct InitSlot *next = slot_index(ast, parent, idx + 1);
-        return slot_first(ast, next);
+        struct InitSlot *next = slot_index(ctx, parent, idx + 1);
+        return slot_first(ctx, next);
     }
 
     return current;
 }
 
-static struct InitSlot *slot_pull(struct ASTContext *ast, struct InitSlot *root, struct InitSlot *current)
+static struct InitSlot *slot_pull(struct InitSlot *root, struct InitSlot *current)
 {
     while (current->parent && current->parent != root) {
         current = current->parent;
     }
 
     return current;
-}
-
-struct InitBuilder {
-    struct arena *arena;
-    struct ASTContext *ast;
-
-    struct InitSlot root;
-    struct InitSlot *next;
-    struct InitSlot *span;
-};
-
-static void InitBuilder(struct InitBuilder *new, struct parser *ctx, struct QualType *type)
-{
-    InitSlot(ctx->ast, &new->root, nullptr, type);
-    new->ast = ctx->ast;
-    new->next = nullptr;
-    new->span = &new->root;
-    new->arena = &ctx->arena;
 }
 
 static void MoveInitBuilder(struct InitBuilder *ctx, struct InitSlot *slot)
@@ -163,12 +164,12 @@ static void MoveInitBuilder(struct InitBuilder *ctx, struct InitSlot *slot)
 static struct InitSlot *AdvanceInitBuilder(struct InitBuilder *ctx)
 {
     if (!ctx->next) {
-        ctx->next = slot_first(ctx->ast, &ctx->root);
+        ctx->next = slot_first(ctx, &ctx->root);
     } else {
-        ctx->next = slot_next(ctx->ast, &ctx->root, ctx->next);
+        ctx->next = slot_next(ctx, &ctx->root, ctx->next);
     }
 
-    ctx->span = slot_pull(ctx->ast, &ctx->root, ctx->next);
+    ctx->span = slot_pull(&ctx->root, ctx->next);
     return ctx->span;
 }
 
@@ -177,10 +178,10 @@ static void SetInitBuilder(struct InitBuilder *ctx, struct Expr *expr)
     if (expr->kind == InitListExpr) {
         ctx->span->expr = expr;
         ctx->next = ctx->span;
-        ctx->span = slot_pull(ctx->ast, &ctx->root, ctx->span);
+        ctx->span = slot_pull(&ctx->root, ctx->span);
     } else {
         ctx->next->expr = expr;
-        ctx->span = slot_pull(ctx->ast, &ctx->root, ctx->next);
+        ctx->span = slot_pull(&ctx->root, ctx->next);
     }
 }
 
@@ -272,14 +273,14 @@ static struct InitSlot *parse_designation_field(struct parser *ctx, struct InitB
 
     if (field->kind == FieldDecl) {
         auto fdecl = container_of(field, struct FieldDecl, vdecl);
-        return slot_field(ctx->ast, slot, fdecl);
+        return slot_field(builder, slot, fdecl);
     }
 
     if (field->kind == IndirectFieldDecl) {
         auto idecl = container_of(field, struct IndirectFieldDecl, vdecl);
         for (size_t i = 0; i < idecl->num_paths; i++) {
             struct FieldDecl *path = idecl->paths[i];
-            slot = slot_field(ctx->ast, slot, path);
+            slot = slot_field(builder, slot, path);
         }
 
         return slot;
@@ -320,7 +321,7 @@ static struct InitSlot *parse_designation_index(struct parser *ctx, struct InitB
         }
     }
 
-    return slot_index(ctx->ast, slot, idx);
+    return slot_index(builder, slot, idx);
 }
 
 static struct InitSlot *parse_designation(struct parser *ctx, struct InitBuilder *builder)

@@ -484,6 +484,7 @@ static void lexer_next(struct lexer *ctx, struct token *token)
 void lexer_init(struct lexer *ctx, struct driver *driver, struct source *source)
 {
     arena_init(&ctx->arena);
+    ctx->driver = driver;
     ctx->report = &driver->report;
 
     pp_lexer_init(&ctx->pp_lexer, ctx->report, source);
@@ -491,12 +492,6 @@ void lexer_init(struct lexer *ctx, struct driver *driver, struct source *source)
 
     lexer_next(ctx, &ctx->next);
     lexer_advance(ctx);
-}
-
-void lexer_dispose(struct lexer *ctx)
-{
-    pp_parser_dispose(&ctx->pp_parser);
-    arena_free(&ctx->arena);
 }
 
 void lexer_error(struct lexer *ctx, const char *fmt, ...)
@@ -523,8 +518,10 @@ void lexer_warning(struct lexer *ctx, const char *fmt, ...)
 
 void lexer_advance(struct lexer *ctx)
 {
-    if (lexer_eof(ctx))
+    if (lexer_eof(ctx)) {
+        arena_dispose(&ctx->arena);
         return;
+    }
 
     ctx->current = ctx->next;
     lexer_next(ctx, &ctx->next);

@@ -3,6 +3,8 @@
 
 #include "pp_token.h"
 
+struct driver;
+
 struct pp_lexer {
     union {
         struct pp_stream;
@@ -53,6 +55,7 @@ struct pp_embed {
     const unsigned char *source;
 
     struct arena arena;
+    struct driver *driver;
     struct report *report;
     struct pp_embed_params *params;
 
@@ -61,7 +64,7 @@ struct pp_embed {
     struct pp_buffer suffix;
 };
 
-void pp_embed_init(struct pp_embed *ctx, struct report *report, struct source *source, struct pp_embed_params *params);
+void pp_embed_init(struct pp_embed *ctx, struct driver *driver, struct source *source, struct pp_embed_params *params);
 
 bool pp_embed_next(struct pp_embed *ctx, struct pp_token *token);
 

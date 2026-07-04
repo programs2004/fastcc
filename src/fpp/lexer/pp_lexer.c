@@ -1,5 +1,5 @@
 #include "pp_lexer.h"
-#include "report.h"
+#include "driver.h"
 
 struct pp_lexer_mark {
     struct SrcLoc Loc;
@@ -799,10 +799,11 @@ static bool pp_embed_stream_next(struct pp_stream *stream, struct pp_token *toke
     return pp_embed_next(embed, token);
 }
 
-void pp_embed_init(struct pp_embed *ctx, struct report *report, struct source *source, struct pp_embed_params *params)
+void pp_embed_init(struct pp_embed *ctx, struct driver *driver, struct source *source, struct pp_embed_params *params)
 {
     ctx->params = params;
-    ctx->report = report;
+    ctx->driver = driver;
+    ctx->report = &driver->report;
     ctx->source = source->content;
     ctx->num_bytes = source->num_bytes;
 
@@ -841,7 +842,7 @@ static inline bool pp_embed_next_token(struct pp_embed *ctx, struct pp_token *to
     ctx->Loc.column++;
 
     unsigned char current = ctx->source[ctx->read_bytes++];
-    const char *lineno = fcc_aprintf(&ctx->arena, "%u", current);
+    const char *lineno = fcc_aprintf(&ctx->driver->arena, "%u", current);
 
     pp_token_init(token, PP_NUMBER, ctx->Loc, sv_from(lineno), true, false);
     return true;
@@ -855,6 +856,6 @@ bool pp_embed_next(struct pp_embed *ctx, struct pp_token *token)
         return true;
     }
 
-    arena_free(&ctx->arena);
+    arena_dispose(&ctx->arena);
     return false;
 }

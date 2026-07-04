@@ -43,7 +43,7 @@ void driver_init(struct driver *ctx)
 
 void driver_dispose(struct driver *ctx)
 {
-    arena_free(&ctx->arena);
+    arena_dispose(&ctx->arena);
     source_map_dispose(&ctx->source_map);
 }
 

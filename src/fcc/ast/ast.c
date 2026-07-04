@@ -50,7 +50,7 @@ void InitASTContext(struct ASTContext *ctx, struct driver *driver)
 
 void DisposeASTContext(struct ASTContext *ctx)
 {
-    arena_free(&ctx->arena);
+    arena_dispose(&ctx->arena);
 }
 
 static struct sv sv_escape(struct arena *arena, struct sv s, bool single_quote)
@@ -1553,5 +1553,5 @@ void ast_dump(struct ASTDumper *ctx, struct TranslationUnitDecl *unit)
     }
 
     ast_dump_flush(ctx, true);
-    arena_free(&ctx->arena);
+    arena_dispose(&ctx->arena);
 }

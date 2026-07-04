@@ -1044,5 +1044,5 @@ void codegen_translation_unit(struct codegen *ctx, struct TranslationUnitDecl *u
     }
 
     codegen_deferred_functions(ctx);
-    arena_free(&ctx->arena);
+    arena_dispose(&ctx->arena);
 }

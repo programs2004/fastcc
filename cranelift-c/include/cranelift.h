@@ -46,7 +46,7 @@ typedef enum CraneliftOptLevel CraneliftOptLevel;
 
 struct CraneliftModule *cranelift_module_create(const char *target, CraneliftOptLevel level, bool verify);
 
-void cranelift_free(struct CraneliftModule *ctx);
+void cranelift_dispose(struct CraneliftModule *ctx);
 
 bool cranelift_write_ir(struct CraneliftModule *ctx, const char *path);
 

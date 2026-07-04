@@ -123,7 +123,7 @@ static bool llvm_module_init(struct LLVMModule *ctx, struct IrModule *ir_module,
 
 static void llvm_module_dispose(struct LLVMModule *ctx)
 {
-    arena_free(&ctx->arena);
+    arena_dispose(&ctx->arena);
     LLVMDisposeModule(ctx->module);
     LLVMContextDispose(ctx->context);
     LLVMDisposeTargetData(ctx->layout);
@@ -170,7 +170,7 @@ static void llvm_builder_append(struct LLVMBuilder *ctx, struct IrBlock *block)
 
 static void llvm_builder_dispose(struct LLVMBuilder *ctx)
 {
-    arena_free(&ctx->arena);
+    arena_dispose(&ctx->arena);
     LLVMDisposeBuilder(ctx->builder);
     ir_builder_dispose(&ctx->ir_builder);
 }

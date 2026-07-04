@@ -8,6 +8,7 @@ struct driver;
 
 struct lexer {
     struct arena arena;
+    struct driver *driver;
     struct report *report;
     struct pp_lexer pp_lexer;
     struct pp_parser pp_parser;
@@ -17,8 +18,6 @@ struct lexer {
 };
 
 void lexer_init(struct lexer *ctx, struct driver *driver, struct source *source);
-
-void lexer_dispose(struct lexer *ctx);
 
 void lexer_error(struct lexer *ctx, const char *fmt, ...);
 

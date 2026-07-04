@@ -95,8 +95,8 @@ static void cl_module_init(struct CLModule *ctx, struct IrModule *ir_module, str
 
 static void cl_module_dispose(struct CLModule *ctx)
 {
-    arena_free(&ctx->arena);
-    cranelift_free(ctx->module);
+    arena_dispose(&ctx->arena);
+    cranelift_dispose(ctx->module);
 }
 
 struct CLBuilder {
@@ -143,7 +143,7 @@ static void cl_builder_append(struct CLBuilder *fn, struct IrBlock *block)
 static void cl_builder_dispose(struct CLBuilder *ctx)
 {
     CraneliftFunction function = ptr_entry_get(&ctx->module->functions, ctx->function);
-    arena_free(&ctx->arena);
+    arena_dispose(&ctx->arena);
     ir_builder_dispose(&ctx->ir_builder);
     cranelift_finalize(ctx->builder);
     cranelift_define_function(ctx->module->module, function, ctx->context);

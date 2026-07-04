@@ -249,7 +249,7 @@ pub extern "C" fn cranelift_module_create(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_free(module: *mut CraneliftModule) {
+pub extern "C" fn cranelift_dispose(module: *mut CraneliftModule) {
     unsafe {
         drop(Box::from_raw(module));
     }
