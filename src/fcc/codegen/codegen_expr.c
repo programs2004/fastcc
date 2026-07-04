@@ -1352,11 +1352,17 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         if (mps_u64(ival->value) == 3) {
             *result = ir_value_iconst(ctx->module, ir_type_i64(), mpi(0));
             return true;
-        } else {
-            struct IrValue *addr = codegen_expr(ctx, ptr);
-            *result = ir_emit_object_size(&ctx->builder, addr, mps_u64(ival->value) & 2, true, false);
+        }
+
+        size_t size = expr_object_size(ctx->ast, ptr);
+        if (size > 0) {
+            *result = ir_value_iconst(ctx->module, ir_type_i64(), mpi(size));
             return true;
         }
+
+        struct IrValue *addr = codegen_expr(ctx, ptr);
+        *result = ir_emit_object_size(&ctx->builder, addr, mps_u64(ival->value) & 2, true, false);
+        return true;
     }
 
     if (!sv_strcmp(name, sv("__builtin___memcpy_chk")))

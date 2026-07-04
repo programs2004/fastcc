@@ -459,6 +459,39 @@ struct Expr *expr_unsugar(struct Expr *base)
     }
 }
 
+size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr)
+{
+    struct Expr *base = expr_unsugar(expr);
+    switch (base->kind) {
+    case CStyleCastExpr:
+    case ImplicitCastExpr: {
+        auto expr = container_of(base, struct CastExpr, expr);
+        switch (expr->cast_kind) {
+        case CE_NoOp:
+        case CE_ArrayToPointerDecay:
+        case CE_BitCast:
+            return expr_object_size(ctx, expr->Sub);
+        default:
+            return 0;
+        }
+    }
+
+    case DeclRefExpr: {
+        auto expr = container_of(base, struct DeclRefExpr, expr);
+        return type_sizeof(ctx, expr->decl->type);
+    }
+
+    case StringLiteral:
+    case PredefinedExpr: {
+        auto expr = container_of(base, struct StringLiteral, expr);
+        return type_sizeof(ctx, expr->type);
+    }
+
+    default:
+        return 0;
+    }
+}
+
 bool IsArrayExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
