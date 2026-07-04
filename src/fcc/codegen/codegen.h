@@ -23,6 +23,7 @@ struct codegen {
     struct rb_root blocks;
     struct rb_root values;
     struct rb_root globals;
+    struct rb_root deferred;
     struct rb_root functions;
 };
 
@@ -156,6 +157,15 @@ void codegen_put_global(struct codegen *ctx, struct Decl *key, struct IrGlobal *
 struct IrFunction *codegen_get_function(struct codegen *ctx, struct Decl *key);
 
 void codegen_put_function(struct codegen *ctx, struct Decl *key, struct IrFunction *addr);
+
+struct FunctionEmit {
+    struct FunctionDecl *decl;
+    struct rb_node node;
+};
+
+void codegen_put_deferred(struct codegen *ctx, struct FunctionDecl *decl);
+
+void codegen_del_deferred(struct codegen *ctx, struct FunctionDecl *decl);
 
 void codegen_translation_unit(struct codegen *ctx, struct TranslationUnitDecl *unit);
 

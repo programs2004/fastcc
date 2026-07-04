@@ -5,8 +5,10 @@
 
 void codegen_decl(struct codegen *ctx, struct Decl *decl);
 
-struct IrGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDecl *var_decl);
+void codegen_deferred_functions(struct codegen *ctx);
 
-struct IrFunction *codegen_get_or_create_function(struct codegen *ctx, struct FunctionDecl *fn_decl);
+struct IrGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDecl *decl);
+
+struct IrFunction *codegen_get_or_create_function(struct codegen *ctx, struct FunctionDecl *decl);
 
 #endif

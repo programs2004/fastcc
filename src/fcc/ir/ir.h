@@ -126,7 +126,6 @@ enum IrLinkageKind {
     IR_LINKAGE_LOCAL,
     IR_LINKAGE_EXPORT,
     IR_LINKAGE_IMPORT,
-    IR_LINKAGE_INLINE,
 };
 
 struct IrGlobal {

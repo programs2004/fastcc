@@ -868,6 +868,7 @@ void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct IrModule *
     ctx->blocks = RB_ROOT;
     ctx->values = RB_ROOT;
     ctx->globals = RB_ROOT;
+    ctx->deferred = RB_ROOT;
     ctx->functions = RB_ROOT;
 
     arena_init(&ctx->arena);
@@ -902,8 +903,8 @@ static struct decl_entry *decl_get(struct rb_root *root, struct Decl *key)
 static struct decl_entry *decl_put(struct codegen *ctx, struct rb_root *root, struct Decl *key)
 {
     struct rb_node **cur = &root->rb_node;
-
     struct rb_node *parent = nullptr;
+
     while (*cur) {
         parent = *cur;
         auto data = rb_entry(*cur, struct decl_entry, node);
@@ -987,6 +988,51 @@ void codegen_put_function(struct codegen *ctx, struct Decl *key, struct IrFuncti
     found->value = addr;
 }
 
+void codegen_del_deferred(struct codegen *ctx, struct FunctionDecl *decl)
+{
+    struct rb_node *cur = ctx->deferred.rb_node;
+
+    while (cur) {
+        auto data = rb_entry(cur, struct FunctionEmit, node);
+
+        ptrdiff_t c = decl - data->decl;
+        if (c < 0) {
+            cur = cur->rb_left;
+        } else if (c > 0) {
+            cur = cur->rb_right;
+        } else {
+            rb_erase(&data->node, &ctx->deferred);
+            break;
+        }
+    }
+}
+
+void codegen_put_deferred(struct codegen *ctx, struct FunctionDecl *decl)
+{
+    struct rb_node **cur = &ctx->deferred.rb_node;
+    struct rb_node *parent = nullptr;
+
+    while (*cur) {
+        parent = *cur;
+        auto data = rb_entry(*cur, struct FunctionEmit, node);
+
+        ptrdiff_t c = decl - data->decl;
+        if (c < 0) {
+            cur = &(*cur)->rb_left;
+        } else if (c > 0) {
+            cur = &(*cur)->rb_right;
+        } else {
+            return;
+        }
+    }
+
+    struct FunctionEmit *new = arena_bump(&ctx->arena, sizeof *new);
+    new->decl = decl;
+
+    rb_link_node(&new->node, parent, cur);
+    rb_insert_color(&new->node, &ctx->deferred);
+}
+
 void codegen_translation_unit(struct codegen *ctx, struct TranslationUnitDecl *unit)
 {
     struct DeclGroup *group;
@@ -997,5 +1043,6 @@ void codegen_translation_unit(struct codegen *ctx, struct TranslationUnitDecl *u
         }
     }
 
+    codegen_deferred_functions(ctx);
     arena_free(&ctx->arena);
 }

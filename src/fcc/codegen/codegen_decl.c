@@ -5,23 +5,6 @@
 
 #include <assert.h>
 
-static void codegen_enter_function(struct codegen *ctx, struct FunctionDecl *fn_decl)
-{
-    struct IrFunction *fn = codegen_get_or_create_function(ctx, fn_decl);
-    ir_builder_init(&ctx->builder, ctx->module, fn);
-
-    ctx->fn_decl = fn_decl;
-    ctx->fn_return_block = codegen_block_new(ctx);
-}
-
-static void codegen_leave_function(struct codegen *ctx)
-{
-    ctx->fn_decl = nullptr;
-    ctx->fn_return = nullptr;
-    ctx->fn_return_block = nullptr;
-    ir_builder_dispose(&ctx->builder);
-}
-
 static const char *codegen_global_name(struct codegen *ctx, struct Redecl *redecl, bool *mangling)
 {
     struct Redecl *it = redecl;
@@ -186,44 +169,6 @@ static void codegen_store_params(struct codegen *ctx, struct FunctionDecl *decl,
     }
 }
 
-struct IrFunction *codegen_get_or_create_function(struct codegen *ctx, struct FunctionDecl *fn_decl)
-{
-    struct Redecl *redecl = redecl_definition(&fn_decl->redecl);
-    auto def = container_of(redecl, struct FunctionDecl, redecl);
-
-    assert(IsFunctionProtoType(def->type));
-    auto proto_ty = type_container_of(def->type, struct FunctionProtoType);
-
-    struct IrFunction *fn = codegen_get_function(ctx, &def->decl);
-    if (!fn) {
-        enum IrLinkageKind linkage;
-        if (def->body == nullptr) {
-            linkage = IR_LINKAGE_IMPORT;
-        } else if (def->is_static) {
-            linkage = IR_LINKAGE_LOCAL;
-        } else if (def->is_extern) {
-            linkage = IR_LINKAGE_EXPORT;
-        } else if (def->is_inline) {
-            linkage = IR_LINKAGE_INLINE;
-        } else {
-            linkage = IR_LINKAGE_EXPORT;
-        }
-
-        bool mangling = false;
-        const char *name = codegen_builtin_function_name(def->symbol);
-
-        if (!name) {
-            name = codegen_global_name(ctx, &def->redecl, &mangling);
-        }
-
-        struct IrSignature *sig = codegen_function_signature(ctx, proto_ty, def->is_noreturn);
-        fn = ir_module_function(ctx->module, sig, name, linkage, mangling);
-        codegen_put_function(ctx, &def->decl, fn);
-    }
-
-    return fn;
-}
-
 struct IrGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDecl *var_decl)
 {
     struct Redecl *redecl = redecl_definition(&var_decl->redecl);
@@ -258,73 +203,163 @@ struct IrGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDec
     return global;
 }
 
-void codegen_decl(struct codegen *ctx, struct Decl *base)
+static inline bool should_defer_function(struct FunctionDecl *decl)
 {
-    switch (base->kind) {
-    case FunctionDecl: {
-        auto decl = container_of(base, struct FunctionDecl, decl);
-        if (!decl->body)
-            break;
+    return decl->body && decl->is_static;
+}
 
-        codegen_enter_function(ctx, decl);
+struct IrFunction *codegen_get_or_create_function(struct codegen *ctx, struct FunctionDecl *fn_decl)
+{
+    struct Redecl *redecl = redecl_definition(&fn_decl->redecl);
+    auto def = container_of(redecl, struct FunctionDecl, redecl);
 
-        assert(IsFunctionProtoType(decl->type));
-        auto proto_ty = type_container_of(decl->type, struct FunctionProtoType);
+    assert(IsFunctionProtoType(def->type));
+    auto proto_ty = type_container_of(def->type, struct FunctionProtoType);
 
-        struct IrBlock *entry = codegen_block_new(ctx);
-        codegen_block(ctx, entry);
-
-        struct abi_type abi;
-        codegen_classify_return(ctx, proto_ty->return_ty, &abi);
-
-        struct QualType *return_ty = type_canonical(ctx->ast, proto_ty->return_ty);
-        struct IrParamValue *param = list_first_entry_or_null(&entry->params, struct IrParamValue, node);
-
-        if (abi.kind == ABI_TYPE_INDIRECT) {
-            ctx->fn_return = &param->value;
-            param = list_next_entry(param, node);
-        } else if (IsAggregateType(return_ty)) {
-            ctx->fn_return = codegen_alloca(ctx, return_ty);
-        } else if (!IsVoidType(return_ty)) {
-            ctx->fn_return =
-                ir_emit_alloca(&ctx->builder, codegen_type(ctx, return_ty), type_alignof(ctx->ast, return_ty));
+    struct IrFunction *fn = codegen_get_function(ctx, &def->decl);
+    if (!fn) {
+        enum IrLinkageKind linkage;
+        if (def->body == nullptr) {
+            linkage = IR_LINKAGE_IMPORT;
+        } else if (def->is_static) {
+            linkage = IR_LINKAGE_LOCAL;
+        } else if (def->is_extern) {
+            linkage = IR_LINKAGE_EXPORT;
+        } else if (def->is_inline) {
+            linkage = IR_LINKAGE_IMPORT;
+        } else {
+            linkage = IR_LINKAGE_EXPORT;
         }
 
-        if (!sv_strcmp(decl->symbol, sv("main"))) {
-            struct IrValue *zero = ir_value_zero(ctx->module, codegen_type(ctx, return_ty));
-            codegen_store(ctx, return_ty, ctx->fn_return, zero);
+        bool mangling = false;
+        const char *name = codegen_builtin_function_name(def->symbol);
+
+        if (!name) {
+            name = codegen_global_name(ctx, &def->redecl, &mangling);
         }
 
-        codegen_store_params(ctx, decl, param, true);
-        codegen_store_params(ctx, decl, param, false);
-        codegen_stmt(ctx, decl->body);
+        struct IrSignature *sig = codegen_function_signature(ctx, proto_ty, def->is_noreturn);
+        fn = ir_module_function(ctx->module, sig, name, linkage, mangling);
 
-        codegen_return_block(ctx);
-        codegen_return(ctx, return_ty);
+        if (should_defer_function(def))
+            codegen_put_deferred(ctx, def);
 
-        codegen_leave_function(ctx);
-        break;
+        codegen_put_function(ctx, &def->decl, fn);
     }
 
-    case VarDecl: {
-        auto decl = container_of(base, struct VarDecl, decl);
-        if (decl->is_constexpr)
-            break;
+    return fn;
+}
 
-        if (decl->is_extern && !decl->expr)
-            break;
+static inline void codegen_enter_function(struct codegen *ctx, struct FunctionDecl *fn_decl)
+{
+    struct IrFunction *fn = codegen_get_or_create_function(ctx, fn_decl);
+    ir_builder_init(&ctx->builder, ctx->module, fn);
 
-        codegen_get_or_create_global(ctx, decl);
-        break;
+    ctx->fn_decl = fn_decl;
+    ctx->fn_return_block = codegen_block_new(ctx);
+}
+
+static inline void codegen_leave_function(struct codegen *ctx)
+{
+    ctx->fn_decl = nullptr;
+    ctx->fn_return = nullptr;
+    ctx->fn_return_block = nullptr;
+    ir_builder_dispose(&ctx->builder);
+}
+
+static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl)
+{
+    codegen_enter_function(ctx, decl);
+
+    assert(IsFunctionProtoType(decl->type));
+    auto proto_ty = type_container_of(decl->type, struct FunctionProtoType);
+
+    struct IrBlock *entry = codegen_block_new(ctx);
+    codegen_block(ctx, entry);
+
+    struct abi_type abi;
+    codegen_classify_return(ctx, proto_ty->return_ty, &abi);
+
+    struct QualType *return_ty = type_canonical(ctx->ast, proto_ty->return_ty);
+    struct IrParamValue *param = list_first_entry_or_null(&entry->params, struct IrParamValue, node);
+
+    if (abi.kind == ABI_TYPE_INDIRECT) {
+        ctx->fn_return = &param->value;
+        param = list_next_entry(param, node);
+    } else if (IsAggregateType(return_ty)) {
+        ctx->fn_return = codegen_alloca(ctx, return_ty);
+    } else if (!IsVoidType(return_ty)) {
+        ctx->fn_return = ir_emit_alloca(&ctx->builder, codegen_type(ctx, return_ty), type_alignof(ctx->ast, return_ty));
     }
 
-    case EnumDecl:
-    case RecordDecl:
-    case StaticAssertDecl:
-    case TypedefDecl:
-        break;
+    if (!sv_strcmp(decl->symbol, sv("main"))) {
+        struct IrValue *zero = ir_value_zero(ctx->module, codegen_type(ctx, return_ty));
+        codegen_store(ctx, return_ty, ctx->fn_return, zero);
+    }
 
-    default:
-        unreachable();
+    codegen_store_params(ctx, decl, param, true);
+    codegen_store_params(ctx, decl, param, false);
+    codegen_stmt(ctx, decl->body);
+
+    codegen_return_block(ctx);
+    codegen_return(ctx, return_ty);
+
+    codegen_del_deferred(ctx, decl);
+    codegen_leave_function(ctx);
+}
+
+static inline bool should_emit_global(struct VarDecl *decl)
+{
+    if (decl->is_constexpr)
+        return false;
+
+    if (decl->is_static && decl->is_file_scope)
+        return false;
+
+    if (decl->is_extern && !decl->expr)
+        return false;
+
+    return true;
+}
+
+static inline bool should_emit_function(struct FunctionDecl *decl)
+{
+    if (should_defer_function(decl))
+        return false;
+
+    if (!decl->body)
+        return false;
+
+    if (decl->is_inline && !decl->is_extern)
+        return false;
+
+    return true;
+}
+
+void codegen_decl(struct codegen *ctx, struct Decl *decl)
+{
+    if (decl->kind == VarDecl) {
+        auto var = container_of(decl, struct VarDecl, decl);
+        if (should_emit_global(var))
+            codegen_get_or_create_global(ctx, var);
+
+        return;
+    }
+
+    if (decl->kind == FunctionDecl) {
+        auto func = container_of(decl, struct FunctionDecl, decl);
+        if (should_emit_function(func))
+            codegen_function_body(ctx, func);
+
+        return;
+    }
+}
+
+void codegen_deferred_functions(struct codegen *ctx)
+{
+    struct rb_node *it;
+    while ((it = rb_first(&ctx->deferred))) {
+        auto fn = rb_entry(it, struct FunctionEmit, node);
+        codegen_function_body(ctx, fn->decl);
     }
 }

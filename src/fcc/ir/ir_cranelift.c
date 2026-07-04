@@ -1702,7 +1702,6 @@ static inline enum CraneliftLinkage cl_linkage(enum IrLinkageKind linkage)
 {
     switch (linkage) {
     case IR_LINKAGE_LOCAL:
-    case IR_LINKAGE_INLINE:
         return CRANELIFT_LINKAGE_LOCAL;
     case IR_LINKAGE_IMPORT:
         return CRANELIFT_LINKAGE_IMPORT;
@@ -1713,15 +1712,22 @@ static inline enum CraneliftLinkage cl_linkage(enum IrLinkageKind linkage)
     }
 }
 
-static void cl_emit_globals(struct CLModule *ctx)
+static void cl_declare_globals(struct CLModule *ctx)
 {
     struct IrGlobal *it;
     list_for_each_entry (it, &ctx->ir_module->globals, node) {
         CraneliftLinkage linkage = cl_linkage(it->linkage);
         CraneliftGlobal global = cranelift_declare_global(ctx->module, it->name, linkage, it->is_const, !it->mangling);
         ptr_entry_put(&ctx->arena, &ctx->globals, it, global);
+    }
+}
 
+static void cl_emit_globals(struct CLModule *ctx)
+{
+    struct IrGlobal *it;
+    list_for_each_entry (it, &ctx->ir_module->globals, node) {
         if (it->init) {
+            CraneliftGlobal global = ptr_entry_get(&ctx->globals, it);
             size_t size = ir_type_sizeof(ctx->ir_module, it->type);
             struct CraneliftData *data = cranelift_data_create(size);
             cl_const(ctx, data, 0, it->init);
@@ -1730,7 +1736,7 @@ static void cl_emit_globals(struct CLModule *ctx)
     }
 }
 
-static void cl_emit_functions(struct CLModule *ctx)
+static void cl_declare_functions(struct CLModule *ctx)
 {
     struct IrFunction *fn;
     list_for_each_entry (fn, &ctx->ir_module->functions, node) {
@@ -1739,7 +1745,11 @@ static void cl_emit_functions(struct CLModule *ctx)
         CraneliftFunction value = cranelift_declare_function(ctx->module, sig, fn->name, linkage, !fn->mangling);
         ptr_entry_put(&ctx->arena, &ctx->functions, fn, value);
     }
+}
 
+static void cl_emit_functions(struct CLModule *ctx)
+{
+    struct IrFunction *fn;
     list_for_each_entry (fn, &ctx->ir_module->functions, node) {
         if (list_empty(&fn->blocks))
             continue;
@@ -1766,6 +1776,8 @@ bool cranelift_module_write_ir(struct IrModule *ctx, struct driver *driver, cons
     struct CLModule cl;
     cl_module_init(&cl, ctx, driver);
 
+    cl_declare_globals(&cl);
+    cl_declare_functions(&cl);
     cl_emit_globals(&cl);
     cl_emit_functions(&cl);
 
@@ -1782,6 +1794,9 @@ bool cranelift_module_write_obj(struct IrModule *ctx, struct driver *driver, con
 {
     struct CLModule cl;
     cl_module_init(&cl, ctx, driver);
+
+    cl_declare_globals(&cl);
+    cl_declare_functions(&cl);
 
     cl_emit_globals(&cl);
     cl_emit_functions(&cl);

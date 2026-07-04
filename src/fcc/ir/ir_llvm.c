@@ -185,9 +185,6 @@ static inline LLVMLinkage llvm_linkage(enum IrLinkageKind linkage)
     case IR_LINKAGE_EXPORT:
         return LLVMExternalLinkage;
 
-    case IR_LINKAGE_INLINE:
-        return LLVMAvailableExternallyLinkage;
-
     default:
         unreachable();
     }
@@ -1099,7 +1096,7 @@ static void llvm_block_complete(struct LLVMBuilder *builder, struct IrBlock *blo
     }
 }
 
-static void llvm_emit_globals(struct LLVMModule *ctx, struct IrModule *module)
+static void llvm_declare_globals(struct LLVMModule *ctx, struct IrModule *module)
 {
     struct IrGlobal *it;
     list_for_each_entry (it, &module->globals, node) {
@@ -1113,14 +1110,21 @@ static void llvm_emit_globals(struct LLVMModule *ctx, struct IrModule *module)
         LLVMSetLinkage(global, llvm_linkage(it->linkage));
         LLVMSetAlignment(global, align);
         LLVMSetGlobalConstant(global, it->is_const);
+    }
+}
 
+static void llvm_emit_globals(struct LLVMModule *ctx, struct IrModule *module)
+{
+    struct IrGlobal *it;
+    list_for_each_entry (it, &module->globals, node) {
         if (it->init) {
+            LLVMValueRef global = ptr_entry_lookup(&ctx->globals, it);
             LLVMSetInitializer(global, llvm_value(ctx, it->init));
         }
     }
 }
 
-static void llvm_emit_functions(struct LLVMModule *ctx, struct IrModule *module)
+static void llvm_declare_functions(struct LLVMModule *ctx, struct IrModule *module)
 {
     struct IrFunction *fn;
     list_for_each_entry (fn, &module->functions, node) {
@@ -1132,7 +1136,11 @@ static void llvm_emit_functions(struct LLVMModule *ctx, struct IrModule *module)
         llvm_signature_attrs(ctx, func, fn->signature);
         ptr_entry_put(&ctx->arena, &ctx->functions, fn, func);
     }
+}
 
+static void llvm_emit_functions(struct LLVMModule *ctx, struct IrModule *module)
+{
+    struct IrFunction *fn;
     list_for_each_entry (fn, &module->functions, node) {
         if (list_empty(&fn->blocks))
             continue;
@@ -1205,6 +1213,9 @@ static bool llvm_module_optimize(struct LLVMModule *ctx, enum opt_level level)
 
 static bool llvm_module_emit(struct LLVMModule *ctx, struct IrModule *module, struct driver *driver)
 {
+    llvm_declare_globals(ctx, module);
+    llvm_declare_functions(ctx, module);
+
     llvm_emit_globals(ctx, module);
     llvm_emit_functions(ctx, module);
 
