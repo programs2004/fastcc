@@ -293,18 +293,19 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
 {
     ctx->macros = RB_ROOT;
 
+    builtin_macro(ctx, sv("__BASE_FILE__"), MACRO_BASE_FILE);
+    builtin_macro(ctx, sv("__COUNTER__"), MACRO_COUNTER);
     builtin_macro(ctx, sv("__DATE__"), MACRO_DATE);
     builtin_macro(ctx, sv("__FILE__"), MACRO_FILE);
+    builtin_macro(ctx, sv("__FILE_NAME__"), MACRO_FILE_NAME);
+    builtin_macro(ctx, sv("__INCLUDE_LEVEL__"), MACRO_INCLUDE_LEVEL);
     builtin_macro(ctx, sv("__LINE__"), MACRO_LINE);
     builtin_macro(ctx, sv("__TIME__"), MACRO_TIME);
-    builtin_macro(ctx, sv("__COUNTER__"), MACRO_COUNTER);
     builtin_macro(ctx, sv("__TIMESTAMP__"), MACRO_TIMESTAMP);
-    builtin_macro(ctx, sv("__FILE_NAME__"), MACRO_FILE_NAME);
-    builtin_macro(ctx, sv("__BASE_FILE__"), MACRO_BASE_FILE);
-    builtin_macro(ctx, sv("__INCLUDE_LEVEL__"), MACRO_INCLUDE_LEVEL);
 
     builtin_keyword_macro(ctx, sv("__attribute__"));
     builtin_keyword_macro(ctx, sv("__attribute"));
+    builtin_keyword_macro(ctx, sv("__has_builtin"));
     builtin_keyword_macro(ctx, sv("__has_c_attribute"));
     builtin_keyword_macro(ctx, sv("__has_embed"));
     builtin_keyword_macro(ctx, sv("__has_include_next"));
@@ -348,7 +349,6 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
         unreachable();
     }
 
-    predefine_fn_macro(ctx, sv("__has_builtin"), sv("0"));
     predefine_fn_macro(ctx, sv("__has_feature"), sv("0"));
     predefine_fn_macro(ctx, sv("__has_attribute"), sv("0"));
 

@@ -5,17 +5,17 @@
 #include "pp_lexer.h"
 
 enum macro_kind {
-    MACRO_OBJ,
+    MACRO_BASE_FILE,
+    MACRO_COUNTER,
     MACRO_DATE,
+    MACRO_FILE_NAME,
     MACRO_FILE,
     MACRO_FUNC,
-    MACRO_LINE,
-    MACRO_TIME,
-    MACRO_COUNTER,
-    MACRO_TIMESTAMP,
-    MACRO_BASE_FILE,
-    MACRO_FILE_NAME,
     MACRO_INCLUDE_LEVEL,
+    MACRO_LINE,
+    MACRO_OBJ,
+    MACRO_TIME,
+    MACRO_TIMESTAMP,
 };
 
 struct macro {

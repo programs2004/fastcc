@@ -71,6 +71,7 @@ enum pp_token_kind {
     PP_ENDIF,
     PP_ERROR,
     PP_FALSE,
+    PP_HAS_BUILTIN,
     PP_HAS_C_ATTRIBUTE,
     PP_HAS_EMBED,
     PP_HAS_INCLUDE_NEXT,

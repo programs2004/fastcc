@@ -228,6 +228,8 @@ static inline enum pp_token_kind pp_lexer_keyword(struct sv lexeme)
     case '_':
         if (!sv_strcmp(lexeme, sv("_Pragma")))
             return PP_PRAGMA_OP;
+        if (!sv_strcmp(lexeme, sv("__has_builtin")))
+            return PP_HAS_BUILTIN;
         if (!sv_strcmp(lexeme, sv("__has_c_attribute")))
             return PP_HAS_C_ATTRIBUTE;
         if (!sv_strcmp(lexeme, sv("__has_embed")))

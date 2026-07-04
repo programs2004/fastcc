@@ -30,6 +30,7 @@ bool pp_token_is(struct pp_token *token, enum pp_token_kind kind)
     case PP_PREFIX:
     case PP_IF_EMPTY:
     case PP_ERROR:
+    case PP_HAS_BUILTIN:
     case PP_HAS_C_ATTRIBUTE:
     case PP_HAS_EMBED:
     case PP_HAS_INCLUDE:
