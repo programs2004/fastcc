@@ -324,6 +324,12 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     predefine_macro(ctx, sv("__STDC_NO_THREADS__"), sv("1"), true);
     predefine_macro(ctx, sv("__STDC_NO_VLA__"), sv("1"), true);
 
+    predefine_macro(ctx, sv("__clang__"), sv("1"), true);
+    predefine_macro(ctx, sv("__GNUC__"), sv("4"), true);
+    predefine_macro(ctx, sv("__GNUC_MINOR__"), sv("2"), true);
+    predefine_macro(ctx, sv("__extension__"), sv(""), true);
+    predefine_macro(ctx, sv("__PRETTY_FUNCTION__"), sv("__func__"), true);
+
     struct target target = ctx->driver->target;
     if (target_x86_64(&target)) {
         predefine_macro(ctx, sv("__amd64"), sv("1"), true);
@@ -343,12 +349,17 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
         predefine_macro(ctx, sv("__linux__"), sv("1"), true);
         predefine_macro(ctx, sv("__unix"), sv("1"), true);
         predefine_macro(ctx, sv("__unix__"), sv("1"), true);
+        predefine_macro(ctx, sv("__STRICT_ANSI__"), sv("1"), true);
+        predefine_macro(ctx, sv("__USER_LABEL_PREFIX__"), sv(""), true);
+        predefine_macro(ctx, sv("_DEFAULT_SOURCE"), sv("1"), true);
     } else if (target_darwin(&target)) {
         predefine_macro(ctx, sv("__APPLE__"), sv("1"), true);
+        predefine_macro(ctx, sv("__USER_LABEL_PREFIX__"), sv("_"), true);
     } else {
         unreachable();
     }
 
+    predefine_fn_macro(ctx, sv("__builtin_expect"), sv("0"));
     predefine_fn_macro(ctx, sv("__has_feature"), sv("0"));
     predefine_fn_macro(ctx, sv("__has_attribute"), sv("0"));
 

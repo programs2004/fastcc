@@ -661,6 +661,7 @@ void parse_declarator(struct parser *ctx, struct declarator *decl)
 
     if (lexer_is(ctx->lexer, AsmToken)) {
         parse_asm_label(ctx, decl);
+        parse_attribute_specifiers_opt(ctx, &decl->attrs);
     }
 }
 
