@@ -565,20 +565,14 @@ static LLVMValueRef llvm_emit_store(struct LLVMBuilder *ctx, struct StoreInst *i
 
 static LLVMValueRef llvm_emit_memcpy(struct LLVMBuilder *ctx, struct MemCpyInst *inst)
 {
-    LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(ctx->module->context);
-    LLVMValueRef size = LLVMConstInt(ty_i64, inst->len, false);
     return LLVMBuildMemCpy(ctx->builder, llvm_value(ctx->module, inst->dest), inst->align,
-                           llvm_value(ctx->module, inst->src), inst->align, size);
+                           llvm_value(ctx->module, inst->src), inst->align, llvm_value(ctx->module, inst->len));
 }
 
 static LLVMValueRef llvm_emit_memset(struct LLVMBuilder *ctx, struct MemSetInst *inst)
 {
-    struct LLVMModule *module = ctx->module;
-    LLVMTypeRef ty_i8 = LLVMInt8TypeInContext(module->context);
-    LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(module->context);
-    LLVMValueRef byte = LLVMConstInt(ty_i8, inst->value, false);
-    LLVMValueRef size = LLVMConstInt(ty_i64, inst->len, false);
-    return LLVMBuildMemSet(ctx->builder, llvm_value(ctx->module, inst->dest), byte, size, inst->align);
+    return LLVMBuildMemSet(ctx->builder, llvm_value(ctx->module, inst->dest), llvm_value(ctx->module, inst->value),
+                           llvm_value(ctx->module, inst->len), inst->align);
 }
 
 static LLVMValueRef llvm_emit_return(struct LLVMBuilder *ctx, struct ReturnInst *inst)
@@ -873,6 +867,22 @@ static LLVMValueRef llvm_emit_call(struct LLVMBuilder *ctx, struct CallInst *ins
     return llvm_build_call(ctx, inst->signature, llvm_value(ctx->module, inst->callee), inst->args);
 }
 
+static LLVMValueRef llvm_emit_object_size(struct LLVMBuilder *ctx, struct ObjectSizeInst *inst)
+{
+    LLVMTypeRef ty_i1 = LLVMInt1TypeInContext(ctx->module->context);
+    LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(ctx->module->context);
+
+    LLVMValueRef args[4] = {
+        llvm_value(ctx->module, inst->ptr),
+        LLVMConstInt(ty_i1, inst->min, false),
+        LLVMConstInt(ty_i1, inst->null_unknown, false),
+        LLVMConstInt(ty_i1, inst->dynamic, false),
+    };
+
+    LLVMTypeRef types[2] = {ty_i64, LLVMTypeOf(args[0])};
+    return llvm_build_intrinsic(ctx, "llvm.objectsize", types, 2, args, 4);
+}
+
 static LLVMValueRef llvm_emit_select(struct LLVMBuilder *ctx, struct SelectInst *inst)
 {
     return LLVMBuildSelect(ctx->builder, llvm_value(ctx->module, inst->cond), llvm_value(ctx->module, inst->true_value),
@@ -965,6 +975,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct IrInst *inst,
 
     case IR_INST_CALL:
         return llvm_emit_call(ctx, container_of(inst, struct CallInst, inst));
+
+    case IR_INST_OBJECT_SIZE:
+        return llvm_emit_object_size(ctx, container_of(inst, struct ObjectSizeInst, inst));
 
     case IR_INST_FADD:
     case IR_INST_FSUB:

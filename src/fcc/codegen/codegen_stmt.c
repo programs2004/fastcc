@@ -194,31 +194,35 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Ir
     if (!var->expr)
         return;
 
+    struct QualType *canon = type_canonical(ctx->ast, var->type);
     if (var->is_constexpr) {
         struct IrValue *init = codegen_constexpr(ctx, var->expr);
-        codegen_store(ctx, var->type, dst, init);
+        codegen_store(ctx, canon, dst, init);
         return;
     }
 
-    struct QualType *canon = type_canonical(ctx->ast, var->type);
     if (IsAggregateType(canon)) {
+        size_t size = type_sizeof(ctx->ast, canon);
         struct APValue *value = EvalExpr(ctx->ast, var->expr);
+
         if (IsAPZero(value)) {
-            size_t size = type_sizeof(ctx->ast, var->type);
             size_t align = decl_alignof(ctx->ast, &var->vdecl);
-            ir_emit_memset(&ctx->builder, dst, 0, size, align);
+            struct IrValue *value = ir_value_iconst(ctx->module, ir_type_i8(), mpi(0));
+            struct IrValue *len = ir_value_iconst(ctx->module, ir_type_i64(), mpi(size));
+            ir_emit_memset(&ctx->builder, dst, value, len, align);
             return;
         }
 
         if (IsAPConst(value)) {
-            struct IrType *type = codegen_memory_type(ctx, var->type);
+            struct IrType *type = codegen_memory_type(ctx, canon);
             struct IrValue *init = codegen_constexpr(ctx, var->expr);
 
             const char *sym = fcc_aprintf(&ctx->arena, "__const.%S.%S", ctx->fn_decl->symbol, var->symbol);
             struct IrGlobal *global = ir_module_global(ctx->module, sym, type, init, IR_LINKAGE_LOCAL, true, false);
 
             struct IrValue *src = ir_value_global(ctx->module, global);
-            ir_emit_memcpy(&ctx->builder, dst, src, type_sizeof(ctx->ast, canon), type_alignof(ctx->ast, canon));
+            struct IrValue *len = ir_value_iconst(ctx->module, ir_type_i64(), mpi(size));
+            ir_emit_memcpy(&ctx->builder, dst, src, len, type_alignof(ctx->ast, canon));
             return;
         }
     }

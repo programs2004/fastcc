@@ -875,14 +875,34 @@ static void cl_emit_store(struct CLBuilder *ctx, struct StoreInst *inst)
 
 static void cl_emit_memcpy(struct CLBuilder *ctx, struct MemCpyInst *inst)
 {
-    cranelift_emit_small_memory_copy(ctx->builder, ctx->module->module, cl_value(ctx, inst->dest),
-                                     cl_value(ctx, inst->src), inst->len, inst->align, inst->align, true);
+    CraneliftValue dst = cl_value(ctx, inst->dest);
+    CraneliftValue src = cl_value(ctx, inst->src);
+
+    if (inst->len->kind == IR_VALUE_ICONST) {
+        auto value = container_of(inst->len, struct IrIntegerValue, value);
+        cranelift_emit_small_memory_copy(ctx->builder, ctx->module->module, dst, src, mpi_u64(value->number),
+                                         inst->align, inst->align, true);
+        return;
+    }
+
+    CraneliftValue len = cl_value(ctx, inst->len);
+    cranelift_call_memcpy(ctx->builder, ctx->module->module, dst, src, len);
 }
 
 static void cl_emit_memset(struct CLBuilder *ctx, struct MemSetInst *inst)
 {
-    cranelift_emit_small_memset(ctx->builder, ctx->module->module, cl_value(ctx, inst->dest), inst->value, inst->len,
-                                inst->align);
+    CraneliftValue dst = cl_value(ctx, inst->dest);
+    if (inst->value->kind == IR_VALUE_ICONST && inst->len->kind == IR_VALUE_ICONST) {
+        auto value = container_of(inst->value, struct IrIntegerValue, value);
+        auto len = container_of(inst->len, struct IrIntegerValue, value);
+        cranelift_emit_small_memset(ctx->builder, ctx->module->module, dst, mpi_u64(value->number),
+                                    mpi_u64(len->number), inst->align);
+        return;
+    }
+
+    CraneliftValue len = cl_value(ctx, inst->len);
+    CraneliftValue value = cl_value(ctx, inst->value);
+    cranelift_call_memset(ctx->builder, ctx->module->module, dst, value, len);
 }
 
 static void cl_emit_return(struct CLBuilder *ctx, struct ReturnInst *inst)
@@ -1358,6 +1378,11 @@ static void cl_emit_call(struct CLBuilder *ctx, struct CallInst *inst)
     }
 }
 
+static CraneliftValue cl_emit_object_size(struct CLBuilder *ctx, struct ObjectSizeInst *inst)
+{
+    return cranelift_iconst(ctx->builder, CRANELIFT_TYPE_I64, inst->min ? 0 : -1);
+}
+
 static CraneliftValue cl_emit_select(struct CLBuilder *ctx, struct SelectInst *inst)
 {
     return cranelift_select(ctx->builder, cl_value(ctx, inst->cond), cl_value(ctx, inst->true_value),
@@ -1562,6 +1587,13 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct IrInst *inst, struct IrIn
     case IR_INST_CALL: {
         auto call = container_of(inst, struct CallInst, inst);
         cl_emit_call(ctx, call);
+        break;
+    }
+
+    case IR_INST_OBJECT_SIZE: {
+        auto object_size = container_of(inst, struct ObjectSizeInst, inst);
+        CraneliftValue value = cl_emit_object_size(ctx, object_size);
+        ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
 

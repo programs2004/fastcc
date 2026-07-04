@@ -144,8 +144,14 @@ size_t cranelift_call_indirect(struct CraneliftBuilder *ctx, struct CraneliftSig
 void cranelift_emit_small_memory_copy(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftValue dest,
                                       CraneliftValue src, u64 size, u8 dest_align, u8 src_align, bool non_overlapping);
 
+void cranelift_call_memcpy(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftValue dest,
+                           CraneliftValue src, CraneliftValue size);
+
 void cranelift_emit_small_memset(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftValue buffer,
-                                 u8 ch, u64 size, u8 buffer_align);
+                                 u8 byte, u64 size, u8 buffer_align);
+
+void cranelift_call_memset(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftValue buffer,
+                           CraneliftValue byte, CraneliftValue size);
 
 CraneliftValue cranelift_fadd(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 

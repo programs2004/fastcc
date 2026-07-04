@@ -330,7 +330,58 @@ static inline struct mps pp_parser_number(struct pp_parser *ctx, struct pp_token
 
 static inline struct mps pp_parser_has_builtin(struct sv name)
 {
+    if (!sv_strcmp(name, sv("__builtin___memccpy_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___memcpy_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___memmove_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___memset_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___snprintf_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___sprintf_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___stpcpy_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___stpncpy_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___strcat_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___strcpy_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___strlcat_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___strlcpy_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___strncat_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___strncpy_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___vsnprintf_chk")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin___vsprintf_chk")))
+        return pp_mps_new(1);
+
     if (!sv_strcmp(name, sv("__builtin_c23_va_start")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_object_size")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_offsetof")))

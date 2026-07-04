@@ -20,7 +20,9 @@ void codegen_zero_init(struct codegen *ctx, struct QualType *type, struct AggVal
     if (IsAggregateType(canon)) {
         size_t size = type_sizeof(ctx->ast, canon);
         size_t align = type_alignof(ctx->ast, canon);
-        ir_emit_memset(&ctx->builder, dst->addr, 0, size, align);
+        struct IrValue *value = ir_value_iconst(ctx->module, ir_type_i8(), mpi(0));
+        struct IrValue *len = ir_value_iconst(ctx->module, ir_type_i64(), mpi(size));
+        ir_emit_memset(&ctx->builder, dst->addr, value, len, align);
     } else {
         struct IrType *type = codegen_type(ctx, canon);
         struct IrValue *zero = ir_value_zero(ctx->module, type);
@@ -32,7 +34,8 @@ void codegen_zero_init(struct codegen *ctx, struct QualType *type, struct AggVal
 
 struct IrValue *codegen_alloca(struct codegen *ctx, struct QualType *type)
 {
-    return ir_emit_alloca(&ctx->builder, codegen_memory_type(ctx, type), type_alignof(ctx->ast, type));
+    size_t align = type_alignof(ctx->ast, type);
+    return ir_emit_alloca(&ctx->builder, codegen_memory_type(ctx, type), align);
 }
 
 struct IrValue *codegen_load(struct codegen *ctx, struct QualType *type, struct IrValue *addr)
@@ -41,30 +44,35 @@ struct IrValue *codegen_load(struct codegen *ctx, struct QualType *type, struct 
     if (IsAggregateType(canon))
         return addr;
 
+    size_t align = type_alignof(ctx->ast, canon);
     if (IsBoolType(canon)) {
-        struct IrValue *value = ir_emit_load(&ctx->builder, ir_type_i8(), addr, 0, type_alignof(ctx->ast, canon));
+        struct IrValue *value = ir_emit_load(&ctx->builder, ir_type_i8(), addr, 0, align);
         return ir_emit_ireduce(&ctx->builder, value, ir_type_i1(), false);
     }
 
-    return ir_emit_load(&ctx->builder, codegen_type(ctx, canon), addr, 0, type_alignof(ctx->ast, canon));
+    return ir_emit_load(&ctx->builder, codegen_type(ctx, canon), addr, 0, align);
 }
 
 void codegen_store(struct codegen *ctx, struct QualType *type, struct IrValue *dst, struct IrValue *value)
 {
     struct QualType *canon = type_canonical(ctx->ast, type);
+    size_t align = type_alignof(ctx->ast, canon);
+
     if (IsAggregateType(canon)) {
-        ir_emit_memcpy(&ctx->builder, dst, value, type_sizeof(ctx->ast, canon), type_alignof(ctx->ast, canon));
+        size_t size = type_sizeof(ctx->ast, canon);
+        struct IrValue *len = ir_value_iconst(ctx->module, ir_type_i64(), mpi(size));
+        ir_emit_memcpy(&ctx->builder, dst, value, len, align);
         return;
     }
 
     if (IsBoolType(canon)) {
         struct IrType *type = codegen_memory_type(ctx, canon);
         struct IrValue *stored = ir_emit_uextend(&ctx->builder, value, type);
-        ir_emit_store(&ctx->builder, dst, stored, 0, type_alignof(ctx->ast, canon));
+        ir_emit_store(&ctx->builder, dst, stored, 0, align);
         return;
     }
 
-    ir_emit_store(&ctx->builder, dst, value, 0, type_alignof(ctx->ast, canon));
+    ir_emit_store(&ctx->builder, dst, value, 0, align);
 }
 
 struct IrValue *codegen_gep(struct codegen *ctx, struct PointerType *type, struct IrValue *ptr, struct IrValue *idx,

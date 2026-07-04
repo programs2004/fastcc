@@ -386,6 +386,7 @@ struct IrInst {
         IR_INST_PTR_TO_INT,
         IR_INST_INT_TO_PTR,
         IR_INST_CALL,
+        IR_INST_OBJECT_SIZE,
         IR_INST_SELECT,
         IR_INST_PTRMASK,
         IR_INST_FMULADD,
@@ -469,12 +470,13 @@ struct MemCpyInst {
     };
 
     u64 align;
-    u64 len;
     struct IrValue *dest;
     struct IrValue *src;
+    struct IrValue *len;
 };
 
-struct IrInst *ir_emit_memcpy(struct IrBuilder *ctx, struct IrValue *dest, struct IrValue *src, u64 len, u64 align);
+struct IrInst *ir_emit_memcpy(struct IrBuilder *ctx, struct IrValue *dest, struct IrValue *src, struct IrValue *len,
+                              u64 align);
 
 struct MemSetInst {
     union {
@@ -482,13 +484,14 @@ struct MemSetInst {
         struct IrInst inst;
     };
 
-    u8 value;
     u64 align;
-    u64 len;
     struct IrValue *dest;
+    struct IrValue *value;
+    struct IrValue *len;
 };
 
-struct IrInst *ir_emit_memset(struct IrBuilder *ctx, struct IrValue *dest, u8 value, u64 len, u64 align);
+struct IrInst *ir_emit_memset(struct IrBuilder *ctx, struct IrValue *dest, struct IrValue *value, struct IrValue *len,
+                              u64 align);
 
 struct ReturnInst {
     union {
@@ -766,6 +769,21 @@ struct CallInst {
 
 struct IrValue *ir_emit_call(struct IrBuilder *ctx, struct IrSignature *signature, struct IrValue *callee,
                              struct IrValue *args[]);
+
+struct ObjectSizeInst {
+    union {
+        struct IrInst;
+        struct IrInst inst;
+    };
+
+    bool min;
+    bool null_unknown;
+    bool dynamic;
+    struct IrValue *ptr;
+};
+
+struct IrValue *ir_emit_object_size(struct IrBuilder *ctx, struct IrValue *ptr, bool min, bool null_unknown,
+                                    bool dynamic);
 
 struct SelectInst {
     union {

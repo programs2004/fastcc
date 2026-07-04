@@ -1376,11 +1376,27 @@ pub extern "C" fn cranelift_emit_small_memory_copy(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_call_memcpy(
+    builder: *mut CraneliftBuilder,
+    module: *mut CraneliftModule,
+    dest: CraneliftValue,
+    src: CraneliftValue,
+    size: CraneliftValue,
+) {
+    unsafe {
+        let module = &mut *module;
+        let config = module.module.as_ref().unwrap().target_config();
+        let size = Value::from_u32(size);
+        builder_mut(builder).call_memcpy(config, Value::from_u32(dest), Value::from_u32(src), size);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_emit_small_memset(
     builder: *mut CraneliftBuilder,
     module: *mut CraneliftModule,
     buffer: CraneliftValue,
-    ch: u8,
+    byte: u8,
     size: u64,
     buffer_align: u8,
 ) {
@@ -1390,11 +1406,28 @@ pub extern "C" fn cranelift_emit_small_memset(
         builder_mut(builder).emit_small_memset(
             config,
             Value::from_u32(buffer),
-            ch,
+            byte,
             size,
             buffer_align,
             MemFlags::new(),
         );
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_call_memset(
+    builder: *mut CraneliftBuilder,
+    module: *mut CraneliftModule,
+    buffer: CraneliftValue,
+    byte: CraneliftValue,
+    size: CraneliftValue,
+) {
+    unsafe {
+        let module = &mut *module;
+        let config = module.module.as_ref().unwrap().target_config();
+        let byte = Value::from_u32(byte);
+        let size = Value::from_u32(size);
+        builder_mut(builder).call_memset(config, Value::from_u32(buffer), byte, size);
     }
 }
 

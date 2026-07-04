@@ -161,7 +161,9 @@ static inline void codegen_zero_padding(struct codegen *ctx, struct QualType *ty
     }
 
     size_t align = offset_alignof(lo, type_alignof(ctx->ast, type));
-    ir_emit_memset(&ctx->builder, dst, 0, hi - lo, align);
+    struct IrValue *value = ir_value_iconst(ctx->module, ir_type_i8(), mpi(0));
+    struct IrValue *len = ir_value_iconst(ctx->module, ir_type_i64(), mpi(hi - lo));
+    ir_emit_memset(&ctx->builder, dst, value, len, align);
 }
 
 static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, struct AggValueSlot *dst)
@@ -222,8 +224,6 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
 
     unreachable();
 }
-
-static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr);
 
 static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *base, struct AggValueSlot *dst)
 {
@@ -291,9 +291,6 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *base, struc
 
     case CallExpr: {
         auto expr = container_of(base, struct CallExpr, expr);
-        if (codegen_builtin_expr(ctx, expr))
-            return;
-
         codegen_call_aggregate(ctx, expr, dst->addr);
         return;
     }
@@ -1235,7 +1232,7 @@ static struct IrValue *codegen_compound_assign(struct codegen *ctx, struct Compo
     return result;
 }
 
-static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr)
+static bool codegen_builtin_name(struct CallExpr *expr, struct sv *name)
 {
     struct Expr *callee = expr->callee;
     if (callee->kind != DeclRefExpr)
@@ -1245,16 +1242,84 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr)
     if (deref->decl->kind != FunctionDecl)
         return false;
 
-    struct sv name = deref->decl->symbol;
+    *name = deref->decl->symbol;
+    return true;
+}
+
+static bool codegen_builtin_chk(struct codegen *ctx, struct Expr *len, struct Expr *size)
+{
+    struct APValue *len_v = EvalExpr(ctx->ast, len);
+    if (!IsAPInt(len_v))
+        return false;
+
+    struct APValue *size_v = EvalExpr(ctx->ast, size);
+    if (!IsAPInt(size_v))
+        return false;
+
+    auto len_i = container_of(len_v, struct APInt, base);
+    auto size_i = container_of(size_v, struct APInt, base);
+
+    u64 len_num = mps_u64(len_i->value);
+    u64 size_num = mps_u64(size_i->value);
+    return size_num == u64(-1) || len_num <= size_num;
+}
+
+static bool codegen_builtin_memcpy_chk(struct codegen *ctx, struct CallExpr *expr, struct IrValue **result)
+{
+    auto dst = list_first_entry(&expr->args, struct Expr, node);
+    auto src = list_next_entry(dst, node);
+    auto len = list_next_entry(src, node);
+    auto os = list_next_entry(len, node);
+
+    if (!codegen_builtin_chk(ctx, len, os))
+        return false;
+
+    *result = codegen_expr(ctx, dst);
+    struct IrValue *src_v = codegen_expr(ctx, src);
+    struct IrValue *size = codegen_expr(ctx, len);
+    size = codegen_cast(ctx, size, len->type, GetSizeType(ctx->ast));
+
+    ir_emit_memcpy(&ctx->builder, *result, src_v, size, 1);
+    return true;
+}
+
+static bool codegen_builtin_memset_chk(struct codegen *ctx, struct CallExpr *expr, struct IrValue **result)
+{
+    auto dest = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(dest, node);
+    auto len = list_next_entry(value, node);
+    auto os = list_next_entry(len, node);
+
+    if (!codegen_builtin_chk(ctx, len, os))
+        return false;
+
+    *result = codegen_expr(ctx, dest);
+    struct IrValue *byte = codegen_expr(ctx, value);
+    byte = codegen_cast(ctx, byte, value->type, GetUCharType(ctx->ast));
+    struct IrValue *size = codegen_expr(ctx, len);
+    size = codegen_cast(ctx, size, len->type, GetSizeType(ctx->ast));
+
+    ir_emit_memset(&ctx->builder, *result, byte, size, 1);
+    return true;
+}
+
+static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct IrValue **result)
+{
+    struct sv name;
+    if (!codegen_builtin_name(expr, &name))
+        return false;
+
     if (!sv_strcmp(name, sv("__builtin_c23_va_start"))) {
         auto ap = list_first_entry(&expr->args, struct Expr, node);
         struct IrValue *ptr_ap = codegen_lvalue(ctx, ap);
         ir_emit_va_start(&ctx->builder, ptr_ap);
+        *result = nullptr;
         return true;
     }
 
     if (!sv_strcmp(name, sv("__builtin_unreachable"))) {
         ir_emit_unreachable(&ctx->builder);
+        *result = nullptr;
         return true;
     }
 
@@ -1265,6 +1330,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr)
         struct IrValue *dst_v = codegen_lvalue(ctx, dst);
         struct IrValue *src_v = codegen_lvalue(ctx, src);
         ir_emit_va_copy(&ctx->builder, dst_v, src_v);
+        *result = nullptr;
         return true;
     }
 
@@ -1272,8 +1338,32 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr)
         auto ap = list_first_entry(&expr->args, struct Expr, node);
         struct IrValue *ptr_ap = codegen_lvalue(ctx, ap);
         ir_emit_va_end(&ctx->builder, ptr_ap);
+        *result = nullptr;
         return true;
     }
+
+    if (!sv_strcmp(name, sv("__builtin_object_size"))) {
+        auto ptr = list_first_entry(&expr->args, struct Expr, node);
+        auto type = list_next_entry(ptr, node);
+
+        struct APInt *ival = EvalIntegerExpr(ctx->ast, type);
+        assert(mps_u64(ival->value) <= 3);
+
+        if (mps_u64(ival->value) == 3) {
+            *result = ir_value_iconst(ctx->module, ir_type_i64(), mpi(0));
+            return true;
+        } else {
+            struct IrValue *addr = codegen_expr(ctx, ptr);
+            *result = ir_emit_object_size(&ctx->builder, addr, mps_u64(ival->value) & 2, true, false);
+            return true;
+        }
+    }
+
+    if (!sv_strcmp(name, sv("__builtin___memcpy_chk")))
+        return codegen_builtin_memcpy_chk(ctx, expr, result);
+
+    if (!sv_strcmp(name, sv("__builtin___memset_chk")))
+        return codegen_builtin_memset_chk(ctx, expr, result);
 
     return false;
 }
@@ -1479,8 +1569,9 @@ struct IrValue *codegen_expr(struct codegen *ctx, struct Expr *base)
     case CallExpr: {
         auto expr = container_of(base, struct CallExpr, expr);
 
-        if (codegen_builtin_expr(ctx, expr))
-            return nullptr;
+        struct IrValue *result;
+        if (codegen_builtin_expr(ctx, expr, &result))
+            return result;
 
         return codegen_call(ctx, expr);
     }

@@ -653,12 +653,15 @@ static void ir_replace_value(struct IrInst *base, struct IrInst *from, struct Ir
         auto inst = container_of(base, struct MemCpyInst, inst);
         ir_replace_inst_value(&inst->dest, from, to);
         ir_replace_inst_value(&inst->src, from, to);
+        ir_replace_inst_value(&inst->len, from, to);
         break;
     }
 
     case IR_INST_MEMSET: {
         auto inst = container_of(base, struct MemSetInst, inst);
         ir_replace_inst_value(&inst->dest, from, to);
+        ir_replace_inst_value(&inst->value, from, to);
+        ir_replace_inst_value(&inst->len, from, to);
         break;
     }
 
@@ -713,6 +716,12 @@ static void ir_replace_value(struct IrInst *base, struct IrInst *from, struct Ir
         auto inst = container_of(base, struct CallInst, inst);
         ir_replace_inst_value(&inst->callee, from, to);
         ir_replace_inst_values(inst->signature->num_params, inst->args, from, to);
+        break;
+    }
+
+    case IR_INST_OBJECT_SIZE: {
+        auto inst = container_of(base, struct ObjectSizeInst, inst);
+        ir_replace_inst_value(&inst->ptr, from, to);
         break;
     }
 
@@ -875,12 +884,15 @@ static void ir_inst_drop(struct IrBlock *block, struct IrInst *base)
         auto inst = container_of(base, struct MemCpyInst, inst);
         ir_value_unuse(inst->dest);
         ir_value_unuse(inst->src);
+        ir_value_unuse(inst->len);
         break;
     }
 
     case IR_INST_MEMSET: {
         auto inst = container_of(base, struct MemSetInst, inst);
         ir_value_unuse(inst->dest);
+        ir_value_unuse(inst->value);
+        ir_value_unuse(inst->len);
         break;
     }
 
@@ -935,6 +947,12 @@ static void ir_inst_drop(struct IrBlock *block, struct IrInst *base)
         auto inst = container_of(base, struct CallInst, inst);
         ir_value_unuse(inst->callee);
         ir_values_unuse(inst->signature->num_params, inst->args);
+        break;
+    }
+
+    case IR_INST_OBJECT_SIZE: {
+        auto inst = container_of(base, struct ObjectSizeInst, inst);
+        ir_value_unuse(inst->ptr);
         break;
     }
 
@@ -1161,31 +1179,33 @@ struct IrInst *ir_emit_store(struct IrBuilder *ctx, struct IrValue *ptr, struct 
     return &new->inst;
 }
 
-struct IrInst *ir_emit_memcpy(struct IrBuilder *ctx, struct IrValue *dest, struct IrValue *src, u64 len, u64 align)
+struct IrInst *ir_emit_memcpy(struct IrBuilder *ctx, struct IrValue *dest, struct IrValue *src, struct IrValue *len,
+                              u64 align)
 {
     if (block_terminated(ctx))
         return nullptr;
 
     struct MemCpyInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     ir_inst_init(ctx, &new->inst, IR_INST_MEMCPY);
-    new->len = len;
     new->align = align;
     ir_value_use(&new->src, src);
     ir_value_use(&new->dest, dest);
+    ir_value_use(&new->len, len);
     return &new->inst;
 }
 
-struct IrInst *ir_emit_memset(struct IrBuilder *ctx, struct IrValue *dest, u8 value, u64 len, u64 align)
+struct IrInst *ir_emit_memset(struct IrBuilder *ctx, struct IrValue *dest, struct IrValue *value, struct IrValue *len,
+                              u64 align)
 {
     if (block_terminated(ctx))
         return nullptr;
 
     struct MemSetInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     ir_inst_init(ctx, &new->inst, IR_INST_MEMSET);
-    new->len = len;
     new->align = align;
-    new->value = value;
     ir_value_use(&new->dest, dest);
+    ir_value_use(&new->value, value);
+    ir_value_use(&new->len, len);
     return &new->inst;
 }
 
@@ -1241,7 +1261,8 @@ struct IrInst *ir_decay_va_copy(struct IrBuilder *ctx, struct VACopyInst *inst)
     ir_builder_move(ctx, &inst->node);
 
     struct target *target = ctx->module->target;
-    struct IrInst *new = ir_emit_memcpy(ctx, inst->dest, inst->src, target->size_valist, 8);
+    struct IrValue *len = ir_value_iconst(ctx->module, ir_type_i64(), mpi(target->size_valist));
+    struct IrInst *new = ir_emit_memcpy(ctx, inst->dest, inst->src, len, 8);
     ir_builder_move(ctx, insert);
 
     struct IrBlock *block = ctx->current;
@@ -2099,6 +2120,21 @@ struct IrValue *ir_emit_call(struct IrBuilder *ctx, struct IrSignature *signatur
     ir_value_use(&new->callee, callee);
     ir_values_use(new->args, num_args, args);
     return ir_value_new(ctx->module, &new->inst, signature->return_ty);
+}
+
+struct IrValue *ir_emit_object_size(struct IrBuilder *ctx, struct IrValue *ptr, bool min, bool null_unknown,
+                                    bool dynamic)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct ObjectSizeInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    ir_inst_init(ctx, &new->inst, IR_INST_OBJECT_SIZE);
+    new->min = min;
+    new->null_unknown = null_unknown;
+    new->dynamic = dynamic;
+    ir_value_use(&new->ptr, ptr);
+    return ir_value_new(ctx->module, &new->inst, ir_type_i64());
 }
 
 struct IrValue *ir_emit_select(struct IrBuilder *ctx, struct IrValue *cond, struct IrValue *lhs, struct IrValue *rhs)

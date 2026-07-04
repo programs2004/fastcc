@@ -22,13 +22,13 @@ static void codegen_leave_function(struct codegen *ctx)
     ir_builder_dispose(&ctx->builder);
 }
 
-static const char *codegen_global_name(struct codegen *ctx, struct Redecl *redecl, bool *is_asm_label)
+static const char *codegen_global_name(struct codegen *ctx, struct Redecl *redecl, bool *mangling)
 {
     struct Redecl *it = redecl;
     do {
         struct Attr *found = attrs_lookup(&it->attrs, AsmLabelAttr);
         if (found) {
-            *is_asm_label = true;
+            *mangling = true;
             auto attr = container_of(found, struct AsmLabelAttr, attr);
             return sv_cstr(&ctx->arena, attr->label);
         }
@@ -36,8 +36,61 @@ static const char *codegen_global_name(struct codegen *ctx, struct Redecl *redec
         it = it->prev;
     } while (it != redecl);
 
-    *is_asm_label = false;
+    *mangling = false;
     return sv_cstr(&ctx->arena, redecl->symbol);
+}
+
+static const char *codegen_builtin_function_name(struct sv symbol)
+{
+    if (!sv_strcmp(symbol, sv("__builtin___memccpy_chk")))
+        return "__memccpy_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___memcpy_chk")))
+        return "__memcpy_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___memmove_chk")))
+        return "__memmove_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___memset_chk")))
+        return "__memset_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___snprintf_chk")))
+        return "__snprintf_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___sprintf_chk")))
+        return "__sprintf_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___stpcpy_chk")))
+        return "__stpcpy_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___stpncpy_chk")))
+        return "__stpncpy_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___strcat_chk")))
+        return "__strcat_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___strcpy_chk")))
+        return "__strcpy_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___strlcat_chk")))
+        return "__strlcat_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___strlcpy_chk")))
+        return "__strlcpy_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___strncat_chk")))
+        return "__strncat_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___strncpy_chk")))
+        return "__strncpy_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___vsnprintf_chk")))
+        return "__vsnprintf_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin___vsprintf_chk")))
+        return "__vsprintf_chk";
+
+    return nullptr;
 }
 
 static inline struct IrValue *codegen_return_value(struct codegen *ctx, struct QualType *return_ty)
@@ -156,11 +209,15 @@ struct IrFunction *codegen_get_or_create_function(struct codegen *ctx, struct Fu
             linkage = IR_LINKAGE_EXPORT;
         }
 
-        bool is_asm_label;
-        const char *name = codegen_global_name(ctx, &def->redecl, &is_asm_label);
-        struct IrSignature *sig = codegen_function_signature(ctx, proto_ty, def->is_noreturn);
+        bool mangling = false;
+        const char *name = codegen_builtin_function_name(def->symbol);
 
-        fn = ir_module_function(ctx->module, sig, name, linkage, is_asm_label);
+        if (!name) {
+            name = codegen_global_name(ctx, &def->redecl, &mangling);
+        }
+
+        struct IrSignature *sig = codegen_function_signature(ctx, proto_ty, def->is_noreturn);
+        fn = ir_module_function(ctx->module, sig, name, linkage, mangling);
         codegen_put_function(ctx, &def->decl, fn);
     }
 

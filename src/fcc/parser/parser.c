@@ -329,14 +329,42 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
 
     parser_push(ctx);
 
-#define VOID GetVoidType(ctx->ast)
-#define VALIST GetVaListType(ctx->ast)
+    struct QualType *Int = GetIntType(ctx->ast);
+    struct QualType *Char = GetCharType(ctx->ast);
+    struct QualType *Size = GetSizeType(ctx->ast);
+    struct QualType *Void = GetVoidType(ctx->ast);
+    struct QualType *VaList = GetVaListType(ctx->ast);
 
-    builtin_fn_proto(ctx, sv("__builtin_c23_va_start"), VOID, true, 1, VALIST);
-    builtin_fn_proto(ctx, sv("__builtin_unreachable"), VOID, false, 0);
-    builtin_fn_proto(ctx, sv("__builtin_va_arg"), VOID, true, 1, VALIST);
-    builtin_fn_proto(ctx, sv("__builtin_va_copy"), VOID, false, 2, VALIST, VALIST);
-    builtin_fn_proto(ctx, sv("__builtin_va_end"), VOID, false, 1, VALIST);
+    struct QualType *CharPtr = CreatePointerType(ctx->ast, Char);
+    struct QualType *VoidPtr = CreatePointerType(ctx->ast, Void);
+    struct QualType *ConstChar = CreateQualType(ctx->ast, Char->base, true, false, false);
+    struct QualType *ConstVoid = CreateQualType(ctx->ast, Void->base, true, false, false);
+    struct QualType *ConstCharPtr = CreatePointerType(ctx->ast, ConstChar);
+    struct QualType *ConstVoidPtr = CreatePointerType(ctx->ast, ConstVoid);
+
+    builtin_fn_proto(ctx, sv("__builtin___memccpy_chk"), VoidPtr, false, 5, VoidPtr, ConstVoidPtr, Int, Size, Size);
+    builtin_fn_proto(ctx, sv("__builtin___memcpy_chk"), VoidPtr, false, 4, VoidPtr, ConstVoidPtr, Size, Size);
+    builtin_fn_proto(ctx, sv("__builtin___memmove_chk"), VoidPtr, false, 4, VoidPtr, ConstVoidPtr, Size, Size);
+    builtin_fn_proto(ctx, sv("__builtin___memset_chk"), VoidPtr, false, 4, VoidPtr, Int, Size, Size);
+    builtin_fn_proto(ctx, sv("__builtin___snprintf_chk"), Int, true, 5, CharPtr, Size, Int, Size, ConstCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin___sprintf_chk"), Int, true, 4, CharPtr, Int, Size, ConstCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin___stpcpy_chk"), CharPtr, false, 3, CharPtr, ConstCharPtr, Size);
+    builtin_fn_proto(ctx, sv("__builtin___stpncpy_chk"), CharPtr, false, 4, CharPtr, ConstCharPtr, Size, Size);
+    builtin_fn_proto(ctx, sv("__builtin___strcat_chk"), CharPtr, false, 3, CharPtr, ConstCharPtr, Size);
+    builtin_fn_proto(ctx, sv("__builtin___strcpy_chk"), CharPtr, false, 3, CharPtr, ConstCharPtr, Size);
+    builtin_fn_proto(ctx, sv("__builtin___strlcat_chk"), Size, false, 4, CharPtr, ConstCharPtr, Size, Size);
+    builtin_fn_proto(ctx, sv("__builtin___strlcpy_chk"), Size, false, 4, CharPtr, ConstCharPtr, Size, Size);
+    builtin_fn_proto(ctx, sv("__builtin___strncat_chk"), CharPtr, false, 4, CharPtr, ConstCharPtr, Size, Size);
+    builtin_fn_proto(ctx, sv("__builtin___strncpy_chk"), CharPtr, false, 4, CharPtr, ConstCharPtr, Size, Size);
+    builtin_fn_proto(ctx, sv("__builtin___vsnprintf_chk"), Int, false, 6, CharPtr, Size, Int, Size, ConstCharPtr,
+                     VaList);
+    builtin_fn_proto(ctx, sv("__builtin___vsprintf_chk"), Int, false, 5, CharPtr, Int, Size, ConstCharPtr, VaList);
+    builtin_fn_proto(ctx, sv("__builtin_c23_va_start"), Void, true, 1, VaList);
+    builtin_fn_proto(ctx, sv("__builtin_object_size"), Size, false, 2, ConstVoidPtr, Int);
+    builtin_fn_proto(ctx, sv("__builtin_unreachable"), Void, false, 0);
+    builtin_fn_proto(ctx, sv("__builtin_va_arg"), Void, true, 1, VaList);
+    builtin_fn_proto(ctx, sv("__builtin_va_copy"), Void, false, 2, VaList, VaList);
+    builtin_fn_proto(ctx, sv("__builtin_va_end"), Void, false, 1, VaList);
 }
 
 void parser_skip(struct parser *ctx, enum StopFlags flags)
