@@ -349,7 +349,7 @@ struct Decl *parse_static_assert_decl(struct parser *ctx)
             return nullptr;
         }
 
-        diag = CreateStringLiteral(ctx->ast, lit.Loc, lit.lexeme);
+        diag = CreateStringLiteral(ctx->ast, lit.Loc, sv_string_literal(lit.lexeme));
     }
 
     if (!lexer_match(ctx->lexer, RightParenToken)) {
@@ -620,7 +620,7 @@ static void parse_asm_label(struct parser *ctx, struct declarator *decl)
         return;
     }
 
-    struct Expr *expr = CreateStringLiteral(ctx->ast, label.Loc, label.lexeme);
+    struct Expr *expr = CreateStringLiteral(ctx->ast, label.Loc, sv_string_literal(label.lexeme));
     auto str = container_of(expr, struct StringLiteral, expr);
 
     struct Attr *found = attrs_lookup(&decl->attrs, AsmLabelAttr);

@@ -311,7 +311,7 @@ static struct sv scan_ident(const char *str)
     while (isalnum(*end) || (*end == '_'))
         end++;
 
-    return sv_new(end - str, str);
+    return sv_new(str, end - str);
 }
 
 static struct sv scan_number(const char *str)
@@ -327,7 +327,7 @@ static struct sv scan_number(const char *str)
         while (strchr("uUlL", *p))
             p++;
 
-        return sv_new(p - str, str);
+        return sv_new(str, p - str);
     }
 
     if (*p == '0' && (p[1] == 'x' || p[1] == 'X')) {
@@ -339,7 +339,7 @@ static struct sv scan_number(const char *str)
         while (strchr("uUlL", *p))
             p++;
 
-        return sv_new(p - str, str);
+        return sv_new(str, p - str);
     }
 
     while (isdigit(*p))
@@ -365,7 +365,7 @@ static struct sv scan_number(const char *str)
     while (strchr("fFuUlL", *p))
         p++;
 
-    return sv_new(p - str, str);
+    return sv_new(str, p - str);
 }
 
 static void report_source_line(struct report *ctx, struct sv line)
@@ -407,7 +407,7 @@ static void report_source(struct report *ctx, struct SrcLoc Loc)
 
     fcc_fprintf(stderr, "    %zu | ", Loc.line);
 
-    report_source_line(ctx, sv_new(end - start, start));
+    report_source_line(ctx, sv_new(start, end - start));
     fcc_fprintf(stderr, "\n");
 
     int len_lineno = fcc_snprintf(nullptr, 0, "%zu", Loc.line);

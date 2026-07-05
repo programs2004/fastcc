@@ -35,7 +35,7 @@ static struct sv sv_unescape(struct arena *arena, struct sv s)
     while (p < end) {
         char c = *p++;
         if (c != '\\') {
-            unescaped = sv_strcat(arena, unescaped, sv_new(1, p - 1));
+            unescaped = sv_strcat(arena, unescaped, sv_new(p - 1, 1));
             continue;
         }
 
@@ -85,7 +85,7 @@ static struct sv sv_unescape(struct arena *arena, struct sv s)
             }
 
             char byte = num & 0xFF;
-            unescaped = sv_strcat(arena, unescaped, sv_new(1, &byte));
+            unescaped = sv_strcat(arena, unescaped, sv_new(&byte, 1));
             break;
         }
 
@@ -106,7 +106,7 @@ static struct sv sv_unescape(struct arena *arena, struct sv s)
             }
 
             char byte = num & 0xFF;
-            unescaped = sv_strcat(arena, unescaped, sv_new(1, &byte));
+            unescaped = sv_strcat(arena, unescaped, sv_new(&byte, 1));
             break;
         }
 
@@ -233,7 +233,7 @@ static void expr_put(FFILE *ctx, struct Expr *base)
     case CharacterLiteral: {
         auto expr = container_of(base, struct CharacterLiteral, expr);
         fcc_putc(ctx, '\'');
-        sv_escape_put(ctx, sv_new(1, &expr->val), true);
+        sv_escape_put(ctx, sv_new(&expr->val, 1), true);
         fcc_putc(ctx, '\'');
         break;
     }
@@ -785,12 +785,6 @@ struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, str
 
 struct Expr *CreateStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct sv val)
 {
-    val = sv_lstrip(val, sv("u8"));
-    val = sv_lstrip(val, sv("u"));
-    val = sv_lstrip(val, sv("U"));
-    val = sv_lstrip(val, sv("L"));
-    val = sv_strip(val, sv("\""));
-
     struct StringLiteral *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, StringLiteral, true, false, false);
     new->val = sv_unescape(&ctx->arena, val);

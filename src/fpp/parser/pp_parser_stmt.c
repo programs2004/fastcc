@@ -301,7 +301,7 @@ bool pp_parser_header(struct pp_parser *ctx, struct pp_token *token, struct sv *
     case PP_STRING: {
         *is_system = false;
         struct sv lexeme = token->lexeme;
-        *header = sv_substr(lexeme, 1, lexeme.size - 2);
+        *header = sv_slice(lexeme, 1, lexeme.size - 1);
         break;
     }
 
@@ -936,7 +936,7 @@ void pp_parser_line(struct pp_parser *ctx, struct pp_token *directive)
         }
 
         struct sv lexeme = token.lexeme;
-        lexeme = sv_substr(lexeme, 1, lexeme.size - 2);
+        lexeme = sv_slice(lexeme, 1, lexeme.size - 1);
 
         char *filename = sv_cstr(&ctx->arena, lexeme);
         pp_lexer_filename(lexer, filename);

@@ -14,29 +14,14 @@ static const char *setdir(struct driver *driver, const char *path, const char *f
 {
     const char *slash = strrchr(filepath, '/');
     const char *filename = slash ? slash + 1 : filepath;
-
-    size_t len = strlen(path) + strlen(filename) + 2;
-    char *output = arena_bump(&driver->arena, len);
-
-    fcc_snprintf(output, len, "%s/%s", path, filename);
-    return output;
+    return fcc_aprintf(&driver->arena, "%s/%s", path, filename);
 }
 
 static const char *setext(struct driver *driver, const char *path, const char *ext)
 {
     const char *dot = strrchr(path, '.');
-    size_t len_file = dot ? (size_t)(dot - path) : strlen(path);
-
-    size_t len_ext = strlen(ext);
-    char *output = arena_bump(&driver->arena, len_file + len_ext + 2);
-
-    memcpy(output, path, len_file);
-    output[len_file] = '\0';
-
-    strcat(output, ".");
-    strcat(output, ext);
-
-    return output;
+    size_t len = dot ? dot - path : strlen(path);
+    return fcc_aprintf(&driver->arena, "%S.%s", sv_new(path, len), ext);
 }
 
 static int compile_obj(struct driver *driver, struct source *src, const char *path)

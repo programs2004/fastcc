@@ -107,6 +107,10 @@ struct pp_parser {
     struct rb_root macros;
 };
 
+int sv_strtoc(struct sv s);
+
+struct sv sv_string_literal(struct sv s);
+
 void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_stream *stream, const char *base_file);
 
 void pp_parser_preprocess(struct pp_parser *ctx);

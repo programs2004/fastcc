@@ -3,6 +3,134 @@
 #include <assert.h>
 #include <string.h>
 
+static inline int octval(int c)
+{
+    if ('0' <= c && c <= '7')
+        return c - '0';
+
+    return -1;
+}
+
+static inline int hexval(int c)
+{
+    if ('0' <= c && c <= '9')
+        return c - '0';
+
+    if ('a' <= c && c <= 'f')
+        return (c - 'a') + 10;
+
+    if ('A' <= c && c <= 'F')
+        return (c - 'A') + 10;
+
+    return -1;
+}
+
+static inline struct sv sv_string_prefix(struct sv s)
+{
+    if (s.size >= 2 && s.data[0] == 'u' && s.data[1] == '8')
+        return sv_slice(s, 2, s.size);
+
+    if (s.size >= 1 && (s.data[0] == 'u' || s.data[0] == 'U' || s.data[0] == 'L'))
+        return sv_slice(s, 1, s.size);
+
+    return s;
+}
+
+static inline struct sv sv_strip(struct sv s, char c)
+{
+    if (s.size > 0 && s.data[0] == c)
+        s = sv_slice(s, 1, s.size);
+
+    if (s.size > 0 && s.data[s.size - 1] == c)
+        s = sv_slice(s, 0, s.size - 1);
+
+    return s;
+}
+
+struct sv sv_string_literal(struct sv s)
+{
+    s = sv_string_prefix(s);
+    return sv_strip(s, '"');
+}
+
+static inline struct sv sv_character_literal(struct sv s)
+{
+    s = sv_string_prefix(s);
+    return sv_strip(s, '\'');
+}
+
+int sv_strtoc(struct sv s)
+{
+    s = sv_character_literal(s);
+
+    const char *p = s.data;
+    const char *end = s.data + s.size;
+
+    char c = *p++;
+    if (c != '\\')
+        return c;
+
+    char e = *p++;
+    switch (e) {
+    case '\\':
+        return '\\';
+    case '\"':
+        return '"';
+    case '\'':
+        return '\'';
+    case 'a':
+        return '\a';
+    case 'b':
+        return '\b';
+    case 'f':
+        return '\f';
+    case 'n':
+        return '\n';
+    case 'r':
+        return '\r';
+    case 't':
+        return '\t';
+    case 'v':
+        return '\v';
+    case '?':
+        return '\?';
+
+    case 'x': {
+        int num = 0;
+        for (int i = 0; i < 2; i++) {
+            if (p >= end || hexval(*p) < 0)
+                break;
+
+            num = (num << 4) | hexval(*p++);
+        }
+
+        return num & 0xFF;
+    }
+
+    case '0':
+    case '1':
+    case '2':
+    case '3':
+    case '4':
+    case '5':
+    case '6':
+    case '7': {
+        int num = octval(e);
+        for (int i = 0; i < 3; i++) {
+            if (p >= end || octval(*p) < 0)
+                break;
+
+            num = (num << 3) | octval(*p++);
+        }
+
+        return num & 0xFF;
+    }
+
+    default:
+        return e;
+    }
+}
+
 struct pp_include_frame {
     struct pp_stream *stream;
     struct pp_include_frame *prev;

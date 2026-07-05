@@ -168,7 +168,7 @@ struct mpi svtompi(struct sv string, struct sv *endptr, int base)
         p++;
     }
 
-    *endptr = sv_substr(string, p - string.data, end - p);
+    *endptr = sv_slice(string, p - string.data, end - string.data);
     return result;
 }
 

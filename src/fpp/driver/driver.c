@@ -3,6 +3,15 @@
 #include <string.h>
 #include <sys/stat.h>
 
+static inline bool sv_ends_with(struct sv s1, struct sv s2)
+{
+    if (s2.size > s1.size)
+        return false;
+
+    size_t diff = s1.size - s2.size;
+    return !strncmp(s1.data + diff, s2.data, s2.size);
+}
+
 bool is_linker_input(const char *filename)
 {
     struct sv name = sv_from(filename);
@@ -266,7 +275,7 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
                 const char *end = comma ? comma : p + strlen(p);
 
                 if (end != p) {
-                    const char *new = sv_cstr(&ctx->arena, sv_new(end - p, p));
+                    const char *new = sv_cstr(&ctx->arena, sv_new(p, end - p));
                     driver_add_linkarg(ctx, new);
                 }
 
@@ -359,7 +368,7 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
             if (!eq) {
                 driver_add_define(ctx, sv_from(option), sv("1"));
             } else {
-                driver_add_define(ctx, sv_new(eq - option, option), sv_from(eq + 1));
+                driver_add_define(ctx, sv_new(option, eq - option), sv_from(eq + 1));
             }
 
             continue;

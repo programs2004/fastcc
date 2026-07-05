@@ -114,7 +114,7 @@ static struct sv sv_escape(struct arena *arena, struct sv s, bool single_quote)
 
         default:
             if (isprint(c)) {
-                escaped = sv_strcat(arena, escaped, sv_new(1, &s.data[i]));
+                escaped = sv_strcat(arena, escaped, sv_new(&s.data[i], 1));
             } else {
                 escaped = sv_strcat(arena, escaped, sv_from(fcc_aprintf(arena, "\\x%02x", c)));
             }

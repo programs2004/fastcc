@@ -3,45 +3,75 @@
 
 #include "printf.h"
 
-#define sv(str) (struct sv){.data = str, .size = sizeof(str) - 1}
+#include <string.h>
+
+#define sv(str) sv_new(str, sizeof(str) - 1)
 
 struct sv {
     size_t size;
     const char *data;
 };
 
-struct sv sv_new(size_t size, const char *data);
+static inline struct sv sv_new(const char *data, size_t size)
+{
+    return (struct sv){.data = data, .size = size};
+}
 
-struct sv sv_from(const char *str);
+static inline struct sv sv_from(const char *s)
+{
+    return sv_new(s, strlen(s));
+}
 
-void sv_format(FFILE *ctx, va_list *arg);
+static inline bool sv_empty(struct sv s)
+{
+    return s.size == 0;
+}
 
-int sv_strcmp(struct sv s1, struct sv s2);
+static inline int sv_strcmp(struct sv a, struct sv b)
+{
+    if (a.size != b.size)
+        return a.size - b.size;
 
-char *sv_strcpy(char *restrict s1, struct sv s2);
+    return strncmp(a.data, b.data, a.size);
+}
 
-char *sv_cstr(struct arena *arena, struct sv s);
+static inline char *sv_strcpy(char *restrict a, struct sv b)
+{
+    memcpy(a, b.data, b.size);
+    a[b.size] = '\0';
+    return a;
+}
 
-struct sv sv_strdup(struct arena *arena, struct sv s);
+static inline struct sv sv_slice(struct sv s, size_t lo, size_t hi)
+{
+    return sv_new(&s.data[lo], hi - lo);
+}
 
-bool sv_empty(struct sv s);
+static inline char *sv_cstr(struct arena *arena, struct sv s)
+{
+    char *new = arena_bump(arena, s.size + 1);
+    return sv_strcpy(new, s);
+}
 
-bool sv_starts_with(struct sv s1, struct sv s2);
+static inline struct sv sv_strdup(struct arena *arena, struct sv s)
+{
+    char *new = arena_bump(arena, s.size);
+    memcpy(new, s.data, s.size);
+    return sv_new(new, s.size);
+}
 
-bool sv_ends_with(struct sv s1, struct sv s2);
+static inline struct sv sv_strcat(struct arena *arena, struct sv a, struct sv b)
+{
+    char *new = fcc_aprintf(arena, "%S%S", a, b);
+    return sv_new(new, a.size + b.size);
+}
 
-struct sv sv_substr(struct sv s, size_t pos, size_t count);
-
-struct sv sv_strip(struct sv s1, struct sv s2);
-
-struct sv sv_lstrip(struct sv s1, struct sv s2);
-
-struct sv sv_strcat(struct arena *arena, struct sv s1, struct sv s2);
-
-i64 sv_strtoi64(struct sv sv);
-
-int sv_strtoc(struct sv s);
-
-struct sv sv_realpath(struct arena *arena, const char *path);
+static inline void sv_format(FFILE *ctx, va_list *arg)
+{
+    auto s = va_arg(*arg, struct sv);
+    for (size_t i = 0; i < s.size; i++) {
+        fcc_putc(ctx, s.data[i]);
+    }
+}
 
 #endif

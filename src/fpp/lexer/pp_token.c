@@ -101,7 +101,7 @@ void pp_tokens_stringfy(struct arena *arena, struct pp_token *new, struct list_h
                 literal = sv_strcat(arena, literal, sv("\\"));
             }
 
-            literal = sv_strcat(arena, literal, sv_new(1, &it->lexeme.data[i]));
+            literal = sv_strcat(arena, literal, sv_new(&it->lexeme.data[i], 1));
         }
     }
 

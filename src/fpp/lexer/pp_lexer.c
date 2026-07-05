@@ -15,7 +15,7 @@ static inline void pp_lexer_mark_init(struct pp_lexer *ctx, struct pp_lexer_mark
 static inline void pp_lexer_token(struct pp_lexer *ctx, struct pp_token *token, struct pp_lexer_mark *mark,
                                   enum pp_token_kind kind)
 {
-    struct sv lexeme = sv_new(ctx->source - mark->source, mark->source);
+    struct sv lexeme = sv_new(mark->source, ctx->source - mark->source);
     pp_token_init(token, kind, mark->Loc, lexeme, ctx->space, ctx->newline);
 }
 
@@ -344,7 +344,7 @@ static void pp_lexer_ident(struct pp_lexer *ctx, struct pp_token *token)
         stream_match(ctx);
     }
 
-    struct sv lexeme = sv_new(ctx->source - mark.source, mark.source);
+    struct sv lexeme = sv_new(mark.source, ctx->source - mark.source);
     pp_lexer_token(ctx, token, &mark, pp_lexer_keyword(lexeme));
 }
 

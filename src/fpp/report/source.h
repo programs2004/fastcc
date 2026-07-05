@@ -24,6 +24,8 @@ struct include_path {
     struct list_head node;
 };
 
+struct sv sv_realpath(struct arena *arena, const char *path);
+
 struct source_map {
     struct arena arena;
     struct list_head includes;

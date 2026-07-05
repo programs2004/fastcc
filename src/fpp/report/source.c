@@ -1,5 +1,6 @@
 #include "source.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -9,6 +10,8 @@ const struct SrcLoc BuiltinLoc = {
     .path = "<built-in>",
     .start = "",
 };
+
+extern char *realpath(const char *restrict name, char *restrict resolved);
 
 void InitSrcLoc(struct SrcLoc *new, const char *path, const char *start)
 {
@@ -201,7 +204,7 @@ static struct sv source_filename_dirname(struct sv path)
         if (slash == path.data)
             return sv("/");
 
-        return sv_new(slash - path.data, path.data);
+        return sv_new(path.data, slash - path.data);
     }
 
     return sv(".");
@@ -242,6 +245,18 @@ static bool path_contains(struct sv path, struct sv dir)
         return true;
 
     return path.data[dir.size] == '/';
+}
+
+struct sv sv_realpath(struct arena *arena, const char *path)
+{
+    char *new = realpath(path, nullptr);
+    if (!new)
+        return sv("");
+
+    char *dup = arena_strdup(arena, new);
+    free(new);
+
+    return sv_from(dup);
 }
 
 const char *source_map_fullpath(struct source_map *map, struct sv filename, struct SrcLoc current, bool is_system,

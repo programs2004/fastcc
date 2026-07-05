@@ -15,8 +15,8 @@ void token_concat(struct arena *arena, struct token *token, struct token *append
     struct sv lhs = token->lexeme;
     struct sv rhs = append->lexeme;
 
-    lhs = sv_substr(lhs, 0, lhs.size - 1);
-    rhs = sv_substr(rhs, 1, rhs.size - 1);
+    lhs = sv_slice(lhs, 0, lhs.size - 1);
+    rhs = sv_slice(rhs, 1, rhs.size);
 
     size_t len = lhs.size + rhs.size;
     char *new = arena_bump(arena, len + 1);
@@ -24,5 +24,5 @@ void token_concat(struct arena *arena, struct token *token, struct token *append
     sv_strcpy(new, lhs);
     sv_strcpy(new + lhs.size, rhs);
 
-    token->lexeme = sv_new(len, new);
+    token->lexeme = sv_new(new, len);
 }
