@@ -1,5 +1,6 @@
 #include "codegen_expr.h"
 #include "codegen_decl.h"
+#include "codegen_stmt.h"
 #include "codegen_type.h"
 
 #include <assert.h>
@@ -225,27 +226,10 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
     unreachable();
 }
 
-static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *base, struct AggValueSlot *dst)
+static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struct AggValueSlot *dst)
 {
+    struct Expr *base = expr_unsugar(expr);
     switch (base->kind) {
-    case ParenExpr: {
-        auto expr = container_of(base, struct ParenExpr, expr);
-        codegen_aggregate_expr(ctx, expr->Sub, dst);
-        return;
-    }
-
-    case ConstantExpr: {
-        auto expr = container_of(base, struct ConstantExpr, expr);
-        codegen_aggregate_expr(ctx, expr->Sub, dst);
-        return;
-    }
-
-    case GenericSelectionExpr: {
-        auto expr = container_of(base, struct GenericExpr, expr);
-        codegen_aggregate_expr(ctx, expr->selected, dst);
-        return;
-    }
-
     case CStyleCastExpr:
     case ImplicitCastExpr: {
         auto expr = container_of(base, struct CastExpr, expr);
@@ -1232,6 +1216,23 @@ static struct IrValue *codegen_compound_assign(struct codegen *ctx, struct Compo
     return result;
 }
 
+static struct IrValue *codegen_stmt_expr(struct codegen *ctx, struct StmtExpr *expr)
+{
+    struct list_head *stmts = &expr->Sub->stmts;
+
+    struct Stmt *it;
+    list_for_each_entry (it, stmts, node) {
+        if (list_is_last(&it->node, stmts) && (it->kind == ExprStmt)) {
+            auto stmt = container_of(it, struct ExprStmt, stmt);
+            return codegen_expr(ctx, stmt->expr);
+        }
+
+        codegen_stmt(ctx, it);
+    }
+
+    return nullptr;
+}
+
 static bool codegen_builtin_name(struct CallExpr *expr, struct sv *name)
 {
     struct Expr *callee = expr->callee;
@@ -1404,17 +1405,30 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
 static struct IrValue *codegen_constexpr_as(struct codegen *ctx, struct APValue *base, struct QualType *type);
 
-struct IrValue *codegen_expr(struct codegen *ctx, struct Expr *base)
+struct IrValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
 {
+    struct Expr *base = expr_unsugar(expr);
     switch (base->kind) {
     case ConstantExpr: {
         auto expr = container_of(base, struct ConstantExpr, expr);
         return codegen_constexpr_as(ctx, expr->value, expr->type);
     }
 
-    case ParenExpr: {
-        auto expr = container_of(base, struct ParenExpr, expr);
-        return codegen_expr(ctx, expr->Sub);
+    case StmtExpr: {
+        auto expr = container_of(base, struct StmtExpr, expr);
+        struct QualType *canon = type_canonical(ctx->ast, expr->type);
+        if (IsVoidType(canon)) {
+            codegen_stmt_expr(ctx, expr);
+            return nullptr;
+        }
+
+        struct IrValue *result = codegen_stmt_expr(ctx, expr);
+        if (IsAggregateType(expr->type))
+            return result;
+
+        struct IrValue *alloca = codegen_alloca(ctx, expr->type);
+        codegen_store(ctx, expr->type, alloca, result);
+        return codegen_load(ctx, expr->type, alloca);
     }
 
     case CompoundLiteralExpr: {

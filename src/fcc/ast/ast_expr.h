@@ -2,11 +2,11 @@
 #define AST_EXPR_H
 
 #include "ast_decl.h"
+#include "ast_stmt.h"
 #include "mps.h"
 
 struct Expr {
     enum ExprClass {
-        RecoveryExpr,
         ArraySubscriptExpr,
         BinaryExpr,
         BoolLiteralExpr,
@@ -16,7 +16,6 @@ struct Expr {
         CompoundLiteralExpr,
         ConditionalExpr,
         ConstantExpr,
-        ParenExpr,
         CStyleCastExpr,
         DeclRefExpr,
         FloatingLiteral,
@@ -24,15 +23,18 @@ struct Expr {
         ImplicitCastExpr,
         ImplicitValueInitExpr,
         InitListExpr,
-        VaArgExpr,
         IntegerLiteral,
         MemberExpr,
         NullptrLiteralExpr,
-        PredefinedExpr,
-        StringLiteral,
         OffsetOfExpr,
-        UnaryExprOrTypeTraitExpr,
+        ParenExpr,
+        PredefinedExpr,
+        RecoveryExpr,
+        StmtExpr,
+        StringLiteral,
         UnaryExpr,
+        UnaryExprOrTypeTraitExpr,
+        VaArgExpr,
     } kind;
 
     bool is_lvalue;
@@ -203,6 +205,17 @@ struct ParenExpr {
 };
 
 struct Expr *CreateParenExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *Sub);
+
+struct StmtExpr {
+    union {
+        struct Expr;
+        struct Expr expr;
+    };
+
+    struct CompoundStmt *Sub;
+};
+
+struct Expr *CreateStmtExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct CompoundStmt *Sub);
 
 struct UnaryExpr {
     union {

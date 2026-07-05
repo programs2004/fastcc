@@ -262,6 +262,11 @@ static void expr_put(FFILE *ctx, struct Expr *base)
         break;
     }
 
+    case StmtExpr:
+        // todo: print the compound body instead of this placeholder
+        fcc_puts(ctx, "({ ... })");
+        break;
+
     case DeclRefExpr: {
         auto expr = container_of(base, struct DeclRefExpr, expr);
         fcc_putf(ctx, "%S", expr->decl->symbol);
@@ -860,6 +865,24 @@ struct Expr *CreateParenExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct E
     expr_init(&new->expr, Loc, ParenExpr, Sub->is_lvalue, IsBitfieldExpr(Sub), IsRegisterExpr(Sub));
     new->Sub = Sub;
     new->type = Sub->type;
+    return &new->expr;
+}
+
+struct Expr *CreateStmtExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct CompoundStmt *Sub)
+{
+    struct QualType *type = GetVoidType(ctx);
+
+    auto it = list_last_entry_or_null(&Sub->stmts, struct Stmt, node);
+    if (it && it->kind == ExprStmt) {
+        auto stmt = container_of(it, struct ExprStmt, stmt);
+        stmt->expr = FunctionArrayLValueConversion(ctx, stmt->expr);
+        type = stmt->expr->type;
+    }
+
+    struct StmtExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, StmtExpr, false, false, false);
+    new->Sub = Sub;
+    new->type = type;
     return &new->expr;
 }
 

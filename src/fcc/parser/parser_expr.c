@@ -1,4 +1,5 @@
 #include "parser_expr.h"
+#include "parser_stmt.h"
 #include "parser_type.h"
 #include "pp_parser_expr.h"
 
@@ -1116,6 +1117,23 @@ bool parse_argument_exprs(struct parser *ctx, struct list_head *exprs)
     return true;
 }
 
+static struct Expr *parse_stmt_expr(struct parser *ctx, struct SrcLoc Loc)
+{
+    struct Stmt *stmt = parse_compound_stmt(ctx);
+    if (stmt_invalid(stmt))
+        return nullptr;
+
+    if (!lexer_match(ctx->lexer, RightParenToken)) {
+        lexer_error(ctx->lexer, "expected ')'");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
+    auto compound = container_of(stmt, struct CompoundStmt, stmt);
+    struct Expr *expr = CreateStmtExpr(ctx->ast, Loc, compound);
+    return parse_postfix_expr(ctx, expr);
+}
+
 static struct Expr *parse_sizeof_expr(struct parser *ctx)
 {
     if (lexer_is(ctx->lexer, LeftParenToken)) {
@@ -1324,7 +1342,9 @@ struct Expr *parse_cast_expr(struct parser *ctx)
     struct token lparen = ctx->lexer->current;
     lexer_assert(ctx->lexer, LeftParenToken);
 
-    if (is_type_name(ctx)) {
+    if (lexer_is(ctx->lexer, LeftBraceToken)) {
+        return parse_stmt_expr(ctx, lparen.Loc);
+    } else if (is_type_name(ctx)) {
         struct QualType *type = parse_type_name(ctx);
         if (type_invalid(type))
             return nullptr;

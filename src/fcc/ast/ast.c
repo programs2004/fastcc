@@ -954,6 +954,14 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
         break;
     }
 
+    case StmtExpr: {
+        auto expr = container_of(base, struct StmtExpr, expr);
+        ast_dump_expr_name(ctx, "StmtExpr", base);
+        fcc_printf("\n");
+        ast_dump_stmt(ctx, &expr->Sub->stmt);
+        break;
+    }
+
     case DeclRefExpr: {
         auto expr = container_of(base, struct DeclRefExpr, expr);
         struct ValueDecl *vdecl = expr->decl;
