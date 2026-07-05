@@ -196,17 +196,31 @@ u64 mpi_u64(struct mpi value)
     return value.lo;
 }
 
+int mpi_clz(struct mpi value)
+{
+    if (value.hi)
+        return __builtin_clzll(value.hi) + value.bits - 128;
+
+    if (value.lo)
+        return __builtin_clzll(value.lo) + value.bits - 64;
+
+    return 0;
+}
+
+int mpi_ctz(struct mpi value)
+{
+    if (value.lo)
+        return __builtin_ctzll(value.lo);
+
+    if (value.hi)
+        return __builtin_ctzll(value.hi) + 64;
+
+    return 0;
+}
+
 int mpi_bits(struct mpi value)
 {
-    int i = 0;
-    u64 num = value.hi ? value.hi : value.lo;
-
-    while (num) {
-        i++;
-        num >>= 1;
-    }
-
-    return value.hi ? i + 64 : i;
+    return value.bits - mpi_clz(value);
 }
 
 static inline bool mpi_signbit(struct mpi value)

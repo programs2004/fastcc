@@ -18,6 +18,10 @@ struct mpi mpi_new(u64 hi, u64 lo, u8 bits);
 
 u64 mpi_u64(struct mpi value);
 
+int mpi_clz(struct mpi value);
+
+int mpi_ctz(struct mpi value);
+
 int mpi_bits(struct mpi value);
 
 int mpi_usign(struct mpi value);

@@ -1303,6 +1303,22 @@ static bool codegen_builtin_memset_chk(struct codegen *ctx, struct CallExpr *exp
     return true;
 }
 
+static struct IrValue *codegen_builtin_count_zero(struct codegen *ctx, struct CallExpr *expr, bool clz)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct APValue *val = EvalExpr(ctx->ast, arg);
+
+    if (IsAPInt(val)) {
+        struct mps ival = container_of(val, struct APInt, base)->value;
+        int count = clz ? mpi_clz(ival.base) : mpi_ctz(ival.base);
+        return codegen_iconst(ctx, expr->type, mpi(count));
+    }
+
+    struct IrValue *value = codegen_expr(ctx, arg);
+    struct IrValue *count = clz ? ir_emit_ctlz(&ctx->builder, value) : ir_emit_cttz(&ctx->builder, value);
+    return codegen_cast(ctx, count, arg->type, expr->type);
+}
+
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct IrValue **result)
 {
     struct sv name;
@@ -1339,6 +1355,18 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         struct IrValue *ptr_ap = codegen_lvalue(ctx, ap);
         ir_emit_va_end(&ctx->builder, ptr_ap);
         *result = nullptr;
+        return true;
+    }
+
+    if (!sv_strcmp(name, sv("__builtin_clz")) || !sv_strcmp(name, sv("__builtin_clzl")) ||
+        !sv_strcmp(name, sv("__builtin_clzll")) || !sv_strcmp(name, sv("__builtin_clzs"))) {
+        *result = codegen_builtin_count_zero(ctx, expr, true);
+        return true;
+    }
+
+    if (!sv_strcmp(name, sv("__builtin_ctz")) || !sv_strcmp(name, sv("__builtin_ctzl")) ||
+        !sv_strcmp(name, sv("__builtin_ctzll")) || !sv_strcmp(name, sv("__builtin_ctzs"))) {
+        *result = codegen_builtin_count_zero(ctx, expr, false);
         return true;
     }
 

@@ -381,6 +381,30 @@ static inline struct mps pp_parser_has_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin_c23_va_start")))
         return pp_mps_new(1);
 
+    if (!sv_strcmp(name, sv("__builtin_clz")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_clzl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_clzll")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_clzs")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_ctz")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_ctzl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_ctzll")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_ctzs")))
+        return pp_mps_new(1);
+
     if (!sv_strcmp(name, sv("__builtin_object_size")))
         return pp_mps_new(1);
 

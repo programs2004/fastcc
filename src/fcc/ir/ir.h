@@ -333,6 +333,8 @@ struct IrInst {
         IR_INST_BNOT,
         IR_INST_FNEG,
         IR_INST_INEG,
+        IR_INST_CTLZ,
+        IR_INST_CTTZ,
         IR_INST_FADD,
         IR_INST_FSUB,
         IR_INST_FMUL,
@@ -630,6 +632,10 @@ struct IrValue *ir_emit_bnot(struct IrBuilder *ctx, struct IrValue *value);
 struct IrValue *ir_emit_fneg(struct IrBuilder *ctx, struct IrValue *value);
 
 struct IrValue *ir_emit_ineg(struct IrBuilder *ctx, struct IrValue *value, bool nsw);
+
+struct IrValue *ir_emit_ctlz(struct IrBuilder *ctx, struct IrValue *value);
+
+struct IrValue *ir_emit_cttz(struct IrBuilder *ctx, struct IrValue *value);
 
 struct BinaryInst {
     union {

@@ -329,8 +329,12 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
 
     parser_push(ctx);
 
-    struct QualType *Int = GetIntType(ctx->ast);
     struct QualType *Char = GetCharType(ctx->ast);
+    struct QualType *UShort = GetUShortType(ctx->ast);
+    struct QualType *Int = GetIntType(ctx->ast);
+    struct QualType *UInt = GetUIntType(ctx->ast);
+    struct QualType *ULong = GetULongType(ctx->ast);
+    struct QualType *ULongLong = GetULongLongType(ctx->ast);
     struct QualType *Size = GetSizeType(ctx->ast);
     struct QualType *Void = GetVoidType(ctx->ast);
     struct QualType *VaList = GetVaListType(ctx->ast);
@@ -360,6 +364,14 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
                      VaList);
     builtin_fn_proto(ctx, sv("__builtin___vsprintf_chk"), Int, false, 5, CharPtr, Int, Size, ConstCharPtr, VaList);
     builtin_fn_proto(ctx, sv("__builtin_c23_va_start"), Void, true, 1, VaList);
+    builtin_fn_proto(ctx, sv("__builtin_clz"), Int, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("__builtin_clzl"), Int, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("__builtin_clzll"), Int, false, 1, ULongLong);
+    builtin_fn_proto(ctx, sv("__builtin_clzs"), Int, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("__builtin_ctz"), Int, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("__builtin_ctzl"), Int, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("__builtin_ctzll"), Int, false, 1, ULongLong);
+    builtin_fn_proto(ctx, sv("__builtin_ctzs"), Int, false, 1, UShort);
     builtin_fn_proto(ctx, sv("__builtin_object_size"), Size, false, 2, ConstVoidPtr, Int);
     builtin_fn_proto(ctx, sv("__builtin_unreachable"), Void, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_va_arg"), Void, true, 1, VaList);

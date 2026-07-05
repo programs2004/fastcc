@@ -772,7 +772,9 @@ static void ir_replace_value(struct IrInst *base, struct IrInst *from, struct Ir
 
     case IR_INST_FNEG:
     case IR_INST_INEG:
-    case IR_INST_BNOT: {
+    case IR_INST_BNOT:
+    case IR_INST_CTLZ:
+    case IR_INST_CTTZ: {
         auto inst = container_of(base, struct UnaryInst, inst);
         ir_replace_inst_value(&inst->value, from, to);
         break;
@@ -1003,7 +1005,9 @@ static void ir_inst_drop(struct IrBlock *block, struct IrInst *base)
 
     case IR_INST_FNEG:
     case IR_INST_INEG:
-    case IR_INST_BNOT: {
+    case IR_INST_BNOT:
+    case IR_INST_CTLZ:
+    case IR_INST_CTTZ: {
         auto inst = container_of(base, struct UnaryInst, inst);
         ir_value_unuse(inst->value);
         break;
@@ -1788,40 +1792,41 @@ struct IrValue *ir_emit_struct_gep(struct IrBuilder *ctx, struct IrStructType *t
     return ir_value_new(ctx->module, &new->inst, ir_type_ptr());
 }
 
-struct IrValue *ir_emit_bnot(struct IrBuilder *ctx, struct IrValue *value)
+static struct IrValue *ir_unary(struct IrBuilder *ctx, enum IrInstKind kind, struct IrValue *value, bool nsw)
 {
     if (block_terminated(ctx))
         return nullptr;
 
     struct UnaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    ir_inst_init(ctx, &new->inst, IR_INST_BNOT);
-    new->nsw = false;
+    ir_inst_init(ctx, &new->inst, kind);
+    new->nsw = nsw;
     ir_value_use(&new->value, value);
     return ir_value_new(ctx->module, &new->inst, value->type);
+}
+
+struct IrValue *ir_emit_bnot(struct IrBuilder *ctx, struct IrValue *value)
+{
+    return ir_unary(ctx, IR_INST_BNOT, value, false);
 }
 
 struct IrValue *ir_emit_fneg(struct IrBuilder *ctx, struct IrValue *value)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    struct UnaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    ir_inst_init(ctx, &new->inst, IR_INST_FNEG);
-    new->nsw = false;
-    ir_value_use(&new->value, value);
-    return ir_value_new(ctx->module, &new->inst, value->type);
+    return ir_unary(ctx, IR_INST_FNEG, value, false);
 }
 
 struct IrValue *ir_emit_ineg(struct IrBuilder *ctx, struct IrValue *value, bool nsw)
 {
-    if (block_terminated(ctx))
-        return nullptr;
+    return ir_unary(ctx, IR_INST_INEG, value, nsw);
+}
 
-    struct UnaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    ir_inst_init(ctx, &new->inst, IR_INST_INEG);
-    new->nsw = nsw;
-    ir_value_use(&new->value, value);
-    return ir_value_new(ctx->module, &new->inst, value->type);
+struct IrValue *ir_emit_ctlz(struct IrBuilder *ctx, struct IrValue *value)
+{
+    return ir_unary(ctx, IR_INST_CTLZ, value, false);
+}
+
+struct IrValue *ir_emit_cttz(struct IrBuilder *ctx, struct IrValue *value)
+{
+    return ir_unary(ctx, IR_INST_CTTZ, value, false);
 }
 
 static struct IrValue *ir_binary(struct IrBuilder *ctx, enum IrInstKind kind, struct IrType *type, struct IrValue *lhs,

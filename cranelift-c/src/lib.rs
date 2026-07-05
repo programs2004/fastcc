@@ -784,6 +784,22 @@ pub extern "C" fn cranelift_bnot(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_clz(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe { builder_mut(builder).ins().clz(Value::from_u32(val)).as_u32() }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_ctz(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe { builder_mut(builder).ins().ctz(Value::from_u32(val)).as_u32() }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_bor(
     builder: *mut CraneliftBuilder,
     lhs: CraneliftValue,

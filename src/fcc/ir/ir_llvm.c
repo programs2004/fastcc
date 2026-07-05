@@ -685,6 +685,17 @@ static LLVMValueRef llvm_emit_unary(struct LLVMBuilder *ctx, struct UnaryInst *i
         return result;
     }
 
+    case IR_INST_CTLZ:
+    case IR_INST_CTTZ: {
+        const char *name = (inst->kind == IR_INST_CTLZ) ? "llvm.ctlz" : "llvm.cttz";
+        LLVMTypeRef type = LLVMTypeOf(value);
+        LLVMValueRef args[2] = {
+            value,
+            LLVMConstInt(LLVMInt1TypeInContext(ctx->module->context), false, false),
+        };
+        return llvm_build_intrinsic(ctx, name, &type, 1, args, 2);
+    }
+
     default:
         unreachable();
     }
@@ -1020,6 +1031,8 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct IrInst *inst,
     case IR_INST_FNEG:
     case IR_INST_INEG:
     case IR_INST_BNOT:
+    case IR_INST_CTLZ:
+    case IR_INST_CTTZ:
         return llvm_emit_unary(ctx, container_of(inst, struct UnaryInst, inst));
 
     case IR_INST_IREDUCE:
