@@ -200,6 +200,12 @@ void sv_escape_put(FFILE *ctx, struct sv s, bool single_quote)
 static void expr_put(FFILE *ctx, struct Expr *base)
 {
     switch (base->kind) {
+    case BinaryConditionalExpr: {
+        auto expr = container_of(base, struct ConditionalExpr, expr);
+        fcc_putf(ctx, "%E ?: %E", expr->Cond, expr->RHS);
+        break;
+    }
+
     case ConstantExpr: {
         auto expr = container_of(base, struct ConstantExpr, expr);
         expr_put(ctx, expr->Sub);
@@ -472,6 +478,8 @@ static size_t expr_sizeof(struct Expr *expr)
     switch (expr->kind) {
     case ArraySubscriptExpr:
         return sizeof(struct ArraySubscriptExpr);
+    case BinaryConditionalExpr:
+        return sizeof(struct ConditionalExpr);
     case BinaryExpr:
         return sizeof(struct BinaryExpr);
     case BoolLiteralExpr:
@@ -1742,96 +1750,118 @@ struct Expr *CreateCompoundAssignExpr(struct ASTContext *ctx, enum BinaryClass o
     return NewCompoundAssignExpr(ctx, opcode, Loc, LValue, RHS, LHS->type, ResultTy);
 }
 
-static inline struct Expr *NewConditionalExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *Cond,
-                                              struct Expr *LHS, struct Expr *RHS, struct QualType *ResultTy)
+static struct QualType *CheckConditionalOperands(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **Cond,
+                                                 struct Expr **LHS, struct Expr **RHS)
 {
-    struct ConditionalExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, ConditionalExpr, false, false, false);
-    new->LHS = LHS;
-    new->RHS = RHS;
-    new->Cond = Cond;
-    new->type = ResultTy;
-    return &new->expr;
+    struct QualType *LT = (*LHS)->type;
+    struct QualType *RT = (*RHS)->type;
+
+    E_UsualUnaryConversions(ctx, LHS);
+    E_UsualUnaryConversions(ctx, RHS);
+    E_UsualUnaryConversions(ctx, Cond);
+
+    if (!IsScalarExpr(ctx, *Cond)) {
+        report_error(ctx->report, Loc, "conditional operator applied to non-scalar type");
+        return nullptr;
+    }
+
+    if (IsArithmeticExpr(ctx, *LHS) && IsArithmeticExpr(ctx, *RHS))
+        return E_UsualArithmeticConversions(ctx, LHS, RHS);
+
+    if (IsRecordExpr(ctx, *LHS) && IsRecordExpr(ctx, *RHS)) {
+        if (!type_unqual_equals(ctx, (*LHS)->type, (*RHS)->type)) {
+            report_error(ctx->report, Loc, "incompatible operand types ('%T' and '%T')", LT, RT);
+            return nullptr;
+        }
+
+        return (*LHS)->type;
+    }
+
+    if (IsVoidExpr(ctx, *LHS) && IsVoidExpr(ctx, *RHS))
+        return GetVoidType(ctx);
+
+    if (IsNullptrExpr(ctx, *LHS) && IsNullptrExpr(ctx, *RHS))
+        return GetNullptrType(ctx);
+
+    if (IsPointerExpr(ctx, *LHS) && IsPointerExpr(ctx, *RHS)) {
+        struct QualType *pLT = GetPointeeType(ctx, (*LHS)->type);
+        struct QualType *pRT = GetPointeeType(ctx, (*RHS)->type);
+
+        pLT = type_canonical(ctx, pLT);
+        pRT = type_canonical(ctx, pRT);
+
+        if (IsVoidType(pLT)) {
+            *RHS = TryImplicitConversion(ctx, *RHS, (*LHS)->type);
+            return (*LHS)->type;
+        }
+
+        if (IsVoidType(pRT)) {
+            *LHS = TryImplicitConversion(ctx, *LHS, (*RHS)->type);
+            return (*RHS)->type;
+        }
+
+        if (type_unqual_equals(ctx, pLT, pRT))
+            return (*LHS)->type;
+
+        report_error(ctx->report, Loc, "pointer type mismatch ('%T' and '%T')", LT, RT);
+        return nullptr;
+    }
+
+    // todo: implement following constraints
+    // one operand is a pointer and the other is a null pointer constant or has type nullptr_t; or
+
+    if (IsNullptrExpr(ctx, *LHS) && IsPointerExpr(ctx, *RHS)) {
+        *LHS = TryImplicitConversion(ctx, *LHS, (*RHS)->type);
+        return (*RHS)->type;
+    }
+
+    if (IsNullptrExpr(ctx, *RHS) && IsPointerExpr(ctx, *LHS)) {
+        *RHS = TryImplicitConversion(ctx, *RHS, (*LHS)->type);
+        return (*LHS)->type;
+    }
+
+    report_error(ctx->report, Loc, "incompatible operands to conditional operator ('%T' and '%T')", LT, RT);
+    return nullptr;
 }
 
 struct Expr *CreateConditionalExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *Cond, struct Expr *LHS,
                                    struct Expr *RHS)
 {
     if (IsErrorExpr(Cond) || IsErrorExpr(LHS) || IsErrorExpr(RHS))
-        return NewConditionalExpr(ctx, Loc, Cond, LHS, RHS, CreateErrorType(ctx));
-
-    struct QualType *LT = LHS->type;
-    struct QualType *RT = RHS->type;
-
-    E_UsualUnaryConversions(ctx, &LHS);
-    E_UsualUnaryConversions(ctx, &RHS);
-    E_UsualUnaryConversions(ctx, &Cond);
-
-    if (!IsScalarExpr(ctx, Cond)) {
-        report_error(ctx->report, Loc, "conditional operator applied to non-scalar type");
         return CreateRecoveryExpr(ctx, Loc, 3, Cond, LHS, RHS);
-    }
 
-    if (IsArithmeticExpr(ctx, LHS) && IsArithmeticExpr(ctx, RHS)) {
-        struct QualType *ResultTy = E_UsualArithmeticConversions(ctx, &LHS, &RHS);
-        return NewConditionalExpr(ctx, Loc, Cond, LHS, RHS, ResultTy);
-    }
-
-    if (IsRecordExpr(ctx, LHS) && IsRecordExpr(ctx, RHS)) {
-        if (!type_unqual_equals(ctx, LHS->type, RHS->type)) {
-            report_error(ctx->report, Loc, "incompatible operand types ('%T' and '%T')", LT, RT);
-            return CreateRecoveryExpr(ctx, Loc, 3, Cond, LHS, RHS);
-        }
-
-        return NewConditionalExpr(ctx, Loc, Cond, LHS, RHS, LHS->type);
-    }
-
-    if (IsVoidExpr(ctx, LHS) && IsVoidExpr(ctx, RHS))
-        return NewConditionalExpr(ctx, Loc, Cond, LHS, RHS, GetVoidType(ctx));
-
-    if (IsNullptrExpr(ctx, LHS) && IsNullptrExpr(ctx, RHS))
-        return NewConditionalExpr(ctx, Loc, Cond, LHS, RHS, GetNullptrType(ctx));
-
-    if (IsPointerExpr(ctx, LHS) && IsPointerExpr(ctx, RHS)) {
-        struct QualType *pLT = GetPointeeType(ctx, LHS->type);
-        struct QualType *pRT = GetPointeeType(ctx, RHS->type);
-
-        pLT = type_canonical(ctx, pLT);
-        pRT = type_canonical(ctx, pRT);
-
-        if (IsVoidType(pLT)) {
-            RHS = TryImplicitConversion(ctx, RHS, LHS->type);
-            return NewConditionalExpr(ctx, Loc, Cond, LHS, RHS, LHS->type);
-        }
-
-        if (IsVoidType(pRT)) {
-            LHS = TryImplicitConversion(ctx, LHS, RHS->type);
-            return NewConditionalExpr(ctx, Loc, Cond, LHS, RHS, RHS->type);
-        }
-
-        if (type_unqual_equals(ctx, pLT, pRT)) {
-            return NewConditionalExpr(ctx, Loc, Cond, LHS, RHS, LHS->type);
-        }
-
-        report_error(ctx->report, Loc, "pointer type mismatch ('%T' and '%T')", LT, RT);
+    struct QualType *ResultTy = CheckConditionalOperands(ctx, Loc, &Cond, &LHS, &RHS);
+    if (!ResultTy)
         return CreateRecoveryExpr(ctx, Loc, 3, Cond, LHS, RHS);
-    }
 
-    // todo: implement following constraints
-    // one operand is a pointer and the other is a null pointer constant or has type nullptr_t; or
+    struct ConditionalExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, ConditionalExpr, false, false, false);
+    new->LHS = LHS;
+    new->RHS = RHS;
+    new->Cond = Cond;
+    new->type = ResultTy;
 
-    if (IsNullptrExpr(ctx, LHS) && IsPointerExpr(ctx, RHS)) {
-        LHS = TryImplicitConversion(ctx, LHS, RHS->type);
-        return NewConditionalExpr(ctx, Loc, Cond, LHS, RHS, RHS->type);
-    }
+    return &new->expr;
+}
 
-    if (IsNullptrExpr(ctx, RHS) && IsPointerExpr(ctx, LHS)) {
-        RHS = TryImplicitConversion(ctx, RHS, LHS->type);
-        return NewConditionalExpr(ctx, Loc, Cond, LHS, RHS, LHS->type);
-    }
+struct Expr *CreateBinaryConditionalExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS, struct Expr *RHS)
+{
+    if (IsErrorExpr(LHS) || IsErrorExpr(RHS))
+        return CreateRecoveryExpr(ctx, Loc, 2, LHS, RHS);
 
-    report_error(ctx->report, Loc, "incompatible operands to conditional operator ('%T' and '%T')", LT, RT);
-    return CreateRecoveryExpr(ctx, Loc, 3, Cond, LHS, RHS);
+    struct Expr *Cond = LHS;
+    struct QualType *ResultTy = CheckConditionalOperands(ctx, Loc, &Cond, &LHS, &RHS);
+    if (!ResultTy)
+        return CreateRecoveryExpr(ctx, Loc, 3, Cond, LHS, RHS);
+
+    struct ConditionalExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, BinaryConditionalExpr, false, false, false);
+    new->Cond = Cond;
+    new->LHS = LHS;
+    new->RHS = RHS;
+    new->type = ResultTy;
+
+    return &new->expr;
 }
 
 struct Assoc *CreateAssoc(struct ASTContext *ctx, struct QualType *type, struct Expr *expr)
@@ -3106,7 +3136,8 @@ struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *expr)
         return eval_binary_expr(ctx, expr);
     }
 
-    case ConditionalExpr: {
+    case ConditionalExpr:
+    case BinaryConditionalExpr: {
         auto expr = container_of(base, struct ConditionalExpr, expr);
         return eval_conditional_expr(ctx, expr);
     }

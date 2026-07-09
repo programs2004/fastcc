@@ -1046,6 +1046,16 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
         break;
     }
 
+    case BinaryConditionalExpr: {
+        auto expr = container_of(base, struct ConditionalExpr, expr);
+        ast_dump_expr_name(ctx, "BinaryConditionalOperator", base);
+        fcc_printf("\n");
+        ast_dump_expr(ctx, expr->Cond);
+        ast_dump_expr(ctx, expr->LHS);
+        ast_dump_expr(ctx, expr->RHS);
+        break;
+    }
+
     case CallExpr: {
         auto expr = container_of(base, struct CallExpr, expr);
         ast_dump_expr_name(ctx, "CallExpr", base);

@@ -8,6 +8,7 @@
 struct Expr {
     enum ExprClass {
         ArraySubscriptExpr,
+        BinaryConditionalExpr,
         BinaryExpr,
         BoolLiteralExpr,
         CallExpr,
@@ -316,6 +317,8 @@ struct ConditionalExpr {
 
 struct Expr *CreateConditionalExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *Cond, struct Expr *LHS,
                                    struct Expr *RHS);
+
+struct Expr *CreateBinaryConditionalExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS, struct Expr *RHS);
 
 struct Assoc {
     bool is_selected;

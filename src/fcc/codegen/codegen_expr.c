@@ -1527,7 +1527,7 @@ struct IrValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
         struct APValue *LHS = EvalExpr(ctx->ast, expr->LHS);
         struct APValue *RHS = EvalExpr(ctx->ast, expr->RHS);
 
-        if (!IsAPInvalid(LHS) && !IsAPInvalid(RHS)) {
+        if (IsAPConst(LHS) && IsAPConst(RHS)) {
             struct IrValue *cond = codegen_expr_to_bool(ctx, expr->Cond);
             (void)ir_emit_uextend(&ctx->builder, cond, ir_type_i64());
 
@@ -1555,6 +1555,49 @@ struct IrValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
 
         codegen_block(ctx, bb_then);
         struct IrValue *lhs = codegen_expr(ctx, expr->LHS);
+        codegen_branch_with(ctx, bb_next, !is_void ? &lhs : nullptr);
+
+        codegen_block(ctx, bb_else);
+        struct IrValue *rhs = codegen_expr(ctx, expr->RHS);
+        codegen_branch_with(ctx, bb_next, !is_void ? &rhs : nullptr);
+
+        codegen_block(ctx, bb_next);
+        return result;
+    }
+
+    case BinaryConditionalExpr: {
+        auto expr = container_of(base, struct ConditionalExpr, expr);
+
+        struct APValue *LHS = EvalExpr(ctx->ast, expr->LHS);
+        if (IsAPConst(LHS)) {
+            if (!IsAPZero(LHS))
+                return codegen_expr(ctx, expr->LHS);
+            else
+                return codegen_expr(ctx, expr->RHS);
+        }
+
+        struct IrValue *cond = codegen_expr(ctx, expr->Cond);
+        struct IrValue *cast = codegen_cast_to_bool(ctx, cond, expr->Cond->type);
+
+        struct IrBlock *bb_then = codegen_block_new(ctx);
+        struct IrBlock *bb_else = codegen_block_new(ctx);
+
+        struct QualType *canon = type_canonical(ctx->ast, expr->type);
+        bool is_void = IsVoidType(canon);
+
+        struct IrType *phi_ty;
+        if (IsArrayType(canon) || IsRecordType(canon)) {
+            phi_ty = ir_type_ptr();
+        } else {
+            phi_ty = codegen_type(ctx, canon);
+        }
+
+        struct IrBlock *bb_next = ir_block_new(&ctx->builder, !is_void ? 1 : 0, !is_void ? &phi_ty : nullptr);
+        struct IrValue *result = !is_void ? codegen_block_param(bb_next) : nullptr;
+        ir_emit_brif(&ctx->builder, cast, bb_then, bb_else, nullptr, nullptr);
+
+        codegen_block(ctx, bb_then);
+        struct IrValue *lhs = codegen_cast(ctx, cond, expr->Cond->type, expr->type);
         codegen_branch_with(ctx, bb_next, !is_void ? &lhs : nullptr);
 
         codegen_block(ctx, bb_else);

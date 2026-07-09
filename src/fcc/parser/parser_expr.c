@@ -1559,6 +1559,14 @@ struct Expr *parse_conditional_expr(struct parser *ctx)
     if (!lexer_match(ctx->lexer, QuestionToken))
         return cond;
 
+    if (lexer_match(ctx->lexer, ColonToken)) {
+        struct Expr *RHS = parse_conditional_expr(ctx);
+        if (expr_invalid(RHS))
+            return nullptr;
+
+        return CreateBinaryConditionalExpr(ctx->ast, tt.Loc, cond, RHS);
+    }
+
     struct Expr *LHS = parse_expr(ctx);
     if (expr_invalid(LHS))
         return nullptr;
