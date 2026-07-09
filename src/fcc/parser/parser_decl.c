@@ -114,7 +114,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
     }
 
     if (is_constexpr) {
-        type = CreateQualType(ctx->ast, type->base, true, type->is_restrict, type->is_volatile);
+        type = CreateQualType(ctx->ast, type->base, type->quals | TQ_CONST);
     }
 
     struct AlignedAttr *aligned = attrs_max_aligned(&spec->attrs);
@@ -645,10 +645,10 @@ void parse_declarator(struct parser *ctx, struct declarator *decl)
         lexer_advance(ctx->lexer);
         parse_attribute_specifiers_opt(ctx, &decl->attrs);
 
-        enum typequal TQ = TQ_None;
-        parse_type_qualifiers_opt(ctx, &TQ);
+        enum typequal quals = TQ_NONE;
+        parse_type_qualifiers_opt(ctx, &quals);
 
-        struct decltail *new = GetPointerTail(ctx, TQ);
+        struct decltail *new = GetPointerTail(ctx, quals);
         list_add_tail(&new->node, &ptr_list);
     }
 
@@ -738,7 +738,7 @@ void parse_direct_declarator_tail(struct parser *ctx, struct declarator *decl)
                 is_static = true;
             }
 
-            enum typequal quals = TQ_None;
+            enum typequal quals = TQ_NONE;
             parse_type_qualifiers_opt(ctx, &quals);
 
             bool is_star = false;

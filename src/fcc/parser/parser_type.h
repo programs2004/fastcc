@@ -5,23 +5,6 @@
 #include "parser.h"
 
 struct declspec {
-    enum typequal {
-        TQ_None = 0,
-        TQ_SIGNED = 1 << 0,
-        TQ_UNSIGNED = 1 << 1,
-        TQ_INLINE = 1 << 2,
-        TQ_NORETURN = 1 << 3,
-        TQ_CONST = 1 << 4,
-        TQ_RESTRICT = 1 << 5,
-        TQ_VOLATILE = 1 << 6,
-        TQ_AUTO = 1 << 7,
-        TQ_EXTERN = 1 << 8,
-        TQ_STATIC = 1 << 9,
-        TQ_TYPEDEF = 1 << 10,
-        TQ_REGISTER = 1 << 11,
-        TQ_CONSTEXPR = 1 << 12,
-    } quals;
-
     enum typespec {
         TS_None = 0,
         TS_Void = 1 << 0,
@@ -38,6 +21,7 @@ struct declspec {
         TS_Double = 1 << 11,
         TS_Float16 = 1 << 12,
     } specs;
+    enum typequal quals;
 
     bool is_invalid;
     struct SrcLoc Loc;

@@ -341,8 +341,8 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
 
     struct QualType *CharPtr = CreatePointerType(ctx->ast, Char);
     struct QualType *VoidPtr = CreatePointerType(ctx->ast, Void);
-    struct QualType *ConstChar = CreateQualType(ctx->ast, Char->base, true, false, false);
-    struct QualType *ConstVoid = CreateQualType(ctx->ast, Void->base, true, false, false);
+    struct QualType *ConstChar = CreateQualType(ctx->ast, Char->base, TQ_CONST);
+    struct QualType *ConstVoid = CreateQualType(ctx->ast, Void->base, TQ_CONST);
     struct QualType *ConstCharPtr = CreatePointerType(ctx->ast, ConstChar);
     struct QualType *ConstVoidPtr = CreatePointerType(ctx->ast, ConstVoid);
 

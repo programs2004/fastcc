@@ -6,326 +6,9 @@
 #include <assert.h>
 #include <stdlib.h>
 
-#include <string.h>
+static struct Expr *parse_syntactic_initializer(struct parser *ctx);
 
-struct InitSlot {
-    struct Expr *expr;
-    struct QualType *type;
-    struct InitSlot *parent;
-
-    size_t num_slots;
-    struct InitSlot *slots;
-    struct FieldDecl *field;
-};
-
-static void InitSlot(struct ASTContext *ast, struct InitSlot *new, struct InitSlot *parent, struct QualType *type)
-{
-    memset(new, 0, sizeof *new);
-    new->type = type;
-    new->parent = parent;
-
-    struct QualType *canon = type_canonical(ast, type);
-    if (IsRecordType(canon)) {
-        auto record_ty = type_container_of(canon, struct RecordType);
-        struct RecordDecl *record = type_record_decl(record_ty);
-
-        if (record->is_union) {
-            new->field = record_indexof(record, 0);
-        }
-    }
-}
-
-struct InitBuilder {
-    struct arena *arena;
-    struct ASTContext *ast;
-
-    struct InitSlot root;
-    struct InitSlot *next;
-    struct InitSlot *span;
-};
-
-static void InitBuilder(struct InitBuilder *new, struct parser *ctx, struct QualType *type)
-{
-    new->ast = ctx->ast;
-    new->arena = &ctx->arena;
-    InitSlot(new->ast, &new->root, nullptr, type);
-
-    new->next = nullptr;
-    new->span = &new->root;
-}
-
-static struct QualType *type_indexof(struct ASTContext *ast, struct QualType *type, size_t index)
-{
-    auto canon = type_canonical(ast, type);
-    if (IsArrayType(canon)) {
-        if (IsConstantArrayType(canon)) {
-            auto arr_ty = type_container_of(canon, struct ConstantArrayType);
-            if (index >= arr_ty->size)
-                return nullptr;
-        }
-
-        return GetElementType(ast, canon);
-    }
-
-    if (IsRecordType(canon)) {
-        auto record_ty = type_container_of(canon, struct RecordType);
-        struct RecordDecl *record = type_record_decl(record_ty);
-
-        if (record->is_union && index > 0)
-            return nullptr;
-
-        auto field = record_indexof(record, index);
-        return field ? field->type : nullptr;
-    }
-
-    return nullptr;
-}
-
-static struct InitSlot *slot_index(struct InitBuilder *ctx, struct InitSlot *current, size_t index)
-{
-    if (!type_indexof(ctx->ast, current->type, index))
-        return nullptr;
-
-    size_t num_slots = index + 1;
-    if (num_slots > current->num_slots) {
-        struct InitSlot *resized = arena_bump(ctx->arena, num_slots * sizeof(struct InitSlot));
-        if (current->num_slots > 0) {
-            memcpy(resized, current->slots, current->num_slots * sizeof(struct InitSlot));
-        }
-
-        for (size_t i = current->num_slots; i < num_slots; i++) {
-            InitSlot(ctx->ast, &resized[i], current, type_indexof(ctx->ast, current->type, i));
-        }
-
-        current->slots = resized;
-        current->num_slots = num_slots;
-    }
-
-    return &current->slots[index];
-}
-
-static struct InitSlot *slot_field(struct InitBuilder *ctx, struct InitSlot *current, struct FieldDecl *field)
-{
-    struct QualType *canon = type_canonical(ctx->ast, current->type);
-    assert(IsRecordType(canon));
-
-    auto record_ty = type_container_of(canon, struct RecordType);
-    struct RecordDecl *record = type_record_decl(record_ty);
-
-    if (record->is_union) {
-        struct InitSlot *slot = slot_index(ctx, current, 0);
-        current->field = field;
-        slot->type = field->type;
-        return slot;
-    }
-
-    return slot_index(ctx, current, field->idx_field);
-}
-
-static struct InitSlot *slot_first(struct InitBuilder *ctx, struct InitSlot *root)
-{
-    while (root && type_indexof(ctx->ast, root->type, 0)) {
-        root = slot_index(ctx, root, 0);
-    }
-
-    return root;
-}
-
-static struct InitSlot *slot_next(struct InitBuilder *ctx, struct InitSlot *root, struct InitSlot *current)
-{
-    for (struct InitSlot *it = current; it != root; it = it->parent) {
-        struct InitSlot *parent = it->parent;
-        size_t idx = it - parent->slots;
-
-        if (!type_indexof(ctx->ast, parent->type, idx + 1))
-            continue;
-
-        struct InitSlot *next = slot_index(ctx, parent, idx + 1);
-        return slot_first(ctx, next);
-    }
-
-    return current;
-}
-
-static struct InitSlot *slot_pull(struct InitSlot *root, struct InitSlot *current)
-{
-    while (current->parent && current->parent != root) {
-        current = current->parent;
-    }
-
-    return current;
-}
-
-static void MoveInitBuilder(struct InitBuilder *ctx, struct InitSlot *slot)
-{
-    ctx->next = slot;
-    ctx->span = slot;
-}
-
-static struct InitSlot *AdvanceInitBuilder(struct InitBuilder *ctx)
-{
-    if (!ctx->next) {
-        ctx->next = slot_first(ctx, &ctx->root);
-    } else {
-        ctx->next = slot_next(ctx, &ctx->root, ctx->next);
-    }
-
-    ctx->span = slot_pull(&ctx->root, ctx->next);
-    return ctx->span;
-}
-
-static void SetInitBuilder(struct InitBuilder *ctx, struct Expr *expr)
-{
-    if (expr->kind == InitListExpr) {
-        ctx->span->expr = expr;
-        ctx->next = ctx->span;
-        ctx->span = slot_pull(&ctx->root, ctx->span);
-    } else {
-        ctx->next->expr = expr;
-        ctx->span = slot_pull(&ctx->root, ctx->next);
-    }
-}
-
-static struct Expr *InitBuilderExpr(struct InitBuilder *ctx, struct InitSlot *slot);
-
-static struct Expr *InitBuilderAggregate(struct InitBuilder *ctx, struct InitSlot *slot, size_t num_slots)
-{
-    LIST_HEAD(inits);
-    for (size_t i = 0; i < num_slots; i++) {
-        struct Expr *expr = nullptr;
-        if (i < slot->num_slots) {
-            expr = InitBuilderExpr(ctx, &slot->slots[i]);
-        } else {
-            expr = CreateImplicitValueInitExpr(ctx->ast, BuiltinLoc, type_indexof(ctx->ast, slot->type, i));
-        }
-
-        list_add_tail(&expr->node, &inits);
-    }
-
-    return CreateInitListExpr(ctx->ast, BuiltinLoc, slot->type, &inits);
-}
-
-static struct Expr *InitBuilderExpr(struct InitBuilder *ctx, struct InitSlot *slot)
-{
-    if (slot->expr) {
-        return slot->expr;
-    }
-
-    if (slot->num_slots == 0) {
-        return CreateImplicitValueInitExpr(ctx->ast, BuiltinLoc, slot->type);
-    }
-
-    struct QualType *canon = type_canonical(ctx->ast, slot->type);
-    if (IsArrayType(canon)) {
-        return InitBuilderAggregate(ctx, slot, slot->num_slots);
-    }
-
-    if (IsRecordType(canon)) {
-        auto record_ty = type_container_of(canon, struct RecordType);
-        struct RecordDecl *record = type_record_decl(record_ty);
-
-        if (record->is_union) {
-            struct Expr *expr = InitBuilderAggregate(ctx, slot, slot->num_slots);
-            auto init = container_of(expr, struct InitListExpr, expr);
-            init->field = slot->field;
-            return expr;
-        }
-
-        return InitBuilderAggregate(ctx, slot, record->num_fields);
-    }
-
-    return CreateImplicitValueInitExpr(ctx->ast, BuiltinLoc, slot->type);
-}
-
-static struct Expr *FinishInitBuilder(struct InitBuilder *ctx)
-{
-    struct Expr *expr = InitBuilderExpr(ctx, &ctx->root);
-
-    if (expr->kind != InitListExpr) {
-        LIST_HEAD(inits);
-        list_add_tail(&expr->node, &inits);
-        expr = CreateInitListExpr(ctx->ast, BuiltinLoc, ctx->root.type, &inits);
-    }
-
-    return expr;
-}
-
-static struct InitSlot *parse_designation_field(struct parser *ctx, struct InitBuilder *builder, struct InitSlot *slot)
-{
-    struct token ident = ctx->lexer->current;
-    if (!lexer_match(ctx->lexer, IdentToken)) {
-        lexer_error(ctx->lexer, "expected identifier");
-        return nullptr;
-    }
-
-    struct QualType *canon = type_canonical(ctx->ast, slot->type);
-    if (!IsRecordType(canon)) {
-        report_error(ctx->report, ident.Loc, "field designator cannot initialize type '%T'", slot->type);
-        return nullptr;
-    }
-
-    auto record_ty = type_container_of(canon, struct RecordType);
-    struct ValueDecl *field = record_lookup(record_ty->decl, ident.lexeme);
-    if (!field) {
-        report_error(ctx->report, ident.Loc, "field designator '%S' does not refer to any field in type '%T'",
-                     ident.lexeme, slot->type);
-        return nullptr;
-    }
-
-    if (field->kind == FieldDecl) {
-        auto fdecl = container_of(field, struct FieldDecl, vdecl);
-        return slot_field(builder, slot, fdecl);
-    }
-
-    if (field->kind == IndirectFieldDecl) {
-        auto idecl = container_of(field, struct IndirectFieldDecl, vdecl);
-        for (size_t i = 0; i < idecl->num_paths; i++) {
-            struct FieldDecl *path = idecl->paths[i];
-            slot = slot_field(builder, slot, path);
-        }
-
-        return slot;
-    }
-
-    unreachable();
-}
-
-static struct InitSlot *parse_designation_index(struct parser *ctx, struct InitBuilder *builder, struct InitSlot *slot)
-{
-    struct Expr *index = parse_constant_expr(ctx);
-    if (!lexer_match(ctx->lexer, RightSquareToken)) {
-        lexer_error(ctx->lexer, "expected ']'");
-        return nullptr;
-    }
-
-    struct QualType *canon = type_canonical(ctx->ast, slot->type);
-    if (!IsArrayType(canon)) {
-        report_error(ctx->report, index->Loc, "array designator cannot initialize non-array type '%T'", slot->type);
-        return nullptr;
-    }
-
-    struct APValue *val = EvalExpr(ctx->ast, index);
-    if (!IsAPInt(val)) {
-        report_error(ctx->report, index->Loc, "integer constant expression must have integer type, not '%T'",
-                     index->type);
-        return nullptr;
-    }
-
-    auto ival = container_of(val, struct APInt, base);
-    size_t idx = mps_u64(ival->value);
-
-    if (IsConstantArrayType(canon)) {
-        auto const_arr = type_container_of(canon, struct ConstantArrayType);
-        if (idx >= const_arr->size) {
-            report_error(ctx->report, index->Loc, "excess elements in array initializer");
-            return nullptr;
-        }
-    }
-
-    return slot_index(builder, slot, idx);
-}
-
-static struct InitSlot *parse_designation(struct parser *ctx, struct InitBuilder *builder)
+static bool parse_designators(struct parser *ctx, struct list_head *designators)
 {
     /**
      * designation:
@@ -337,32 +20,73 @@ static struct InitSlot *parse_designation(struct parser *ctx, struct InitBuilder
      *
      * designator:
      *     [ constant-expression ]
+     *     [ constant-expression ... constant-expression ]
      *     . identifier
      */
 
-    struct InitSlot *slot = &builder->root;
     while (true) {
         if (lexer_match(ctx->lexer, AssignToken))
-            break;
+            return true;
 
+        struct token tt = ctx->lexer->current;
         if (lexer_match(ctx->lexer, DotToken)) {
-            slot = parse_designation_field(ctx, builder, slot);
+            struct token ident = ctx->lexer->current;
+            if (!lexer_match(ctx->lexer, IdentToken)) {
+                lexer_error(ctx->lexer, "expected identifier");
+                return false;
+            }
+
+            struct Designator *designator = CreateFieldDesignator(ctx->ast, tt.Loc, ident.lexeme);
+            list_add_tail(&designator->node, designators);
             continue;
         }
 
         if (lexer_match(ctx->lexer, LeftSquareToken)) {
-            slot = parse_designation_index(ctx, builder, slot);
+            struct Expr *start = parse_constant_expr(ctx);
+            if (expr_invalid(start))
+                return false;
+
+            if (lexer_match(ctx->lexer, EllipsisToken)) {
+                struct Expr *end = parse_constant_expr(ctx);
+                if (expr_invalid(end))
+                    return false;
+
+                struct Designator *new = CreateArrayRangeDesignator(ctx->ast, tt.Loc, start, end);
+                list_add_tail(&new->node, designators);
+            } else {
+                struct Designator *new = CreateArrayDesignator(ctx->ast, tt.Loc, start);
+                list_add_tail(&new->node, designators);
+            }
+
+            if (!lexer_match(ctx->lexer, RightSquareToken)) {
+                lexer_error(ctx->lexer, "expected ']'");
+                return false;
+            }
+
             continue;
         }
 
         lexer_error(ctx->lexer, "expected '=' or another designator");
-        return slot;
+        return false;
     }
-
-    return slot;
 }
 
-struct Expr *parse_braced_initializer(struct parser *ctx, struct QualType *init_ty)
+static struct Expr *parse_designated_initializer(struct parser *ctx)
+{
+    LIST_HEAD(designators);
+    struct token tt = ctx->lexer->current;
+
+    if (!parse_designators(ctx, &designators))
+        return nullptr;
+
+    struct Expr *init = parse_syntactic_initializer(ctx);
+    if (expr_invalid(init))
+        return nullptr;
+
+    return CreateDesignatedInitExpr(ctx->ast, tt.Loc, init, &designators);
+}
+
+static struct Expr *parse_syntactic_braced_initializer(struct parser *ctx)
 {
     /**
      * initializer-list:
@@ -375,42 +99,55 @@ struct Expr *parse_braced_initializer(struct parser *ctx, struct QualType *init_
      *     { initializer-list , }
      */
 
+    struct token tt = ctx->lexer->current;
     lexer_assert(ctx->lexer, LeftBraceToken);
 
-    struct InitBuilder builder;
-    InitBuilder(&builder, ctx, init_ty);
+    LIST_HEAD(inits);
 
-    while (true) {
+    do {
         if (lexer_is(ctx->lexer, RightBraceToken))
             break;
 
-        struct InitSlot *slot;
+        struct Expr *expr;
         if (lexer_is(ctx->lexer, DotToken) || lexer_is(ctx->lexer, LeftSquareToken)) {
-            slot = parse_designation(ctx, &builder);
-            MoveInitBuilder(&builder, slot);
+            expr = parse_designated_initializer(ctx);
         } else {
-            slot = AdvanceInitBuilder(&builder);
+            expr = parse_syntactic_initializer(ctx);
         }
 
-        struct Expr *expr = parse_initializer(ctx, slot->type);
         if (expr_invalid(expr))
             return nullptr;
 
-        SetInitBuilder(&builder, expr);
-
-        if (!lexer_match(ctx->lexer, CommaToken))
-            break;
-    }
+        list_add_tail(&expr->node, &inits);
+    } while (lexer_match(ctx->lexer, CommaToken));
 
     if (!lexer_match(ctx->lexer, RightBraceToken)) {
         lexer_error(ctx->lexer, "expected '}'");
         parser_skip(ctx, StopAtSemi | StopAtBrace);
     }
 
-    return FinishInitBuilder(&builder);
+    return CreateInitListExpr(ctx->ast, tt.Loc, &inits);
 }
 
-struct Expr *parse_initializer(struct parser *ctx, struct QualType *init_ty)
+static struct Expr *parse_syntactic_initializer(struct parser *ctx)
+{
+    if (lexer_is(ctx->lexer, LeftBraceToken))
+        return parse_syntactic_braced_initializer(ctx);
+
+    return parse_assign_expr(ctx);
+}
+
+struct Expr *parse_braced_initializer(struct parser *ctx, struct QualType *type)
+{
+    struct Expr *expr = parse_syntactic_braced_initializer(ctx);
+    if (expr_invalid(expr))
+        return nullptr;
+
+    auto init = container_of(expr, struct InitListExpr, expr);
+    return CompleteInitListExpr(ctx->ast, init, type);
+}
+
+struct Expr *parse_initializer(struct parser *ctx, struct QualType *type)
 {
     /**
      * initializer:
@@ -419,15 +156,15 @@ struct Expr *parse_initializer(struct parser *ctx, struct QualType *init_ty)
      */
 
     if (lexer_is(ctx->lexer, LeftBraceToken))
-        return parse_braced_initializer(ctx, init_ty);
+        return parse_braced_initializer(ctx, type);
 
     struct Expr *expr = parse_assign_expr(ctx);
     if (expr_invalid(expr))
         return nullptr;
 
-    struct QualType *canon = type_canonical(ctx->ast, init_ty);
+    struct QualType *canon = type_canonical(ctx->ast, type);
     if (IsScalarType(canon)) {
-        struct QualType *unqual = type_unqual(ctx->ast, init_ty);
+        struct QualType *unqual = type_unqual(ctx->ast, type);
         expr = TryImplicitConversion(ctx->ast, expr, unqual);
     }
 

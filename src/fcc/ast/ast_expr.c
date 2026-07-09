@@ -427,6 +427,9 @@ static void expr_put(FFILE *ctx, struct Expr *base)
         }
         break;
     }
+
+    default:
+        unreachable();
     }
 }
 
@@ -462,6 +465,78 @@ struct Expr *expr_unsugar(struct Expr *base)
             return base;
         }
     }
+}
+
+static size_t expr_sizeof(struct Expr *expr)
+{
+    switch (expr->kind) {
+    case ArraySubscriptExpr:
+        return sizeof(struct ArraySubscriptExpr);
+    case BinaryExpr:
+        return sizeof(struct BinaryExpr);
+    case BoolLiteralExpr:
+        return sizeof(struct BoolLiteral);
+    case CallExpr:
+        return sizeof(struct CallExpr);
+    case CharacterLiteral:
+        return sizeof(struct CharacterLiteral);
+    case CompoundAssignExpr:
+        return sizeof(struct CompoundAssignExpr);
+    case CompoundLiteralExpr:
+        return sizeof(struct CompoundLiteralExpr);
+    case ConditionalExpr:
+        return sizeof(struct ConditionalExpr);
+    case ConstantExpr:
+        return sizeof(struct ConstantExpr);
+    case CStyleCastExpr:
+    case ImplicitCastExpr:
+        return sizeof(struct CastExpr);
+    case DeclRefExpr:
+        return sizeof(struct DeclRefExpr);
+    case DesignatedInitExpr:
+        return sizeof(struct DesignatedInitExpr);
+    case FloatingLiteral:
+        return sizeof(struct FloatingLiteral);
+    case GenericSelectionExpr:
+        return sizeof(struct GenericExpr);
+    case ImplicitValueInitExpr:
+        return sizeof(struct ImplicitValueInitExpr);
+    case InitListExpr:
+        return sizeof(struct InitListExpr);
+    case IntegerLiteral:
+        return sizeof(struct IntegerLiteral);
+    case MemberExpr:
+        return sizeof(struct MemberExpr);
+    case NullptrLiteralExpr:
+        return sizeof(struct NullptrLiteral);
+    case OffsetOfExpr:
+        return sizeof(struct OffsetOfExpr);
+    case ParenExpr:
+        return sizeof(struct ParenExpr);
+    case PredefinedExpr:
+        return sizeof(struct PredefinedExpr);
+    case RecoveryExpr:
+        return sizeof(struct RecoveryExpr);
+    case StmtExpr:
+        return sizeof(struct StmtExpr);
+    case StringLiteral:
+        return sizeof(struct StringLiteral);
+    case UnaryExpr:
+        return sizeof(struct UnaryExpr);
+    case UnaryExprOrTypeTraitExpr:
+        return sizeof(struct UnaryExprOrTypeTraitExpr);
+    case VaArgExpr:
+        return sizeof(struct VaArgExpr);
+    }
+}
+
+struct Expr *expr_dup(struct ASTContext *ctx, struct Expr *expr)
+{
+    size_t size = expr_sizeof(expr);
+    struct Expr *new = arena_bump(&ctx->arena, size);
+    memcpy(new, expr, size);
+    INIT_LIST_HEAD(&new->node);
+    return new;
 }
 
 size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr)
@@ -561,13 +636,13 @@ bool IsExprDiscardsQualifiers(struct ASTContext *ctx, struct QualType *dst, stru
     dst = GetPointeeType(ctx, dst);
     src = GetPointeeType(ctx, src);
 
-    if (!dst->is_const && src->is_const)
+    if (!(dst->quals & TQ_CONST) && (src->quals & TQ_CONST))
         return true;
 
-    if (!dst->is_restrict && src->is_restrict)
+    if (!(dst->quals & TQ_RESTRICT) && (src->quals & TQ_RESTRICT))
         return true;
 
-    if (!dst->is_volatile && src->is_volatile)
+    if (!(dst->quals & TQ_VOLATILE) && (src->quals & TQ_VOLATILE))
         return true;
 
     return false;
@@ -793,7 +868,7 @@ struct Expr *CreateStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, stru
     struct StringLiteral *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, StringLiteral, true, false, false);
     new->val = sv_unescape(&ctx->arena, val);
-    new->type = CreateConstantArrayType(ctx, GetCharType(ctx), new->val.size + 1, false, false, false);
+    new->type = CreateConstantArrayType(ctx, GetCharType(ctx), new->val.size + 1, TQ_NONE);
     return &new->expr;
 }
 
@@ -804,8 +879,8 @@ struct Expr *CreatePredefinedExpr(struct ASTContext *ctx, struct SrcLoc Loc, str
     new->val = val;
 
     struct QualType *ty_char = GetCharType(ctx);
-    struct QualType *elem = CreateQualType(ctx, ty_char->base, true, false, false);
-    new->type = CreateConstantArrayType(ctx, elem, new->val.size + 1, false, false, false);
+    struct QualType *elem = CreateQualType(ctx, ty_char->base, TQ_CONST);
+    new->type = CreateConstantArrayType(ctx, elem, new->val.size + 1, TQ_NONE);
 
     return &new->expr;
 }
@@ -903,7 +978,7 @@ static inline bool IsModifiableLValueExpr(struct ASTContext *ctx, struct Expr *e
         return false;
 
     struct QualType *canon = type_canonical(ctx, expr->type);
-    if (canon->is_const)
+    if (canon->quals & TQ_CONST)
         return false;
 
     if (IsArrayType(canon))
@@ -1878,76 +1953,654 @@ struct Expr *CreateImplicitValueInitExpr(struct ASTContext *ctx, struct SrcLoc L
     return &new->expr;
 }
 
-static void InitListExpr_cast(struct ASTContext *ctx, struct InitListExpr *init, struct QualType *cast_ty)
+static void InitDesignator(struct Designator *new, struct SrcLoc Loc, enum DesignatorKind kind)
 {
-    struct QualType *canon = type_canonical(ctx, cast_ty);
+    new->Loc = Loc;
+    new->kind = kind;
+    INIT_LIST_HEAD(&new->node);
+}
+
+struct Designator *CreateFieldDesignator(struct ASTContext *ctx, struct SrcLoc Loc, struct sv field)
+{
+    struct FieldDesignator *new = arena_bump(&ctx->arena, sizeof *new);
+    InitDesignator(&new->designator, Loc, DesignatorField);
+    new->field = field;
+    return &new->designator;
+}
+
+struct Designator *CreateArrayDesignator(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *index)
+{
+    struct ArrayDesignator *new = arena_bump(&ctx->arena, sizeof *new);
+    InitDesignator(&new->designator, Loc, DesignatorArray);
+    new->index = index;
+    return &new->designator;
+}
+
+struct Designator *CreateArrayRangeDesignator(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *start,
+                                              struct Expr *end)
+{
+    struct ArrayRangeDesignator *new = arena_bump(&ctx->arena, sizeof *new);
+    InitDesignator(&new->designator, Loc, DesignatorArrayRange);
+    new->start = start;
+    new->end = end;
+    return &new->designator;
+}
+
+struct Expr *CreateDesignatedInitExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *init,
+                                      struct list_head *designators)
+{
+    struct DesignatedInitExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, DesignatedInitExpr, false, false, false);
+    new->init = init;
+    new->type = init->type;
+    list_cut_before(&new->designators, designators, designators);
+    return &new->expr;
+}
+
+static inline struct QualType *init_expr_typeof(struct ASTContext *ast, struct InitListExpr *expr, size_t index)
+{
+    struct QualType *canon = type_canonical(ast, expr->type);
+    if (IsArrayType(canon))
+        return GetElementType(ast, canon);
+
+    if (IsRecordType(canon)) {
+        auto record_ty = type_container_of(canon, struct RecordType);
+        struct RecordDecl *record = type_record_decl(record_ty);
+        struct FieldDecl *field = record_indexof(record, index);
+        return field->type;
+    }
+
+    return expr->type;
+}
+
+struct Expr *CreateInitListExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct list_head *inits)
+{
+    struct InitListExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, InitListExpr, false, false, false);
+    new->type = nullptr;
+    new->field = nullptr;
+    list_cut_before(&new->inits, inits, inits);
+    return &new->expr;
+}
+
+struct InitReader {
+    struct list_head *head;
+    struct list_head *node;
+};
+
+static void reader_init(struct InitReader *ctx, struct InitListExpr *init)
+{
+    ctx->head = &init->inits;
+    ctx->node = ctx->head->next;
+}
+
+static bool reader_empty(struct InitReader *ctx)
+{
+    return list_is_head(ctx->node, ctx->head);
+}
+
+static struct Expr *reader_peek(struct InitReader *ctx)
+{
+    if (reader_empty(ctx))
+        return nullptr;
+
+    return list_entry(ctx->node, struct Expr, node);
+}
+
+static struct Expr *reader_next(struct InitReader *ctx)
+{
+    struct Expr *expr = reader_peek(ctx);
+    ctx->node = ctx->node->next;
+    return expr;
+}
+
+struct InitWriter {
+    struct InitListExpr *init;
+    size_t index;
+    struct list_head *node;
+};
+
+static void writer_init(struct InitWriter *ctx, struct InitListExpr *init)
+{
+    ctx->init = init;
+    ctx->node = init->inits.next;
+    ctx->index = 0;
+}
+
+static struct Expr *writer_get(struct InitWriter *ctx)
+{
+    if (list_is_head(ctx->node, &ctx->init->inits))
+        return nullptr;
+
+    return list_entry(ctx->node, struct Expr, node);
+}
+
+static inline struct Expr *__writer_reserve(struct InitWriter *ctx, struct ASTContext *ast, size_t index)
+{
+    struct QualType *type = init_expr_typeof(ast, ctx->init, index);
+    struct Expr *new = CreateImplicitValueInitExpr(ast, ctx->init->Loc, type);
+    list_add_tail(&new->node, &ctx->init->inits);
+    return new;
+}
+
+static void writer_next(struct InitWriter *ctx, struct ASTContext *ast)
+{
+    if (list_is_head(ctx->node, &ctx->init->inits)) {
+        struct Expr *new = __writer_reserve(ctx, ast, ctx->index);
+        ctx->node = &new->node;
+    }
+
+    ctx->index++;
+    ctx->node = ctx->node->next;
+}
+
+static void writer_put(struct InitWriter *ctx, struct ASTContext *ast, struct Expr *new)
+{
+    struct Expr *old = writer_get(ctx);
+    if (old) {
+        list_replace_init(&old->node, &new->node);
+    } else {
+        list_add_tail(&new->node, &ctx->init->inits);
+    }
+
+    ctx->node = &new->node;
+    writer_next(ctx, ast);
+}
+
+static inline void __writer_prev(struct InitWriter *ctx)
+{
+    assert(ctx->index > 0);
+    ctx->index--;
+    ctx->node = ctx->node->prev;
+}
+
+static void writer_index(struct InitWriter *ctx, struct ASTContext *ast, size_t index)
+{
+    while (ctx->index < index)
+        writer_next(ctx, ast);
+
+    while (ctx->index > index)
+        __writer_prev(ctx);
+}
+
+static inline struct QualType *InitListSemanticType(struct ASTContext *ctx, struct QualType *type)
+{
+    struct QualType *canon = type_canonical(ctx, type);
     if (IsRecordType(canon))
-        return;
+        return type_unqual(ctx, type);
 
-    if (IsArrayType(canon)) {
-        struct QualType *elem_ty = GetElementType(ctx, canon);
+    return type;
+}
 
-        struct Expr *it, *next;
-        list_for_each_entry_safe (it, next, &init->inits, node) {
-            if (it->kind == InitListExpr || it->kind == ImplicitValueInitExpr)
-                continue;
+static struct InitListExpr *NewInitListExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type)
+{
+    LIST_HEAD(inits);
+    struct Expr *expr = CreateInitListExpr(ctx, Loc, &inits);
+    expr->type = InitListSemanticType(ctx, type);
+    return container_of(expr, struct InitListExpr, expr);
+}
 
-            struct Expr *decayed = FunctionArrayConversion(ctx, it);
-            decayed = TryImplicitConversion(ctx, decayed, elem_ty);
+static struct Expr *CompleteInitListSingle(struct ASTContext *ctx, struct Expr *expr, struct QualType *type)
+{
+    if (expr->kind == InitListExpr) {
+        auto init = container_of(expr, struct InitListExpr, expr);
+        return CompleteInitListExpr(ctx, init, type);
+    }
 
-            if (decayed != it) {
-                list_replace(&it->node, &decayed->node);
-            }
-        }
+    expr = FunctionArrayLValueConversion(ctx, expr);
+    return TryImplicitConversion(ctx, expr, type);
+}
 
+static void CheckArrayType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst, bool top);
+
+static void CheckRecordType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst, bool top);
+
+static struct Expr *CheckImplicitInitList(struct ASTContext *ctx, struct InitReader *src, struct QualType *type);
+
+static struct Expr *CheckSubElementType(struct ASTContext *ctx, struct InitReader *src, struct QualType *type)
+{
+    struct Expr *expr = reader_peek(src);
+    if (expr->kind == InitListExpr) {
+        reader_next(src);
+        auto init = container_of(expr, struct InitListExpr, expr);
+        return CompleteInitListExpr(ctx, init, type);
+    }
+
+    struct QualType *canon = type_canonical(ctx, type);
+    if (IsScalarType(canon)) {
+        reader_next(src);
+        return CompleteInitListSingle(ctx, expr, type);
+    }
+
+    // todo: implement CheckSingleAssignmentConstraints
+    if (type_unqual_equals(ctx, expr->type, canon)) {
+        reader_next(src);
+        return CompleteInitListSingle(ctx, expr, type);
+    }
+
+    return CheckImplicitInitList(ctx, src, type);
+}
+
+static void CheckDesignator(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
+                            struct DesignatedInitExpr *expr, struct Designator *it, bool tail);
+
+static struct InitWriter InitListGetSubobject(struct ASTContext *ctx, struct InitWriter *dst, struct QualType *type)
+{
+    struct Expr *expr = writer_get(dst);
+
+    struct InitListExpr *init;
+    if (expr && expr->kind == InitListExpr) {
+        init = container_of(expr, struct InitListExpr, expr);
+        writer_next(dst, ctx);
+    } else {
+        init = NewInitListExpr(ctx, dst->init->Loc, type);
+        writer_put(dst, ctx, &init->expr);
+    }
+
+    struct InitWriter sub;
+    writer_init(&sub, init);
+    return sub;
+}
+
+static void CheckDirectFieldDesignator(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
+                                       struct DesignatedInitExpr *expr, struct FieldDesignator *it,
+                                       struct FieldDecl *field, bool tail)
+{
+    struct InitListExpr *init = dst->init;
+    struct QualType *canon = type_canonical(ctx, init->type);
+
+    auto record_ty = type_container_of(canon, struct RecordType);
+    struct RecordDecl *record = type_record_decl(record_ty);
+
+    size_t index = record->is_union ? 0 : field->idx_field;
+    writer_index(dst, ctx, index);
+
+    if (record->is_union) {
+        init->field = field;
+    }
+
+    if (!list_is_last(&it->node, &expr->designators)) {
+        struct Designator *next = list_next_entry(&it->designator, node);
+        struct InitWriter sub = InitListGetSubobject(ctx, dst, field->type);
+        CheckDesignator(ctx, src, &sub, expr, next, tail | record->is_union);
         return;
     }
 
-    auto it = list_first_entry(&init->inits, struct Expr, node);
-    struct Expr *decayed = FunctionArrayConversion(ctx, it);
-    decayed = TryImplicitConversion(ctx, decayed, cast_ty);
+    struct Expr *new = CompleteInitListSingle(ctx, expr->init, field->type);
+    writer_put(dst, ctx, new);
 
-    if (decayed != it) {
-        list_replace(&it->node, &decayed->node);
+    if (tail) {
+        CheckRecordType(ctx, src, dst, false);
     }
 }
 
-struct Expr *CreateInitListExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type,
-                                struct list_head *inits)
+static void CheckIndirectFieldDesignator(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
+                                         struct DesignatedInitExpr *expr, struct FieldDesignator *it,
+                                         struct IndirectFieldDecl *indirect, bool tail)
 {
-    struct QualType *canon = type_canonical(ctx, type);
+    struct InitWriter sub;
+    for (size_t i = 0; i < indirect->num_paths - 1; i++) {
+        struct FieldDecl *field = indirect->paths[i];
+        writer_index(dst, ctx, field->idx_field);
+        sub = InitListGetSubobject(ctx, dst, field->type);
+        dst = &sub;
+    }
+
+    struct FieldDecl *field = indirect->paths[indirect->num_paths - 1];
+    CheckDirectFieldDesignator(ctx, src, dst, expr, it, field, tail);
+}
+
+static void CheckFieldDesignator(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
+                                 struct DesignatedInitExpr *expr, struct FieldDesignator *it, bool tail)
+{
+    struct InitListExpr *init = dst->init;
+
+    struct QualType *canon = type_canonical(ctx, init->type);
+    if (!IsRecordType(canon)) {
+        report_error(ctx->report, it->Loc, "field designator cannot initialize non-record type '%T'", init->type);
+        return;
+    }
+
+    auto record_ty = type_container_of(canon, struct RecordType);
+    struct RecordDecl *record = type_record_decl(record_ty);
+
+    struct ValueDecl *member = record_lookup(record, it->field);
+    if (!member) {
+        report_error(ctx->report, it->Loc, "field designator '%S' does not refer to any field in type '%T'", it->field,
+                     init->type);
+        return;
+    }
+
+    if (member->kind == FieldDecl) {
+        auto field = container_of(member, struct FieldDecl, vdecl);
+        CheckDirectFieldDesignator(ctx, src, dst, expr, it, field, tail);
+    } else {
+        assert(member->kind == IndirectFieldDecl);
+        auto indirect = container_of(member, struct IndirectFieldDecl, vdecl);
+        CheckIndirectFieldDesignator(ctx, src, dst, expr, it, indirect, tail);
+    }
+}
+
+static struct QualType *InitListDesignatorArrayInfo(struct ASTContext *ctx, struct InitWriter *dst,
+                                                    struct Designator *it, size_t *max)
+{
+    struct InitListExpr *init = dst->init;
+
+    struct QualType *canon = type_canonical(ctx, init->type);
     if (!IsArrayType(canon)) {
-        type = type_unqual(ctx, type);
+        report_error(ctx->report, it->Loc, "array designator cannot initialize non-array type '%T'", init->type);
+        return nullptr;
     }
 
-    if (IsVariableArrayType(canon) && !list_empty(inits)) {
-        report_error(ctx->report, Loc, "variable-sized object may not be initialized");
-        return CreateRecoveryExpr(ctx, Loc, 0);
+    *max = zu(-1);
+    if (IsConstantArrayType(canon)) {
+        auto arr_ty = type_container_of(canon, struct ConstantArrayType);
+        *max = arr_ty->size;
     }
 
-    size_t num_inits = list_count_nodes(inits);
-    if (IsIncompleteArrayType(canon)) {
-        if (list_empty(inits)) {
-            report_warning(ctx->report, Loc, "zero size arrays are an extension");
+    return GetElementType(ctx, canon);
+}
+
+static size_t InitListDesignatorIndex(struct ASTContext *ctx, struct Expr *expr)
+{
+    struct APInt *ival = EvalIntegerExpr(ctx, expr);
+    if (!ival)
+        return zu(-1);
+
+    if (mps_sign(ival->value) < 0) {
+        report_error(ctx->report, expr->Loc, "array designator value is negative");
+        return zu(-1);
+    }
+
+    return mps_u64(ival->value);
+}
+
+static void CheckArrayDesignatorElement(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
+                                        struct DesignatedInitExpr *expr, struct Designator *it, struct QualType *elem,
+                                        size_t size, bool tail, size_t index)
+{
+    if (index >= size) {
+        report_error(ctx->report, it->Loc, "array designator index exceeds array bounds");
+        return;
+    }
+
+    writer_index(dst, ctx, index);
+    if (!list_is_last(&it->node, &expr->designators)) {
+        struct Designator *next = list_next_entry(it, node);
+        struct InitWriter sub = InitListGetSubobject(ctx, dst, elem);
+        CheckDesignator(ctx, src, &sub, expr, next, tail);
+        return;
+    }
+
+    struct Expr *new = CompleteInitListSingle(ctx, expr->init, elem);
+    writer_put(dst, ctx, new);
+
+    if (tail) {
+        CheckArrayType(ctx, src, dst, false);
+    }
+}
+
+static void CheckArrayRangeDesignatorElements(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
+                                              struct DesignatedInitExpr *expr, struct Designator *it,
+                                              struct QualType *elem, size_t size, bool tail, size_t start, size_t end)
+{
+    if (end >= size) {
+        report_error(ctx->report, it->Loc, "array designator index exceeds array bounds");
+        return;
+    }
+
+    writer_index(dst, ctx, start);
+    if (!list_is_last(&it->node, &expr->designators)) {
+        for (size_t i = start; i <= end; i++) {
+            expr->init = expr_dup(ctx, expr->init);
+
+            struct Designator *next = list_next_entry(it, node);
+            struct InitWriter sub = InitListGetSubobject(ctx, dst, elem);
+            CheckDesignator(ctx, src, &sub, expr, next, tail && (i == end));
         }
 
-        struct QualType *elem_ty = GetElementType(ctx, canon);
-        type = CreateConstantArrayType(ctx, elem_ty, num_inits, false, false, false);
+        return;
     }
 
-    if (!IsCompleteType(ctx, type)) {
-        report_error(ctx->report, Loc, "array has incomplete element type '%T'", type);
-        return CreateRecoveryExpr(ctx, Loc, 0);
+    struct Expr *new = CompleteInitListSingle(ctx, expr->init, elem);
+    writer_put(dst, ctx, new);
+
+    for (size_t i = start + 1; i <= end; i++) {
+        writer_put(dst, ctx, expr_dup(ctx, new));
     }
 
-    struct InitListExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, InitListExpr, false, false, false);
+    if (tail) {
+        CheckArrayType(ctx, src, dst, false);
+    }
+}
 
-    new->type = type;
-    new->field = nullptr;
-    list_cut_before(&new->inits, inits, inits);
+static void CheckArrayDesignator(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
+                                 struct DesignatedInitExpr *expr, struct ArrayDesignator *it, bool tail)
+{
+    size_t size;
+    struct QualType *elem = InitListDesignatorArrayInfo(ctx, dst, &it->designator, &size);
+    if (!elem)
+        return;
 
-    InitListExpr_cast(ctx, new, type);
+    size_t index = InitListDesignatorIndex(ctx, it->index);
+    if (index == zu(-1))
+        return;
+
+    CheckArrayDesignatorElement(ctx, src, dst, expr, &it->designator, elem, size, tail, index);
+}
+
+static void CheckArrayRangeDesignator(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
+                                      struct DesignatedInitExpr *expr, struct ArrayRangeDesignator *it, bool tail)
+{
+    size_t size;
+    struct QualType *elem = InitListDesignatorArrayInfo(ctx, dst, &it->designator, &size);
+    if (!elem)
+        return;
+
+    size_t start = InitListDesignatorIndex(ctx, it->start);
+    if (start == zu(-1))
+        return;
+
+    size_t end = InitListDesignatorIndex(ctx, it->end);
+    if (end == zu(-1))
+        return;
+
+    if (start > end) {
+        report_error(ctx->report, it->Loc, "array designator range is empty");
+        return;
+    }
+
+    CheckArrayRangeDesignatorElements(ctx, src, dst, expr, &it->designator, elem, size, tail, start, end);
+}
+
+static void CheckDesignator(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
+                            struct DesignatedInitExpr *expr, struct Designator *it, bool tail)
+{
+    switch (it->kind) {
+    case DesignatorField:
+        auto field = container_of(it, struct FieldDesignator, designator);
+        CheckFieldDesignator(ctx, src, dst, expr, field, tail);
+        break;
+    case DesignatorArray:
+        auto array = container_of(it, struct ArrayDesignator, designator);
+        CheckArrayDesignator(ctx, src, dst, expr, array, tail);
+        break;
+    case DesignatorArrayRange:
+        auto range = container_of(it, struct ArrayRangeDesignator, designator);
+        CheckArrayRangeDesignator(ctx, src, dst, expr, range, tail);
+        break;
+    }
+}
+
+static void CheckDesignatedInitializer(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
+                                       bool tail)
+{
+    struct Expr *next = reader_next(src);
+    auto expr = container_of(next, struct DesignatedInitExpr, expr);
+    auto it = list_first_entry(&expr->designators, struct Designator, node);
+    CheckDesignator(ctx, src, dst, expr, it, tail);
+}
+
+static void CheckArrayType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst, bool top)
+{
+    struct InitListExpr *init = dst->init;
+
+    struct QualType *canon = type_canonical(ctx, init->type);
+    struct QualType *elem = GetElementType(ctx, canon);
+
+    size_t max = zu(-1);
+    if (IsConstantArrayType(canon)) {
+        auto arr_ty = type_container_of(canon, struct ConstantArrayType);
+        max = arr_ty->size;
+    }
+
+    while (!reader_empty(src)) {
+        struct Expr *next = reader_peek(src);
+        if (next->kind == DesignatedInitExpr) {
+            if (!top)
+                break;
+
+            CheckDesignatedInitializer(ctx, src, dst, true);
+            continue;
+        }
+
+        if (dst->index >= max)
+            break;
+
+        struct Expr *sub = CheckSubElementType(ctx, src, elem);
+        writer_put(dst, ctx, sub);
+    }
+
+    if (top && IsIncompleteArrayType(canon)) {
+        size_t count = list_count_nodes(&init->inits);
+        auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
+        init->type = CreateConstantArrayType(ctx, arr_ty->elem, count, arr_ty->quals);
+    }
+}
+
+static void CheckUnionType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
+                           struct RecordDecl *record, bool top)
+{
+
+    struct InitListExpr *init = dst->init;
+    init->field = record_indexof(record, 0);
+
+    if (reader_empty(src))
+        return;
+
+    struct Expr *next = reader_peek(src);
+    if (next->kind == DesignatedInitExpr) {
+        if (top)
+            CheckDesignatedInitializer(ctx, src, dst, false);
+
+        return;
+    }
+
+    struct Expr *sub = CheckSubElementType(ctx, src, init->field->type);
+    writer_put(dst, ctx, sub);
+}
+
+static void CheckStructType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
+                            struct RecordDecl *record, bool top)
+{
+    while (!reader_empty(src)) {
+        struct Expr *next = reader_peek(src);
+        if (next->kind == DesignatedInitExpr) {
+            if (!top)
+                break;
+
+            CheckDesignatedInitializer(ctx, src, dst, true);
+            continue;
+        }
+
+        if (dst->index >= record->num_fields)
+            break;
+
+        struct FieldDecl *field = record_indexof(record, dst->index);
+        struct Expr *sub = CheckSubElementType(ctx, src, field->type);
+
+        writer_put(dst, ctx, sub);
+    }
+
+    size_t index = dst->index;
+    if (index < record->num_fields) {
+        writer_index(dst, ctx, record->num_fields);
+        writer_index(dst, ctx, index);
+    }
+}
+
+static void CheckRecordType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst, bool top)
+{
+    struct QualType *canon = type_canonical(ctx, dst->init->type);
+    auto record_ty = type_container_of(canon, struct RecordType);
+
+    struct RecordDecl *record = type_record_decl(record_ty);
+    if (record->is_union) {
+        CheckUnionType(ctx, src, dst, record, top);
+    } else {
+        CheckStructType(ctx, src, dst, record, top);
+    }
+}
+
+static void CheckScalarType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst)
+{
+    struct InitListExpr *init = dst->init;
+    if (reader_empty(src))
+        return;
+
+    struct Expr *next = reader_peek(src);
+    if (next->kind == DesignatedInitExpr) {
+        reader_next(src);
+        report_error(ctx->report, next->Loc,
+                     "initialization of non-aggregate type '%T' with a designated initializer list", init->type);
+        return;
+    }
+
+    struct Expr *expr = CheckSubElementType(ctx, src, init->type);
+    writer_put(dst, ctx, expr);
+}
+
+static void CheckListElementTypes(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst, bool top)
+{
+    struct QualType *canon = type_canonical(ctx, dst->init->type);
+    if (IsArrayType(canon)) {
+        CheckArrayType(ctx, src, dst, top);
+    } else if (IsRecordType(canon)) {
+        CheckRecordType(ctx, src, dst, top);
+    } else {
+        CheckScalarType(ctx, src, dst);
+    }
+}
+
+static struct Expr *CheckImplicitInitList(struct ASTContext *ctx, struct InitReader *src, struct QualType *type)
+{
+    struct Expr *expr = reader_peek(src);
+    struct InitListExpr *init = NewInitListExpr(ctx, expr->Loc, type);
+
+    struct InitWriter dst;
+    writer_init(&dst, init);
+
+    CheckListElementTypes(ctx, src, &dst, false);
+    return &init->expr;
+}
+
+struct Expr *CompleteInitListExpr(struct ASTContext *ctx, struct InitListExpr *init, struct QualType *type)
+{
+    struct InitListExpr *new = NewInitListExpr(ctx, init->Loc, type);
+
+    struct InitReader src;
+    reader_init(&src, init);
+
+    struct InitWriter dst;
+    writer_init(&dst, new);
+
+    CheckListElementTypes(ctx, &src, &dst, true);
+
+    if (!reader_empty(&src)) {
+        struct Expr *expr = reader_next(&src);
+        report_warning(ctx->report, expr->Loc, "excess elements in initializer");
+    }
+
     return &new->expr;
 }
 
@@ -1979,7 +2632,7 @@ struct Expr *CreateCompoundLiteralExpr(struct ASTContext *ctx, struct SrcLoc Loc
 
     if (IsIncompleteArrayType(canon)) {
         struct QualType *elem_ty = GetElementType(ctx, canon);
-        type = CreateConstantArrayType(ctx, elem_ty, list_count_nodes(&init->inits), false, false, false);
+        type = CreateConstantArrayType(ctx, elem_ty, list_count_nodes(&init->inits), TQ_NONE);
     }
 
     if (!IsCompleteType(ctx, type)) {
@@ -2084,12 +2737,7 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum Cast
     if (IsErrorExpr(Sub))
         return NewCastExpr(ctx, Loc, CStyleCastExpr, kind, Sub, false, CreateErrorType(ctx));
 
-    if (kind == CE_ToVoid) {
-        Sub = FunctionArrayLValueConversion(ctx, Sub);
-    } else {
-        Sub = TryImplicitConversion(ctx, Sub, type);
-    }
-
+    Sub = FunctionArrayLValueConversion(ctx, Sub);
     return NewCastExpr(ctx, Loc, CStyleCastExpr, kind, Sub, false, type);
 }
 
@@ -2369,8 +3017,9 @@ struct APValue *CreateAPInvalid(struct ASTContext *ctx)
     return new;
 }
 
-struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *base)
+struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *expr)
 {
+    struct Expr *base = expr_unsugar(expr);
     switch (base->kind) {
     case NullptrLiteralExpr:
         return apint_u64(ctx, GetUIntPtrType(ctx), 0);
@@ -2412,16 +3061,6 @@ struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *base)
         list_add_tail(&elem->node, &arr->elems);
 
         return result;
-    }
-
-    case ConstantExpr: {
-        auto expr = container_of(base, struct ConstantExpr, expr);
-        return expr->value;
-    }
-
-    case ParenExpr: {
-        auto expr = container_of(base, struct ParenExpr, expr);
-        return EvalExpr(ctx, expr->Sub);
     }
 
     case ImplicitValueInitExpr:
@@ -2491,11 +3130,6 @@ struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *base)
     case OffsetOfExpr: {
         auto expr = container_of(base, struct OffsetOfExpr, expr);
         return eval_offsetof_expr(ctx, expr);
-    }
-
-    case GenericSelectionExpr: {
-        auto expr = container_of(base, struct GenericExpr, expr);
-        return EvalExpr(ctx, expr->selected);
     }
 
     default:
@@ -2788,12 +3422,9 @@ static struct APValue *eval_init_record(struct ASTContext *ctx, struct InitListE
     struct APValue *result = APValue_Zero(ctx, init->type);
 
     if (record->is_union) {
-        if (list_empty(&init->inits))
-            return result;
-
-        auto expr = list_first_entry(&init->inits, struct Expr, node);
-        if (expr->kind != ImplicitValueInitExpr) {
-            struct APValue *v = EvalExpr(ctx, expr);
+        auto it = list_first_entry_or_null(&init->inits, struct Expr, node);
+        if (it && it->kind != ImplicitValueInitExpr) {
+            struct APValue *v = EvalExpr(ctx, it);
             record_set_path(ctx, result, &init->field, 1, v);
         }
 

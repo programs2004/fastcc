@@ -554,8 +554,7 @@ void UpdateVarDecl(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *ex
             }
 
             auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
-            decl->type = CreateConstantArrayType(ctx, arr_ty->elem, num_elem, arr_ty->has_const, arr_ty->has_restrict,
-                                                 arr_ty->has_volatile);
+            decl->type = CreateConstantArrayType(ctx, arr_ty->elem, num_elem, arr_ty->quals);
         }
     }
 
@@ -1050,7 +1049,7 @@ struct ValueDecl *record_lookup(struct RecordDecl *decl, struct sv sym_field)
 static bool type_contains_const(struct ASTContext *ctx, struct QualType *type)
 {
     struct QualType *canon = type_canonical(ctx, type);
-    if (canon->is_const)
+    if (canon->quals & TQ_CONST)
         return true;
 
     if (IsArrayType(canon)) {

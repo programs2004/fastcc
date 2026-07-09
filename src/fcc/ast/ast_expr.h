@@ -18,6 +18,7 @@ struct Expr {
         ConstantExpr,
         CStyleCastExpr,
         DeclRefExpr,
+        DesignatedInitExpr,
         FloatingLiteral,
         GenericSelectionExpr,
         ImplicitCastExpr,
@@ -64,6 +65,8 @@ inline static bool IsRegisterExpr(struct Expr *expr)
 void expr_format(FFILE *ctx, va_list *arg);
 
 struct Expr *expr_unsugar(struct Expr *expr);
+
+struct Expr *expr_dup(struct ASTContext *ctx, struct Expr *expr);
 
 size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr);
 
@@ -350,6 +353,65 @@ struct ImplicitValueInitExpr {
 
 struct Expr *CreateImplicitValueInitExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type);
 
+struct Designator {
+    enum DesignatorKind {
+        DesignatorField,
+        DesignatorArray,
+        DesignatorArrayRange,
+    } kind;
+
+    struct SrcLoc Loc;
+    struct list_head node;
+};
+
+struct FieldDesignator {
+    union {
+        struct Designator;
+        struct Designator designator;
+    };
+
+    struct sv field;
+};
+
+struct Designator *CreateFieldDesignator(struct ASTContext *ctx, struct SrcLoc Loc, struct sv field);
+
+struct ArrayDesignator {
+    union {
+        struct Designator;
+        struct Designator designator;
+    };
+
+    struct Expr *index;
+};
+
+struct Designator *CreateArrayDesignator(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *index);
+
+struct ArrayRangeDesignator {
+    union {
+        struct Designator;
+        struct Designator designator;
+    };
+
+    struct Expr *start;
+    struct Expr *end;
+};
+
+struct Designator *CreateArrayRangeDesignator(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *start,
+                                              struct Expr *end);
+
+struct DesignatedInitExpr {
+    union {
+        struct Expr;
+        struct Expr expr;
+    };
+
+    struct Expr *init;
+    struct list_head designators;
+};
+
+struct Expr *CreateDesignatedInitExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *init,
+                                      struct list_head *designators);
+
 struct InitListExpr {
     union {
         struct Expr;
@@ -360,8 +422,9 @@ struct InitListExpr {
     struct FieldDecl *field;
 };
 
-struct Expr *CreateInitListExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type,
-                                struct list_head *inits);
+struct Expr *CreateInitListExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct list_head *inits);
+
+struct Expr *CompleteInitListExpr(struct ASTContext *ctx, struct InitListExpr *init, struct QualType *type);
 
 struct CompoundLiteralExpr {
     union {

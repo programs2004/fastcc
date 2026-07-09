@@ -10,7 +10,7 @@ void declspec_init(struct declspec *spec, struct SrcLoc Loc)
     spec->is_invalid = false;
 
     spec->Loc = Loc;
-    spec->quals = TQ_None;
+    spec->quals = TQ_NONE;
     spec->specs = TS_None;
 
     INIT_LIST_HEAD(&spec->attrs);
@@ -30,21 +30,6 @@ bool declspec_empty(struct declspec *spec)
         return false;
 
     return !declspec_has_type(spec);
-}
-
-static inline void type_const(struct QualType *type, bool is_const)
-{
-    type->is_const |= is_const;
-}
-
-static inline void type_restrict(struct QualType *type, bool is_restrict)
-{
-    type->is_restrict |= is_restrict;
-}
-
-static inline void type_volatile(struct QualType *type, bool is_volatile)
-{
-    type->is_volatile |= is_volatile;
 }
 
 static struct QualType *declspec_to_type(struct parser *ctx, struct declspec *spec, u32 TS)
@@ -190,20 +175,15 @@ struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
     if (type_invalid(type))
         return nullptr;
 
-    bool is_const = spec->quals & TQ_CONST;
-    bool is_restrict = spec->quals & TQ_RESTRICT;
-    bool is_volatile = spec->quals & TQ_VOLATILE;
-
-    if (is_restrict) {
+    if (spec->quals & TQ_RESTRICT) {
         struct QualType *canon = type_canonical(ctx->ast, type);
         if (!IsPointerType(canon)) {
             report_error(ctx->report, spec->Loc, "restrict requires a pointer or reference ('%T' is invalid)", type);
         }
     }
 
-    type_const(type, is_const);
-    type_restrict(type, is_restrict);
-    type_volatile(type, is_volatile);
+    enum typequal mask = TQ_CONST | TQ_RESTRICT | TQ_VOLATILE;
+    type->quals = spec->quals & mask;
 
     return type;
 }
@@ -228,10 +208,8 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
             auto ptr_decl = container_of(tail, struct pointer_tail, tail);
             type = CreatePointerType(ctx->ast, type);
 
-            enum typequal qual = ptr_decl->Quals;
-            type_const(type, qual & TQ_CONST);
-            type_restrict(type, qual & TQ_RESTRICT);
-            type_volatile(type, qual & TQ_VOLATILE);
+            enum typequal mask = TQ_CONST | TQ_RESTRICT | TQ_VOLATILE;
+            type->quals = ptr_decl->Quals & mask;
             break;
         }
 
@@ -257,12 +235,8 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
             struct Expr *size = arr_decl->size;
             enum typequal qual = arr_decl->qual;
 
-            bool is_const = qual & TQ_CONST;
-            bool is_restrict = qual & TQ_RESTRICT;
-            bool is_volatile = qual & TQ_VOLATILE;
-
             if (!size || arr_decl->is_star) {
-                type = CreateIncompleteArrayType(ctx->ast, type, is_const, is_restrict, is_volatile);
+                type = CreateIncompleteArrayType(ctx->ast, type, qual);
                 break;
             }
 
@@ -289,10 +263,9 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
                     break;
                 }
 
-                type =
-                    CreateConstantArrayType(ctx->ast, type, mps_u64(ival->value), is_const, is_restrict, is_volatile);
+                type = CreateConstantArrayType(ctx->ast, type, mps_u64(ival->value), qual);
             } else {
-                type = CreateVariableArrayType(ctx->ast, type, size, is_const, is_restrict, is_volatile);
+                type = CreateVariableArrayType(ctx->ast, type, size, qual);
             }
             break;
         }

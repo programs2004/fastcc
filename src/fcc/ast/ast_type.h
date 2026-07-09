@@ -28,10 +28,24 @@ struct Type {
 };
 
 struct QualType {
+    enum typequal {
+        TQ_NONE = 0,
+        TQ_SIGNED = 1 << 0,
+        TQ_UNSIGNED = 1 << 1,
+        TQ_INLINE = 1 << 2,
+        TQ_NORETURN = 1 << 3,
+        TQ_CONST = 1 << 4,
+        TQ_RESTRICT = 1 << 5,
+        TQ_VOLATILE = 1 << 6,
+        TQ_AUTO = 1 << 7,
+        TQ_EXTERN = 1 << 8,
+        TQ_STATIC = 1 << 9,
+        TQ_TYPEDEF = 1 << 10,
+        TQ_REGISTER = 1 << 11,
+        TQ_CONSTEXPR = 1 << 12,
+    } quals;
+
     struct Type *base;
-    bool is_const;
-    bool is_restrict;
-    bool is_volatile;
     struct list_head node;
 };
 
@@ -40,8 +54,7 @@ static inline enum TypeClass type_kind(struct QualType *type)
     return type->base->kind;
 }
 
-struct QualType *CreateQualType(struct ASTContext *ctx, struct Type *base, bool is_const, bool is_restrict,
-                                bool is_volatile);
+struct QualType *CreateQualType(struct ASTContext *ctx, struct Type *base, enum typequal quals);
 
 bool IsScalarType(struct QualType *type);
 
@@ -448,16 +461,13 @@ struct IncompleteArrayType {
         struct Type type;
     };
 
-    bool has_const;
-    bool has_restrict;
-    bool has_volatile;
+    enum typequal quals;
     struct QualType *elem;
 };
 
 struct QualType *GetElementType(struct ASTContext *ctx, struct QualType *type);
 
-struct QualType *CreateIncompleteArrayType(struct ASTContext *ctx, struct QualType *elem, bool has_const,
-                                           bool has_restrict, bool has_volatile);
+struct QualType *CreateIncompleteArrayType(struct ASTContext *ctx, struct QualType *elem, enum typequal quals);
 
 static inline bool IsIncompleteArrayType(struct QualType *type)
 {
@@ -473,8 +483,8 @@ struct ConstantArrayType {
     size_t size;
 };
 
-struct QualType *CreateConstantArrayType(struct ASTContext *ctx, struct QualType *elem, size_t size, bool has_const,
-                                         bool has_restrict, bool has_volatile);
+struct QualType *CreateConstantArrayType(struct ASTContext *ctx, struct QualType *elem, size_t size,
+                                         enum typequal quals);
 
 static inline bool IsConstantArrayType(struct QualType *type)
 {
@@ -490,8 +500,8 @@ struct VariableArrayType {
     struct Expr *size;
 };
 
-struct QualType *CreateVariableArrayType(struct ASTContext *ctx, struct QualType *elem, struct Expr *size_expr,
-                                         bool has_const, bool has_restrict, bool has_volatile);
+struct QualType *CreateVariableArrayType(struct ASTContext *ctx, struct QualType *elem, struct Expr *size,
+                                         enum typequal quals);
 
 static inline bool IsVariableArrayType(struct QualType *type)
 {

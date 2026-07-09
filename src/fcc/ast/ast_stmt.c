@@ -152,7 +152,7 @@ static struct VarDecl *return_nrvo_candidate(struct ASTContext *ctx, struct Expr
         return nullptr;
 
     struct QualType *type = type_canonical(ctx, decl->type);
-    if (type->is_volatile || !IsRecordType(type))
+    if ((type->quals & TQ_VOLATILE) || !IsRecordType(type))
         return nullptr;
 
     return decl;
@@ -173,9 +173,8 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_de
 
     struct QualType *canon = type_canonical(ctx, return_ty);
     if (IsVoidType(canon)) {
-        if (new->result == nullptr) {
+        if (new->result == nullptr)
             return &new->stmt;
-        }
 
         new->result = FunctionArrayLValueConversion(ctx, new->result);
         struct QualType *result_ty = type_canonical(ctx, new->result->type);
@@ -184,6 +183,7 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_de
             report_warning(ctx->report, Loc, "void function '%S' should not return void expression", fn_decl->symbol);
         } else {
             report_error(ctx->report, Loc, "void function '%S' should not return a value", fn_decl->symbol);
+            return &new->stmt;
         }
     } else {
         if (new->result == nullptr) {
@@ -205,6 +205,7 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_de
                 ctx->report, Loc,
                 "incompatible pointer to integer conversion returning '%T' from a function with result type '%T'",
                 result->type, return_ty);
+            return &new->stmt;
         }
     }
 

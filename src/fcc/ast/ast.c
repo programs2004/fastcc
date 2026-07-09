@@ -1151,6 +1151,9 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
         ast_dump_assocs(ctx, &expr->assocs);
         break;
     }
+
+    default:
+        unreachable();
     }
 
     ast_dump_flush(ctx, true);
@@ -1331,15 +1334,15 @@ static void ast_dump_flush_stmt(struct ASTDumper *ctx, struct Stmt *base)
 
 static void ast_dump_flush_type(struct ASTDumper *ctx, struct QualType *base)
 {
-    if (base->is_const || base->is_restrict || base->is_volatile) {
+    if (base->quals) {
         ast_dump_type_name(ctx, "QualType ", base);
-        if (base->is_const) {
+        if (base->quals & TQ_CONST) {
             fcc_printf(" const");
         }
-        if (base->is_restrict) {
+        if (base->quals & TQ_RESTRICT) {
             fcc_printf(" restrict");
         }
-        if (base->is_volatile) {
+        if (base->quals & TQ_VOLATILE) {
             fcc_printf(" volatile");
         }
         fcc_printf("\n");

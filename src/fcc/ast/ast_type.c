@@ -8,14 +8,11 @@ static inline void type_init(struct Type *type, enum TypeClass kind)
     type->kind = kind;
 }
 
-struct QualType *CreateQualType(struct ASTContext *ctx, struct Type *base, bool is_const, bool is_restrict,
-                                bool is_volatile)
+struct QualType *CreateQualType(struct ASTContext *ctx, struct Type *base, enum typequal quals)
 {
     struct QualType *new = arena_bump(&ctx->arena, sizeof *new);
     new->base = base;
-    new->is_const = is_const;
-    new->is_restrict = is_restrict;
-    new->is_volatile = is_volatile;
+    new->quals = quals;
     INIT_LIST_HEAD(&new->node);
     return new;
 }
@@ -300,32 +297,32 @@ static void type_prefix(FFILE *ctx, struct QualType *base, bool empty)
         bool first = true;
         fcc_putc(ctx, '*');
 
-        if (base->is_const) {
+        if (base->quals & TQ_CONST) {
             fcc_puts(ctx, "const");
             first = false;
         }
 
-        if (base->is_restrict) {
+        if (base->quals & TQ_RESTRICT) {
             fcc_puts(ctx, first ? "restrict" : " restrict");
             first = false;
         }
 
-        if (base->is_volatile) {
+        if (base->quals & TQ_VOLATILE) {
             fcc_puts(ctx, first ? "volatile" : " volatile");
         }
 
         return;
     }
 
-    if (base->is_const) {
+    if (base->quals & TQ_CONST) {
         fcc_puts(ctx, "const ");
     }
 
-    if (base->is_restrict) {
+    if (base->quals & TQ_RESTRICT) {
         fcc_puts(ctx, "restrict ");
     }
 
-    if (base->is_volatile) {
+    if (base->quals & TQ_VOLATILE) {
         fcc_puts(ctx, "volatile ");
     }
 
@@ -863,7 +860,7 @@ bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
     if (type_kind(a) != type_kind(b))
         return false;
 
-    if (a->is_const != b->is_const || a->is_restrict != b->is_restrict || a->is_volatile != b->is_volatile)
+    if (a->quals != b->quals)
         return false;
 
     switch (type_kind(a)) {
@@ -885,22 +882,19 @@ bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
     case ConstantArray: {
         auto ta = type_container_of(a, struct ConstantArrayType);
         auto tb = type_container_of(b, struct ConstantArrayType);
-        return ta->size == tb->size && ta->has_const == tb->has_const && ta->has_restrict == tb->has_restrict &&
-               ta->has_volatile == tb->has_volatile && type_equals(ctx, ta->elem, tb->elem);
+        return (ta->size == tb->size && ta->quals == tb->quals) && type_equals(ctx, ta->elem, tb->elem);
     }
 
     case VariableArray: {
         auto ta = type_container_of(a, struct VariableArrayType);
         auto tb = type_container_of(b, struct VariableArrayType);
-        return ta->has_const == tb->has_const && ta->has_restrict == tb->has_restrict &&
-               ta->has_volatile == tb->has_volatile && type_equals(ctx, ta->elem, tb->elem);
+        return (ta->quals == tb->quals) && type_equals(ctx, ta->elem, tb->elem);
     }
 
     case IncompleteArray: {
         auto ta = type_container_of(a, struct IncompleteArrayType);
         auto tb = type_container_of(b, struct IncompleteArrayType);
-        return ta->has_const == tb->has_const && ta->has_restrict == tb->has_restrict &&
-               ta->has_volatile == tb->has_volatile && type_equals(ctx, ta->elem, tb->elem);
+        return (ta->quals == tb->quals) && type_equals(ctx, ta->elem, tb->elem);
     }
 
     case FunctionProto: {
@@ -1034,7 +1028,7 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
     if (type_kind(a) != type_kind(b))
         return false;
 
-    if (a->is_const != b->is_const || a->is_restrict != b->is_restrict || a->is_volatile != b->is_volatile)
+    if (a->quals != b->quals)
         return false;
 
     if (type_equals(ctx, a, b))
@@ -1054,8 +1048,7 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
         if (ta->size != tb->size)
             return false;
 
-        if (ta->has_const != tb->has_const || ta->has_restrict != tb->has_restrict ||
-            ta->has_volatile != tb->has_volatile)
+        if (ta->quals != tb->quals)
             return false;
 
         return type_compatible(ctx, ta->elem, tb->elem);
@@ -1066,8 +1059,7 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
         auto ta = type_container_of(a, struct IncompleteArrayType);
         auto tb = type_container_of(b, struct IncompleteArrayType);
 
-        if (ta->has_const != tb->has_const || ta->has_restrict != tb->has_restrict ||
-            ta->has_volatile != tb->has_volatile)
+        if (ta->quals != tb->quals)
             return false;
 
         return type_compatible(ctx, ta->elem, tb->elem);
@@ -1120,9 +1112,7 @@ struct QualType *type_dup(struct ASTContext *ctx, struct QualType *type)
 {
     struct QualType *new = arena_bump(&ctx->arena, sizeof *new);
     new->base = type->base;
-    new->is_const = type->is_const;
-    new->is_restrict = type->is_restrict;
-    new->is_volatile = type->is_volatile;
+    new->quals = type->quals;
     return new;
 }
 
@@ -1133,7 +1123,7 @@ struct QualType *type_decay(struct ASTContext *ctx, struct QualType *type)
         auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
         struct QualType *elem_ty = GetElementType(ctx, canon);
         struct QualType *ptr_ty = CreatePointerType(ctx, elem_ty);
-        return CreateQualType(ctx, ptr_ty->base, arr_ty->has_const, arr_ty->has_restrict, arr_ty->has_volatile);
+        return CreateQualType(ctx, ptr_ty->base, arr_ty->quals);
     }
 
     if (IsFunctionProtoType(canon)) {
@@ -1145,11 +1135,10 @@ struct QualType *type_decay(struct ASTContext *ctx, struct QualType *type)
 
 struct QualType *type_unqual(struct ASTContext *ctx, struct QualType *type)
 {
-    if (type->is_const || type->is_restrict || type->is_volatile) {
-        type = CreateQualType(ctx, type->base, false, false, false);
-    }
+    if (!type->quals)
+        return type;
 
-    return type;
+    return CreateQualType(ctx, type->base, TQ_NONE);
 }
 
 struct QualType *type_canonical(struct ASTContext *ctx, struct QualType *base)
@@ -1201,13 +1190,12 @@ struct QualType *type_canonical(struct ASTContext *ctx, struct QualType *base)
 
 struct QualType *type_copyqual(struct ASTContext *ctx, struct QualType *dst, struct QualType *src)
 {
-    return CreateQualType(ctx, dst->base, src->is_const, src->is_restrict, src->is_volatile);
+    return CreateQualType(ctx, dst->base, src->quals);
 }
 
 struct QualType *type_mergequal(struct ASTContext *ctx, struct QualType *dst, struct QualType *src)
 {
-    return CreateQualType(ctx, dst->base, dst->is_const || src->is_const, dst->is_restrict || src->is_restrict,
-                          dst->is_volatile || src->is_volatile);
+    return CreateQualType(ctx, dst->base, dst->quals | src->quals);
 }
 
 struct QualType *UsualUnaryConversions(struct ASTContext *ctx, struct QualType *type)
@@ -1415,7 +1403,7 @@ struct QualType *CreateErrorType(struct ASTContext *ctx)
 {
     struct ErrorType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, ErrorType);
-    return CreateQualType(ctx, &new->type, false, false, false);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
 struct QualType *CreateParenType(struct ASTContext *ctx, struct QualType *sub)
@@ -1423,7 +1411,7 @@ struct QualType *CreateParenType(struct ASTContext *ctx, struct QualType *sub)
     struct ParenType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, ParenType);
     new->sub = sub;
-    return CreateQualType(ctx, &new->type, false, false, false);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
 struct QualType *CreateAutoType(struct ASTContext *ctx, struct QualType *infer)
@@ -1431,7 +1419,7 @@ struct QualType *CreateAutoType(struct ASTContext *ctx, struct QualType *infer)
     struct AutoType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, AutoType);
     new->infer = infer ? infer : CreateErrorType(ctx);
-    return CreateQualType(ctx, &new->type, false, false, false);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
 struct QualType *CreateBitintType(struct ASTContext *ctx, size_t bit_width, bool is_unsigned)
@@ -1440,7 +1428,7 @@ struct QualType *CreateBitintType(struct ASTContext *ctx, size_t bit_width, bool
     type_init(&new->type, BitIntType);
     new->is_unsigned = is_unsigned;
     new->bit_width = bit_width;
-    return CreateQualType(ctx, &new->type, false, false, false);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
 struct QualType *GetSizeType(struct ASTContext *ctx)
@@ -1513,12 +1501,12 @@ struct QualType *GetVaListType(struct ASTContext *ctx)
 {
     if (target_x86_64(ctx->target)) {
         struct QualType *va_list_tag = GetVaListTagTypeSysvAmd64(ctx);
-        return CreateConstantArrayType(ctx, va_list_tag, 1, false, false, false);
+        return CreateConstantArrayType(ctx, va_list_tag, 1, TQ_NONE);
     }
 
     if (target_linux(ctx->target)) {
         struct QualType *va_list_tag = GetVaListTagTypeAapcs64(ctx);
-        return CreateConstantArrayType(ctx, va_list_tag, 1, false, false, false);
+        return CreateConstantArrayType(ctx, va_list_tag, 1, TQ_NONE);
     }
 
     if (target_darwin(ctx->target))
@@ -1565,7 +1553,7 @@ struct QualType *CreateBuiltinType(struct ASTContext *ctx, enum BuiltinClass bki
     struct BuiltinType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, BuiltinType);
     new->bkind = bkind;
-    return CreateQualType(ctx, &new->type, false, false, false);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
 struct QualType *GetPointeeType(struct ASTContext *ctx, struct QualType *type)
@@ -1584,7 +1572,7 @@ struct QualType *CreatePointerType(struct ASTContext *ctx, struct QualType *Poin
     struct PointerType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, PointerType);
     new->pointee = PointeeTy;
-    return CreateQualType(ctx, &new->type, false, false, false);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
 struct QualType *CreateEnumType(struct ASTContext *ctx, struct EnumDecl *Decl)
@@ -1592,7 +1580,7 @@ struct QualType *CreateEnumType(struct ASTContext *ctx, struct EnumDecl *Decl)
     struct EnumType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, EnumType);
     new->decl = Decl;
-    return CreateQualType(ctx, &new->type, false, false, false);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
 struct RecordDecl *type_record_decl(struct RecordType *type)
@@ -1606,7 +1594,7 @@ struct QualType *CreateRecordType(struct ASTContext *ctx, struct RecordDecl *Dec
     struct RecordType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, RecordType);
     new->decl = Decl;
-    return CreateQualType(ctx, &new->type, false, false, false);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
 struct QualType *CreateTypedefType(struct ASTContext *ctx, struct TypedefDecl *decl)
@@ -1614,7 +1602,7 @@ struct QualType *CreateTypedefType(struct ASTContext *ctx, struct TypedefDecl *d
     struct TypedefType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, TypedefType);
     new->decl = decl;
-    return CreateQualType(ctx, &new->type, false, false, false);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
 struct QualType *CreateTypeOfType(struct ASTContext *ctx, struct QualType *operand, bool is_unqual)
@@ -1623,7 +1611,7 @@ struct QualType *CreateTypeOfType(struct ASTContext *ctx, struct QualType *opera
     type_init(&new->type, TypeOfType);
     new->operand = operand;
     new->is_unqual = is_unqual;
-    return CreateQualType(ctx, &new->type, false, false, false);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
 struct QualType *CreateTypeOfExprType(struct ASTContext *ctx, struct Expr *expr, bool is_unqual)
@@ -1638,7 +1626,7 @@ struct QualType *CreateTypeOfExprType(struct ASTContext *ctx, struct Expr *expr,
     new->expr = expr;
     new->is_unqual = is_unqual;
 
-    return CreateQualType(ctx, &new->type, false, false, false);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
 struct QualType *proto_next(struct ASTContext *ctx, struct QualType *param, struct FunctionProtoType *proto_ty)
@@ -1677,7 +1665,7 @@ struct QualType *CreateFunctionProtoType(struct ASTContext *ctx, struct QualType
         }
     }
 
-    return CreateQualType(ctx, &new->type, false, false, false);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
 struct QualType *GetElementType(struct ASTContext *ctx, struct QualType *type)
@@ -1699,40 +1687,33 @@ struct QualType *GetElementType(struct ASTContext *ctx, struct QualType *type)
     unreachable();
 }
 
-struct QualType *CreateIncompleteArrayType(struct ASTContext *ctx, struct QualType *elem, bool has_const,
-                                           bool has_restrict, bool has_volatile)
+struct QualType *CreateIncompleteArrayType(struct ASTContext *ctx, struct QualType *elem, enum typequal quals)
 {
     struct IncompleteArrayType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, IncompleteArray);
     new->elem = elem;
-    new->has_const = has_const;
-    new->has_restrict = has_restrict;
-    new->has_volatile = has_volatile;
-    return CreateQualType(ctx, &new->type, false, false, false);
+    new->quals = quals;
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
-struct QualType *CreateConstantArrayType(struct ASTContext *ctx, struct QualType *elem, size_t size, bool has_const,
-                                         bool has_restrict, bool has_volatile)
+struct QualType *CreateConstantArrayType(struct ASTContext *ctx, struct QualType *elem, size_t size,
+                                         enum typequal quals)
 {
     struct ConstantArrayType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, ConstantArray);
     new->elem = elem;
     new->size = size;
-    new->has_const = has_const;
-    new->has_restrict = has_restrict;
-    new->has_volatile = has_volatile;
-    return CreateQualType(ctx, &new->type, false, false, false);
+    new->quals = quals;
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
-struct QualType *CreateVariableArrayType(struct ASTContext *ctx, struct QualType *elem, struct Expr *size_expr,
-                                         bool has_const, bool has_restrict, bool has_volatile)
+struct QualType *CreateVariableArrayType(struct ASTContext *ctx, struct QualType *elem, struct Expr *size,
+                                         enum typequal quals)
 {
     struct VariableArrayType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, VariableArray);
     new->elem = elem;
-    new->size = size_expr;
-    new->has_const = has_const;
-    new->has_restrict = has_restrict;
-    new->has_volatile = has_volatile;
-    return CreateQualType(ctx, &new->type, false, false, false);
+    new->size = size;
+    new->quals = quals;
+    return CreateQualType(ctx, &new->type, TQ_NONE);
 }
