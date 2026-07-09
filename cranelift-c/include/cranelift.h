@@ -1,7 +1,7 @@
 #ifndef CRANELIFT_H
 #define CRANELIFT_H
 
-#include "libs/types.h"
+#include "types.h"
 
 #include <stddef.h>
 

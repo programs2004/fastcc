@@ -35,6 +35,7 @@ set(FCC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/driver
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/lexer
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/libs
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/libs/linux
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/libs/mpv
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/report
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/parser
@@ -48,7 +49,14 @@ set(FCC_FLAGS_CORE
     -Wno-unused-parameter
 )
 
-# Enable msvc extensions
+# Enable GNU extensions
+set(FCC_FLAGS_GNU
+    $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-gnu-designator>
+    $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-gnu-statement-expression>
+    $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-gnu-conditional-omitted-operand>
+)
+
+# Enable MSVC extensions
 set(FCC_FLAGS_MSVC
     -fms-extensions
     $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-microsoft-anon-tag>
@@ -62,6 +70,7 @@ set(FCC_FLAGS_ERROR_LIMIT
 
 set(FCC_COMPILE_FLAGS
     ${FCC_FLAGS_CORE}
+    ${FCC_FLAGS_GNU}
     ${FCC_FLAGS_MSVC}
     ${FCC_FLAGS_ERROR_LIMIT}
 )
