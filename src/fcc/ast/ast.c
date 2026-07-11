@@ -559,7 +559,7 @@ static inline void ast_dump_indirect_field(struct ASTDumper *ctx, struct FieldDe
     ast_dump_pointer(field);
 
     if (!end) {
-        report_printf(AEC_CYAN_BOLD, " field_index %zu", field->idx_field);
+        report_printf(AEC_CYAN_BOLD, " field_index %zu", field->index);
     }
 
     if (!sv_empty(field->symbol)) {
@@ -645,7 +645,7 @@ static void ast_dump_flush_decl(struct ASTDumper *ctx, struct Decl *base)
         ast_dump_typename(ctx, decl->type);
         fcc_printf("\n");
 
-        ast_dump_expr(ctx, decl->bit_width);
+        ast_dump_expr(ctx, decl->bits);
         ast_dump_attrs(ctx, &decl->attrs);
         break;
     }

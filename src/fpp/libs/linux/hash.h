@@ -16,16 +16,4 @@ static inline u32 hash_64(u64 val, unsigned int bits)
     return val * GOLDEN_RATIO_64 >> (64 - bits);
 }
 
-/**
- * ilog2 - log base 2 of 32-bit or a 64-bit unsigned value
- * @n: parameter
- *
- * constant-capable log of base 2 calculation
- * - this can be used to initialise global variables from constant data, hence
- * the massive ternary operator construction
- *
- * selects the appropriately-sized optimised version depending on sizeof(n)
- */
-#define ilog2(n) ((n) < 2 ? 0 : 63 - __builtin_clzll(n))
-
 #endif

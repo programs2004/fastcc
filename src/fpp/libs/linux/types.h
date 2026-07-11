@@ -5,6 +5,7 @@
 
 #define u1(x) ((u1)(x))
 #define zu(x) ((size_t)(x))
+#define td(x) ((ptrdiff_t)(x))
 
 #define i8(x) ((i8)(x))
 #define u8(x) ((u8)(x))

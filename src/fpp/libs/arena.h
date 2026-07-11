@@ -15,12 +15,6 @@ struct block {
     alignas(max_align_t) u8 data[];
 };
 
-static inline size_t aligned(size_t n, size_t alignment)
-{
-    size_t mask = alignment - 1;
-    return (n + mask) & ~mask;
-}
-
 void arena_init(struct arena *ctx);
 
 void arena_dispose(struct arena *ctx);

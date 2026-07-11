@@ -1,6 +1,8 @@
 #include "ir_cranelift.h"
 #include "cranelift.h"
 
+#include "align.h"
+
 #include <string.h>
 
 struct ptr_entry {
@@ -268,7 +270,8 @@ static void cl_type(struct CLModule *ctx, struct list_head *types, struct IrType
         size_t offset = 0;
         for (size_t i = 0; i < struct_ty->num_fields; i++) {
             struct IrType *field = struct_ty->fields[i];
-            offset = aligned(offset, ir_type_alignof(ctx->ir_module, field));
+            size_t align = ir_type_alignof(ctx->ir_module, field);
+            offset = ALIGN(offset, align);
 
             LIST_HEAD(field_types);
             cl_type(ctx, &field_types, field);
@@ -299,8 +302,8 @@ static inline bool cranelift_type_is_float(CraneliftType type)
 
 static inline void variadic_usage_add_stack(struct VariadicUsage *usage, size_t size)
 {
-    usage->stack_bytes = aligned(usage->stack_bytes, 8);
-    usage->stack_bytes += aligned(size, 8);
+    usage->stack_bytes = ALIGN(usage->stack_bytes, 8);
+    usage->stack_bytes += ALIGN(size, 8);
 }
 
 static void variadic_usage_add(struct CLModule *ctx, struct VariadicUsage *usage, CraneliftType type)
@@ -520,9 +523,9 @@ static inline void f64_memcpy(void *dest, f64 src, size_t size)
 static void cl_array_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset, struct IrArrayValue *value)
 {
     auto type = container_of(value->type, struct IrArrayType, type);
-    size_t elem_size = ir_type_sizeof(ctx->ir_module, type->elem);
+    size_t elem = ir_type_sizeof(ctx->ir_module, type->elem);
     for (size_t i = 0; i < type->num_elems; i++) {
-        cl_const(ctx, data, offset + i * elem_size, value->elems[i]);
+        cl_const(ctx, data, offset + i * elem, value->elems[i]);
     }
 }
 
@@ -533,7 +536,9 @@ static void cl_struct_const(struct CLModule *ctx, struct CraneliftData *data, si
     for (size_t i = 0; i < type->num_fields; i++) {
         struct IrType *field = type->fields[i];
         cl_const(ctx, data, offset, value->fields[i]);
-        offset = aligned(offset, ir_type_alignof(ctx->ir_module, field));
+
+        size_t align = ir_type_alignof(ctx->ir_module, field);
+        offset = ALIGN(offset, align);
         offset += ir_type_sizeof(ctx->ir_module, field);
     }
 }
@@ -1163,12 +1168,14 @@ static CraneliftValue cl_emit_struct_gep(struct CLBuilder *ctx, struct StructGep
     size_t offset = 0;
     for (size_t i = 0; i < inst->index; i++) {
         struct IrType *field = type->fields[i];
-        offset = aligned(offset, ir_type_alignof(module, field));
+        size_t align = ir_type_alignof(module, field);
+        offset = ALIGN(offset, align);
         offset += ir_type_sizeof(module, field);
     }
 
     struct IrType *field = type->fields[inst->index];
-    offset = aligned(offset, ir_type_alignof(module, field));
+    size_t align = ir_type_alignof(module, field);
+    offset = ALIGN(offset, align);
 
     CraneliftValue ptr = cl_value(ctx, inst->ptr);
     if (offset == 0)

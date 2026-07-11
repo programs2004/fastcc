@@ -3,6 +3,8 @@
 #include "codegen_expr.h"
 #include "codegen_type.h"
 
+#include "align.h"
+
 #include <assert.h>
 
 void value_slot_init(struct AggValueSlot *slot, struct IrValue *addr)
@@ -90,7 +92,7 @@ struct IrValue *codegen_array_gep(struct codegen *ctx, struct IncompleteArrayTyp
 struct IrValue *codegen_struct_gep(struct codegen *ctx, struct RecordType *type, struct FieldDecl *field,
                                    struct IrValue *ptr)
 {
-    return ir_emit_struct_gep(&ctx->builder, codegen_struct_type(ctx, type), ptr, field->idx_field, true);
+    return ir_emit_struct_gep(&ctx->builder, codegen_struct_type(ctx, type), ptr, field->index, true);
 }
 
 static struct IrValue *codegen_member_path(struct codegen *ctx, struct RecordType *type, struct IrValue *ptr,
@@ -200,7 +202,7 @@ static void codegen_sysv_classify_slots(struct codegen *ctx, struct QualType *ty
 
             auto field = container_of(it, struct FieldDecl, vdecl);
             size_t align = decl_alignof(ctx->ast, it);
-            offset = aligned(offset, align);
+            offset = ALIGN(offset, align);
 
             codegen_sysv_classify_slots(ctx, field->type, base + offset, slots);
             offset += type_sizeof(ctx->ast, field->type);

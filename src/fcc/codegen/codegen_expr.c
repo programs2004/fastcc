@@ -3,6 +3,9 @@
 #include "codegen_stmt.h"
 #include "codegen_type.h"
 
+#include "align.h"
+#include "minmax.h"
+
 #include <assert.h>
 
 static inline struct IrValue *codegen_block_param(struct IrBlock *block)
@@ -63,11 +66,11 @@ static struct FieldDecl *codegen_union_field(struct codegen *ctx, struct RecordD
         auto field = container_of(it, struct FieldDecl, vdecl);
         size_t size = type_sizeof(ctx->ast, field->type);
         size_t align = decl_alignof(ctx->ast, it);
-        size_t size_aligned = aligned(size, align);
 
-        if (!found || size_aligned > field_size) {
+        size_t aligned = ALIGN(size, align);
+        if (!found || aligned > field_size) {
             found = field;
-            field_size = size_aligned;
+            field_size = aligned;
         }
     }
 
@@ -134,11 +137,6 @@ static inline void codegen_array_tail(struct codegen *ctx, struct PointerType *t
     ir_emit_brif(&ctx->builder, cond, bb_next, bb_body, nullptr, &next);
 
     codegen_block(ctx, bb_next);
-}
-
-static inline size_t min(size_t a, size_t b)
-{
-    return a < b ? a : b;
 }
 
 static inline size_t offset_alignof(size_t offset, size_t align)
@@ -209,7 +207,7 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
         struct Expr *it;
         list_for_each_entry (it, &expr->inits, node) {
             struct FieldDecl *field = record_indexof(record, i++);
-            size_t offset = record_offset(ctx->ast, record, field);
+            size_t offset = record->layout->field_offsets[field->index] / 8;
             codegen_zero_padding(ctx, canon, dst, prev, offset);
 
             struct IrValue *elem = codegen_member(ctx, record_ty, &field->vdecl, dst->addr);
@@ -577,7 +575,7 @@ static struct IrValue *codegen_offsetof_expr(struct codegen *ctx, struct OffsetO
             type = it->field->type;
             struct RecordDecl *record = type_record_decl(record_ty);
 
-            size_t field_offset = record_offset(ctx->ast, record, it->field);
+            size_t field_offset = record->layout->field_offsets[it->field->index] / 8;
             result = codegen_iadd_imm(&ctx->builder, result, field_offset);
             continue;
         }

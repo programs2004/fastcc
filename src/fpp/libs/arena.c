@@ -1,5 +1,8 @@
 #include "arena.h"
 
+#include "align.h"
+#include "overflow.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -24,7 +27,7 @@ void arena_dispose(struct arena *ctx)
 
 static struct block *arena_push(struct arena *ctx)
 {
-    struct block *new = malloc(BLOCK_SIZE + sizeof *new);
+    struct block *new = malloc(struct_size(new, data, BLOCK_SIZE));
     if (!new)
         exit(1);
 
@@ -37,7 +40,7 @@ static struct block *arena_push(struct arena *ctx)
 
 static void *arena_large(struct arena *ctx, size_t size)
 {
-    struct block *new = malloc(size + sizeof *new);
+    struct block *new = malloc(struct_size(new, data, size));
     if (!new)
         exit(1);
 
@@ -61,7 +64,7 @@ void *arena_bump(struct arena *ctx, size_t size)
         return arena_large(ctx, size);
 
     size_t alignment = alignof(max_align_t);
-    size_t offset = aligned(ctx->offset, alignment);
+    size_t offset = ALIGN(ctx->offset, alignment);
 
     if (!ctx->head || offset + size > BLOCK_SIZE) {
         offset = 0;

@@ -1,6 +1,10 @@
 #include "ir.h"
 #include "target.h"
 
+#include "align.h"
+#include "minmax.h"
+#include "overflow.h"
+
 #include <assert.h>
 #include <string.h>
 
@@ -83,11 +87,6 @@ struct IrType *ir_type_ptr(void)
     return &ty_ptr;
 }
 
-static inline size_t max(size_t a, size_t b)
-{
-    return a > b ? a : b;
-}
-
 size_t ir_type_sizeof(struct IrModule *ctx, struct IrType *type)
 {
     switch (type->kind) {
@@ -119,12 +118,18 @@ size_t ir_type_sizeof(struct IrModule *ctx, struct IrType *type)
 
     case IR_TYPE_STRUCT: {
         auto struct_ty = container_of(type, struct IrStructType, type);
+
         size_t size = 0;
         for (size_t i = 0; i < struct_ty->num_fields; i++) {
             struct IrType *field = struct_ty->fields[i];
-            size = aligned(size + ir_type_sizeof(ctx, field), ir_type_alignof(ctx, field));
+            size += ir_type_sizeof(ctx, field);
+
+            size_t align = ir_type_alignof(ctx, field);
+            size = ALIGN(size, align);
         }
-        return aligned(size, ir_type_alignof(ctx, type));
+
+        size_t align = ir_type_alignof(ctx, type);
+        return ALIGN(size, align);
     }
 
     default:
@@ -187,7 +192,7 @@ struct IrArrayType *ir_type_array(struct IrModule *ctx, size_t num_elem, struct 
 
 struct IrStructType *ir_type_struct(struct IrModule *ctx, const char *name, size_t num_fields, struct IrType *fields[])
 {
-    struct IrStructType *new = arena_bump(&ctx->arena, sizeof *new + num_fields * sizeof(*new->fields));
+    struct IrStructType *new = arena_bump(&ctx->arena, struct_size(new, fields, num_fields));
     new->kind = IR_TYPE_STRUCT;
     new->name = arena_strdup(&ctx->arena, name);
     new->num_fields = num_fields;
@@ -295,7 +300,7 @@ struct IrValue *ir_value_string(struct IrModule *ctx, struct sv value)
 
 struct IrValue *ir_value_array(struct IrModule *ctx, struct IrArrayType *type, struct IrValue *elems[])
 {
-    struct IrArrayValue *new = arena_bump(&ctx->arena, sizeof *new + type->num_elems * sizeof(*new->elems));
+    struct IrArrayValue *new = arena_bump(&ctx->arena, struct_size(new, elems, type->num_elems));
     ir_value_init(&new->value, IR_VALUE_ARRAY, &type->type);
     memcpy(new->elems, elems, type->num_elems * sizeof(*new->elems));
     return &new->value;
@@ -303,7 +308,7 @@ struct IrValue *ir_value_array(struct IrModule *ctx, struct IrArrayType *type, s
 
 struct IrValue *ir_value_struct(struct IrModule *ctx, struct IrStructType *type, struct IrValue *fields[])
 {
-    struct IrStructValue *new = arena_bump(&ctx->arena, sizeof *new + type->num_fields * sizeof(*new->fields));
+    struct IrStructValue *new = arena_bump(&ctx->arena, struct_size(new, fields, type->num_fields));
     ir_value_init(&new->value, IR_VALUE_STRUCT, &type->type);
     memcpy(new->fields, fields, type->num_fields * sizeof(*new->fields));
     return &new->value;
@@ -1086,7 +1091,7 @@ struct IrInst *ir_emit_br(struct IrBuilder *ctx, struct IrBlock *block, struct I
     if (block_terminated(ctx))
         return nullptr;
 
-    struct BrInst *new = arena_bump(&ctx->module->arena, sizeof *new + block->num_params * sizeof(*new->args));
+    struct BrInst *new = arena_bump(&ctx->module->arena, struct_size(new, args, block->num_params));
     ir_inst_init(ctx, &new->inst, IR_INST_BR);
     new->block = block;
     ir_values_use(new->args, block->num_params, args);
@@ -1105,7 +1110,7 @@ struct IrInst *ir_emit_brif(struct IrBuilder *ctx, struct IrValue *cond, struct 
         return nullptr;
 
     size_t num_args = true_block->num_params + false_block->num_params;
-    struct BrIfInst *new = arena_bump(&ctx->module->arena, sizeof *new + num_args * sizeof(*new->args));
+    struct BrIfInst *new = arena_bump(&ctx->module->arena, struct_size(new, args, num_args));
     ir_inst_init(ctx, &new->inst, IR_INST_BRIF);
 
     new->true_block = true_block;
@@ -1159,7 +1164,7 @@ struct IrInst *ir_emit_switch(struct IrBuilder *ctx, struct IrValue *cond, struc
 void ir_switch_add_case(struct IrBuilder *ctx, struct SwitchInst *inst, struct mpi value, struct IrBlock *block,
                         struct IrValue *args[])
 {
-    struct SwitchCase *new = arena_bump(&ctx->module->arena, sizeof *new + block->num_params * sizeof(*new->args));
+    struct SwitchCase *new = arena_bump(&ctx->module->arena, struct_size(new, args, block->num_params));
     list_add_tail(&new->node, &inst->cases);
     new->value = value;
     new->block = block;
@@ -1325,7 +1330,10 @@ static bool ir_type_classify(struct IrModule *module, struct IrType *type, size_
 
         for (size_t i = 0; i < struct_ty->num_fields; i++) {
             struct IrType *field = struct_ty->fields[i];
-            offset = aligned(offset, ir_type_alignof(module, field));
+
+            size_t align = ir_type_alignof(module, field);
+            offset = ALIGN(offset, align);
+
             if (!ir_type_classify(module, field, offset, slots))
                 return false;
 
@@ -1601,7 +1609,7 @@ static struct IrValue *va_arg_aapcs64(struct IrBuilder *ctx, struct VAArgInst *i
     size_t reg_offs_offset;
 
     if (!is_fpr) {
-        reg_step = aligned(size, 8);
+        reg_step = ALIGN(size, 8);
         reg_top_offset = 8;
         reg_offs_offset = 24;
     } else {
@@ -1650,7 +1658,7 @@ static struct IrValue *va_arg_aapcs64(struct IrBuilder *ctx, struct VAArgInst *i
     ir_builder_insert(ctx, bb_overflow, bb_next);
     struct IrValue *stack_ptr = ir_ptradd_imm(ctx, inst->ptr, 0);
     struct IrValue *stack = ir_emit_load(ctx, ty_ptr, stack_ptr, 0, 8);
-    struct IrValue *next_stack = ir_ptradd_imm(ctx, stack, aligned(size, 8));
+    struct IrValue *next_stack = ir_ptradd_imm(ctx, stack, ALIGN(size, 8));
     ir_emit_store(ctx, stack_ptr, next_stack, 0, 8);
     ir_emit_br(ctx, bb_next, &stack);
 
@@ -1680,7 +1688,7 @@ static struct IrValue *va_arg_apple_aapcs64(struct IrBuilder *ctx, struct VAArgI
     if (size > 16) {
         ap_next = ir_ptradd_imm(ctx, stack, 8);
     } else {
-        size_t align = aligned(size, 8);
+        size_t align = ALIGN(size, 8);
         ap_next = ir_ptradd_imm(ctx, stack, align);
     }
 
@@ -2119,7 +2127,7 @@ struct IrValue *ir_emit_call(struct IrBuilder *ctx, struct IrSignature *signatur
         return nullptr;
 
     size_t num_args = signature->num_params;
-    struct CallInst *new = arena_bump(&ctx->module->arena, sizeof *new + num_args * sizeof(*new->args));
+    struct CallInst *new = arena_bump(&ctx->module->arena, struct_size(new, args, num_args));
     ir_inst_init(ctx, &new->inst, IR_INST_CALL);
     new->signature = signature;
     ir_value_use(&new->callee, callee);

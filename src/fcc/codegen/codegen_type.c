@@ -1,5 +1,7 @@
 #include "codegen_type.h"
 
+#include "align.h"
+
 #include <assert.h>
 
 static struct FieldDecl *codegen_union_field(struct codegen *ctx, struct RecordDecl *decl)
@@ -16,7 +18,7 @@ static struct FieldDecl *codegen_union_field(struct codegen *ctx, struct RecordD
         size_t size = type_sizeof(ctx->ast, field->type);
         size_t align = decl_alignof(ctx->ast, it);
 
-        size_t size_aligned = aligned(size, align);
+        size_t size_aligned = ALIGN(size, align);
         if (found == nullptr || size_aligned > field_size) {
             found = field;
             field_size = size_aligned;

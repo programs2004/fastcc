@@ -1,6 +1,9 @@
 #include "ast_type.h"
 #include "ast_expr.h"
 
+#include "align.h"
+#include "ilog2.h"
+
 #include <assert.h>
 
 static inline void type_init(struct Type *type, enum TypeClass kind)
@@ -728,7 +731,7 @@ size_t type_sizeof(struct ASTContext *ctx, struct QualType *type)
 
     case BitIntType: {
         auto type = type_container_of(canon, struct BitIntType);
-        return aligned(type->bit_width, 8) / 8;
+        return ALIGN(type->bit_width, 8) / 8;
     }
 
     case PointerType:
@@ -748,38 +751,7 @@ size_t type_sizeof(struct ASTContext *ctx, struct QualType *type)
     case RecordType: {
         auto type = type_container_of(canon, struct RecordType);
         struct RecordDecl *record = type_record_decl(type);
-
-        if (record->is_union) {
-            size_t max_size = 0;
-            struct ValueDecl *it = nullptr;
-
-            while ((it = record_next(it, record))) {
-                if (it->kind != FieldDecl)
-                    continue;
-
-                auto field = container_of(it, struct FieldDecl, vdecl);
-                size_t size = type_sizeof(ctx, field->type);
-                max_size = size > max_size ? size : max_size;
-            }
-
-            size_t align = type_alignof(ctx, canon);
-            return aligned(max_size, align);
-        } else {
-            size_t offset = 0;
-            struct ValueDecl *it = nullptr;
-
-            while ((it = record_next(it, record))) {
-                if (it->kind != FieldDecl)
-                    continue;
-
-                auto field = container_of(it, struct FieldDecl, vdecl);
-                offset = aligned(offset, decl_alignof(ctx, it));
-                offset += type_sizeof(ctx, field->type);
-            }
-
-            size_t align = type_alignof(ctx, canon);
-            return aligned(offset, align);
-        }
+        return record->layout ? record->layout->size : 0;
     }
 
     case ErrorType:
@@ -806,8 +778,11 @@ size_t type_alignof(struct ASTContext *ctx, struct QualType *type)
         return type_alignof(ctx, decl->compatible);
     }
 
-    case BitIntType:
-        return 8;
+    case BitIntType: {
+        size_t size = type_sizeof(ctx, canon);
+        assert(size <= 16);
+        return roundup_pow_of_two(size);
+    }
 
     case PointerType:
     case FunctionProto:
@@ -822,26 +797,8 @@ size_t type_alignof(struct ASTContext *ctx, struct QualType *type)
 
     case RecordType: {
         auto type = type_container_of(canon, struct RecordType);
-
-        size_t max = 1;
         struct RecordDecl *record = type_record_decl(type);
-
-        struct ValueDecl *it = nullptr;
-        while ((it = record_next(it, record))) {
-            if (it->kind != FieldDecl)
-                continue;
-
-            size_t align = decl_alignof(ctx, it);
-            max = align > max ? align : max;
-        }
-
-        struct AlignedAttr *attr = attrs_max_aligned(&record->attrs);
-        if (attr && !attr->is_invalid) {
-            size_t align = attr->align;
-            max = max > align ? max : align;
-        }
-
-        return max;
+        return record->layout ? record->layout->alignment : 1;
     }
 
     case ErrorType:

@@ -227,6 +227,12 @@ struct EnumConstantDecl {
 struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
                                     struct Expr *expr, struct EnumConstantDecl *prev, struct list_head *attrs);
 
+struct ASTRecordLayout {
+    size_t size;
+    size_t alignment;
+    size_t field_offsets[];
+};
+
 struct RecordDecl {
     union {
         struct Redecl;
@@ -239,13 +245,12 @@ struct RecordDecl {
     size_t num_fields;
     struct list_head fields;
     struct RecordDecl *parent;
+    struct ASTRecordLayout *layout;
 };
 
 bool record_compatible(struct ASTContext *ctx, struct list_head *a, struct list_head *b);
 
 struct FieldDecl *record_indexof(struct RecordDecl *record, size_t index);
-
-size_t record_offset(struct ASTContext *ctx, struct RecordDecl *record, struct FieldDecl *field);
 
 struct ValueDecl *record_next(struct ValueDecl *field, struct RecordDecl *record);
 
@@ -265,14 +270,14 @@ struct FieldDecl {
     };
 
     bool is_invalid;
-    size_t idx_field;
-    struct Expr *bit_width;
+    size_t index;
+    struct Expr *bits;
 };
 
 struct FieldDecl *field_canonical(struct ValueDecl *decl);
 
 struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
-                             struct list_head *attrs, struct Expr *bit_width);
+                             struct list_head *attrs, struct Expr *bits);
 
 struct IndirectFieldDecl {
     union {

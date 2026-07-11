@@ -2242,7 +2242,7 @@ static void CheckDirectFieldDesignator(struct ASTContext *ctx, struct InitReader
     auto record_ty = type_container_of(canon, struct RecordType);
     struct RecordDecl *record = type_record_decl(record_ty);
 
-    size_t index = record->is_union ? 0 : field->idx_field;
+    size_t index = record->is_union ? 0 : field->index;
     writer_index(dst, ctx, index);
 
     if (record->is_union) {
@@ -2271,7 +2271,7 @@ static void CheckIndirectFieldDesignator(struct ASTContext *ctx, struct InitRead
     struct InitWriter sub;
     for (size_t i = 0; i < indirect->num_paths - 1; i++) {
         struct FieldDecl *field = indirect->paths[i];
-        writer_index(dst, ctx, field->idx_field);
+        writer_index(dst, ctx, field->index);
         sub = InitListGetSubobject(ctx, dst, field->type);
         dst = &sub;
     }
@@ -2728,7 +2728,7 @@ struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool is
 
     bool is_lvalue = is_arrow || IsLValueExpr(base);
     bool is_register = !is_arrow && IsRegisterExpr(base);
-    return NewMemberExpr(ctx, Loc, is_arrow, base, field, field->bit_width, is_lvalue, is_register, member_ty);
+    return NewMemberExpr(ctx, Loc, is_arrow, base, field, field->bits, is_lvalue, is_register, member_ty);
 }
 
 static inline struct Expr *NewVaArgExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *ap,
@@ -3419,7 +3419,7 @@ static void record_set_path(struct ASTContext *ctx, struct APValue *record, stru
             auto struct_v = container_of(record, struct APStruct, base);
 
             auto it = list_first_entry(&struct_v->fields, struct APValue, node);
-            for (size_t j = 0; j < head->idx_field; j++) {
+            for (size_t j = 0; j < head->index; j++) {
                 it = list_next_entry(it, node);
             }
 
@@ -3808,7 +3808,7 @@ static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetO
             auto record_ty = type_container_of(canon, struct RecordType);
             struct RecordDecl *record = type_record_decl(record_ty);
 
-            offset += record_offset(ctx, record, it->field);
+            offset += record->layout->field_offsets[it->field->index] / 8;
             type = it->field->type;
             continue;
         }

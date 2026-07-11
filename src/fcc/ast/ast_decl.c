@@ -2,6 +2,10 @@
 #include "ast_stmt.h"
 #include "ast_type.h"
 
+#include "align.h"
+#include "minmax.h"
+#include "overflow.h"
+
 #include <assert.h>
 #include <string.h>
 
@@ -151,8 +155,7 @@ size_t decl_alignof(struct ASTContext *ctx, struct ValueDecl *decl)
     if (!attr || attr->is_invalid)
         return align;
 
-    size_t attr_align = attr->align;
-    return align > attr_align ? align : attr_align;
+    return max(align, attr->align);
 }
 
 bool decl_equal(struct ASTContext *ctx, struct Decl *da, struct Decl *db)
@@ -682,11 +685,6 @@ bool enum_compatible(struct ASTContext *ctx, struct EnumDecl *decl, struct list_
     return list_entry_is_head(a, enums, node) && list_entry_is_head(b, decl_enums, node);
 }
 
-static inline size_t max(size_t a, size_t b)
-{
-    return a > b ? a : b;
-}
-
 static inline void enum_required_bits(struct list_head *enums, size_t *positive_bits, size_t *negative_bits)
 {
     *positive_bits = 0;
@@ -703,9 +701,9 @@ static inline void enum_required_bits(struct list_head *enums, size_t *positive_
 
         struct mps value = item->value->value;
         if (mps_sign(value) > 0) {
-            *positive_bits = max(*positive_bits, mps_bits(value));
+            *positive_bits = max(*positive_bits, zu(mps_bits(value)));
         } else if (mps_sign(value) < 0) {
-            *negative_bits = max(*negative_bits, mps_bits(value));
+            *negative_bits = max(*negative_bits, zu(mps_bits(value)));
         }
     }
 }
@@ -869,6 +867,66 @@ static struct FieldDecl *record_flexible(struct ASTContext *ctx, struct RecordDe
     return field;
 }
 
+static void record_layout(struct ASTContext *ctx, struct RecordDecl *record)
+{
+    struct ASTRecordLayout *new = arena_bump(&ctx->arena, struct_size(new, field_offsets, record->num_fields));
+
+    size_t size = 0;
+    size_t alignment = 1;
+
+    struct ValueDecl *it = nullptr;
+    while ((it = record_next(it, record))) {
+        if (it->kind != FieldDecl)
+            continue;
+
+        auto field = container_of(it, struct FieldDecl, vdecl);
+        if (field->is_invalid)
+            continue;
+
+        bool is_bitfield = field->bits;
+        size_t field_size = type_sizeof(ctx, field->type) * 8;
+        size_t field_alignment = decl_alignof(ctx, it);
+
+        size_t offset;
+        if (record->is_union) {
+            offset = 0;
+            size = max(size, field_size);
+        } else if (!is_bitfield) {
+            size = ALIGN(size, field_alignment * 8);
+            offset = size;
+            size += field_size;
+        } else {
+            struct APInt *ival = EvalIntegerExpr(ctx, field->bits);
+            size_t width = mps_u64(ival->value);
+
+            size_t start = ALIGN_DOWN(size, field_alignment * 8);
+            size_t available = start + field_size - size;
+
+            if (width == 0 || width > available) {
+                size = ALIGN(size, field_alignment * 8);
+            }
+
+            offset = size;
+            size += width;
+        }
+
+        new->field_offsets[field->index] = offset;
+
+        if (!is_bitfield || !sv_empty(field->symbol)) {
+            alignment = max(alignment, field_alignment);
+        }
+    }
+
+    struct AlignedAttr *attr = attrs_max_aligned(&record->attrs);
+    if (attr && !attr->is_invalid) {
+        alignment = max(alignment, attr->align);
+    }
+
+    new->size = ALIGN((size + 7) / 8, alignment);
+    new->alignment = alignment;
+    record->layout = new;
+}
+
 static void record_complete(struct ASTContext *ctx, struct RecordDecl *record)
 {
     struct FieldDecl *flexible = record_flexible(ctx, record);
@@ -902,7 +960,7 @@ static void record_complete(struct ASTContext *ctx, struct RecordDecl *record)
                 continue;
             }
 
-            field->idx_field = record->num_fields++;
+            field->index = record->num_fields++;
             struct QualType *canon = type_canonical(ctx, field->type);
 
             if (IsIncompleteArrayType(canon) && field != flexible) {
@@ -935,6 +993,8 @@ static void record_complete(struct ASTContext *ctx, struct RecordDecl *record)
         report_warning(ctx->report, record->Loc, "%s without named members is a GNU extension",
                        record->is_union ? "union" : "struct");
     }
+
+    record_layout(ctx, record);
 }
 
 bool record_compatible(struct ASTContext *ctx, struct list_head *a, struct list_head *b)
@@ -974,40 +1034,11 @@ struct FieldDecl *record_indexof(struct RecordDecl *record, size_t index)
             continue;
 
         auto field = container_of(it, struct FieldDecl, vdecl);
-        if (field->idx_field == index)
+        if (field->index == index)
             return field;
     }
 
     return nullptr;
-}
-
-size_t record_offset(struct ASTContext *ctx, struct RecordDecl *record, struct FieldDecl *field)
-{
-    struct Redecl *redecl = redecl_definition(&record->redecl);
-    record = container_of(redecl, struct RecordDecl, redecl);
-
-    if (record->is_union)
-        return 0;
-
-    size_t offset = 0;
-    size_t index = field->idx_field;
-
-    struct ValueDecl *it = nullptr;
-    while ((it = record_next(it, record))) {
-        if (it->kind != FieldDecl)
-            continue;
-
-        auto field = container_of(it, struct FieldDecl, vdecl);
-        offset = aligned(offset, decl_alignof(ctx, it));
-
-        if (index == 0)
-            break;
-
-        index--;
-        offset += type_sizeof(ctx, field->type);
-    }
-
-    return offset;
 }
 
 struct ValueDecl *record_next(struct ValueDecl *field, struct RecordDecl *record)
@@ -1085,11 +1116,13 @@ struct Decl *CreateRecordDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct 
     struct RecordDecl *new = arena_bump(&ctx->arena, sizeof *new);
     InitRedecl(&new->redecl, Loc, RecordDecl, is_definition);
 
-    new->is_invalid = false;
-    new->is_union = is_union;
+    new->layout = nullptr;
     new->parent = nullptr;
     new->num_fields = 0;
+
     new->symbol = symbol;
+    new->is_invalid = false;
+    new->is_union = is_union;
 
     list_cut_before(&new->attrs, attrs, attrs);
     list_cut_before(&new->fields, fields, fields);
@@ -1115,15 +1148,15 @@ struct FieldDecl *field_canonical(struct ValueDecl *decl)
 }
 
 struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
-                             struct list_head *attrs, struct Expr *bit_width)
+                             struct list_head *attrs, struct Expr *bits)
 {
     struct FieldDecl *new = arena_bump(&ctx->arena, sizeof *new);
     InitValueDecl(&new->vdecl, Loc, FieldDecl);
 
+    new->bits = bits;
     new->type = type;
     new->symbol = symbol;
     new->is_invalid = false;
-    new->bit_width = bit_width;
     list_cut_before(&new->attrs, attrs, attrs);
 
     if (IsVariablyModifiedType(ctx, type)) {
@@ -1147,7 +1180,7 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
     struct AlignedAttr *aligned = attrs_max_aligned(&new->attrs);
     diagnose_decl_alignment(ctx, type, &new->attrs);
 
-    if (bit_width != nullptr) {
+    if (bits != nullptr) {
         if (aligned != nullptr) {
             new->is_invalid = true;
             report_error(ctx->report, aligned->Loc, "'alignas' attribute cannot be applied to a bit-field");
@@ -1163,7 +1196,7 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
             return &new->decl;
         }
 
-        struct APInt *ival = EvalIntegerExpr(ctx, bit_width);
+        struct APInt *ival = EvalIntegerExpr(ctx, bits);
         if (!ival) {
             new->is_invalid = true;
             return &new->decl;

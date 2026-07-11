@@ -490,7 +490,7 @@ static bool offsetof_builder_field(struct parser *ctx, struct OffsetOfBuilder *b
     }
 
     struct FieldDecl *field = field_canonical(member);
-    if (field->bit_width) {
+    if (field->bits) {
         report_error(builder->ast->report, Loc, "cannot compute offset of bit-field '%S'", field->symbol);
         return false;
     }
