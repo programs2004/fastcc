@@ -7,8 +7,8 @@ void codegen_decl(struct codegen *ctx, struct Decl *decl);
 
 void codegen_deferred_functions(struct codegen *ctx);
 
-struct IrGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDecl *decl);
+struct MirGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDecl *decl);
 
-struct IrFunction *codegen_get_or_create_function(struct codegen *ctx, struct FunctionDecl *decl);
+struct MirFunction *codegen_get_or_create_function(struct codegen *ctx, struct FunctionDecl *decl);
 
 #endif

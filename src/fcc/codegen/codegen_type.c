@@ -28,47 +28,47 @@ static struct FieldDecl *codegen_union_field(struct codegen *ctx, struct RecordD
     return found;
 }
 
-static struct IrType *codegen_bitint_type(struct codegen *ctx, size_t width)
+static struct MirType *codegen_bitint_type(struct codegen *ctx, size_t width)
 {
     switch (width) {
     case 1:
-        return ir_type_i1();
+        return mir_type_i1();
     case 8:
-        return ir_type_i8();
+        return mir_type_i8();
     case 16:
-        return ir_type_i16();
+        return mir_type_i16();
     case 32:
-        return ir_type_i32();
+        return mir_type_i32();
     case 64:
-        return ir_type_i64();
+        return mir_type_i64();
     case 128:
-        return ir_type_i128();
+        return mir_type_i128();
     default:
         report_fatal_error(ctx->ast->report, "_BitInt(%zu) not supported", width);
     }
 }
 
-static inline struct IrStructType *ir_struct_type_from(struct IrType *type)
+static inline struct MirStructType *mir_struct_type_from(struct MirType *type)
 {
     assert(type->kind == IR_TYPE_STRUCT);
-    return container_of(type, struct IrStructType, type);
+    return container_of(type, struct MirStructType, type);
 }
 
-struct IrArrayType *codegen_array_type(struct codegen *ctx, struct IncompleteArrayType *type)
+struct MirArrayType *codegen_array_type(struct codegen *ctx, struct IncompleteArrayType *type)
 {
     switch (type->kind) {
     case ConstantArray: {
         auto arr_ty = container_of(type, struct ConstantArrayType, arr_ty);
-        struct IrType *elem_ty = codegen_memory_type(ctx, arr_ty->elem);
-        return ir_type_array(ctx->module, arr_ty->size, elem_ty);
+        struct MirType *elem_ty = codegen_memory_type(ctx, arr_ty->elem);
+        return mir_type_array(ctx->module, arr_ty->size, elem_ty);
     }
 
     case VariableArray:
         report_fatal_error(ctx->ast->report, "variable length array used");
 
     case IncompleteArray: {
-        struct IrType *elem_ty = codegen_memory_type(ctx, type->elem);
-        return ir_type_array(ctx->module, 0, elem_ty);
+        struct MirType *elem_ty = codegen_memory_type(ctx, type->elem);
+        return mir_type_array(ctx->module, 0, elem_ty);
     }
 
     default:
@@ -76,23 +76,23 @@ struct IrArrayType *codegen_array_type(struct codegen *ctx, struct IncompleteArr
     }
 }
 
-struct IrStructType *codegen_union_type(struct codegen *ctx, struct RecordType *type, struct FieldDecl *field)
+struct MirStructType *codegen_union_type(struct codegen *ctx, struct RecordType *type, struct FieldDecl *field)
 {
     size_t field_size = type_sizeof(ctx->ast, field->type);
     size_t union_size = type_sizeof(ctx->ast, CreateRecordType(ctx->ast, type->decl));
 
     size_t num_fields = 1;
-    struct IrType *fields[2] = {codegen_memory_type(ctx, field->type)};
+    struct MirType *fields[2] = {codegen_memory_type(ctx, field->type)};
 
     if (union_size > field_size) {
         size_t pad = union_size - field_size;
-        fields[num_fields++] = &ir_type_array(ctx->module, pad, ir_type_i8())->type;
+        fields[num_fields++] = &mir_type_array(ctx->module, pad, mir_type_i8())->type;
     }
 
-    return ir_type_struct(ctx->module, "", num_fields, fields);
+    return mir_type_struct(ctx->module, "", num_fields, fields);
 }
 
-struct IrStructType *codegen_struct_type(struct codegen *ctx, struct RecordType *type)
+struct MirStructType *codegen_struct_type(struct codegen *ctx, struct RecordType *type)
 {
     struct RecordDecl *decl = type_record_decl(type);
     assert(!decl->is_union);
@@ -105,19 +105,19 @@ struct IrStructType *codegen_struct_type(struct codegen *ctx, struct RecordType 
         name = fcc_aprintf(&ctx->arena, "struct.anoy.%zu", num_struct++);
     }
 
-    struct IrType *cached = codegen_get_type(ctx, &decl->decl);
+    struct MirType *cached = codegen_get_type(ctx, &decl->decl);
     if (cached)
-        return ir_struct_type_from(cached);
+        return mir_struct_type_from(cached);
 
     size_t num_fields = decl->num_fields;
     if (num_fields == 0) {
-        struct IrStructType *opaque = ir_type_struct(ctx->module, name, 0, nullptr);
+        struct MirStructType *opaque = mir_type_struct(ctx->module, name, 0, nullptr);
         codegen_put_type(ctx, &decl->decl, &opaque->type);
         return opaque;
     }
 
     size_t i = 0;
-    struct IrType **fields = arena_bump(&ctx->arena, num_fields * sizeof(struct IrType *));
+    struct MirType **fields = arena_bump(&ctx->arena, num_fields * sizeof(struct MirType *));
 
     struct ValueDecl *it = nullptr;
     while ((it = record_next(it, decl))) {
@@ -128,13 +128,13 @@ struct IrStructType *codegen_struct_type(struct codegen *ctx, struct RecordType 
         fields[i++] = codegen_memory_type(ctx, field->type);
     }
 
-    struct IrStructType *new = ir_type_struct(ctx->module, name, num_fields, fields);
+    struct MirStructType *new = mir_type_struct(ctx->module, name, num_fields, fields);
     codegen_put_type(ctx, &decl->decl, &new->type);
 
     return new;
 }
 
-static inline struct IrStructType *codegen_record_type(struct codegen *ctx, struct RecordType *type)
+static inline struct MirStructType *codegen_record_type(struct codegen *ctx, struct RecordType *type)
 {
     struct RecordDecl *record = type_record_decl(type);
 
@@ -149,9 +149,9 @@ static inline struct IrStructType *codegen_record_type(struct codegen *ctx, stru
         name = fcc_aprintf(&ctx->arena, "union.anoy.%zu", num_union++);
     }
 
-    struct IrType *cached = codegen_get_type(ctx, &record->decl);
+    struct MirType *cached = codegen_get_type(ctx, &record->decl);
     if (cached)
-        return ir_struct_type_from(cached);
+        return mir_struct_type_from(cached);
 
     struct FieldDecl *field = codegen_union_field(ctx, record);
 
@@ -159,21 +159,21 @@ static inline struct IrStructType *codegen_record_type(struct codegen *ctx, stru
     size_t union_size = type_sizeof(ctx->ast, CreateRecordType(ctx->ast, type->decl));
 
     size_t num_fields = 1;
-    struct IrType *fields[2] = {codegen_memory_type(ctx, field->type)};
+    struct MirType *fields[2] = {codegen_memory_type(ctx, field->type)};
 
     if (union_size > field_size) {
         size_t pad_size = union_size - field_size;
-        struct IrArrayType *pad = ir_type_array(ctx->module, pad_size, ir_type_i8());
+        struct MirArrayType *pad = mir_type_array(ctx->module, pad_size, mir_type_i8());
         fields[num_fields++] = &pad->type;
     }
 
-    struct IrStructType *new = ir_type_struct(ctx->module, name, num_fields, fields);
+    struct MirStructType *new = mir_type_struct(ctx->module, name, num_fields, fields);
     codegen_put_type(ctx, &record->decl, &new->type);
 
     return new;
 }
 
-struct IrType *codegen_type(struct codegen *ctx, struct QualType *type)
+struct MirType *codegen_type(struct codegen *ctx, struct QualType *type)
 {
     struct QualType *canon = type_canonical(ctx->ast, type);
     switch (type_kind(canon)) {
@@ -184,47 +184,47 @@ struct IrType *codegen_type(struct codegen *ctx, struct QualType *type)
             return nullptr;
 
         case Nullptr:
-            return ir_type_ptr();
+            return mir_type_ptr();
 
         case Bool:
-            return ir_type_i1();
+            return mir_type_i1();
 
         case Char:
         case SChar:
         case UChar:
-            return ir_type_i8();
+            return mir_type_i8();
 
         case Short:
         case UShort:
-            return ir_type_i16();
+            return mir_type_i16();
 
         case Int:
         case UInt:
-            return ir_type_i32();
+            return mir_type_i32();
 
         case Long:
         case ULong:
         case LongLong:
         case ULongLong:
-            return ir_type_i64();
+            return mir_type_i64();
 
         case Int128:
         case UInt128:
-            return ir_type_i128();
+            return mir_type_i128();
 
         case Float:
-            return ir_type_f32();
+            return mir_type_f32();
 
         case Double:
-            return ir_type_f64();
+            return mir_type_f64();
 
         case LongDouble:
             if (target_x86_64(ctx->target)) {
-                return ir_type_f80();
+                return mir_type_f80();
             } else if (target_linux(ctx->target)) {
-                return ir_type_f128();
+                return mir_type_f128();
             } else {
-                return ir_type_f64();
+                return mir_type_f64();
             }
 
         case Float16:
@@ -256,7 +256,7 @@ struct IrType *codegen_type(struct codegen *ctx, struct QualType *type)
     }
 
     case PointerType:
-        return ir_type_ptr();
+        return mir_type_ptr();
 
     case RecordType: {
         auto record_ty = type_container_of(canon, struct RecordType);
@@ -268,11 +268,11 @@ struct IrType *codegen_type(struct codegen *ctx, struct QualType *type)
     }
 }
 
-struct IrType *codegen_memory_type(struct codegen *ctx, struct QualType *type)
+struct MirType *codegen_memory_type(struct codegen *ctx, struct QualType *type)
 {
     struct QualType *canon = type_canonical(ctx->ast, type);
     if (IsBoolType(canon))
-        return ir_type_i8();
+        return mir_type_i8();
 
     if (IsEnumType(canon)) {
         auto type = type_container_of(canon, struct EnumType);

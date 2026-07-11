@@ -1,5 +1,5 @@
-#include "ir_cranelift.h"
 #include "cranelift.h"
+#include "cranelift-c.h"
 
 #include "align.h"
 
@@ -53,13 +53,13 @@ struct CLModule {
     struct arena arena;
     struct rb_root globals;
     struct rb_root functions;
-    struct IrModule *ir_module;
+    struct MirModule *mir_module;
     struct CraneliftModule *module;
 };
 
-static void cl_type(struct CLModule *ctx, struct list_head *types, struct IrType *type);
+static void cl_type(struct CLModule *ctx, struct list_head *types, struct MirType *type);
 
-static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset, struct IrValue *ir_const);
+static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset, struct MirValue *mir_const);
 
 static inline CraneliftOptLevel cl_opt_level(enum opt_level level)
 {
@@ -78,11 +78,11 @@ static inline CraneliftOptLevel cl_opt_level(enum opt_level level)
     }
 }
 
-static void cl_module_init(struct CLModule *ctx, struct IrModule *ir_module, struct driver *driver)
+static void cl_module_init(struct CLModule *ctx, struct MirModule *mir_module, struct driver *driver)
 {
     ctx->globals = RB_ROOT;
     ctx->functions = RB_ROOT;
-    ctx->ir_module = ir_module;
+    ctx->mir_module = mir_module;
     arena_init(&ctx->arena);
 
 #ifndef NDEBUG
@@ -91,7 +91,7 @@ static void cl_module_init(struct CLModule *ctx, struct IrModule *ir_module, str
     constexpr bool verify = false;
 #endif
 
-    struct target *target = ctx->ir_module->target;
+    struct target *target = ctx->mir_module->target;
     ctx->module = cranelift_module_create(target->triple, cl_opt_level(driver->level), verify);
 }
 
@@ -107,20 +107,20 @@ struct CLBuilder {
     struct rb_root values;
 
     struct CLModule *module;
-    struct IrBuilder ir_builder;
-    struct IrFunction *function;
+    struct MirBuilder mir_builder;
+    struct MirFunction *function;
 
     CraneliftContext context;
     struct CraneliftBuilder *builder;
 };
 
-static void cl_block_params(struct CLBuilder *fn, struct IrBlock *block);
+static void cl_block_params(struct CLBuilder *fn, struct MirBlock *block);
 
-static CraneliftBlock cl_block(struct CLBuilder *fn, struct IrBlock *block);
+static CraneliftBlock cl_block(struct CLBuilder *fn, struct MirBlock *block);
 
-static struct CraneliftSignature *function_signature_create(struct CLModule *ctx, struct IrSignature *signature);
+static struct CraneliftSignature *function_signature_create(struct CLModule *ctx, struct MirSignature *signature);
 
-static void cl_builder_init(struct CLBuilder *ctx, struct CLModule *module, struct IrFunction *function)
+static void cl_builder_init(struct CLBuilder *ctx, struct CLModule *module, struct MirFunction *function)
 {
     ctx->blocks = RB_ROOT;
     ctx->values = RB_ROOT;
@@ -128,16 +128,16 @@ static void cl_builder_init(struct CLBuilder *ctx, struct CLModule *module, stru
 
     ctx->module = module;
     ctx->function = function;
-    ir_builder_init(&ctx->ir_builder, module->ir_module, function);
+    mir_builder_init(&ctx->mir_builder, module->mir_module, function);
 
     struct CraneliftSignature *sig = function_signature_create(module, function->signature);
     ctx->context = cranelift_context_create(module->module, &sig, function->name);
     ctx->builder = cranelift_builder_create(module->module, ctx->context);
 }
 
-static void cl_builder_append(struct CLBuilder *fn, struct IrBlock *block)
+static void cl_builder_append(struct CLBuilder *fn, struct MirBlock *block)
 {
-    ir_builder_switch(&fn->ir_builder, block);
+    mir_builder_switch(&fn->mir_builder, block);
     cranelift_switch_to_block(fn->builder, cl_block(fn, block));
     cl_block_params(fn, block);
 }
@@ -146,7 +146,7 @@ static void cl_builder_dispose(struct CLBuilder *ctx)
 {
     CraneliftFunction function = ptr_entry_get(&ctx->module->functions, ctx->function);
     arena_dispose(&ctx->arena);
-    ir_builder_dispose(&ctx->ir_builder);
+    mir_builder_dispose(&ctx->mir_builder);
     cranelift_finalize(ctx->builder);
     cranelift_define_function(ctx->module->module, function, ctx->context);
 }
@@ -157,29 +157,29 @@ struct CLType {
     struct list_head node;
 };
 
-static inline bool ir_type_is_pointer(struct IrType *type)
+static inline bool mir_type_is_pointer(struct MirType *type)
 {
     return type->kind == IR_TYPE_PTR;
 }
 
-static inline bool ir_type_is_float(struct IrType *type)
+static inline bool mir_type_is_float(struct MirType *type)
 {
     return type->kind == IR_TYPE_F32 || type->kind == IR_TYPE_F64 || type->kind == IR_TYPE_F80 ||
            type->kind == IR_TYPE_F128;
 }
 
-static inline bool ir_type_is_integer(struct IrType *type)
+static inline bool mir_type_is_integer(struct MirType *type)
 {
     return type->kind == IR_TYPE_I1 || type->kind == IR_TYPE_I8 || type->kind == IR_TYPE_I16 ||
            type->kind == IR_TYPE_I32 || type->kind == IR_TYPE_I64 || type->kind == IR_TYPE_I128;
 }
 
-static inline bool ir_type_is_aggregate(struct IrType *type)
+static inline bool mir_type_is_aggregate(struct MirType *type)
 {
     return type->kind == IR_TYPE_ARRAY || type->kind == IR_TYPE_STRUCT;
 }
 
-static CraneliftType cl_builtin_type(struct IrType *type)
+static CraneliftType cl_builtin_type(struct MirType *type)
 {
     switch (type->kind) {
     case IR_TYPE_I1:
@@ -227,7 +227,7 @@ static void cl_type_add(struct CLModule *ctx, struct list_head *list, CraneliftT
     list_add_tail(&new->node, list);
 }
 
-static void cl_type(struct CLModule *ctx, struct list_head *types, struct IrType *type)
+static void cl_type(struct CLModule *ctx, struct list_head *types, struct MirType *type)
 {
     if (!type)
         return;
@@ -248,8 +248,8 @@ static void cl_type(struct CLModule *ctx, struct list_head *types, struct IrType
         return;
 
     case IR_TYPE_ARRAY: {
-        auto array_ty = container_of(type, struct IrArrayType, type);
-        size_t elem_size = ir_type_sizeof(ctx->ir_module, array_ty->elem);
+        auto array_ty = container_of(type, struct MirArrayType, type);
+        size_t elem_size = mir_type_sizeof(ctx->mir_module, array_ty->elem);
 
         LIST_HEAD(elem);
         cl_type(ctx, &elem, array_ty->elem);
@@ -265,12 +265,12 @@ static void cl_type(struct CLModule *ctx, struct list_head *types, struct IrType
     }
 
     case IR_TYPE_STRUCT: {
-        auto struct_ty = container_of(type, struct IrStructType, type);
+        auto struct_ty = container_of(type, struct MirStructType, type);
 
         size_t offset = 0;
         for (size_t i = 0; i < struct_ty->num_fields; i++) {
-            struct IrType *field = struct_ty->fields[i];
-            size_t align = ir_type_alignof(ctx->ir_module, field);
+            struct MirType *field = struct_ty->fields[i];
+            size_t align = mir_type_alignof(ctx->mir_module, field);
             offset = ALIGN(offset, align);
 
             LIST_HEAD(field_types);
@@ -281,7 +281,7 @@ static void cl_type(struct CLModule *ctx, struct list_head *types, struct IrType
                 cl_type_add(ctx, types, it->type, offset + it->offset);
             }
 
-            offset += ir_type_sizeof(ctx->ir_module, field);
+            offset += mir_type_sizeof(ctx->mir_module, field);
         }
 
         return;
@@ -308,7 +308,7 @@ static inline void variadic_usage_add_stack(struct VariadicUsage *usage, size_t 
 
 static void variadic_usage_add(struct CLModule *ctx, struct VariadicUsage *usage, CraneliftType type)
 {
-    struct target *target = ctx->ir_module->target;
+    struct target *target = ctx->mir_module->target;
     if (cranelift_type_is_float(type)) {
         if (usage->fp_used < target->num_fpregs) {
             usage->fp_used++;
@@ -322,7 +322,7 @@ static void variadic_usage_add(struct CLModule *ctx, struct VariadicUsage *usage
     variadic_usage_add_stack(usage, 8);
 }
 
-static void variadic_usage_add_param(struct CLModule *ctx, struct VariadicUsage *usage, struct IrSignatureParam *param)
+static void variadic_usage_add_param(struct CLModule *ctx, struct VariadicUsage *usage, struct MirSignatureParam *param)
 {
     switch (param->param) {
     case IR_PARAM_SRET:
@@ -330,7 +330,7 @@ static void variadic_usage_add_param(struct CLModule *ctx, struct VariadicUsage 
         break;
 
     case IR_PARAM_BYVAL:
-        size_t size = ir_type_sizeof(ctx->ir_module, param->type);
+        size_t size = mir_type_sizeof(ctx->mir_module, param->type);
         variadic_usage_add_stack(usage, size);
         break;
 
@@ -346,11 +346,11 @@ static void variadic_usage_add_param(struct CLModule *ctx, struct VariadicUsage 
     }
 }
 
-static struct VariadicUsage variadic_usage(struct CLModule *ctx, struct IrSignature *signature)
+static struct VariadicUsage variadic_usage(struct CLModule *ctx, struct MirSignature *signature)
 {
     struct VariadicUsage usage = {0};
 
-    struct IrSignatureParam *it;
+    struct MirSignatureParam *it;
     list_for_each_entry (it, &signature->params, node) {
         variadic_usage_add_param(ctx, &usage, it);
     }
@@ -358,11 +358,11 @@ static struct VariadicUsage variadic_usage(struct CLModule *ctx, struct IrSignat
     return usage;
 }
 
-static struct VariadicUsage call_variadic_usage(struct CLModule *ctx, struct IrSignature *signature)
+static struct VariadicUsage call_variadic_usage(struct CLModule *ctx, struct MirSignature *signature)
 {
     struct VariadicUsage usage = {0};
 
-    struct IrSignatureParam *it;
+    struct MirSignatureParam *it;
     list_for_each_entry (it, &signature->params, node) {
         if (it->variadic)
             break;
@@ -374,11 +374,11 @@ static struct VariadicUsage call_variadic_usage(struct CLModule *ctx, struct IrS
 }
 
 static inline void cl_signature_add_param(struct CLModule *ctx, struct CraneliftSignature *new,
-                                          struct IrSignatureParam *param)
+                                          struct MirSignatureParam *param)
 {
     switch (param->param) {
     case IR_PARAM_BYVAL:
-        size_t size = ir_type_sizeof(ctx->ir_module, param->type);
+        size_t size = mir_type_sizeof(ctx->mir_module, param->type);
         cranelift_signature_add_param_by_val(new, CRANELIFT_TYPE_I64, size);
         break;
 
@@ -398,11 +398,11 @@ static inline void cl_signature_add_param(struct CLModule *ctx, struct Cranelift
     }
 }
 
-static struct CraneliftSignature *signature_create(struct CLModule *ctx, struct IrSignature *signature)
+static struct CraneliftSignature *signature_create(struct CLModule *ctx, struct MirSignature *signature)
 {
     struct CraneliftSignature *new = cranelift_signature_create(ctx->module);
 
-    struct IrSignatureParam *it;
+    struct MirSignatureParam *it;
     list_for_each_entry (it, &signature->params, node) {
         if (it->variadic)
             break;
@@ -422,9 +422,9 @@ static struct CraneliftSignature *signature_create(struct CLModule *ctx, struct 
 }
 
 static void signature_add_variadic_padding(struct CLModule *ctx, struct CraneliftSignature *new,
-                                           struct IrSignature *signature)
+                                           struct MirSignature *signature)
 {
-    struct target *target = ctx->ir_module->target;
+    struct target *target = ctx->mir_module->target;
     struct VariadicUsage usage = call_variadic_usage(ctx, signature);
 
     for (size_t i = usage.gp_used; i < target->num_gpregs; i++)
@@ -435,9 +435,9 @@ static void signature_add_variadic_padding(struct CLModule *ctx, struct Cranelif
 }
 
 static void signature_add_variadic_params_for_system_v(struct CLModule *ctx, struct CraneliftSignature *new,
-                                                       struct IrSignature *signature)
+                                                       struct MirSignature *signature)
 {
-    struct IrSignatureParam *it;
+    struct MirSignatureParam *it;
     list_for_each_entry (it, &signature->params, node) {
         if (!it->variadic)
             continue;
@@ -447,15 +447,15 @@ static void signature_add_variadic_params_for_system_v(struct CLModule *ctx, str
 }
 
 static void signature_add_variadic_params_for_apple_aarch64(struct CLModule *ctx, struct CraneliftSignature *new,
-                                                            struct IrSignature *signature)
+                                                            struct MirSignature *signature)
 {
-    struct IrSignatureParam *it;
+    struct MirSignatureParam *it;
     list_for_each_entry (it, &signature->params, node) {
         if (!it->variadic)
             continue;
 
         if (it->param == IR_PARAM_BYVAL) {
-            size_t size = ir_type_sizeof(ctx->ir_module, it->type);
+            size_t size = mir_type_sizeof(ctx->mir_module, it->type);
             cranelift_signature_add_param_by_val(new, CRANELIFT_TYPE_I64, size);
             continue;
         }
@@ -475,13 +475,13 @@ static void signature_add_variadic_params_for_apple_aarch64(struct CLModule *ctx
     }
 }
 
-static struct CraneliftSignature *call_signature_create(struct CLModule *ctx, struct IrSignature *signature)
+static struct CraneliftSignature *call_signature_create(struct CLModule *ctx, struct MirSignature *signature)
 {
     struct CraneliftSignature *new = signature_create(ctx, signature);
     if (!signature->variadic)
         return new;
 
-    if (target_apple_aarch64(ctx->ir_module->target)) {
+    if (target_apple_aarch64(ctx->mir_module->target)) {
         signature_add_variadic_padding(ctx, new, signature);
         signature_add_variadic_params_for_apple_aarch64(ctx, new, signature);
     } else {
@@ -491,13 +491,13 @@ static struct CraneliftSignature *call_signature_create(struct CLModule *ctx, st
     return new;
 }
 
-static struct CraneliftSignature *function_signature_create(struct CLModule *ctx, struct IrSignature *signature)
+static struct CraneliftSignature *function_signature_create(struct CLModule *ctx, struct MirSignature *signature)
 {
     struct CraneliftSignature *new = signature_create(ctx, signature);
     if (!signature->variadic)
         return new;
 
-    if (!target_apple_aarch64(ctx->ir_module->target)) {
+    if (!target_apple_aarch64(ctx->mir_module->target)) {
         signature_add_variadic_padding(ctx, new, signature);
     }
 
@@ -520,38 +520,38 @@ static inline void f64_memcpy(void *dest, f64 src, size_t size)
     }
 }
 
-static void cl_array_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset, struct IrArrayValue *value)
+static void cl_array_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset, struct MirArrayValue *value)
 {
-    auto type = container_of(value->type, struct IrArrayType, type);
-    size_t elem = ir_type_sizeof(ctx->ir_module, type->elem);
+    auto type = container_of(value->type, struct MirArrayType, type);
+    size_t elem = mir_type_sizeof(ctx->mir_module, type->elem);
     for (size_t i = 0; i < type->num_elems; i++) {
         cl_const(ctx, data, offset + i * elem, value->elems[i]);
     }
 }
 
 static void cl_struct_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset,
-                            struct IrStructValue *value)
+                            struct MirStructValue *value)
 {
-    auto type = container_of(value->type, struct IrStructType, type);
+    auto type = container_of(value->type, struct MirStructType, type);
     for (size_t i = 0; i < type->num_fields; i++) {
-        struct IrType *field = type->fields[i];
+        struct MirType *field = type->fields[i];
         cl_const(ctx, data, offset, value->fields[i]);
 
-        size_t align = ir_type_alignof(ctx->ir_module, field);
+        size_t align = mir_type_alignof(ctx->mir_module, field);
         offset = ALIGN(offset, align);
-        offset += ir_type_sizeof(ctx->ir_module, field);
+        offset += mir_type_sizeof(ctx->mir_module, field);
     }
 }
 
-static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset, struct IrValue *base)
+static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset, struct MirValue *base)
 {
     switch (base->kind) {
     case IR_VALUE_ZERO:
         break;
 
     case IR_VALUE_ICONST: {
-        auto value = container_of(base, struct IrIntegerValue, value);
-        size_t size = ir_type_sizeof(ctx->ir_module, base->type);
+        auto value = container_of(base, struct MirIntegerValue, value);
+        size_t size = mir_type_sizeof(ctx->mir_module, base->type);
         u8 bytes[16];
         mpi_memcpy(bytes, value->number, size);
         cranelift_data_write(data, offset, size, bytes);
@@ -559,8 +559,8 @@ static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t of
     }
 
     case IR_VALUE_FCONST: {
-        auto value = container_of(base, struct IrFloatValue, value);
-        size_t size = ir_type_sizeof(ctx->ir_module, base->type);
+        auto value = container_of(base, struct MirFloatValue, value);
+        size_t size = mir_type_sizeof(ctx->mir_module, base->type);
         u8 bytes[16];
         f64_memcpy(bytes, value->number, size);
         cranelift_data_write(data, offset, size, bytes);
@@ -568,33 +568,33 @@ static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t of
     }
 
     case IR_VALUE_STRING: {
-        auto value = container_of(base, struct IrStringValue, value);
+        auto value = container_of(base, struct MirStringValue, value);
         struct sv string = value->string;
         cranelift_data_write(data, offset, string.size, (const u8 *)string.data);
         break;
     }
 
     case IR_VALUE_ARRAY: {
-        auto value = container_of(base, struct IrArrayValue, value);
+        auto value = container_of(base, struct MirArrayValue, value);
         cl_array_const(ctx, data, offset, value);
         break;
     }
 
     case IR_VALUE_STRUCT: {
-        auto value = container_of(base, struct IrStructValue, value);
+        auto value = container_of(base, struct MirStructValue, value);
         cl_struct_const(ctx, data, offset, value);
         break;
     }
 
     case IR_VALUE_GLOBAL: {
-        auto value = container_of(base, struct IrGlobalValue, value);
+        auto value = container_of(base, struct MirGlobalValue, value);
         CraneliftGlobal global = ptr_entry_get(&ctx->globals, value->global);
         cranelift_data_write_global_addr(ctx->module, data, offset, global);
         break;
     }
 
     case IR_VALUE_FUNCTION: {
-        auto value = container_of(base, struct IrFunctionValue, value);
+        auto value = container_of(base, struct MirFunctionValue, value);
         CraneliftFunction function = ptr_entry_get(&ctx->functions, value->function);
         cranelift_data_write_function_addr(ctx->module, data, offset, function);
         break;
@@ -605,7 +605,7 @@ static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t of
     }
 }
 
-static CraneliftValue cl_emit_iconst(struct CLBuilder *fn, struct IrType *type, struct mpi value)
+static CraneliftValue cl_emit_iconst(struct CLBuilder *fn, struct MirType *type, struct mpi value)
 {
     CraneliftType cranelift_type = cl_builtin_type(type);
     if (cranelift_type == CRANELIFT_TYPE_I128) {
@@ -617,54 +617,54 @@ static CraneliftValue cl_emit_iconst(struct CLBuilder *fn, struct IrType *type, 
     return cranelift_iconst(fn->builder, cranelift_type, value.lo);
 }
 
-static CraneliftValue cl_emit_fconst(struct CLBuilder *fn, struct IrType *type, f64 value)
+static CraneliftValue cl_emit_fconst(struct CLBuilder *fn, struct MirType *type, f64 value)
 {
     CraneliftType cranelift_type = cl_builtin_type(type);
     return cranelift_fconst(fn->builder, cranelift_type, value);
 }
 
-static CraneliftValue cl_value(struct CLBuilder *fn, struct IrValue *base)
+static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *base)
 {
     switch (base->kind) {
     case IR_VALUE_ZERO: {
-        if (ir_type_is_float(base->type))
+        if (mir_type_is_float(base->type))
             return cl_emit_fconst(fn, base->type, 0);
 
-        if (ir_type_is_integer(base->type) || ir_type_is_pointer(base->type))
+        if (mir_type_is_integer(base->type) || mir_type_is_pointer(base->type))
             return cl_emit_iconst(fn, base->type, mpi(0));
 
         unreachable();
     }
 
     case IR_VALUE_ICONST: {
-        auto value = container_of(base, struct IrIntegerValue, value);
+        auto value = container_of(base, struct MirIntegerValue, value);
         return cl_emit_iconst(fn, base->type, value->number);
     }
 
     case IR_VALUE_FCONST: {
-        auto value = container_of(base, struct IrFloatValue, value);
+        auto value = container_of(base, struct MirFloatValue, value);
         return cl_emit_fconst(fn, base->type, value->number);
     }
 
     case IR_VALUE_GLOBAL: {
-        auto value = container_of(base, struct IrGlobalValue, value);
+        auto value = container_of(base, struct MirGlobalValue, value);
         CraneliftGlobal global = ptr_entry_get(&fn->module->globals, value->global);
         return cranelift_global_addr(fn->builder, fn->module->module, global);
     }
 
     case IR_VALUE_FUNCTION: {
-        auto value = container_of(base, struct IrFunctionValue, value);
+        auto value = container_of(base, struct MirFunctionValue, value);
         CraneliftFunction function = ptr_entry_get(&fn->module->functions, value->function);
         return cranelift_function_addr(fn->builder, fn->module->module, function);
     }
 
     case IR_VALUE_INST: {
-        auto value = container_of(base, struct IrInstValue, value);
+        auto value = container_of(base, struct MirInstValue, value);
         return ptr_entry_get(&fn->values, value->inst);
     }
 
     case IR_VALUE_BLOCK_PARAM: {
-        auto value = container_of(base, struct IrParamValue, value);
+        auto value = container_of(base, struct MirParamValue, value);
         return ptr_entry_get(&fn->values, value);
     }
 
@@ -673,10 +673,10 @@ static CraneliftValue cl_value(struct CLBuilder *fn, struct IrValue *base)
     }
 }
 
-static size_t cl_expand_value(struct CLBuilder *fn, struct IrValue *value, CraneliftValue values[])
+static size_t cl_expand_value(struct CLBuilder *fn, struct MirValue *value, CraneliftValue values[])
 {
-    struct IrType *type = value->type;
-    if (!ir_type_is_aggregate(type)) {
+    struct MirType *type = value->type;
+    if (!mir_type_is_aggregate(type)) {
         values[0] = cl_value(fn, value);
         return 1;
     }
@@ -689,14 +689,14 @@ static size_t cl_expand_value(struct CLBuilder *fn, struct IrValue *value, Crane
 
     struct CLType *it;
     list_for_each_entry (it, &types, node) {
-        size_t align = ir_type_alignof(fn->module->ir_module, type);
+        size_t align = mir_type_alignof(fn->module->mir_module, type);
         values[index++] = cranelift_load(fn->builder, it->type, addr, it->offset, align);
     }
 
     return index;
 }
 
-static CraneliftValue *cl_expand_values(struct CLBuilder *fn, size_t num_args, struct IrValue *args[],
+static CraneliftValue *cl_expand_values(struct CLBuilder *fn, size_t num_args, struct MirValue *args[],
                                         size_t *num_values)
 {
     size_t count = 0;
@@ -717,14 +717,14 @@ static CraneliftValue *cl_expand_values(struct CLBuilder *fn, size_t num_args, s
     return new;
 }
 
-static CraneliftValue cl_rebuild_values(struct CLBuilder *fn, struct IrType *type, CraneliftValue values[])
+static CraneliftValue cl_rebuild_values(struct CLBuilder *fn, struct MirType *type, CraneliftValue values[])
 {
-    if (!ir_type_is_aggregate(type))
+    if (!mir_type_is_aggregate(type))
         return values[0];
 
-    struct IrModule *module = fn->module->ir_module;
-    size_t size = ir_type_sizeof(module, type);
-    size_t align = ir_type_alignof(module, type);
+    struct MirModule *module = fn->module->mir_module;
+    size_t size = mir_type_sizeof(module, type);
+    size_t align = mir_type_alignof(module, type);
 
     CraneliftStackSlot slot = cranelift_create_stack_slot(fn->builder, size, align);
     CraneliftValue addr = cranelift_stack_addr(fn->builder, slot, 0);
@@ -740,18 +740,18 @@ static CraneliftValue cl_rebuild_values(struct CLBuilder *fn, struct IrType *typ
     return addr;
 }
 
-static void cl_call_variadic_apple_aarch64(struct CLBuilder *ctx, struct IrSignature *signature, CraneliftValue func,
-                                           struct IrValue *args[], CraneliftValue results[])
+static void cl_call_variadic_apple_aarch64(struct CLBuilder *ctx, struct MirSignature *signature, CraneliftValue func,
+                                           struct MirValue *args[], CraneliftValue results[])
 {
     struct CLModule *module = ctx->module;
-    struct target *target = module->ir_module->target;
+    struct target *target = module->mir_module->target;
     struct VariadicUsage usage = call_variadic_usage(module, signature);
 
     size_t gp_padding = target->num_gpregs - usage.gp_used;
     size_t fp_padding = target->num_fpregs - usage.fp_used;
     size_t count = gp_padding + fp_padding;
 
-    struct IrSignatureParam *it;
+    struct MirSignatureParam *it;
     list_for_each_entry (it, &signature->params, node) {
         if (it->param != IR_PARAM_NONE) {
             count++;
@@ -806,11 +806,11 @@ static void cl_call_variadic_apple_aarch64(struct CLBuilder *ctx, struct IrSigna
     cranelift_call_indirect(ctx->builder, new, func, count, argv, results);
 }
 
-static void cl_call_variadic(struct CLBuilder *ctx, struct IrSignature *signature, CraneliftValue func,
-                             struct IrValue *args[], CraneliftValue results[])
+static void cl_call_variadic(struct CLBuilder *ctx, struct MirSignature *signature, CraneliftValue func,
+                             struct MirValue *args[], CraneliftValue results[])
 {
     struct CLModule *module = ctx->module;
-    struct target *target = module->ir_module->target;
+    struct target *target = module->mir_module->target;
 
     if (target_apple_aarch64(target)) {
         cl_call_variadic_apple_aarch64(ctx, signature, func, args, results);
@@ -833,7 +833,7 @@ static void cl_emit_br(struct CLBuilder *ctx, struct BrInst *inst)
 static void cl_emit_brif(struct CLBuilder *ctx, struct BrIfInst *inst)
 {
     size_t num_trues, num_falses;
-    struct IrValue **false_args = &inst->args[inst->true_block->num_params];
+    struct MirValue **false_args = &inst->args[inst->true_block->num_params];
     CraneliftValue *trues = cl_expand_values(ctx, inst->true_block->num_params, inst->args, &num_trues);
     CraneliftValue *falses = cl_expand_values(ctx, inst->false_block->num_params, false_args, &num_falses);
     cranelift_brif(ctx->builder, cl_value(ctx, inst->cond), cl_block(ctx, inst->true_block),
@@ -863,7 +863,7 @@ static void cl_emit_store(struct CLBuilder *ctx, struct StoreInst *inst)
     CraneliftValue addr = cl_value(ctx, inst->ptr);
     CraneliftValue value = cl_value(ctx, inst->src);
 
-    if (!ir_type_is_aggregate(inst->src->type)) {
+    if (!mir_type_is_aggregate(inst->src->type)) {
         cranelift_store(ctx->builder, addr, value, inst->offset, inst->align);
         return;
     }
@@ -873,7 +873,7 @@ static void cl_emit_store(struct CLBuilder *ctx, struct StoreInst *inst)
         addr = cranelift_iadd(ctx->builder, addr, offset);
     }
 
-    size_t size = ir_type_sizeof(ctx->module->ir_module, inst->src->type);
+    size_t size = mir_type_sizeof(ctx->module->mir_module, inst->src->type);
     cranelift_emit_small_memory_copy(ctx->builder, ctx->module->module, addr, value, size, inst->align, inst->align,
                                      true);
 }
@@ -884,7 +884,7 @@ static void cl_emit_memcpy(struct CLBuilder *ctx, struct MemCpyInst *inst)
     CraneliftValue src = cl_value(ctx, inst->src);
 
     if (inst->len->kind == IR_VALUE_ICONST) {
-        auto value = container_of(inst->len, struct IrIntegerValue, value);
+        auto value = container_of(inst->len, struct MirIntegerValue, value);
         cranelift_emit_small_memory_copy(ctx->builder, ctx->module->module, dst, src, mpi_u64(value->number),
                                          inst->align, inst->align, true);
         return;
@@ -898,8 +898,8 @@ static void cl_emit_memset(struct CLBuilder *ctx, struct MemSetInst *inst)
 {
     CraneliftValue dst = cl_value(ctx, inst->dest);
     if (inst->value->kind == IR_VALUE_ICONST && inst->len->kind == IR_VALUE_ICONST) {
-        auto value = container_of(inst->value, struct IrIntegerValue, value);
-        auto len = container_of(inst->len, struct IrIntegerValue, value);
+        auto value = container_of(inst->value, struct MirIntegerValue, value);
+        auto len = container_of(inst->len, struct MirIntegerValue, value);
         cranelift_emit_small_memset(ctx->builder, ctx->module->module, dst, mpi_u64(value->number),
                                     mpi_u64(len->number), inst->align);
         return;
@@ -912,14 +912,14 @@ static void cl_emit_memset(struct CLBuilder *ctx, struct MemSetInst *inst)
 
 static void cl_emit_return(struct CLBuilder *ctx, struct ReturnInst *inst)
 {
-    struct IrSignature *sig = ctx->function->signature;
+    struct MirSignature *sig = ctx->function->signature;
     if (!sig->return_ty) {
         cranelift_return(ctx->builder, 0, nullptr);
         return;
     }
 
-    struct IrType *type = sig->return_ty;
-    if (!ir_type_is_aggregate(type)) {
+    struct MirType *type = sig->return_ty;
+    if (!mir_type_is_aggregate(type)) {
         CraneliftValue value = cl_value(ctx, inst->result);
         cranelift_return(ctx->builder, 1, &value);
         return;
@@ -935,9 +935,9 @@ static void cl_emit_return(struct CLBuilder *ctx, struct ReturnInst *inst)
     cranelift_return(ctx->builder, num_returns, values);
 }
 
-static void cl_emit_va_start_x86_64(struct CLBuilder *ctx, struct IrValue *ptr)
+static void cl_emit_va_start_x86_64(struct CLBuilder *ctx, struct MirValue *ptr)
 {
-    struct IrSignature *sig = ctx->function->signature;
+    struct MirSignature *sig = ctx->function->signature;
     struct VariadicUsage usage = variadic_usage(ctx->module, sig);
 
     CraneliftValue fp = cranelift_frame_pointer(ctx->builder);
@@ -946,13 +946,13 @@ static void cl_emit_va_start_x86_64(struct CLBuilder *ctx, struct IrValue *ptr)
 
     CraneliftStackSlot reg_slot = cranelift_create_stack_slot(ctx->builder, 176, 16);
     CraneliftValue reg_save = cranelift_stack_addr(ctx->builder, reg_slot, 0);
-    CraneliftBlock entry = cl_block(ctx, list_first_entry(&ctx->function->blocks, struct IrBlock, node));
+    CraneliftBlock entry = cl_block(ctx, list_first_entry(&ctx->function->blocks, struct MirBlock, node));
 
     size_t gp_idx = 0;
     size_t fp_idx = 0;
     size_t values_idx = 0;
 
-    struct IrSignatureParam *it;
+    struct MirSignatureParam *it;
     list_for_each_entry (it, &sig->params, node) {
         if (it->param == IR_PARAM_BYVAL) {
             values_idx++;
@@ -1001,23 +1001,23 @@ static void cl_emit_va_start_x86_64(struct CLBuilder *ctx, struct IrValue *ptr)
     cranelift_store(ctx->builder, addr, reg_save, 16, 8);
 }
 
-static void cl_emit_va_start_aarch64_linux(struct CLBuilder *ctx, struct IrValue *ptr, struct VariadicUsage usage,
+static void cl_emit_va_start_aarch64_linux(struct CLBuilder *ctx, struct MirValue *ptr, struct VariadicUsage usage,
                                            CraneliftValue va_start_addr)
 {
     struct CLModule *module = ctx->module;
-    struct IrSignature *sig = ctx->function->signature;
+    struct MirSignature *sig = ctx->function->signature;
 
     CraneliftStackSlot gr_slot = cranelift_create_stack_slot(ctx->builder, 64, 8);
     CraneliftValue gr_base = cranelift_stack_addr(ctx->builder, gr_slot, 0);
     CraneliftStackSlot vr_slot = cranelift_create_stack_slot(ctx->builder, 128, 16);
     CraneliftValue vr_base = cranelift_stack_addr(ctx->builder, vr_slot, 0);
-    CraneliftBlock entry = cl_block(ctx, list_first_entry(&ctx->function->blocks, struct IrBlock, node));
+    CraneliftBlock entry = cl_block(ctx, list_first_entry(&ctx->function->blocks, struct MirBlock, node));
 
     size_t gp_idx = 0;
     size_t fp_idx = 0;
     size_t values_idx = 0;
 
-    struct IrSignatureParam *it;
+    struct MirSignatureParam *it;
     list_for_each_entry (it, &sig->params, node) {
         if (it->param == IR_PARAM_BYVAL) {
             values_idx++;
@@ -1074,7 +1074,7 @@ static void cl_emit_va_start_aarch64_linux(struct CLBuilder *ctx, struct IrValue
     cranelift_store(ctx->builder, addr, vr_offset, 28, 4);
 }
 
-static void cl_emit_va_start_aarch64(struct CLBuilder *ctx, struct IrValue *ptr)
+static void cl_emit_va_start_aarch64(struct CLBuilder *ctx, struct MirValue *ptr)
 {
     struct CLModule *module = ctx->module;
     struct VariadicUsage usage = variadic_usage(module, ctx->function->signature);
@@ -1083,7 +1083,7 @@ static void cl_emit_va_start_aarch64(struct CLBuilder *ctx, struct IrValue *ptr)
     CraneliftValue va_start_offset = cranelift_iconst(ctx->builder, CRANELIFT_TYPE_I64, 16 + usage.stack_bytes);
     CraneliftValue va_start_addr = cranelift_iadd(ctx->builder, fp, va_start_offset);
 
-    struct target *target = module->ir_module->target;
+    struct target *target = module->mir_module->target;
     if (target_linux(target)) {
         cl_emit_va_start_aarch64_linux(ctx, ptr, usage, va_start_addr);
         return;
@@ -1092,9 +1092,9 @@ static void cl_emit_va_start_aarch64(struct CLBuilder *ctx, struct IrValue *ptr)
     cranelift_store(ctx->builder, cl_value(ctx, ptr), va_start_addr, 0, 8);
 }
 
-static void cl_emit_va_start(struct CLBuilder *ctx, struct IrValue *ptr)
+static void cl_emit_va_start(struct CLBuilder *ctx, struct MirValue *ptr)
 {
-    struct target *target = ctx->module->ir_module->target;
+    struct target *target = ctx->module->mir_module->target;
     if (target_x86_64(target)) {
         cl_emit_va_start_x86_64(ctx, ptr);
         return;
@@ -1110,7 +1110,7 @@ static void cl_emit_va_start(struct CLBuilder *ctx, struct IrValue *ptr)
 
 static CraneliftValue cl_emit_alloca(struct CLBuilder *ctx, struct AllocaInst *inst)
 {
-    size_t size = ir_type_sizeof(ctx->module->ir_module, inst->mem_type);
+    size_t size = mir_type_sizeof(ctx->module->mir_module, inst->mem_type);
     CraneliftStackSlot slot = cranelift_create_stack_slot(ctx->builder, size, inst->align);
     return cranelift_stack_addr(ctx->builder, slot, 0);
 }
@@ -1119,7 +1119,7 @@ static CraneliftValue cl_emit_load(struct CLBuilder *ctx, struct LoadInst *inst)
 {
     CraneliftValue addr = cl_value(ctx, inst->ptr);
 
-    if (!ir_type_is_aggregate(inst->type))
+    if (!mir_type_is_aggregate(inst->type))
         return cranelift_load(ctx->builder, cl_builtin_type(inst->type), addr, inst->offset, inst->align);
 
     if (inst->offset != 0) {
@@ -1150,31 +1150,31 @@ static CraneliftValue cl_scaled_gep(struct CLBuilder *ctx, size_t size, Cranelif
 
 static CraneliftValue cl_emit_gep(struct CLBuilder *ctx, struct GepInst *inst)
 {
-    size_t size = ir_type_sizeof(ctx->module->ir_module, inst->type);
+    size_t size = mir_type_sizeof(ctx->module->mir_module, inst->type);
     return cl_scaled_gep(ctx, size, cl_value(ctx, inst->ptr), cl_value(ctx, inst->index));
 }
 
 static CraneliftValue cl_emit_array_gep(struct CLBuilder *ctx, struct ArrayGepInst *inst)
 {
-    size_t size = ir_type_sizeof(ctx->module->ir_module, inst->type->elem);
+    size_t size = mir_type_sizeof(ctx->module->mir_module, inst->type->elem);
     return cl_scaled_gep(ctx, size, cl_value(ctx, inst->ptr), cl_value(ctx, inst->index));
 }
 
 static CraneliftValue cl_emit_struct_gep(struct CLBuilder *ctx, struct StructGepInst *inst)
 {
-    struct IrStructType *type = inst->type;
-    struct IrModule *module = ctx->module->ir_module;
+    struct MirStructType *type = inst->type;
+    struct MirModule *module = ctx->module->mir_module;
 
     size_t offset = 0;
     for (size_t i = 0; i < inst->index; i++) {
-        struct IrType *field = type->fields[i];
-        size_t align = ir_type_alignof(module, field);
+        struct MirType *field = type->fields[i];
+        size_t align = mir_type_alignof(module, field);
         offset = ALIGN(offset, align);
-        offset += ir_type_sizeof(module, field);
+        offset += mir_type_sizeof(module, field);
     }
 
-    struct IrType *field = type->fields[inst->index];
-    size_t align = ir_type_alignof(module, field);
+    struct MirType *field = type->fields[inst->index];
+    size_t align = mir_type_alignof(module, field);
     offset = ALIGN(offset, align);
 
     CraneliftValue ptr = cl_value(ctx, inst->ptr);
@@ -1352,7 +1352,7 @@ static CraneliftValue cl_emit_cast(struct CLBuilder *ctx, struct CastInst *inst)
 
 static void cl_emit_call(struct CLBuilder *ctx, struct CallInst *inst)
 {
-    struct IrSignature *signature = inst->signature;
+    struct MirSignature *signature = inst->signature;
 
     LIST_HEAD(return_tys);
     cl_type(ctx->module, &return_tys, signature->return_ty);
@@ -1360,9 +1360,9 @@ static void cl_emit_call(struct CLBuilder *ctx, struct CallInst *inst)
     size_t num_results = list_count_nodes(&return_tys);
     CraneliftValue *results = arena_bump(&ctx->arena, num_results * sizeof(CraneliftValue));
 
-    struct IrFunction *function = nullptr;
+    struct MirFunction *function = nullptr;
     if (inst->callee->kind == IR_VALUE_FUNCTION) {
-        auto value = container_of(inst->callee, struct IrFunctionValue, value);
+        auto value = container_of(inst->callee, struct MirFunctionValue, value);
         function = value->function;
     }
 
@@ -1411,7 +1411,7 @@ static CraneliftValue cl_emit_fmuladd(struct CLBuilder *ctx, struct FMulAddInst 
     return cranelift_fadd(ctx->builder, mul, cl_value(ctx, inst->add));
 }
 
-static void cl_emit_inst(struct CLBuilder *ctx, struct IrInst *inst, struct IrInst **next)
+static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct MirInst **next)
 {
     switch (inst->kind) {
     case IR_INST_ALLOCA: {
@@ -1559,13 +1559,13 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct IrInst *inst, struct IrIn
 
     case IR_INST_VA_COPY: {
         auto va_copy = container_of(inst, struct VACopyInst, inst);
-        *next = ir_decay_va_copy(&ctx->ir_builder, va_copy);
+        *next = mir_decay_va_copy(&ctx->mir_builder, va_copy);
         break;
     }
 
     case IR_INST_VA_ARG: {
         auto va_arg = container_of(inst, struct VAArgInst, inst);
-        *next = ir_decay_va_arg(&ctx->ir_builder, va_arg);
+        *next = mir_decay_va_arg(&ctx->mir_builder, va_arg);
         break;
     }
 
@@ -1626,9 +1626,9 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct IrInst *inst, struct IrIn
     }
 }
 
-static CraneliftValue cl_rebuild_param(struct CLBuilder *ctx, struct IrType *type, CraneliftBlock block, size_t *index)
+static CraneliftValue cl_rebuild_param(struct CLBuilder *ctx, struct MirType *type, CraneliftBlock block, size_t *index)
 {
-    if (!ir_type_is_aggregate(type))
+    if (!mir_type_is_aggregate(type))
         return cranelift_block_param(ctx->builder, block, (*index)++);
 
     LIST_HEAD(types);
@@ -1644,15 +1644,15 @@ static CraneliftValue cl_rebuild_param(struct CLBuilder *ctx, struct IrType *typ
     return cl_rebuild_values(ctx, type, values);
 }
 
-static void cl_function_params(struct CLBuilder *ctx, struct IrBlock *entry)
+static void cl_function_params(struct CLBuilder *ctx, struct MirBlock *entry)
 {
-    struct IrSignature *sig = ctx->function->signature;
+    struct MirSignature *sig = ctx->function->signature;
     CraneliftBlock block = ptr_entry_get(&ctx->blocks, entry);
 
     size_t index = 0;
-    auto param = list_first_entry(&entry->params, struct IrParamValue, node);
+    auto param = list_first_entry(&entry->params, struct MirParamValue, node);
 
-    struct IrSignatureParam *it;
+    struct MirSignatureParam *it;
     list_for_each_entry (it, &sig->params, node) {
         CraneliftValue value;
         if (it->param == IR_PARAM_NONE) {
@@ -1666,23 +1666,23 @@ static void cl_function_params(struct CLBuilder *ctx, struct IrBlock *entry)
     }
 }
 
-static void cl_block_params(struct CLBuilder *ctx, struct IrBlock *block)
+static void cl_block_params(struct CLBuilder *ctx, struct MirBlock *block)
 {
-    struct IrBlock *entry = list_first_entry(&ctx->function->blocks, struct IrBlock, node);
+    struct MirBlock *entry = list_first_entry(&ctx->function->blocks, struct MirBlock, node);
     if (block == entry) {
         cl_function_params(ctx, block);
         return;
     }
 
     size_t index = 0;
-    struct IrParamValue *it;
+    struct MirParamValue *it;
     list_for_each_entry (it, &block->params, node) {
         CraneliftValue value = cl_rebuild_param(ctx, it->type, ptr_entry_get(&ctx->blocks, block), &index);
         ptr_entry_put(&ctx->arena, &ctx->values, it, value);
     }
 }
 
-static CraneliftBlock cl_block(struct CLBuilder *ctx, struct IrBlock *block)
+static CraneliftBlock cl_block(struct CLBuilder *ctx, struct MirBlock *block)
 {
     uintptr_t found;
     if (ptr_entry_lookup(&ctx->blocks, block, &found))
@@ -1691,13 +1691,13 @@ static CraneliftBlock cl_block(struct CLBuilder *ctx, struct IrBlock *block)
     CraneliftBlock new = cranelift_create_block(ctx->builder);
     ptr_entry_put(&ctx->arena, &ctx->blocks, block, new);
 
-    struct IrBlock *entry = list_first_entry(&ctx->function->blocks, struct IrBlock, node);
+    struct MirBlock *entry = list_first_entry(&ctx->function->blocks, struct MirBlock, node);
     if (block == entry) {
         cranelift_append_block_function_params(ctx->builder, new);
         return new;
     }
 
-    struct IrParamValue *it;
+    struct MirParamValue *it;
     list_for_each_entry (it, &block->params, node) {
         LIST_HEAD(types);
         cl_type(ctx->module, &types, it->type);
@@ -1711,7 +1711,7 @@ static CraneliftBlock cl_block(struct CLBuilder *ctx, struct IrBlock *block)
     return new;
 }
 
-static inline enum CraneliftLinkage cl_linkage(enum IrLinkageKind linkage)
+static inline enum CraneliftLinkage cl_linkage(enum MirLinkageKind linkage)
 {
     switch (linkage) {
     case IR_LINKAGE_LOCAL:
@@ -1727,8 +1727,8 @@ static inline enum CraneliftLinkage cl_linkage(enum IrLinkageKind linkage)
 
 static void cl_declare_globals(struct CLModule *ctx)
 {
-    struct IrGlobal *it;
-    list_for_each_entry (it, &ctx->ir_module->globals, node) {
+    struct MirGlobal *it;
+    list_for_each_entry (it, &ctx->mir_module->globals, node) {
         CraneliftLinkage linkage = cl_linkage(it->linkage);
         CraneliftGlobal global = cranelift_declare_global(ctx->module, it->name, linkage, it->is_const, !it->mangling);
         ptr_entry_put(&ctx->arena, &ctx->globals, it, global);
@@ -1737,11 +1737,11 @@ static void cl_declare_globals(struct CLModule *ctx)
 
 static void cl_emit_globals(struct CLModule *ctx)
 {
-    struct IrGlobal *it;
-    list_for_each_entry (it, &ctx->ir_module->globals, node) {
+    struct MirGlobal *it;
+    list_for_each_entry (it, &ctx->mir_module->globals, node) {
         if (it->init) {
             CraneliftGlobal global = ptr_entry_get(&ctx->globals, it);
-            size_t size = ir_type_sizeof(ctx->ir_module, it->type);
+            size_t size = mir_type_sizeof(ctx->mir_module, it->type);
             struct CraneliftData *data = cranelift_data_create(size);
             cl_const(ctx, data, 0, it->init);
             cranelift_global_init(ctx->module, global, data);
@@ -1751,8 +1751,8 @@ static void cl_emit_globals(struct CLModule *ctx)
 
 static void cl_declare_functions(struct CLModule *ctx)
 {
-    struct IrFunction *fn;
-    list_for_each_entry (fn, &ctx->ir_module->functions, node) {
+    struct MirFunction *fn;
+    list_for_each_entry (fn, &ctx->mir_module->functions, node) {
         CraneliftLinkage linkage = cl_linkage(fn->linkage);
         struct CraneliftSignature *sig = function_signature_create(ctx, fn->signature);
         CraneliftFunction value = cranelift_declare_function(ctx->module, sig, fn->name, linkage, !fn->mangling);
@@ -1762,19 +1762,19 @@ static void cl_declare_functions(struct CLModule *ctx)
 
 static void cl_emit_functions(struct CLModule *ctx)
 {
-    struct IrFunction *fn;
-    list_for_each_entry (fn, &ctx->ir_module->functions, node) {
+    struct MirFunction *fn;
+    list_for_each_entry (fn, &ctx->mir_module->functions, node) {
         if (list_empty(&fn->blocks))
             continue;
 
         struct CLBuilder builder;
         cl_builder_init(&builder, ctx, fn);
 
-        struct IrBlock *block;
+        struct MirBlock *block;
         list_for_each_entry (block, &fn->blocks, node) {
             cl_builder_append(&builder, block);
 
-            struct IrInst *inst, *next;
+            struct MirInst *inst, *next;
             list_for_each_entry_safe (inst, next, &block->insts, node) {
                 cl_emit_inst(&builder, inst, &next);
             }
@@ -1784,7 +1784,7 @@ static void cl_emit_functions(struct CLModule *ctx)
     }
 }
 
-bool cranelift_module_write_ir(struct IrModule *ctx, struct driver *driver, const char *path)
+bool cranelift_emit_ir(struct MirModule *ctx, struct driver *driver, const char *path)
 {
     struct CLModule cl;
     cl_module_init(&cl, ctx, driver);
@@ -1803,7 +1803,7 @@ bool cranelift_module_write_ir(struct IrModule *ctx, struct driver *driver, cons
     return true;
 }
 
-bool cranelift_module_write_obj(struct IrModule *ctx, struct driver *driver, const char *path)
+bool cranelift_emit_obj(struct MirModule *ctx, struct driver *driver, const char *path)
 {
     struct CLModule cl;
     cl_module_init(&cl, ctx, driver);

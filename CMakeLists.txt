@@ -29,6 +29,7 @@ set(FCC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ast
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/codegen
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ir
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ir/backend
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/lexer
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/parser
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp

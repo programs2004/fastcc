@@ -2,6 +2,7 @@ file(GLOB LIBFCC_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/ast/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/codegen/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/ir/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ir/backend/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/lexer/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/parser/*.c"
 )

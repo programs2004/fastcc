@@ -1,7 +1,7 @@
 #include "ast_expr.h"
 #include "codegen.h"
-#include "ir_cranelift.h"
-#include "ir_llvm.h"
+#include "cranelift.h"
+#include "llvm.h"
 #include "parser.h"
 
 #include <errno.h>
@@ -62,8 +62,8 @@ static int compile_obj(struct driver *driver, struct source *src, const char *pa
         goto cleanup;
     }
 
-    struct IrModule module;
-    ir_module_init(&module, &driver->target);
+    struct MirModule module;
+    mir_module_init(&module, &driver->target);
 
     struct codegen codegen;
     codegen_init(&codegen, &ast, &module);
@@ -74,19 +74,19 @@ static int compile_obj(struct driver *driver, struct source *src, const char *pa
     if (driver->asm_only) {
         // todo: cranelift cannot emit assembly yet, so both backends emit IR here.
         if (driver->use_llvm) {
-            llvm_module_write_ir(&module, driver, path ? path : setext(driver, src->path, "ll"));
+            llvm_emit_ir(&module, driver, path ? path : setext(driver, src->path, "ll"));
         } else {
-            cranelift_module_write_ir(&module, driver, path ? path : setext(driver, src->path, "ll"));
+            cranelift_emit_ir(&module, driver, path ? path : setext(driver, src->path, "ll"));
         }
     } else {
         if (driver->use_llvm) {
-            llvm_module_write_obj(&module, driver, path ? path : setext(driver, src->path, "o"));
+            llvm_emit_obj(&module, driver, path ? path : setext(driver, src->path, "o"));
         } else {
-            cranelift_module_write_obj(&module, driver, path ? path : setext(driver, src->path, "o"));
+            cranelift_emit_obj(&module, driver, path ? path : setext(driver, src->path, "o"));
         }
     }
 
-    ir_module_dispose(&module);
+    mir_module_dispose(&module);
 
 cleanup:
     report_print(report);

@@ -1,4 +1,4 @@
-#include "ir_llvm.h"
+#include "llvm.h"
 #include "rbtree.h"
 
 #include <string.h>
@@ -49,7 +49,7 @@ struct LLVMModule {
     struct rb_root values;
     struct rb_root globals;
     struct rb_root functions;
-    struct IrModule *ir_module;
+    struct MirModule *mir_module;
 
     LLVMModuleRef module;
     LLVMContextRef context;
@@ -57,7 +57,7 @@ struct LLVMModule {
     LLVMTargetMachineRef machine;
 };
 
-static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct IrType *type);
+static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type);
 
 static inline LLVMCodeGenOptLevel llvm_codegen_level(enum opt_level level)
 {
@@ -81,12 +81,12 @@ static inline LLVMCodeGenOptLevel llvm_codegen_level(enum opt_level level)
     }
 }
 
-static bool llvm_module_init(struct LLVMModule *ctx, struct IrModule *ir_module, struct driver *driver)
+static bool llvm_module_init(struct LLVMModule *ctx, struct MirModule *mir_module, struct driver *driver)
 {
     ctx->values = RB_ROOT;
     ctx->globals = RB_ROOT;
     ctx->functions = RB_ROOT;
-    ctx->ir_module = ir_module;
+    ctx->mir_module = mir_module;
     arena_init(&ctx->arena);
 
     LLVMInitializeAllTargetInfos();
@@ -134,20 +134,20 @@ struct LLVMBuilder {
     struct arena arena;
     struct rb_root blocks;
 
-    struct IrBlock *entry;
+    struct MirBlock *entry;
     struct LLVMModule *module;
-    struct IrBuilder ir_builder;
+    struct MirBuilder mir_builder;
 
     LLVMValueRef alloca;
     LLVMValueRef function;
     LLVMBuilderRef builder;
 };
 
-static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct IrValue *value);
+static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value);
 
-static LLVMBasicBlockRef llvm_block(struct LLVMBuilder *builder, struct IrBlock *block);
+static LLVMBasicBlockRef llvm_block(struct LLVMBuilder *builder, struct MirBlock *block);
 
-static void llvm_builder_init(struct LLVMBuilder *ctx, struct LLVMModule *module, struct IrFunction *function)
+static void llvm_builder_init(struct LLVMBuilder *ctx, struct LLVMModule *module, struct MirFunction *function)
 {
     ctx->alloca = nullptr;
     ctx->blocks = RB_ROOT;
@@ -155,27 +155,27 @@ static void llvm_builder_init(struct LLVMBuilder *ctx, struct LLVMModule *module
 
     ctx->module = module;
     ctx->builder = LLVMCreateBuilderInContext(module->context);
-    ctx->entry = list_first_entry(&function->blocks, struct IrBlock, node);
+    ctx->entry = list_first_entry(&function->blocks, struct MirBlock, node);
     ctx->function = ptr_entry_lookup(&module->functions, function);
-    ir_builder_init(&ctx->ir_builder, module->ir_module, function);
+    mir_builder_init(&ctx->mir_builder, module->mir_module, function);
 }
 
-static void llvm_builder_append(struct LLVMBuilder *ctx, struct IrBlock *block)
+static void llvm_builder_append(struct LLVMBuilder *ctx, struct MirBlock *block)
 {
     LLVMBasicBlockRef llvm = llvm_block(ctx, block);
     LLVMAppendExistingBasicBlock(ctx->function, llvm);
     LLVMPositionBuilderAtEnd(ctx->builder, llvm);
-    ir_builder_switch(&ctx->ir_builder, block);
+    mir_builder_switch(&ctx->mir_builder, block);
 }
 
 static void llvm_builder_dispose(struct LLVMBuilder *ctx)
 {
     arena_dispose(&ctx->arena);
     LLVMDisposeBuilder(ctx->builder);
-    ir_builder_dispose(&ctx->ir_builder);
+    mir_builder_dispose(&ctx->mir_builder);
 }
 
-static inline LLVMLinkage llvm_linkage(enum IrLinkageKind linkage)
+static inline LLVMLinkage llvm_linkage(enum MirLinkageKind linkage)
 {
     switch (linkage) {
     case IR_LINKAGE_LOCAL:
@@ -190,7 +190,7 @@ static inline LLVMLinkage llvm_linkage(enum IrLinkageKind linkage)
     }
 }
 
-static LLVMTypeRef llvm_struct_type(struct LLVMModule *ctx, struct IrStructType *type)
+static LLVMTypeRef llvm_struct_type(struct LLVMModule *ctx, struct MirStructType *type)
 {
     size_t num_fields = type->num_fields;
     LLVMTypeRef *fields = arena_bump(&ctx->arena, num_fields * sizeof(*fields));
@@ -212,12 +212,12 @@ static LLVMTypeRef llvm_struct_type(struct LLVMModule *ctx, struct IrStructType 
     return result;
 }
 
-static LLVMTypeRef llvm_signature_type(struct LLVMModule *ctx, struct IrSignature *signature)
+static LLVMTypeRef llvm_signature_type(struct LLVMModule *ctx, struct MirSignature *signature)
 {
     size_t num_params = 0;
     LLVMTypeRef *params = arena_bump(&ctx->arena, signature->num_params * sizeof(*params));
 
-    struct IrSignatureParam *it;
+    struct MirSignatureParam *it;
     list_for_each_entry (it, &signature->params, node) {
         if (it->variadic)
             break;
@@ -232,7 +232,7 @@ static LLVMTypeRef llvm_signature_type(struct LLVMModule *ctx, struct IrSignatur
     return LLVMFunctionType(return_ty, params, num_params, signature->variadic);
 }
 
-static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct IrType *type)
+static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type)
 {
     if (!type)
         return LLVMVoidTypeInContext(ctx->context);
@@ -283,12 +283,12 @@ static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct IrType *type)
         break;
 
     case IR_TYPE_ARRAY: {
-        auto array_ty = container_of(type, struct IrArrayType, type);
+        auto array_ty = container_of(type, struct MirArrayType, type);
         return LLVMArrayType2(llvm_type(ctx, array_ty->elem), array_ty->num_elems);
     }
 
     case IR_TYPE_STRUCT: {
-        auto struct_ty = container_of(type, struct IrStructType, type);
+        auto struct_ty = container_of(type, struct MirStructType, type);
         return llvm_struct_type(ctx, struct_ty);
     }
 
@@ -308,7 +308,7 @@ static LLVMValueRef llvm_mpi(LLVMTypeRef type, struct mpi value)
     return LLVMConstIntOfArbitraryPrecision(type, num_words, words);
 }
 
-static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct IrValue *base)
+static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *base)
 {
     switch (base->kind) {
     case IR_VALUE_ZERO: {
@@ -317,35 +317,35 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct IrValue *base)
     }
 
     case IR_VALUE_GLOBAL: {
-        auto value = container_of(base, struct IrGlobalValue, value);
+        auto value = container_of(base, struct MirGlobalValue, value);
         return ptr_entry_lookup(&ctx->globals, value->global);
     }
 
     case IR_VALUE_FUNCTION: {
-        auto value = container_of(base, struct IrFunctionValue, value);
+        auto value = container_of(base, struct MirFunctionValue, value);
         return ptr_entry_lookup(&ctx->functions, value->function);
     }
 
     case IR_VALUE_STRING: {
-        auto string = container_of(base, struct IrStringValue, value);
+        auto string = container_of(base, struct MirStringValue, value);
         return LLVMConstStringInContext2(ctx->context, string->string.data, string->string.size, false);
     }
 
     case IR_VALUE_ICONST: {
-        auto value = container_of(base, struct IrIntegerValue, value);
+        auto value = container_of(base, struct MirIntegerValue, value);
         LLVMTypeRef type = llvm_type(ctx, base->type);
         return llvm_mpi(type, value->number);
     }
 
     case IR_VALUE_FCONST: {
-        auto value = container_of(base, struct IrFloatValue, value);
+        auto value = container_of(base, struct MirFloatValue, value);
         LLVMTypeRef type = llvm_type(ctx, base->type);
         return LLVMConstReal(type, value->number);
     }
 
     case IR_VALUE_ARRAY: {
-        auto value = container_of(base, struct IrArrayValue, value);
-        auto array_ty = container_of(value->type, struct IrArrayType, type);
+        auto value = container_of(base, struct MirArrayValue, value);
+        auto array_ty = container_of(value->type, struct MirArrayType, type);
 
         size_t num_elems = array_ty->num_elems;
         LLVMValueRef *elems = arena_bump(&ctx->arena, num_elems * sizeof(*elems));
@@ -358,8 +358,8 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct IrValue *base)
     }
 
     case IR_VALUE_STRUCT: {
-        auto value = container_of(base, struct IrStructValue, value);
-        auto struct_ty = container_of(value->type, struct IrStructType, type);
+        auto value = container_of(base, struct MirStructValue, value);
+        auto struct_ty = container_of(value->type, struct MirStructType, type);
 
         size_t num_fields = struct_ty->num_fields;
         LLVMValueRef *fields = arena_bump(&ctx->arena, num_fields * sizeof(*fields));
@@ -372,12 +372,12 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct IrValue *base)
     }
 
     case IR_VALUE_INST: {
-        auto value = container_of(base, struct IrInstValue, value);
+        auto value = container_of(base, struct MirInstValue, value);
         return ptr_entry_lookup(&ctx->values, value->inst);
     }
 
     case IR_VALUE_BLOCK_PARAM: {
-        auto value = container_of(base, struct IrParamValue, value);
+        auto value = container_of(base, struct MirParamValue, value);
         return ptr_entry_lookup(&ctx->values, value);
     }
     }
@@ -407,7 +407,7 @@ static LLVMValueRef llvm_build_intrinsic(struct LLVMBuilder *ctx, const char *na
     return LLVMBuildCall2(ctx->builder, type, func, args, num_args, "");
 }
 
-static LLVMValueRef llvm_build_alloca(struct LLVMBuilder *ctx, struct IrType *type, u64 align)
+static LLVMValueRef llvm_build_alloca(struct LLVMBuilder *ctx, struct MirType *type, u64 align)
 {
     struct LLVMModule *module = ctx->module;
     LLVMBasicBlockRef entry = llvm_block(ctx, ctx->entry);
@@ -447,7 +447,7 @@ static inline LLVMAttributeRef llvm_type_attr(LLVMContextRef ctx, const char *na
     return LLVMCreateTypeAttribute(ctx, kind, type);
 }
 
-static void llvm_signature_attrs(struct LLVMModule *ctx, LLVMValueRef value, struct IrSignature *signature)
+static void llvm_signature_attrs(struct LLVMModule *ctx, LLVMValueRef value, struct MirSignature *signature)
 {
     static const char *ext_names[] = {
         [IR_EXT_NONE] = nullptr,
@@ -465,10 +465,10 @@ static void llvm_signature_attrs(struct LLVMModule *ctx, LLVMValueRef value, str
         set_attr(value, LLVMAttributeReturnIndex, llvm_enum_attr(ctx->context, ext_names[signature->return_ext], 0));
 
     unsigned index = 1;
-    struct IrSignatureParam *it;
+    struct MirSignatureParam *it;
     list_for_each_entry (it, &signature->params, node) {
         LLVMTypeRef type = llvm_type(ctx, it->type);
-        unsigned align = ir_type_alignof(ctx->ir_module, it->type);
+        unsigned align = mir_type_alignof(ctx->mir_module, it->type);
 
         switch (it->param) {
         case IR_PARAM_NONE:
@@ -508,8 +508,8 @@ static void llvm_signature_attrs(struct LLVMModule *ctx, LLVMValueRef value, str
     }
 }
 
-static LLVMValueRef llvm_build_call(struct LLVMBuilder *ctx, struct IrSignature *signature, LLVMValueRef callee,
-                                    struct IrValue *values[])
+static LLVMValueRef llvm_build_call(struct LLVMBuilder *ctx, struct MirSignature *signature, LLVMValueRef callee,
+                                    struct MirValue *values[])
 {
     struct LLVMModule *module = ctx->module;
 
@@ -599,19 +599,19 @@ static LLVMValueRef llvm_emit_va_copy(struct LLVMBuilder *ctx, struct VACopyInst
     return llvm_build_intrinsic(ctx, "llvm.va_copy", &ty_ptr, 1, args, 2);
 }
 
-static inline bool ir_type_is_aggregate(struct IrType *type)
+static inline bool mir_type_is_aggregate(struct MirType *type)
 {
     return type->kind == IR_TYPE_ARRAY || type->kind == IR_TYPE_STRUCT;
 }
 
-static LLVMValueRef llvm_emit_va_arg(struct LLVMBuilder *ctx, struct VAArgInst *inst, struct IrInst **next)
+static LLVMValueRef llvm_emit_va_arg(struct LLVMBuilder *ctx, struct VAArgInst *inst, struct MirInst **next)
 {
-    struct IrModule *module = ctx->module->ir_module;
-    if (target_apple_aarch64(module->target) && !ir_type_is_aggregate(inst->type)) {
+    struct MirModule *module = ctx->module->mir_module;
+    if (target_apple_aarch64(module->target) && !mir_type_is_aggregate(inst->type)) {
         LLVMTypeRef type = llvm_type(ctx->module, inst->type);
         LLVMValueRef va_arg = LLVMBuildVAArg(ctx->builder, llvm_value(ctx->module, inst->ptr), type, "");
 
-        size_t align = ir_type_alignof(ctx->module->ir_module, inst->type);
+        size_t align = mir_type_alignof(ctx->module->mir_module, inst->type);
         LLVMValueRef alloca = llvm_build_alloca(ctx, inst->type, align);
 
         LLVMValueRef store = LLVMBuildStore(ctx->builder, va_arg, alloca);
@@ -622,7 +622,7 @@ static LLVMValueRef llvm_emit_va_arg(struct LLVMBuilder *ctx, struct VAArgInst *
         return load;
     }
 
-    *next = ir_decay_va_arg(&ctx->ir_builder, inst);
+    *next = mir_decay_va_arg(&ctx->mir_builder, inst);
     return nullptr;
 }
 
@@ -634,7 +634,7 @@ static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *ins
     return value;
 }
 
-static LLVMValueRef llvm_build_gep(struct LLVMBuilder *ctx, struct IrType *type, struct IrValue *ptr,
+static LLVMValueRef llvm_build_gep(struct LLVMBuilder *ctx, struct MirType *type, struct MirValue *ptr,
                                    unsigned num_indices, LLVMValueRef indices[], bool nuw)
 {
     return LLVMBuildGEPWithNoWrapFlags(ctx->builder, llvm_type(ctx->module, type), llvm_value(ctx->module, ptr),
@@ -924,7 +924,7 @@ static LLVMValueRef llvm_emit_fmuladd(struct LLVMBuilder *ctx, struct FMulAddIns
     return llvm_build_intrinsic(ctx, "llvm.fmuladd", &type, 1, args, 3);
 }
 
-static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct IrInst *inst, struct IrInst **next)
+static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst, struct MirInst **next)
 {
     switch (inst->kind) {
     case IR_INST_ALLOCA: {
@@ -1060,7 +1060,7 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct IrInst *inst,
     }
 }
 
-static LLVMBasicBlockRef llvm_block(struct LLVMBuilder *ctx, struct IrBlock *block)
+static LLVMBasicBlockRef llvm_block(struct LLVMBuilder *ctx, struct MirBlock *block)
 {
     LLVMBasicBlockRef found = ptr_entry_lookup(&ctx->blocks, block);
     if (found)
@@ -1071,7 +1071,7 @@ static LLVMBasicBlockRef llvm_block(struct LLVMBuilder *ctx, struct IrBlock *blo
 
     if (block == ctx->entry) {
         size_t param_idx = 0;
-        struct IrParamValue *it;
+        struct MirParamValue *it;
         list_for_each_entry (it, &block->params, node) {
             LLVMValueRef param = LLVMGetParam(ctx->function, param_idx++);
             ptr_entry_put(&ctx->module->arena, &ctx->module->values, it, param);
@@ -1082,7 +1082,7 @@ static LLVMBasicBlockRef llvm_block(struct LLVMBuilder *ctx, struct IrBlock *blo
         LLVMBasicBlockRef current = LLVMGetInsertBlock(ctx->builder);
         LLVMPositionBuilderAtEnd(ctx->builder, new);
 
-        struct IrParamValue *it;
+        struct MirParamValue *it;
         list_for_each_entry (it, &block->params, node) {
             LLVMValueRef phi = LLVMBuildPhi(ctx->builder, llvm_type(ctx->module, it->type), "");
             ptr_entry_put(&ctx->module->arena, &ctx->module->values, it, phi);
@@ -1093,14 +1093,14 @@ static LLVMBasicBlockRef llvm_block(struct LLVMBuilder *ctx, struct IrBlock *blo
     }
 }
 
-static void llvm_block_complete(struct LLVMBuilder *builder, struct IrBlock *block)
+static void llvm_block_complete(struct LLVMBuilder *builder, struct MirBlock *block)
 {
-    struct IrBlockPred *pred;
+    struct MirBlockPred *pred;
     list_for_each_entry (pred, &block->preds, node) {
         size_t index = 0;
         LLVMBasicBlockRef incoming = llvm_block(builder, pred->block);
 
-        struct IrParamValue *param;
+        struct MirParamValue *param;
         list_for_each_entry (param, &block->params, node) {
             LLVMValueRef phi = llvm_value(builder->module, &param->value);
             LLVMValueRef value = llvm_value(builder->module, pred->args[index++]);
@@ -1109,9 +1109,9 @@ static void llvm_block_complete(struct LLVMBuilder *builder, struct IrBlock *blo
     }
 }
 
-static void llvm_declare_globals(struct LLVMModule *ctx, struct IrModule *module)
+static void llvm_declare_globals(struct LLVMModule *ctx, struct MirModule *module)
 {
-    struct IrGlobal *it;
+    struct MirGlobal *it;
     list_for_each_entry (it, &module->globals, node) {
         const char *name = it->mangling ? fcc_aprintf(&ctx->arena, "\001%s", it->name) : it->name;
 
@@ -1119,16 +1119,16 @@ static void llvm_declare_globals(struct LLVMModule *ctx, struct IrModule *module
         LLVMValueRef global = LLVMAddGlobal(ctx->module, type, name);
         ptr_entry_put(&ctx->arena, &ctx->globals, it, global);
 
-        unsigned align = ir_type_alignof(ctx->ir_module, it->type);
+        unsigned align = mir_type_alignof(ctx->mir_module, it->type);
         LLVMSetLinkage(global, llvm_linkage(it->linkage));
         LLVMSetAlignment(global, align);
         LLVMSetGlobalConstant(global, it->is_const);
     }
 }
 
-static void llvm_emit_globals(struct LLVMModule *ctx, struct IrModule *module)
+static void llvm_emit_globals(struct LLVMModule *ctx, struct MirModule *module)
 {
-    struct IrGlobal *it;
+    struct MirGlobal *it;
     list_for_each_entry (it, &module->globals, node) {
         if (it->init) {
             LLVMValueRef global = ptr_entry_lookup(&ctx->globals, it);
@@ -1137,9 +1137,9 @@ static void llvm_emit_globals(struct LLVMModule *ctx, struct IrModule *module)
     }
 }
 
-static void llvm_declare_functions(struct LLVMModule *ctx, struct IrModule *module)
+static void llvm_declare_functions(struct LLVMModule *ctx, struct MirModule *module)
 {
-    struct IrFunction *fn;
+    struct MirFunction *fn;
     list_for_each_entry (fn, &module->functions, node) {
         const char *name = fn->mangling ? fcc_aprintf(&ctx->arena, "\001%s", fn->name) : fn->name;
 
@@ -1151,9 +1151,9 @@ static void llvm_declare_functions(struct LLVMModule *ctx, struct IrModule *modu
     }
 }
 
-static void llvm_emit_functions(struct LLVMModule *ctx, struct IrModule *module)
+static void llvm_emit_functions(struct LLVMModule *ctx, struct MirModule *module)
 {
-    struct IrFunction *fn;
+    struct MirFunction *fn;
     list_for_each_entry (fn, &module->functions, node) {
         if (list_empty(&fn->blocks))
             continue;
@@ -1161,11 +1161,11 @@ static void llvm_emit_functions(struct LLVMModule *ctx, struct IrModule *module)
         struct LLVMBuilder builder;
         llvm_builder_init(&builder, ctx, fn);
 
-        struct IrBlock *block;
+        struct MirBlock *block;
         list_for_each_entry (block, &fn->blocks, node) {
             llvm_builder_append(&builder, block);
 
-            struct IrInst *inst, *next;
+            struct MirInst *inst, *next;
             list_for_each_entry_safe (inst, next, &block->insts, node) {
                 LLVMValueRef value = llvm_emit_inst(&builder, inst, &next);
                 ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
@@ -1224,7 +1224,7 @@ static bool llvm_module_optimize(struct LLVMModule *ctx, enum opt_level level)
     return true;
 }
 
-static bool llvm_module_emit(struct LLVMModule *ctx, struct IrModule *module, struct driver *driver)
+static bool llvm_module_emit(struct LLVMModule *ctx, struct MirModule *module, struct driver *driver)
 {
     llvm_declare_globals(ctx, module);
     llvm_declare_functions(ctx, module);
@@ -1241,7 +1241,7 @@ static bool llvm_module_emit(struct LLVMModule *ctx, struct IrModule *module, st
     return true;
 }
 
-bool llvm_module_write_ir(struct IrModule *ctx, struct driver *driver, const char *path)
+bool llvm_emit_ir(struct MirModule *ctx, struct driver *driver, const char *path)
 {
     struct LLVMModule llvm;
     if (!llvm_module_init(&llvm, ctx, driver))
@@ -1265,7 +1265,7 @@ err:
     return false;
 }
 
-bool llvm_module_write_obj(struct IrModule *ctx, struct driver *driver, const char *path)
+bool llvm_emit_obj(struct MirModule *ctx, struct driver *driver, const char *path)
 {
     struct LLVMModule llvm;
     if (!llvm_module_init(&llvm, ctx, driver))

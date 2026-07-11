@@ -1,5 +1,5 @@
-#ifndef CRANELIFT_H
-#define CRANELIFT_H
+#ifndef CRANELIFT_C_H
+#define CRANELIFT_C_H
 
 #include "types.h"
 

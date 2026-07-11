@@ -68,9 +68,9 @@ static void codegen_if(struct codegen *ctx, struct IfStmt *stmt)
         return;
     }
 
-    struct IrBlock *bb_then = codegen_block_new(ctx);
-    struct IrBlock *bb_else = stmt->else_stmt ? codegen_block_new(ctx) : nullptr;
-    struct IrBlock *bb_next = codegen_block_new(ctx);
+    struct MirBlock *bb_then = codegen_block_new(ctx);
+    struct MirBlock *bb_else = stmt->else_stmt ? codegen_block_new(ctx) : nullptr;
+    struct MirBlock *bb_next = codegen_block_new(ctx);
     codegen_branch_expr(ctx, stmt->cond, bb_then, bb_else ? bb_else : bb_next, nullptr, nullptr);
 
     codegen_block(ctx, bb_then);
@@ -89,18 +89,18 @@ static void codegen_while(struct codegen *ctx, struct WhileStmt *stmt)
 {
     bool is_const_true = (expr_const_bool(ctx, stmt->cond) == CONST_BOOL_TRUE);
 
-    struct IrBlock *bb_cond = !is_const_true ? codegen_block_new(ctx) : nullptr;
-    struct IrBlock *bb_body = codegen_block_new(ctx);
-    struct IrBlock *bb_next = codegen_block_new(ctx);
-    struct IrBlock *bb_cont = !is_const_true ? bb_cond : bb_body;
+    struct MirBlock *bb_cond = !is_const_true ? codegen_block_new(ctx) : nullptr;
+    struct MirBlock *bb_body = codegen_block_new(ctx);
+    struct MirBlock *bb_next = codegen_block_new(ctx);
+    struct MirBlock *bb_cont = !is_const_true ? bb_cond : bb_body;
 
     struct loop_ctx loop;
     loop_push(ctx, &loop, bb_next, bb_cont);
 
     if (!is_const_true) {
         codegen_block(ctx, bb_cond);
-        struct IrValue *cond = codegen_expr_to_bool(ctx, stmt->cond);
-        ir_emit_brif(&ctx->builder, cond, bb_body, bb_next, nullptr, nullptr);
+        struct MirValue *cond = codegen_expr_to_bool(ctx, stmt->cond);
+        mir_emit_brif(&ctx->builder, cond, bb_body, bb_next, nullptr, nullptr);
     }
 
     codegen_block(ctx, bb_body);
@@ -115,10 +115,10 @@ static void codegen_do(struct codegen *ctx, struct DoStmt *stmt)
 {
     bool is_const_false = (expr_const_bool(ctx, stmt->cond) == CONST_BOOL_FALSE);
 
-    struct IrBlock *bb_body = codegen_block_new(ctx);
-    struct IrBlock *bb_cond = !is_const_false ? codegen_block_new(ctx) : nullptr;
-    struct IrBlock *bb_next = codegen_block_new(ctx);
-    struct IrBlock *bb_cont = !is_const_false ? bb_cond : bb_next;
+    struct MirBlock *bb_body = codegen_block_new(ctx);
+    struct MirBlock *bb_cond = !is_const_false ? codegen_block_new(ctx) : nullptr;
+    struct MirBlock *bb_next = codegen_block_new(ctx);
+    struct MirBlock *bb_cont = !is_const_false ? bb_cond : bb_next;
 
     struct loop_ctx loop;
     loop_push(ctx, &loop, bb_next, bb_cont);
@@ -128,8 +128,8 @@ static void codegen_do(struct codegen *ctx, struct DoStmt *stmt)
 
     if (!is_const_false) {
         codegen_block(ctx, bb_cond);
-        struct IrValue *cond = codegen_expr_to_bool(ctx, stmt->cond);
-        ir_emit_brif(&ctx->builder, cond, bb_body, bb_next, nullptr, nullptr);
+        struct MirValue *cond = codegen_expr_to_bool(ctx, stmt->cond);
+        mir_emit_brif(&ctx->builder, cond, bb_body, bb_next, nullptr, nullptr);
     }
 
     codegen_block(ctx, bb_next);
@@ -140,21 +140,21 @@ static void codegen_for(struct codegen *ctx, struct ForStmt *stmt)
 {
     codegen_stmt(ctx, stmt->init);
 
-    struct IrBlock *bb_cond = stmt->cond ? codegen_block_new(ctx) : nullptr;
-    struct IrBlock *bb_body = codegen_block_new(ctx);
-    struct IrBlock *bb_iter = stmt->iter ? codegen_block_new(ctx) : nullptr;
-    struct IrBlock *bb_next = codegen_block_new(ctx);
+    struct MirBlock *bb_cond = stmt->cond ? codegen_block_new(ctx) : nullptr;
+    struct MirBlock *bb_body = codegen_block_new(ctx);
+    struct MirBlock *bb_iter = stmt->iter ? codegen_block_new(ctx) : nullptr;
+    struct MirBlock *bb_next = codegen_block_new(ctx);
 
-    struct IrBlock *bb_loop = bb_cond ? bb_cond : bb_body;
-    struct IrBlock *bb_cont = bb_iter ? bb_iter : bb_loop;
+    struct MirBlock *bb_loop = bb_cond ? bb_cond : bb_body;
+    struct MirBlock *bb_cont = bb_iter ? bb_iter : bb_loop;
 
     struct loop_ctx loop;
     loop_push(ctx, &loop, bb_next, bb_cont);
 
     if (bb_cond != nullptr) {
         codegen_block(ctx, bb_cond);
-        struct IrValue *cond = codegen_expr_to_bool(ctx, stmt->cond);
-        ir_emit_brif(&ctx->builder, cond, bb_body, bb_next, nullptr, nullptr);
+        struct MirValue *cond = codegen_expr_to_bool(ctx, stmt->cond);
+        mir_emit_brif(&ctx->builder, cond, bb_body, bb_next, nullptr, nullptr);
     }
 
     codegen_block(ctx, bb_body);
@@ -173,11 +173,11 @@ static void codegen_for(struct codegen *ctx, struct ForStmt *stmt)
 
 static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt)
 {
-    struct IrBlock *bb_next = codegen_block_new(ctx);
-    struct IrBlock *bb_default = stmt->has_default ? codegen_block_new(ctx) : bb_next;
+    struct MirBlock *bb_next = codegen_block_new(ctx);
+    struct MirBlock *bb_default = stmt->has_default ? codegen_block_new(ctx) : bb_next;
 
-    struct IrValue *cond = codegen_expr(ctx, stmt->cond);
-    struct IrInst *inst = ir_emit_switch(&ctx->builder, cond, bb_default, nullptr);
+    struct MirValue *cond = codegen_expr(ctx, stmt->cond);
+    struct MirInst *inst = mir_emit_switch(&ctx->builder, cond, bb_default, nullptr);
     auto sw_inst = container_of(inst, struct SwitchInst, inst);
 
     struct switch_ctx sw_ctx;
@@ -189,14 +189,14 @@ static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt)
     codegen_block(ctx, bb_next);
 }
 
-static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct IrValue *dst)
+static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct MirValue *dst)
 {
     if (!var->expr)
         return;
 
     struct QualType *canon = type_canonical(ctx->ast, var->type);
     if (var->is_constexpr) {
-        struct IrValue *init = codegen_constexpr(ctx, var->expr);
+        struct MirValue *init = codegen_constexpr(ctx, var->expr);
         codegen_store(ctx, canon, dst, init);
         return;
     }
@@ -207,22 +207,22 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Ir
 
         if (IsAPZero(value)) {
             size_t align = decl_alignof(ctx->ast, &var->vdecl);
-            struct IrValue *value = ir_value_iconst(ctx->module, ir_type_i8(), mpi(0));
-            struct IrValue *len = ir_value_iconst(ctx->module, ir_type_i64(), mpi(size));
-            ir_emit_memset(&ctx->builder, dst, value, len, align);
+            struct MirValue *value = mir_value_iconst(ctx->module, mir_type_i8(), mpi(0));
+            struct MirValue *len = mir_value_iconst(ctx->module, mir_type_i64(), mpi(size));
+            mir_emit_memset(&ctx->builder, dst, value, len, align);
             return;
         }
 
         if (IsAPConst(value)) {
-            struct IrType *type = codegen_memory_type(ctx, canon);
-            struct IrValue *init = codegen_constexpr(ctx, var->expr);
+            struct MirType *type = codegen_memory_type(ctx, canon);
+            struct MirValue *init = codegen_constexpr(ctx, var->expr);
 
             const char *sym = fcc_aprintf(&ctx->arena, "__const.%S.%S", ctx->fn_decl->symbol, var->symbol);
-            struct IrGlobal *global = ir_module_global(ctx->module, sym, type, init, IR_LINKAGE_LOCAL, true, false);
+            struct MirGlobal *global = mir_module_global(ctx->module, sym, type, init, IR_LINKAGE_LOCAL, true, false);
 
-            struct IrValue *src = ir_value_global(ctx->module, global);
-            struct IrValue *len = ir_value_iconst(ctx->module, ir_type_i64(), mpi(size));
-            ir_emit_memcpy(&ctx->builder, dst, src, len, type_alignof(ctx->ast, canon));
+            struct MirValue *src = mir_value_global(ctx->module, global);
+            struct MirValue *len = mir_value_iconst(ctx->module, mir_type_i64(), mpi(size));
+            mir_emit_memcpy(&ctx->builder, dst, src, len, type_alignof(ctx->ast, canon));
             return;
         }
     }
@@ -242,19 +242,19 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
             continue;
 
         auto var = list_entry(it, struct VarDecl, decl);
-        struct IrType *type = codegen_memory_type(ctx, var->type);
+        struct MirType *type = codegen_memory_type(ctx, var->type);
 
         if (var->is_static) {
             const char *sym = fcc_aprintf(&ctx->arena, "%S.%S", ctx->fn_decl->symbol, var->symbol);
 
-            struct IrValue *init;
+            struct MirValue *init;
             if (!var->expr) {
-                init = ir_value_zero(ctx->module, type);
+                init = mir_value_zero(ctx->module, type);
             } else {
                 init = codegen_constexpr(ctx, var->expr);
             }
 
-            struct IrGlobal *global = ir_module_global(ctx->module, sym, type, init, IR_LINKAGE_LOCAL, false, false);
+            struct MirGlobal *global = mir_module_global(ctx->module, sym, type, init, IR_LINKAGE_LOCAL, false, false);
             codegen_put_global(ctx, it, global);
             continue;
         }
@@ -264,11 +264,11 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
             report_fatal_error(ctx->ast->report, "variable length array used");
         }
 
-        struct IrValue *alloca;
+        struct MirValue *alloca;
         if (var->is_nrvo) {
             alloca = ctx->fn_return;
         } else {
-            alloca = ir_emit_alloca(&ctx->builder, type, decl_alignof(ctx->ast, &var->vdecl));
+            alloca = mir_emit_alloca(&ctx->builder, type, decl_alignof(ctx->ast, &var->vdecl));
         }
 
         codegen_put_value(ctx, it, alloca);
@@ -288,8 +288,8 @@ static inline void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *s
         struct QualType *canon = type_canonical(ctx->ast, result->type);
         if (!stmt->nrvo || !stmt->nrvo->is_nrvo) {
             if (IsBoolType(canon)) {
-                struct IrValue *value = codegen_expr(ctx, result);
-                ir_emit_store(&ctx->builder, ctx->fn_return, value, 0, type_alignof(ctx->ast, canon));
+                struct MirValue *value = codegen_expr(ctx, result);
+                mir_emit_store(&ctx->builder, ctx->fn_return, value, 0, type_alignof(ctx->ast, canon));
             } else {
                 codegen_store_expr(ctx, canon, result, ctx->fn_return);
             }
@@ -299,8 +299,8 @@ static inline void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *s
         return;
     }
 
-    struct IrValue *value = codegen_expr(ctx, result);
-    ir_emit_return(&ctx->builder, value);
+    struct MirValue *value = codegen_expr(ctx, result);
+    mir_emit_return(&ctx->builder, value);
 }
 
 void codegen_stmt(struct codegen *ctx, struct Stmt *base)
@@ -388,7 +388,7 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
         auto stmt = container_of(base, struct LabelStmt, stmt);
         struct LabelDecl *label = stmt->decl;
 
-        struct IrBlock *bb_label = codegen_get_block(ctx, &label->decl);
+        struct MirBlock *bb_label = codegen_get_block(ctx, &label->decl);
         if (!bb_label) {
             bb_label = codegen_block_new(ctx);
             codegen_put_block(ctx, &label->decl, bb_label);
@@ -403,7 +403,7 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
         auto stmt = container_of(base, struct GotoStmt, stmt);
         struct LabelDecl *label = stmt->target_decl;
 
-        struct IrBlock *bb_label = codegen_get_block(ctx, &label->decl);
+        struct MirBlock *bb_label = codegen_get_block(ctx, &label->decl);
         if (!bb_label) {
             bb_label = codegen_block_new(ctx);
             codegen_put_block(ctx, &label->decl, bb_label);
@@ -430,7 +430,7 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
         }
 
         struct mps value = stmt->Cond_v->value;
-        ir_switch_add_case(&ctx->builder, sw->inst, value.base, sw->bb_case, nullptr);
+        mir_switch_add_case(&ctx->builder, sw->inst, value.base, sw->bb_case, nullptr);
 
         if (entry == stmt) {
             codegen_block(ctx, sw->bb_case);
