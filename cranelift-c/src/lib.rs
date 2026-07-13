@@ -1,16 +1,16 @@
 use cranelift::prelude::*;
-use cranelift_codegen::Context;
 use cranelift_codegen::ir::{
     AbiParam, ArgumentPurpose, Block, BlockArg, InstBuilder, MemFlags, Signature, StackSlot,
     StackSlotData, StackSlotKind, TrapCode, Type, UserFuncName, Value,
 };
 use cranelift_codegen::isa;
 use cranelift_codegen::settings;
+use cranelift_codegen::Context;
 use cranelift_frontend::Switch;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::DataId;
 use cranelift_module::FuncId;
-use cranelift_module::{Linkage, Module, default_libcall_names};
+use cranelift_module::{default_libcall_names, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 
 use cranelift_object::object::write::MachOBuildVersion;
@@ -125,7 +125,7 @@ unsafe fn builder_ref<'a>(builder: *mut CraneliftBuilder) -> &'a CraneliftBuilde
 }
 
 #[inline]
-fn block_args(num_values: usize, values: *const CraneliftValue) -> Vec<BlockArg> {
+fn block_args(values: *const CraneliftValue, num_values: usize) -> Vec<BlockArg> {
     if num_values == 0 || values.is_null() {
         return Vec::new();
     }
@@ -419,8 +419,8 @@ pub extern "C" fn cranelift_fconst(
 #[unsafe(no_mangle)]
 pub extern "C" fn cranelift_return(
     builder: *mut CraneliftBuilder,
-    num_values: usize,
     values: *const CraneliftValue,
+    num_values: usize,
 ) {
     unsafe {
         if num_values == 0 {
@@ -530,11 +530,11 @@ pub extern "C" fn cranelift_store(
 pub extern "C" fn cranelift_br(
     builder: *mut CraneliftBuilder,
     block: CraneliftBlock,
-    num_values: usize,
     values: *const CraneliftValue,
+    num_values: usize,
 ) {
     unsafe {
-        let args = block_args(num_values, values);
+        let args = block_args(values, num_values);
         builder_mut(builder)
             .ins()
             .jump(Block::from_u32(block), args.iter());
@@ -547,14 +547,14 @@ pub extern "C" fn cranelift_brif(
     cond: CraneliftValue,
     block_true: CraneliftBlock,
     block_false: CraneliftBlock,
-    num_trues: usize,
     true_values: *const CraneliftValue,
-    num_falses: usize,
+    num_trues: usize,
     false_values: *const CraneliftValue,
+    num_falses: usize,
 ) {
     unsafe {
-        let true_vals = block_args(num_trues, true_values);
-        let false_vals = block_args(num_falses, false_values);
+        let true_vals = block_args(true_values, num_trues);
+        let false_vals = block_args(false_values, num_falses);
         builder_mut(builder).ins().brif(
             Value::from_u32(cond),
             Block::from_u32(block_true),
@@ -570,9 +570,9 @@ pub extern "C" fn cranelift_br_table(
     builder: *mut CraneliftBuilder,
     cond: CraneliftValue,
     default_block: CraneliftBlock,
-    num_cases: usize,
     case_values: *const u64,
     case_blocks: *const CraneliftBlock,
+    num_cases: usize,
 ) {
     unsafe {
         let mut switch = Switch::new();
@@ -788,7 +788,12 @@ pub extern "C" fn cranelift_clz(
     builder: *mut CraneliftBuilder,
     val: CraneliftValue,
 ) -> CraneliftValue {
-    unsafe { builder_mut(builder).ins().clz(Value::from_u32(val)).as_u32() }
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .clz(Value::from_u32(val))
+            .as_u32()
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -796,7 +801,12 @@ pub extern "C" fn cranelift_ctz(
     builder: *mut CraneliftBuilder,
     val: CraneliftValue,
 ) -> CraneliftValue {
-    unsafe { builder_mut(builder).ins().ctz(Value::from_u32(val)).as_u32() }
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .ctz(Value::from_u32(val))
+            .as_u32()
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -1220,8 +1230,8 @@ pub extern "C" fn cranelift_data_create(num_bytes: usize) -> *mut CraneliftData 
 pub extern "C" fn cranelift_data_write(
     data: *mut CraneliftData,
     offset: usize,
-    num_bytes: usize,
     bytes: *const u8,
+    num_bytes: usize,
 ) {
     if num_bytes == 0 {
         return;
@@ -1314,8 +1324,8 @@ pub extern "C" fn cranelift_call(
     builder: *mut CraneliftBuilder,
     module: *mut CraneliftModule,
     func: CraneliftFunction,
-    arg_count: usize,
     args: *const CraneliftValue,
+    arg_count: usize,
     results: *mut CraneliftValue,
 ) -> usize {
     unsafe {
@@ -1340,8 +1350,8 @@ pub extern "C" fn cranelift_call_indirect(
     builder: *mut CraneliftBuilder,
     sig: *mut CraneliftSignature,
     func_addr: CraneliftValue,
-    arg_count: usize,
     args: *const CraneliftValue,
+    arg_count: usize,
     results: *mut CraneliftValue,
 ) -> usize {
     unsafe {

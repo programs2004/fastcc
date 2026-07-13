@@ -94,7 +94,7 @@ static struct MirValue *codegen_union(struct codegen *ctx, struct RecordType *un
             elems[i] = mir_value_iconst(ctx->module, ty_i8, mpi(0));
         }
 
-        struct MirArrayType *array_ty = mir_type_array(ctx->module, pad, mir_type_i8());
+        struct MirArrayType *array_ty = mir_type_array(ctx->module, mir_type_i8(), pad);
         values[1] = mir_value_array(ctx->module, array_ty, elems);
     }
 
@@ -122,7 +122,7 @@ static inline void codegen_array_tail(struct codegen *ctx, struct PointerType *t
     struct MirValue *end = codegen_gep_imm(ctx, type, dst->addr, hi);
 
     struct MirType *ty_ptr = mir_type_ptr();
-    struct MirBlock *bb_body = mir_block_new(&ctx->builder, 1, &ty_ptr);
+    struct MirBlock *bb_body = mir_block_new(&ctx->builder, &ty_ptr, 1);
     struct MirBlock *bb_next = codegen_block_new(ctx);
     codegen_branch_with(ctx, bb_body, &begin);
 
@@ -1050,7 +1050,7 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
     case BE_LOr: {
         struct MirType *ty_bool = mir_type_i1();
         struct MirBlock *bb_next = codegen_block_new(ctx);
-        struct MirBlock *bb_cont = mir_block_new(&ctx->builder, 1, &ty_bool);
+        struct MirBlock *bb_cont = mir_block_new(&ctx->builder, &ty_bool, 1);
 
         if (expr->opcode == BE_LOr) {
             struct MirValue *v_true = mir_value_iconst(ctx->module, ty_bool, mpi(1));
@@ -1548,7 +1548,7 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
             phi_ty = codegen_type(ctx, canon->base);
         }
 
-        struct MirBlock *bb_next = mir_block_new(&ctx->builder, !is_void ? 1 : 0, !is_void ? &phi_ty : nullptr);
+        struct MirBlock *bb_next = mir_block_new(&ctx->builder, !is_void ? &phi_ty : nullptr, !is_void ? 1 : 0);
         struct MirValue *result = !is_void ? codegen_block_param(bb_next) : nullptr;
         codegen_branch_expr(ctx, expr->Cond, bb_then, bb_else, nullptr, nullptr);
 
@@ -1591,7 +1591,7 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
             phi_ty = codegen_type(ctx, canon->base);
         }
 
-        struct MirBlock *bb_next = mir_block_new(&ctx->builder, !is_void ? 1 : 0, !is_void ? &phi_ty : nullptr);
+        struct MirBlock *bb_next = mir_block_new(&ctx->builder, !is_void ? &phi_ty : nullptr, !is_void ? 1 : 0);
         struct MirValue *result = !is_void ? codegen_block_param(bb_next) : nullptr;
         mir_emit_brif(&ctx->builder, cast, bb_then, bb_else, nullptr, nullptr);
 
@@ -1721,7 +1721,7 @@ static struct MirValue *codegen_constexpr_as(struct codegen *ctx, struct APValue
             elems[i++] = codegen_zero(ctx, elem->base);
         }
 
-        struct MirArrayType *array_ty = mir_type_array(ctx->module, num_elem, codegen_type(ctx, elem->base));
+        struct MirArrayType *array_ty = mir_type_array(ctx->module, codegen_type(ctx, elem->base), num_elem);
         struct MirValue *new = mir_value_array(ctx->module, array_ty, elems);
 
         if (IsPointerType(canon->base)) {

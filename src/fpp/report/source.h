@@ -53,8 +53,8 @@ bool source_is_system(struct source_map *ctx, const char *path);
 
 struct source *source_new(struct source_map *ctx, const char *path, const char *content);
 
-struct source *source_new_binary(struct source_map *ctx, const char *path, size_t num_bytes,
-                                 const unsigned char *content);
+struct source *source_new_binary(struct source_map *ctx, const char *path, const unsigned char *content,
+                                 size_t num_bytes);
 
 struct source *source_from(struct source_map *ctx, const char *path);
 

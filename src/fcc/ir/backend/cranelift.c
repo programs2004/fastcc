@@ -554,7 +554,7 @@ static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t of
         size_t size = mir_type_sizeof(ctx->mir_module, base->type);
         u8 bytes[16];
         mpi_memcpy(bytes, value->number, size);
-        cranelift_data_write(data, offset, size, bytes);
+        cranelift_data_write(data, offset, bytes, size);
         break;
     }
 
@@ -563,14 +563,14 @@ static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t of
         size_t size = mir_type_sizeof(ctx->mir_module, base->type);
         u8 bytes[16];
         f64_memcpy(bytes, value->number, size);
-        cranelift_data_write(data, offset, size, bytes);
+        cranelift_data_write(data, offset, bytes, size);
         break;
     }
 
     case IR_VALUE_STRING: {
         auto value = container_of(base, struct MirStringValue, value);
         struct sv string = value->string;
-        cranelift_data_write(data, offset, string.size, (const u8 *)string.data);
+        cranelift_data_write(data, offset, (const u8 *)string.data, string.size);
         break;
     }
 
@@ -696,7 +696,7 @@ static size_t cl_expand_value(struct CLBuilder *fn, struct MirValue *value, Cran
     return index;
 }
 
-static CraneliftValue *cl_expand_values(struct CLBuilder *fn, size_t num_args, struct MirValue *args[],
+static CraneliftValue *cl_expand_values(struct CLBuilder *fn, struct MirValue *args[], size_t num_args,
                                         size_t *num_values)
 {
     size_t count = 0;
@@ -803,7 +803,7 @@ static void cl_call_variadic_apple_aarch64(struct CLBuilder *ctx, struct MirSign
     }
 
     struct CraneliftSignature *new = call_signature_create(ctx->module, signature);
-    cranelift_call_indirect(ctx->builder, new, func, count, argv, results);
+    cranelift_call_indirect(ctx->builder, new, func, argv, count, results);
 }
 
 static void cl_call_variadic(struct CLBuilder *ctx, struct MirSignature *signature, CraneliftValue func,
@@ -816,28 +816,28 @@ static void cl_call_variadic(struct CLBuilder *ctx, struct MirSignature *signatu
         cl_call_variadic_apple_aarch64(ctx, signature, func, args, results);
     } else {
         size_t num_values = 0;
-        CraneliftValue *values = cl_expand_values(ctx, signature->num_params, args, &num_values);
+        CraneliftValue *values = cl_expand_values(ctx, args, signature->num_params, &num_values);
 
         struct CraneliftSignature *new = call_signature_create(ctx->module, signature);
-        cranelift_call_indirect(ctx->builder, new, func, num_values, values, results);
+        cranelift_call_indirect(ctx->builder, new, func, values, num_values, results);
     }
 }
 
 static void cl_emit_br(struct CLBuilder *ctx, struct BrInst *inst)
 {
     size_t num_values;
-    CraneliftValue *values = cl_expand_values(ctx, inst->block->num_params, inst->args, &num_values);
-    cranelift_br(ctx->builder, cl_block(ctx, inst->block), num_values, values);
+    CraneliftValue *values = cl_expand_values(ctx, inst->args, inst->block->num_params, &num_values);
+    cranelift_br(ctx->builder, cl_block(ctx, inst->block), values, num_values);
 }
 
 static void cl_emit_brif(struct CLBuilder *ctx, struct BrIfInst *inst)
 {
     size_t num_trues, num_falses;
     struct MirValue **false_args = &inst->args[inst->true_block->num_params];
-    CraneliftValue *trues = cl_expand_values(ctx, inst->true_block->num_params, inst->args, &num_trues);
-    CraneliftValue *falses = cl_expand_values(ctx, inst->false_block->num_params, false_args, &num_falses);
+    CraneliftValue *trues = cl_expand_values(ctx, inst->args, inst->true_block->num_params, &num_trues);
+    CraneliftValue *falses = cl_expand_values(ctx, false_args, inst->false_block->num_params, &num_falses);
     cranelift_brif(ctx->builder, cl_value(ctx, inst->cond), cl_block(ctx, inst->true_block),
-                   cl_block(ctx, inst->false_block), num_trues, trues, num_falses, falses);
+                   cl_block(ctx, inst->false_block), trues, num_trues, falses, num_falses);
 }
 
 static void cl_emit_switch(struct CLBuilder *ctx, struct SwitchInst *inst)
@@ -854,8 +854,8 @@ static void cl_emit_switch(struct CLBuilder *ctx, struct SwitchInst *inst)
         blocks[i++] = cl_block(ctx, it->block);
     }
 
-    cranelift_br_table(ctx->builder, cl_value(ctx, inst->cond), cl_block(ctx, inst->default_block), num_cases, values,
-                       blocks);
+    cranelift_br_table(ctx->builder, cl_value(ctx, inst->cond), cl_block(ctx, inst->default_block), values, blocks,
+                       num_cases);
 }
 
 static void cl_emit_store(struct CLBuilder *ctx, struct StoreInst *inst)
@@ -914,14 +914,14 @@ static void cl_emit_return(struct CLBuilder *ctx, struct ReturnInst *inst)
 {
     struct MirSignature *sig = ctx->function->signature;
     if (!sig->return_ty) {
-        cranelift_return(ctx->builder, 0, nullptr);
+        cranelift_return(ctx->builder, nullptr, 0);
         return;
     }
 
     struct MirType *type = sig->return_ty;
     if (!mir_type_is_aggregate(type)) {
         CraneliftValue value = cl_value(ctx, inst->result);
-        cranelift_return(ctx->builder, 1, &value);
+        cranelift_return(ctx->builder, &value, 1);
         return;
     }
 
@@ -932,7 +932,7 @@ static void cl_emit_return(struct CLBuilder *ctx, struct ReturnInst *inst)
     CraneliftValue *values = arena_bump(&ctx->arena, num_returns * sizeof(CraneliftValue));
 
     cl_expand_value(ctx, inst->result, values);
-    cranelift_return(ctx->builder, num_returns, values);
+    cranelift_return(ctx->builder, values, num_returns);
 }
 
 static void cl_emit_va_start_x86_64(struct CLBuilder *ctx, struct MirValue *ptr)
@@ -1371,15 +1371,15 @@ static void cl_emit_call(struct CLBuilder *ctx, struct CallInst *inst)
         cl_call_variadic(ctx, signature, callee, inst->args, results);
     } else {
         size_t num_values;
-        CraneliftValue *values = cl_expand_values(ctx, signature->num_params, inst->args, &num_values);
+        CraneliftValue *values = cl_expand_values(ctx, inst->args, signature->num_params, &num_values);
 
         if (function != nullptr) {
             CraneliftFunction callee = ptr_entry_get(&ctx->module->functions, function);
-            cranelift_call(ctx->builder, ctx->module->module, callee, num_values, values, results);
+            cranelift_call(ctx->builder, ctx->module->module, callee, values, num_values, results);
         } else {
             CraneliftValue callee = cl_value(ctx, inst->callee);
             struct CraneliftSignature *sig = call_signature_create(ctx->module, signature);
-            cranelift_call_indirect(ctx->builder, sig, callee, num_values, values, results);
+            cranelift_call_indirect(ctx->builder, sig, callee, values, num_values, results);
         }
     }
 

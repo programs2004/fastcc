@@ -75,7 +75,7 @@ void cranelift_signature_add_return(struct CraneliftSignature *ctx, CraneliftTyp
 
 struct CraneliftData *cranelift_data_create(size_t num_bytes);
 
-void cranelift_data_write(struct CraneliftData *ctx, size_t offset, size_t num_bytes, const u8 bytes[]);
+void cranelift_data_write(struct CraneliftData *ctx, size_t offset, const u8 bytes[], size_t num_bytes);
 
 void cranelift_data_write_global_addr(struct CraneliftModule *ctx, struct CraneliftData *data, size_t offset,
                                       CraneliftGlobal global);
@@ -117,29 +117,29 @@ void cranelift_store(struct CraneliftBuilder *ctx, CraneliftValue addr, Cranelif
 CraneliftValue cranelift_load(struct CraneliftBuilder *ctx, CraneliftType type, CraneliftValue addr, size_t offset,
                               u8 align);
 
-void cranelift_br(struct CraneliftBuilder *ctx, CraneliftBlock block, size_t num_values, CraneliftValue values[]);
+void cranelift_br(struct CraneliftBuilder *ctx, CraneliftBlock block, CraneliftValue values[], size_t num_values);
 
 void cranelift_brif(struct CraneliftBuilder *ctx, CraneliftValue cond, CraneliftBlock block_true,
-                    CraneliftBlock block_false, size_t num_trues, CraneliftValue true_values[], size_t num_falses,
-                    CraneliftValue false_values[]);
+                    CraneliftBlock block_false, CraneliftValue true_values[], size_t num_trues,
+                    CraneliftValue false_values[], size_t num_falses);
 
-void cranelift_return(struct CraneliftBuilder *ctx, size_t num_values, CraneliftValue values[]);
+void cranelift_return(struct CraneliftBuilder *ctx, CraneliftValue values[], size_t num_values);
 
 void cranelift_trap(struct CraneliftBuilder *ctx);
 
-void cranelift_br_table(struct CraneliftBuilder *ctx, CraneliftValue cond, CraneliftBlock bb_default, size_t num_cases,
-                        u64 values[], CraneliftBlock blocks[]);
+void cranelift_br_table(struct CraneliftBuilder *ctx, CraneliftValue cond, CraneliftBlock bb_default, u64 values[],
+                        CraneliftBlock blocks[], size_t num_cases);
 
 void cranelift_finalize(struct CraneliftBuilder *ctx);
 
 size_t cranelift_call(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftFunction func,
-                      size_t num_args, CraneliftValue args[], CraneliftValue results[]);
+                      CraneliftValue args[], size_t num_args, CraneliftValue results[]);
 
 CraneliftValue cranelift_function_addr(struct CraneliftBuilder *ctx, struct CraneliftModule *module,
                                        CraneliftFunction func);
 
 size_t cranelift_call_indirect(struct CraneliftBuilder *ctx, struct CraneliftSignature *sig, CraneliftValue addr,
-                               size_t num_args, CraneliftValue args[], CraneliftValue results[]);
+                               CraneliftValue args[], size_t num_args, CraneliftValue results[]);
 
 void cranelift_emit_small_memory_copy(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftValue dest,
                                       CraneliftValue src, u64 size, u8 dest_align, u8 src_align, bool non_overlapping);

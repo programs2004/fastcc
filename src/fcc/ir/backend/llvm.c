@@ -638,7 +638,7 @@ static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *ins
 }
 
 static LLVMValueRef llvm_build_gep(struct LLVMBuilder *ctx, struct MirType *type, struct MirValue *ptr,
-                                   unsigned num_indices, LLVMValueRef indices[], bool nuw)
+                                   LLVMValueRef indices[], unsigned num_indices, bool nuw)
 {
     return LLVMBuildGEPWithNoWrapFlags(ctx->builder, llvm_type(ctx->module, type), llvm_value(ctx->module, ptr),
                                        indices, num_indices, "",
@@ -648,7 +648,7 @@ static LLVMValueRef llvm_build_gep(struct LLVMBuilder *ctx, struct MirType *type
 static LLVMValueRef llvm_emit_gep(struct LLVMBuilder *ctx, struct GepInst *inst)
 {
     LLVMValueRef index = llvm_value(ctx->module, inst->index);
-    return llvm_build_gep(ctx, inst->type, inst->ptr, 1, &index, inst->nuw);
+    return llvm_build_gep(ctx, inst->type, inst->ptr, &index, 1, inst->nuw);
 }
 
 static LLVMValueRef llvm_emit_array_gep(struct LLVMBuilder *ctx, struct ArrayGepInst *inst)
@@ -658,7 +658,7 @@ static LLVMValueRef llvm_emit_array_gep(struct LLVMBuilder *ctx, struct ArrayGep
         LLVMConstInt(ty_i64, 0, false),
         llvm_value(ctx->module, inst->index),
     };
-    return llvm_build_gep(ctx, &inst->type->type, inst->ptr, 2, indices, inst->nuw);
+    return llvm_build_gep(ctx, &inst->type->type, inst->ptr, indices, 2, inst->nuw);
 }
 
 static LLVMValueRef llvm_emit_struct_gep(struct LLVMBuilder *ctx, struct StructGepInst *inst)
@@ -668,7 +668,7 @@ static LLVMValueRef llvm_emit_struct_gep(struct LLVMBuilder *ctx, struct StructG
         LLVMConstInt(ty_i32, 0, false),
         LLVMConstInt(ty_i32, inst->index, false),
     };
-    return llvm_build_gep(ctx, &inst->type->type, inst->ptr, 2, indices, inst->nuw);
+    return llvm_build_gep(ctx, &inst->type->type, inst->ptr, indices, 2, inst->nuw);
 }
 
 static LLVMValueRef llvm_emit_unary(struct LLVMBuilder *ctx, struct UnaryInst *inst)

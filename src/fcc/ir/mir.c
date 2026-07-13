@@ -181,7 +181,7 @@ size_t mir_type_alignof(struct MirModule *ctx, struct MirType *type)
     }
 }
 
-struct MirArrayType *mir_type_array(struct MirModule *ctx, size_t num_elem, struct MirType *elem)
+struct MirArrayType *mir_type_array(struct MirModule *ctx, struct MirType *elem, size_t num_elem)
 {
     struct MirArrayType *new = arena_bump(&ctx->arena, sizeof *new);
     new->kind = IR_TYPE_ARRAY;
@@ -190,7 +190,7 @@ struct MirArrayType *mir_type_array(struct MirModule *ctx, size_t num_elem, stru
     return new;
 }
 
-struct MirStructType *mir_type_struct(struct MirModule *ctx, size_t num_fields, struct MirType *fields[])
+struct MirStructType *mir_type_struct(struct MirModule *ctx, struct MirType *fields[], size_t num_fields)
 {
     struct MirStructType *new = arena_bump(&ctx->arena, struct_size(new, fields, num_fields));
     new->kind = IR_TYPE_STRUCT;
@@ -291,7 +291,7 @@ struct MirValue *mir_value_iconst(struct MirModule *ctx, struct MirType *type, s
 struct MirValue *mir_value_string(struct MirModule *ctx, struct sv value)
 {
     struct MirStringValue *new = arena_bump(&ctx->arena, sizeof *new);
-    struct MirArrayType *array_ty = mir_type_array(ctx, value.size + 1, mir_type_i8());
+    struct MirArrayType *array_ty = mir_type_array(ctx, mir_type_i8(), value.size + 1);
     mir_value_init(&new->value, IR_VALUE_STRING, &array_ty->type);
     new->string = sv_strdup(&ctx->arena, value);
     return &new->value;
@@ -379,7 +379,7 @@ struct MirInst *mir_value_inst(struct MirValue *value)
     return container_of(value, struct MirInstValue, value)->inst;
 }
 
-struct MirBlock *mir_block_new(struct MirBuilder *ctx, size_t num_params, struct MirType *params[])
+struct MirBlock *mir_block_new(struct MirBuilder *ctx, struct MirType *params[], size_t num_params)
 {
     struct MirBlock *new = arena_bump(&ctx->module->arena, sizeof *new);
 
@@ -438,11 +438,11 @@ static void mir_block_replace_preds(struct MirInst *base, struct MirBlock *from,
     }
 }
 
-struct MirBlock *mir_block_split(struct MirBuilder *ctx, struct MirInst *inst, size_t num_params,
-                                 struct MirType *params[])
+struct MirBlock *mir_block_split(struct MirBuilder *ctx, struct MirInst *inst, struct MirType *params[],
+                                 size_t num_params)
 {
     struct MirBlock *block = ctx->current;
-    struct MirBlock *new = mir_block_new(ctx, num_params, params);
+    struct MirBlock *new = mir_block_new(ctx, params, num_params);
     list_add(&new->node, &block->node);
 
     auto tail = list_last_entry(&block->insts, struct MirInst, node);
@@ -578,13 +578,13 @@ static inline void mir_value_use(struct MirValue **dest, struct MirValue *src)
     *dest = src;
 }
 
-static inline void mir_values_unuse(size_t num_values, struct MirValue *values[])
+static inline void mir_values_unuse(struct MirValue *values[], size_t num_values)
 {
     for (size_t i = 0; i < num_values; i++)
         mir_value_unuse(values[i]);
 }
 
-static inline void mir_values_use(struct MirValue *dest[], size_t num_values, struct MirValue *values[])
+static inline void mir_values_use(struct MirValue *dest[], struct MirValue *values[], size_t num_values)
 {
     for (size_t i = 0; i < num_values; i++)
         mir_value_use(&dest[i], values[i]);
@@ -598,7 +598,7 @@ static inline void mir_replace_inst_value(struct MirValue **value, struct MirIns
     }
 }
 
-static inline void mir_replace_inst_values(size_t num_values, struct MirValue *values[], struct MirInst *from,
+static inline void mir_replace_inst_values(struct MirValue *values[], size_t num_values, struct MirInst *from,
                                            struct MirValue *to)
 {
     for (size_t i = 0; i < num_values; i++) {
@@ -624,26 +624,26 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
 
     case IR_INST_BR: {
         auto inst = container_of(base, struct BrInst, inst);
-        mir_replace_inst_values(inst->block->num_params, inst->args, from, to);
+        mir_replace_inst_values(inst->args, inst->block->num_params, from, to);
         break;
     }
 
     case IR_INST_BRIF: {
         auto inst = container_of(base, struct BrIfInst, inst);
         mir_replace_inst_value(&inst->cond, from, to);
-        mir_replace_inst_values(inst->true_block->num_params, inst->args, from, to);
-        mir_replace_inst_values(inst->false_block->num_params, &inst->args[inst->true_block->num_params], from, to);
+        mir_replace_inst_values(inst->args, inst->true_block->num_params, from, to);
+        mir_replace_inst_values(&inst->args[inst->true_block->num_params], inst->false_block->num_params, from, to);
         break;
     }
 
     case IR_INST_SWITCH: {
         auto inst = container_of(base, struct SwitchInst, inst);
         mir_replace_inst_value(&inst->cond, from, to);
-        mir_replace_inst_values(inst->default_block->num_params, inst->default_args, from, to);
+        mir_replace_inst_values(inst->default_args, inst->default_block->num_params, from, to);
 
         struct SwitchCase *it;
         list_for_each_entry (it, &inst->cases, node) {
-            mir_replace_inst_values(it->block->num_params, it->args, from, to);
+            mir_replace_inst_values(it->args, it->block->num_params, from, to);
         }
         break;
     }
@@ -720,7 +720,7 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     case IR_INST_CALL: {
         auto inst = container_of(base, struct CallInst, inst);
         mir_replace_inst_value(&inst->callee, from, to);
-        mir_replace_inst_values(inst->signature->num_params, inst->args, from, to);
+        mir_replace_inst_values(inst->args, inst->signature->num_params, from, to);
         break;
     }
 
@@ -852,7 +852,7 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
 
     case IR_INST_BR: {
         auto inst = container_of(base, struct BrInst, inst);
-        mir_values_unuse(inst->block->num_params, inst->args);
+        mir_values_unuse(inst->args, inst->block->num_params);
         mir_block_del_pred(inst->block, block);
         break;
     }
@@ -860,8 +860,8 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case IR_INST_BRIF: {
         auto inst = container_of(base, struct BrIfInst, inst);
         mir_value_unuse(inst->cond);
-        mir_values_unuse(inst->true_block->num_params, inst->args);
-        mir_values_unuse(inst->false_block->num_params, &inst->args[inst->true_block->num_params]);
+        mir_values_unuse(inst->args, inst->true_block->num_params);
+        mir_values_unuse(&inst->args[inst->true_block->num_params], inst->false_block->num_params);
         mir_block_del_pred(inst->true_block, block);
         mir_block_del_pred(inst->false_block, block);
         break;
@@ -870,12 +870,12 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case IR_INST_SWITCH: {
         auto inst = container_of(base, struct SwitchInst, inst);
         mir_value_unuse(inst->cond);
-        mir_values_unuse(inst->default_block->num_params, inst->default_args);
+        mir_values_unuse(inst->default_args, inst->default_block->num_params);
         mir_block_del_pred(inst->default_block, block);
 
         struct SwitchCase *it;
         list_for_each_entry (it, &inst->cases, node) {
-            mir_values_unuse(it->block->num_params, it->args);
+            mir_values_unuse(it->args, it->block->num_params);
             mir_block_del_pred(it->block, block);
         }
         break;
@@ -953,7 +953,7 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case IR_INST_CALL: {
         auto inst = container_of(base, struct CallInst, inst);
         mir_value_unuse(inst->callee);
-        mir_values_unuse(inst->signature->num_params, inst->args);
+        mir_values_unuse(inst->args, inst->signature->num_params);
         break;
     }
 
@@ -1094,7 +1094,7 @@ struct MirInst *mir_emit_br(struct MirBuilder *ctx, struct MirBlock *block, stru
     struct BrInst *new = arena_bump(&ctx->module->arena, struct_size(new, args, block->num_params));
     mir_inst_init(ctx, &new->inst, IR_INST_BR);
     new->block = block;
-    mir_values_use(new->args, block->num_params, args);
+    mir_values_use(new->args, args, block->num_params);
 
     struct MirBlockPred *pred = mir_block_pred_new(ctx->module, ctx->current, new->args);
     list_add_tail(&pred->node, &block->preds);
@@ -1116,8 +1116,8 @@ struct MirInst *mir_emit_brif(struct MirBuilder *ctx, struct MirValue *cond, str
     new->true_block = true_block;
     new->false_block = false_block;
     mir_value_use(&new->cond, cond);
-    mir_values_use(new->args, true_block->num_params, true_args);
-    mir_values_use(&new->args[true_block->num_params], false_block->num_params, false_args);
+    mir_values_use(new->args, true_args, true_block->num_params);
+    mir_values_use(&new->args[true_block->num_params], false_args, false_block->num_params);
 
     struct MirBlockPred *true_pred = mir_block_pred_new(ctx->module, ctx->current, new->args);
     if (true_block != ctx->current) {
@@ -1152,7 +1152,7 @@ struct MirInst *mir_emit_switch(struct MirBuilder *ctx, struct MirValue *cond, s
     new->default_args = arena_bump(&ctx->module->arena, default_block->num_params * sizeof(*new->default_args));
 
     mir_value_use(&new->cond, cond);
-    mir_values_use(new->default_args, default_block->num_params, default_args);
+    mir_values_use(new->default_args, default_args, default_block->num_params);
 
     struct MirBlockPred *pred = mir_block_pred_new(ctx->module, ctx->current, new->default_args);
     list_add_tail(&pred->node, &default_block->preds);
@@ -1168,7 +1168,7 @@ void mir_switch_add_case(struct MirBuilder *ctx, struct SwitchInst *inst, struct
     list_add_tail(&new->node, &inst->cases);
     new->value = value;
     new->block = block;
-    mir_values_use(new->args, block->num_params, args);
+    mir_values_use(new->args, args, block->num_params);
 
     struct MirBlockPred *pred = mir_block_pred_new(ctx->module, inst->current, new->args);
     list_add_tail(&pred->node, &block->preds);
@@ -1468,9 +1468,9 @@ static struct MirValue *va_arg_sysv(struct MirBuilder *ctx, struct VAArgInst *in
         b_inregs = b_inregs ? mir_emit_band(ctx, b_inregs, b_infp) : b_infp;
     }
 
-    struct MirBlock *bb_inreg = mir_block_new(ctx, 0, nullptr);
-    struct MirBlock *bb_inmem = mir_block_new(ctx, 0, nullptr);
-    struct MirBlock *bb_next = mir_block_split(ctx, &inst->inst, 1, &ty_ptr);
+    struct MirBlock *bb_inreg = mir_block_new(ctx, nullptr, 0);
+    struct MirBlock *bb_inmem = mir_block_new(ctx, nullptr, 0);
+    struct MirBlock *bb_next = mir_block_split(ctx, &inst->inst, &ty_ptr, 1);
 
     mir_emit_brif(ctx, b_inregs, bb_inreg, bb_inmem, nullptr, nullptr);
 
@@ -1619,10 +1619,10 @@ static struct MirValue *va_arg_aapcs64(struct MirBuilder *ctx, struct VAArgInst 
         reg_offs_offset = 28;
     }
 
-    struct MirBlock *bb_reg_step = mir_block_new(ctx, 0, nullptr);
-    struct MirBlock *bb_register = mir_block_new(ctx, 0, nullptr);
-    struct MirBlock *bb_overflow = mir_block_new(ctx, 0, nullptr);
-    struct MirBlock *bb_next = mir_block_split(ctx, &inst->inst, 1, &ty_ptr);
+    struct MirBlock *bb_reg_step = mir_block_new(ctx, nullptr, 0);
+    struct MirBlock *bb_register = mir_block_new(ctx, nullptr, 0);
+    struct MirBlock *bb_overflow = mir_block_new(ctx, nullptr, 0);
+    struct MirBlock *bb_next = mir_block_split(ctx, &inst->inst, &ty_ptr, 1);
 
     struct MirValue *reg_offs_ptr = mir_ptradd_imm(ctx, inst->ptr, reg_offs_offset);
     struct MirValue *reg_offs = mir_emit_load(ctx, ty_i32, reg_offs_ptr, 0, 4);
@@ -1641,7 +1641,7 @@ static struct MirValue *va_arg_aapcs64(struct MirBuilder *ctx, struct VAArgInst 
 
     if (is_hfa && num_member > 1) {
         size_t member_size = mir_type_sizeof(ctx->module, member);
-        struct MirArrayType *array_ty = mir_type_array(ctx->module, num_member, member);
+        struct MirArrayType *array_ty = mir_type_array(ctx->module, member, num_member);
         struct MirValue *addr = mir_emit_alloca(ctx, &array_ty->type, mir_type_alignof(ctx->module, inst->type));
 
         for (size_t i = 0; i < num_member; i++) {
@@ -2133,7 +2133,7 @@ struct MirValue *mir_emit_call(struct MirBuilder *ctx, struct MirSignature *sign
     mir_inst_init(ctx, &new->inst, IR_INST_CALL);
     new->signature = signature;
     mir_value_use(&new->callee, callee);
-    mir_values_use(new->args, num_args, args);
+    mir_values_use(new->args, args, num_args);
     return mir_value_new(ctx->module, &new->inst, signature->return_ty);
 }
 

@@ -96,7 +96,7 @@ struct MirValue *codegen_struct_gep(struct codegen *ctx, struct RecordType *type
 }
 
 static struct MirValue *codegen_member_path(struct codegen *ctx, struct RecordType *type, struct MirValue *ptr,
-                                            size_t num_paths, struct FieldDecl **paths)
+                                            struct FieldDecl **paths, size_t num_paths)
 {
     for (size_t i = 0; i < num_paths; i++) {
         struct FieldDecl *path = paths[i];
@@ -121,12 +121,12 @@ struct MirValue *codegen_member(struct codegen *ctx, struct RecordType *type, st
 {
     if (decl->kind == FieldDecl) {
         auto field = container_of(decl, struct FieldDecl, decl);
-        return codegen_member_path(ctx, type, ptr, 1, &field);
+        return codegen_member_path(ctx, type, ptr, &field, 1);
     }
 
     assert(decl->kind == IndirectFieldDecl);
     auto field = container_of(decl, struct IndirectFieldDecl, decl);
-    return codegen_member_path(ctx, type, ptr, field->num_paths, field->paths);
+    return codegen_member_path(ctx, type, ptr, field->paths, field->num_paths);
 }
 
 enum SystemVSlot {
@@ -230,7 +230,7 @@ static struct MirType *codegen_registers_type(struct codegen *ctx, struct abi_re
         gp_second ? ty_i64 : ty_f64,
     };
 
-    return &mir_type_struct(ctx->module, 2, fields)->type;
+    return &mir_type_struct(ctx->module, fields, 2)->type;
 }
 
 void codegen_classify_registers(struct codegen *ctx, struct Type *type, struct abi_registers *abi)
@@ -503,7 +503,7 @@ void codegen_classify_argument(struct codegen *ctx, struct Type *type, struct ab
 
         if (IsHomogeneousType(ctx->ast, canon, &member, &num_members)) {
             struct MirType *member_ty = codegen_type(ctx, member);
-            struct MirArrayType *param_ty = mir_type_array(ctx->module, num_members, member_ty);
+            struct MirArrayType *param_ty = mir_type_array(ctx->module, member_ty, num_members);
             abi_argument_init_coerce(abi, &param_ty->type);
             return;
         }
@@ -515,7 +515,7 @@ void codegen_classify_argument(struct codegen *ctx, struct Type *type, struct ab
         }
 
         if (size <= 16) {
-            struct MirArrayType *i64x2 = mir_type_array(ctx->module, 2, mir_type_i64());
+            struct MirArrayType *i64x2 = mir_type_array(ctx->module, mir_type_i64(), 2);
             abi_argument_init_coerce(abi, &i64x2->type);
             return;
         }
@@ -654,7 +654,7 @@ void codegen_classify_return(struct codegen *ctx, struct Type *type, struct abi_
         }
 
         if (size <= 16) {
-            struct MirArrayType *i64x2 = mir_type_array(ctx->module, 2, mir_type_i64());
+            struct MirArrayType *i64x2 = mir_type_array(ctx->module, mir_type_i64(), 2);
             abi_argument_init_coerce(abi, &i64x2->type);
             return;
         }
@@ -831,7 +831,7 @@ void break_pop(struct codegen *ctx)
 
 struct MirBlock *codegen_block_new(struct codegen *ctx)
 {
-    return mir_block_new(&ctx->builder, 0, nullptr);
+    return mir_block_new(&ctx->builder, nullptr, 0);
 }
 
 void codegen_block(struct codegen *ctx, struct MirBlock *block)

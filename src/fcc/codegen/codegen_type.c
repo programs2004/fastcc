@@ -59,16 +59,16 @@ struct MirArrayType *codegen_array_type(struct codegen *ctx, struct IncompleteAr
     switch (type->kind) {
     case ConstantArray: {
         auto arr_ty = container_of(type, struct ConstantArrayType, arr_ty);
-        struct MirType *elem_ty = codegen_memory_type(ctx, arr_ty->elem->base);
-        return mir_type_array(ctx->module, arr_ty->size, elem_ty);
+        struct MirType *elem = codegen_memory_type(ctx, arr_ty->elem->base);
+        return mir_type_array(ctx->module, elem, arr_ty->size);
     }
 
     case VariableArray:
         report_fatal_error(ctx->ast->report, "variable length array used");
 
     case IncompleteArray: {
-        struct MirType *elem_ty = codegen_memory_type(ctx, type->elem->base);
-        return mir_type_array(ctx->module, 0, elem_ty);
+        struct MirType *elem = codegen_memory_type(ctx, type->elem->base);
+        return mir_type_array(ctx->module, elem, 0);
     }
 
     default:
@@ -86,10 +86,10 @@ struct MirStructType *codegen_union_type(struct codegen *ctx, struct RecordType 
 
     if (union_size > field_size) {
         size_t pad = union_size - field_size;
-        fields[num_fields++] = &mir_type_array(ctx->module, pad, mir_type_i8())->type;
+        fields[num_fields++] = &mir_type_array(ctx->module, mir_type_i8(), pad)->type;
     }
 
-    return mir_type_struct(ctx->module, num_fields, fields);
+    return mir_type_struct(ctx->module, fields, num_fields);
 }
 
 struct MirStructType *codegen_struct_type(struct codegen *ctx, struct RecordType *type)
@@ -103,7 +103,7 @@ struct MirStructType *codegen_struct_type(struct codegen *ctx, struct RecordType
 
     size_t num_fields = decl->num_fields;
     if (num_fields == 0) {
-        struct MirStructType *opaque = mir_type_struct(ctx->module, 0, nullptr);
+        struct MirStructType *opaque = mir_type_struct(ctx->module, nullptr, 0);
         codegen_put_type(ctx, &decl->decl, &opaque->type);
         return opaque;
     }
@@ -120,7 +120,7 @@ struct MirStructType *codegen_struct_type(struct codegen *ctx, struct RecordType
         fields[i++] = codegen_memory_type(ctx, field->type->base);
     }
 
-    struct MirStructType *new = mir_type_struct(ctx->module, num_fields, fields);
+    struct MirStructType *new = mir_type_struct(ctx->module, fields, num_fields);
     codegen_put_type(ctx, &decl->decl, &new->type);
 
     return new;
@@ -147,11 +147,11 @@ static inline struct MirStructType *codegen_record_type(struct codegen *ctx, str
 
     if (union_size > field_size) {
         size_t pad_size = union_size - field_size;
-        struct MirArrayType *pad = mir_type_array(ctx->module, pad_size, mir_type_i8());
+        struct MirArrayType *pad = mir_type_array(ctx->module, mir_type_i8(), pad_size);
         fields[num_fields++] = &pad->type;
     }
 
-    struct MirStructType *new = mir_type_struct(ctx->module, num_fields, fields);
+    struct MirStructType *new = mir_type_struct(ctx->module, fields, num_fields);
     codegen_put_type(ctx, &record->decl, &new->type);
 
     return new;

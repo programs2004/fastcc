@@ -69,7 +69,7 @@ struct MirArrayType {
     struct MirType *elem;
 };
 
-struct MirArrayType *mir_type_array(struct MirModule *ctx, size_t num_elem, struct MirType *elem);
+struct MirArrayType *mir_type_array(struct MirModule *ctx, struct MirType *elem, size_t num_elem);
 
 struct MirStructType {
     union {
@@ -81,7 +81,7 @@ struct MirStructType {
     struct MirType *fields[];
 };
 
-struct MirStructType *mir_type_struct(struct MirModule *ctx, size_t num_fields, struct MirType *fields[]);
+struct MirStructType *mir_type_struct(struct MirModule *ctx, struct MirType *fields[], size_t num_fields);
 
 enum MirExtendKind {
     IR_EXT_NONE,
@@ -296,10 +296,10 @@ struct MirBlockPred {
     struct list_head node;
 };
 
-struct MirBlock *mir_block_new(struct MirBuilder *ctx, size_t num_params, struct MirType *params[]);
+struct MirBlock *mir_block_new(struct MirBuilder *ctx, struct MirType *params[], size_t num_params);
 
-struct MirBlock *mir_block_split(struct MirBuilder *ctx, struct MirInst *inst, size_t num_params,
-                                 struct MirType *params[]);
+struct MirBlock *mir_block_split(struct MirBuilder *ctx, struct MirInst *inst, struct MirType *params[],
+                                 size_t num_params);
 
 void mir_block_unlink(struct MirBlock *block, struct MirInst *inst);
 

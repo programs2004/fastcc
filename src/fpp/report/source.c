@@ -70,8 +70,8 @@ struct source *source_new(struct source_map *ctx, const char *path, const char *
     return new;
 }
 
-struct source *source_new_binary(struct source_map *ctx, const char *path, size_t num_bytes,
-                                 const unsigned char *content)
+struct source *source_new_binary(struct source_map *ctx, const char *path, const unsigned char *content,
+                                 size_t num_bytes)
 {
     struct source *new = arena_bump(&ctx->arena, sizeof *new);
     new->path = path;
@@ -179,7 +179,7 @@ struct source *source_from_binary(struct source_map *ctx, const char *path, size
         return nullptr;
 
     buf[num_bytes] = '\0';
-    return source_new_binary(ctx, path, num_bytes, buf);
+    return source_new_binary(ctx, path, buf, num_bytes);
 }
 
 void source_map_init(struct source_map *ctx)
