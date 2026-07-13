@@ -77,13 +77,11 @@ struct MirStructType {
         struct MirType type;
     };
 
-    const char *name;
     size_t num_fields;
     struct MirType *fields[];
 };
 
-struct MirStructType *mir_type_struct(struct MirModule *ctx, const char *name, size_t num_fields,
-                                      struct MirType *fields[]);
+struct MirStructType *mir_type_struct(struct MirModule *ctx, size_t num_fields, struct MirType *fields[]);
 
 enum MirExtendKind {
     IR_EXT_NONE,

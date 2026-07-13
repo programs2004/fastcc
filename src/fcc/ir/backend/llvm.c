@@ -46,6 +46,7 @@ static void ptr_entry_put(struct arena *arena, struct rb_root *entries, void *ke
 
 struct LLVMModule {
     struct arena arena;
+    struct rb_root types;
     struct rb_root values;
     struct rb_root globals;
     struct rb_root functions;
@@ -83,6 +84,7 @@ static inline LLVMCodeGenOptLevel llvm_codegen_level(enum opt_level level)
 
 static bool llvm_module_init(struct LLVMModule *ctx, struct MirModule *mir_module, struct driver *driver)
 {
+    ctx->types = RB_ROOT;
     ctx->values = RB_ROOT;
     ctx->globals = RB_ROOT;
     ctx->functions = RB_ROOT;
@@ -198,18 +200,19 @@ static LLVMTypeRef llvm_struct_type(struct LLVMModule *ctx, struct MirStructType
         fields[i] = llvm_type(ctx, type->fields[i]);
     }
 
-    if (!strcmp(type->name, ""))
-        return LLVMStructTypeInContext(ctx->context, fields, num_fields, false);
+    LLVMTypeRef key = LLVMStructTypeInContext(ctx->context, fields, num_fields, false);
+    LLVMTypeRef found = ptr_entry_lookup(&ctx->types, key);
+    if (found)
+        return found;
 
-    LLVMTypeRef result = LLVMGetTypeByName2(ctx->context, type->name);
-    if (!result) {
-        result = LLVMStructCreateNamed(ctx->context, type->name);
-    }
+    static size_t counter;
+    const char *name = fcc_aprintf(&ctx->arena, "struct.%zu", counter++);
 
-    if (LLVMIsOpaqueStruct(result))
-        LLVMStructSetBody(result, fields, num_fields, false);
+    LLVMTypeRef new = LLVMStructCreateNamed(ctx->context, name);
+    LLVMStructSetBody(new, fields, num_fields, false);
 
-    return result;
+    ptr_entry_put(&ctx->arena, &ctx->types, key, new);
+    return new;
 }
 
 static LLVMTypeRef llvm_signature_type(struct LLVMModule *ctx, struct MirSignature *signature)

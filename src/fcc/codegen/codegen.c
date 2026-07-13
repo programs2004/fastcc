@@ -230,7 +230,7 @@ static struct MirType *codegen_registers_type(struct codegen *ctx, struct abi_re
         gp_second ? ty_i64 : ty_f64,
     };
 
-    return &mir_type_struct(ctx->module, "", 2, fields)->type;
+    return &mir_type_struct(ctx->module, 2, fields)->type;
 }
 
 void codegen_classify_registers(struct codegen *ctx, struct Type *type, struct abi_registers *abi)

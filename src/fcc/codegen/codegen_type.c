@@ -89,7 +89,7 @@ struct MirStructType *codegen_union_type(struct codegen *ctx, struct RecordType 
         fields[num_fields++] = &mir_type_array(ctx->module, pad, mir_type_i8())->type;
     }
 
-    return mir_type_struct(ctx->module, "", num_fields, fields);
+    return mir_type_struct(ctx->module, num_fields, fields);
 }
 
 struct MirStructType *codegen_struct_type(struct codegen *ctx, struct RecordType *type)
@@ -97,21 +97,13 @@ struct MirStructType *codegen_struct_type(struct codegen *ctx, struct RecordType
     struct RecordDecl *decl = type_record_decl(type);
     assert(!decl->is_union);
 
-    const char *name;
-    if (!sv_empty(decl->symbol)) {
-        name = fcc_aprintf(&ctx->arena, "struct.%S", decl->symbol);
-    } else {
-        static size_t num_struct;
-        name = fcc_aprintf(&ctx->arena, "struct.anoy.%zu", num_struct++);
-    }
-
     struct MirType *cached = codegen_get_type(ctx, &decl->decl);
     if (cached)
         return mir_struct_type_from(cached);
 
     size_t num_fields = decl->num_fields;
     if (num_fields == 0) {
-        struct MirStructType *opaque = mir_type_struct(ctx->module, name, 0, nullptr);
+        struct MirStructType *opaque = mir_type_struct(ctx->module, 0, nullptr);
         codegen_put_type(ctx, &decl->decl, &opaque->type);
         return opaque;
     }
@@ -128,7 +120,7 @@ struct MirStructType *codegen_struct_type(struct codegen *ctx, struct RecordType
         fields[i++] = codegen_memory_type(ctx, field->type->base);
     }
 
-    struct MirStructType *new = mir_type_struct(ctx->module, name, num_fields, fields);
+    struct MirStructType *new = mir_type_struct(ctx->module, num_fields, fields);
     codegen_put_type(ctx, &decl->decl, &new->type);
 
     return new;
@@ -140,14 +132,6 @@ static inline struct MirStructType *codegen_record_type(struct codegen *ctx, str
 
     if (!record->is_union)
         return codegen_struct_type(ctx, type);
-
-    const char *name;
-    if (!sv_empty(record->symbol)) {
-        name = fcc_aprintf(&ctx->arena, "union.%S", record->symbol);
-    } else {
-        static size_t num_union;
-        name = fcc_aprintf(&ctx->arena, "union.anoy.%zu", num_union++);
-    }
 
     struct MirType *cached = codegen_get_type(ctx, &record->decl);
     if (cached)
@@ -167,7 +151,7 @@ static inline struct MirStructType *codegen_record_type(struct codegen *ctx, str
         fields[num_fields++] = &pad->type;
     }
 
-    struct MirStructType *new = mir_type_struct(ctx->module, name, num_fields, fields);
+    struct MirStructType *new = mir_type_struct(ctx->module, num_fields, fields);
     codegen_put_type(ctx, &record->decl, &new->type);
 
     return new;

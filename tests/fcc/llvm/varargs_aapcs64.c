@@ -53,7 +53,7 @@ int aapcs64_int(int tag, ...)
     va_end(ap);
     return v;
 
-    // CHECK: [[I_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[I_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[I_AP]])
     // CHECK: [[I_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[I_AP]], i64 24
     // CHECK: [[I_GR_OFFS:%[a-z_0-9]+]] = load i32, ptr [[I_GR_PTR]], align 4
@@ -89,7 +89,7 @@ unsigned int aapcs64_uint(int tag, ...)
     va_end(ap);
     return v;
 
-    // CHECK: [[UI_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[UI_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[UI_AP]])
     // CHECK: [[UI_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[UI_AP]], i64 24
     // CHECK: [[UI_GR_OFFS:%[a-z_0-9]+]] = load i32, ptr [[UI_GR_PTR]], align 4
@@ -125,7 +125,7 @@ long aapcs64_long(int tag, ...)
     va_end(ap);
     return v;
 
-    // CHECK: [[L_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[L_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[L_AP]])
     // CHECK: [[L_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[L_AP]], i64 24
     // CHECK: [[L_GR_OFFS:%[a-z_0-9]+]] = load i32, ptr [[L_GR_PTR]], align 4
@@ -161,7 +161,7 @@ unsigned long aapcs64_ulong(int tag, ...)
     va_end(ap);
     return v;
 
-    // CHECK: [[UL_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[UL_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[UL_AP]])
     // CHECK: [[UL_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[UL_AP]], i64 24
     // CHECK: [[UL_GR_OFFS:%[a-z_0-9]+]] = load i32, ptr [[UL_GR_PTR]], align 4
@@ -197,7 +197,7 @@ long long aapcs64_ll(int tag, ...)
     va_end(ap);
     return v;
 
-    // CHECK: [[LL_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[LL_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[LL_AP]])
     // CHECK: [[LL_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[LL_AP]], i64 24
     // CHECK: [[LL_GR_OFFS:%[a-z_0-9]+]] = load i32, ptr [[LL_GR_PTR]], align 4
@@ -233,7 +233,7 @@ unsigned long long aapcs64_ull(int tag, ...)
     va_end(ap);
     return v;
 
-    // CHECK: [[ULL_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[ULL_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[ULL_AP]])
     // CHECK: [[ULL_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[ULL_AP]], i64 24
     // CHECK: [[ULL_GR_OFFS:%[a-z_0-9]+]] = load i32, ptr [[ULL_GR_PTR]], align 4
@@ -269,7 +269,7 @@ double aapcs64_double(int tag, ...)
     va_end(ap);
     return v;
 
-    // CHECK: [[D_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[D_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[D_AP]])
     // CHECK: [[D_VR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[D_AP]], i64 28
     // CHECK: [[D_VR_OFFS:%[a-z_0-9]+]] = load i32, ptr [[D_VR_PTR]], align 4
@@ -305,7 +305,7 @@ long double aapcs64_ldouble(int tag, ...)
     va_end(ap);
     return v;
 
-    // CHECK: [[LD_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[LD_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[LD_AP]])
     // CHECK: [[LD_VR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[LD_AP]], i64 28
     // CHECK: [[LD_VR_OFFS:%[a-z_0-9]+]] = load i32, ptr [[LD_VR_PTR]], align 4
@@ -334,16 +334,16 @@ long double aapcs64_ldouble(int tag, ...)
 
 struct s2f aapcs64_hfa2(int tag, ...)
 {
-    // CHECK-LABEL: define {{.*}}%struct.s2f @aapcs64_hfa2(i32 noundef %0, ...)
+    // CHECK-LABEL: define {{.*}}{{%struct\.[0-9]+}} @aapcs64_hfa2(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct s2f v = va_arg(ap, struct s2f);
     va_end(ap);
     return v;
 
-    // CHECK: [[H2_RETURN:%[a-z_0-9]+]] = alloca %struct.s2f, align 4
+    // CHECK: [[H2_RETURN:%[a-z_0-9]+]] = alloca {{%struct\.[0-9]+}}, align 4
     // CHECK: [[H2_TAG:%[a-z_0-9]+]] = alloca i32, align 4
-    // CHECK: [[H2_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[H2_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: [[H2_REG_IN:%[a-z_0-9]+]] = alloca [2 x float], align 4
     // CHECK: call void @llvm.va_start.p0(ptr [[H2_AP]])
     // CHECK: [[H2_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[H2_AP]], i64 28
@@ -373,16 +373,16 @@ struct s2f aapcs64_hfa2(int tag, ...)
 
 struct s3f aapcs64_hfa3(int tag, ...)
 {
-    // CHECK-LABEL: define {{.*}}%struct.s3f @aapcs64_hfa3(i32 noundef %0, ...)
+    // CHECK-LABEL: define {{.*}}{{%struct\.[0-9]+}} @aapcs64_hfa3(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct s3f v = va_arg(ap, struct s3f);
     va_end(ap);
     return v;
 
-    // CHECK: [[H3_RETURN:%[a-z_0-9]+]] = alloca %struct.s3f, align 4
+    // CHECK: [[H3_RETURN:%[a-z_0-9]+]] = alloca {{%struct\.[0-9]+}}, align 4
     // CHECK: [[H3_TAG:%[a-z_0-9]+]] = alloca i32, align 4
-    // CHECK: [[H3_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[H3_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: [[H3_REG_IN:%[a-z_0-9]+]] = alloca [3 x float], align 4
     // CHECK: call void @llvm.va_start.p0(ptr [[H3_AP]])
     // CHECK: [[H3_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[H3_AP]], i64 28
@@ -412,16 +412,16 @@ struct s3f aapcs64_hfa3(int tag, ...)
 
 struct s4f aapcs64_hfa4(int tag, ...)
 {
-    // CHECK-LABEL: define {{.*}}%struct.s4f @aapcs64_hfa4(i32 noundef %0, ...)
+    // CHECK-LABEL: define {{.*}}{{%struct\.[0-9]+}} @aapcs64_hfa4(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct s4f v = va_arg(ap, struct s4f);
     va_end(ap);
     return v;
 
-    // CHECK: [[H4_RETURN:%[a-z_0-9]+]] = alloca %struct.s4f, align 4
+    // CHECK: [[H4_RETURN:%[a-z_0-9]+]] = alloca {{%struct\.[0-9]+}}, align 4
     // CHECK: [[H4_TAG:%[a-z_0-9]+]] = alloca i32, align 4
-    // CHECK: [[H4_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[H4_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: [[H4_REG_IN:%[a-z_0-9]+]] = alloca [4 x float], align 4
     // CHECK: call void @llvm.va_start.p0(ptr [[H4_AP]])
     // CHECK: [[H4_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[H4_AP]], i64 28
@@ -458,7 +458,7 @@ struct twoi aapcs64_gp2(int tag, ...)
     va_end(ap);
     return v;
 
-    // CHECK: [[G2_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[G2_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[G2_AP]])
     // CHECK: [[G2_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[G2_AP]], i64 24
     // CHECK: [[G2_GR_OFFS:%[a-z_0-9]+]] = load i32, ptr [[G2_GR_PTR]], align 4
@@ -487,14 +487,14 @@ struct twoi aapcs64_gp2(int tag, ...)
 
 struct big aapcs64_indirect(int tag, ...)
 {
-    // CHECK-LABEL: define void @aapcs64_indirect(ptr dead_on_unwind noalias writable sret(%struct.big) align 8 %0, i32 noundef %1, ...)
+    // CHECK-LABEL: define void @aapcs64_indirect(ptr dead_on_unwind noalias writable sret({{%struct\.[0-9]+}}) align 8 %0, i32 noundef %1, ...)
     va_list ap;
     va_start(ap, tag);
     struct big v = va_arg(ap, struct big);
     va_end(ap);
     return v;
 
-    // CHECK: [[IN_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[IN_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[IN_AP]])
     // CHECK: [[IN_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[IN_AP]], i64 24
     // CHECK: [[IN_GR_OFFS:%[a-z_0-9]+]] = load i32, ptr [[IN_GR_PTR]], align 4
@@ -531,7 +531,7 @@ void *aapcs64_ptr(int tag, ...)
     va_end(ap);
     return v;
 
-    // CHECK: [[PTR_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[PTR_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[PTR_AP]])
     // CHECK: [[PTR_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[PTR_AP]], i64 24
     // CHECK: [[PTR_GR_OFFS:%[a-z_0-9]+]] = load i32, ptr [[PTR_GR_PTR]], align 4
@@ -560,16 +560,16 @@ void *aapcs64_ptr(int tag, ...)
 
 struct hfa2d aapcs64_hfa2d(int tag, ...)
 {
-    // CHECK-LABEL: define {{.*}}%struct.hfa2d @aapcs64_hfa2d(i32 noundef %0, ...)
+    // CHECK-LABEL: define {{.*}}{{%struct\.[0-9]+}} @aapcs64_hfa2d(i32 noundef %0, ...)
     va_list ap;
     va_start(ap, tag);
     struct hfa2d v = va_arg(ap, struct hfa2d);
     va_end(ap);
     return v;
 
-    // CHECK: [[D2_RETURN:%[a-z_0-9]+]] = alloca %struct.hfa2d, align 8
+    // CHECK: [[D2_RETURN:%[a-z_0-9]+]] = alloca {{%struct\.[0-9]+}}, align 8
     // CHECK: [[D2_TAG:%[a-z_0-9]+]] = alloca i32, align 4
-    // CHECK: [[D2_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[D2_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: [[D2_REG_IN:%[a-z_0-9]+]] = alloca [2 x double], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[D2_AP]])
     // CHECK: [[D2_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[D2_AP]], i64 28
@@ -599,14 +599,14 @@ struct hfa2d aapcs64_hfa2d(int tag, ...)
 
 struct hfa5d aapcs64_hfa5d(int tag, ...)
 {
-    // CHECK-LABEL: define void @aapcs64_hfa5d(ptr dead_on_unwind noalias writable sret(%struct.hfa5d) align 8 %0, i32 noundef %1, ...)
+    // CHECK-LABEL: define void @aapcs64_hfa5d(ptr dead_on_unwind noalias writable sret({{%struct\.[0-9]+}}) align 8 %0, i32 noundef %1, ...)
     va_list ap;
     va_start(ap, tag);
     struct hfa5d v = va_arg(ap, struct hfa5d);
     va_end(ap);
     return v;
 
-    // CHECK: [[D5_AP:%[a-z_0-9]+]] = alloca [1 x %struct.__va_list], align 8
+    // CHECK: [[D5_AP:%[a-z_0-9]+]] = alloca [1 x {{%struct\.[0-9]+}}], align 8
     // CHECK: call void @llvm.va_start.p0(ptr [[D5_AP]])
     // CHECK: [[D5_GR_PTR:%[a-z_0-9]+]] = getelementptr inbounds i8, ptr [[D5_AP]], i64 24
     // CHECK: [[D5_GR_OFFS:%[a-z_0-9]+]] = load i32, ptr [[D5_GR_PTR]], align 4

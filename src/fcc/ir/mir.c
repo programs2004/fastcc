@@ -190,12 +190,10 @@ struct MirArrayType *mir_type_array(struct MirModule *ctx, size_t num_elem, stru
     return new;
 }
 
-struct MirStructType *mir_type_struct(struct MirModule *ctx, const char *name, size_t num_fields,
-                                      struct MirType *fields[])
+struct MirStructType *mir_type_struct(struct MirModule *ctx, size_t num_fields, struct MirType *fields[])
 {
     struct MirStructType *new = arena_bump(&ctx->arena, struct_size(new, fields, num_fields));
     new->kind = IR_TYPE_STRUCT;
-    new->name = arena_strdup(&ctx->arena, name);
     new->num_fields = num_fields;
     memcpy(new->fields, fields, num_fields * sizeof(*new->fields));
     return new;

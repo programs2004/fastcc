@@ -27,7 +27,7 @@ struct pair proto_aapcs64_pair(struct pair a, struct pair b)
 
 struct big proto_aapcs64_big(struct big a, struct big b)
 {
-    // CHECK-LABEL: define {{.*}}void @proto_aapcs64_big(ptr {{.*}}sret(%struct.big) align 8 %0, ptr {{.*}}noundef %1, ptr {{.*}}noundef %2)
+    // CHECK-LABEL: define {{.*}}void @proto_aapcs64_big(ptr {{.*}}sret({{%struct\.[0-9]+}}) align 8 %0, ptr {{.*}}noundef %1, ptr {{.*}}noundef %2)
     a.a += b.a;
     a.b += b.b;
     a.c += b.c;
@@ -37,7 +37,7 @@ struct big proto_aapcs64_big(struct big a, struct big b)
 
 struct hfa2d proto_aapcs64_hfa(struct hfa2d a, struct hfa2d b)
 {
-    // CHECK-LABEL: define {{.*}}%struct.hfa2d @proto_aapcs64_hfa([2 x double] {{.*}}%0, [2 x double] {{.*}}%1)
+    // CHECK-LABEL: define {{.*}}{{%struct\.[0-9]+}} @proto_aapcs64_hfa([2 x double] {{.*}}%0, [2 x double] {{.*}}%1)
     a.a += b.a;
     a.b += b.b;
     return a;
@@ -57,6 +57,6 @@ long call_aapcs64(struct pair a, struct pair b, struct big x, struct big y, stru
     return p.a + q.a + (long)h.a;
 
     // CHECK: [[PAIR_CALL:%[a-z_0-9]+]] = call [2 x i64] @callee_pair([2 x i64] {{%[a-z_0-9]+}}, [2 x i64] {{%[a-z_0-9]+}})
-    // CHECK: call void @callee_big(ptr {{.*}}sret(%struct.big) align 8 {{%[a-z_0-9]+}}, ptr {{.*}}noundef {{%[a-z_0-9]+}}, ptr {{.*}}noundef {{%[a-z_0-9]+}})
-    // CHECK: [[HFA_CALL:%[a-z_0-9]+]] = call %struct.hfa2d @callee_hfa([2 x double] {{.*}}{{%[a-z_0-9]+}}, [2 x double] {{.*}}{{%[a-z_0-9]+}})
+    // CHECK: call void @callee_big(ptr {{.*}}sret({{%struct\.[0-9]+}}) align 8 {{%[a-z_0-9]+}}, ptr {{.*}}noundef {{%[a-z_0-9]+}}, ptr {{.*}}noundef {{%[a-z_0-9]+}})
+    // CHECK: [[HFA_CALL:%[a-z_0-9]+]] = call {{%struct\.[0-9]+}} @callee_hfa([2 x double] {{.*}}{{%[a-z_0-9]+}}, [2 x double] {{.*}}{{%[a-z_0-9]+}})
 }
