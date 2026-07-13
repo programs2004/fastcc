@@ -15,7 +15,7 @@ static struct FieldDecl *codegen_union_field(struct codegen *ctx, struct RecordD
             continue;
 
         auto field = container_of(it, struct FieldDecl, vdecl);
-        size_t size = type_sizeof(ctx->ast, field->type);
+        size_t size = type_sizeof(ctx->ast, field->type->base);
         size_t align = decl_alignof(ctx->ast, it);
 
         size_t size_aligned = ALIGN(size, align);
@@ -59,7 +59,7 @@ struct MirArrayType *codegen_array_type(struct codegen *ctx, struct IncompleteAr
     switch (type->kind) {
     case ConstantArray: {
         auto arr_ty = container_of(type, struct ConstantArrayType, arr_ty);
-        struct MirType *elem_ty = codegen_memory_type(ctx, arr_ty->elem);
+        struct MirType *elem_ty = codegen_memory_type(ctx, arr_ty->elem->base);
         return mir_type_array(ctx->module, arr_ty->size, elem_ty);
     }
 
@@ -67,7 +67,7 @@ struct MirArrayType *codegen_array_type(struct codegen *ctx, struct IncompleteAr
         report_fatal_error(ctx->ast->report, "variable length array used");
 
     case IncompleteArray: {
-        struct MirType *elem_ty = codegen_memory_type(ctx, type->elem);
+        struct MirType *elem_ty = codegen_memory_type(ctx, type->elem->base);
         return mir_type_array(ctx->module, 0, elem_ty);
     }
 
@@ -78,11 +78,11 @@ struct MirArrayType *codegen_array_type(struct codegen *ctx, struct IncompleteAr
 
 struct MirStructType *codegen_union_type(struct codegen *ctx, struct RecordType *type, struct FieldDecl *field)
 {
-    size_t field_size = type_sizeof(ctx->ast, field->type);
-    size_t union_size = type_sizeof(ctx->ast, CreateRecordType(ctx->ast, type->decl));
+    size_t field_size = type_sizeof(ctx->ast, field->type->base);
+    size_t union_size = type_sizeof(ctx->ast, CreateRecordType(ctx->ast, type->decl)->base);
 
     size_t num_fields = 1;
-    struct MirType *fields[2] = {codegen_memory_type(ctx, field->type)};
+    struct MirType *fields[2] = {codegen_memory_type(ctx, field->type->base)};
 
     if (union_size > field_size) {
         size_t pad = union_size - field_size;
@@ -125,7 +125,7 @@ struct MirStructType *codegen_struct_type(struct codegen *ctx, struct RecordType
             continue;
 
         auto field = container_of(it, struct FieldDecl, vdecl);
-        fields[i++] = codegen_memory_type(ctx, field->type);
+        fields[i++] = codegen_memory_type(ctx, field->type->base);
     }
 
     struct MirStructType *new = mir_type_struct(ctx->module, name, num_fields, fields);
@@ -155,11 +155,11 @@ static inline struct MirStructType *codegen_record_type(struct codegen *ctx, str
 
     struct FieldDecl *field = codegen_union_field(ctx, record);
 
-    size_t field_size = type_sizeof(ctx->ast, field->type);
-    size_t union_size = type_sizeof(ctx->ast, CreateRecordType(ctx->ast, type->decl));
+    size_t field_size = type_sizeof(ctx->ast, field->type->base);
+    size_t union_size = type_sizeof(ctx->ast, CreateRecordType(ctx->ast, type->decl)->base);
 
     size_t num_fields = 1;
-    struct MirType *fields[2] = {codegen_memory_type(ctx, field->type)};
+    struct MirType *fields[2] = {codegen_memory_type(ctx, field->type->base)};
 
     if (union_size > field_size) {
         size_t pad_size = union_size - field_size;
@@ -173,12 +173,12 @@ static inline struct MirStructType *codegen_record_type(struct codegen *ctx, str
     return new;
 }
 
-struct MirType *codegen_type(struct codegen *ctx, struct QualType *type)
+struct MirType *codegen_type(struct codegen *ctx, struct Type *type)
 {
-    struct QualType *canon = type_canonical(ctx->ast, type);
-    switch (type_kind(canon)) {
+    struct Type *canon = type_desugar(type);
+    switch (canon->kind) {
     case BuiltinType: {
-        auto builtin = type_container_of(canon, struct BuiltinType);
+        auto builtin = container_of(canon, struct BuiltinType, type);
         switch (builtin->bkind) {
         case Void:
             return nullptr;
@@ -236,30 +236,30 @@ struct MirType *codegen_type(struct codegen *ctx, struct QualType *type)
     }
 
     case BitIntType: {
-        auto bit_ty = type_container_of(canon, struct BitIntType);
+        auto bit_ty = container_of(canon, struct BitIntType, type);
         return codegen_bitint_type(ctx, bit_ty->bit_width);
     }
 
     case ConstantArray:
     case VariableArray:
     case IncompleteArray: {
-        auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
+        auto arr_ty = container_of(canon, struct IncompleteArrayType, type);
         return &codegen_array_type(ctx, arr_ty)->type;
     }
 
     case EnumType: {
-        auto type = type_container_of(canon, struct EnumType);
+        auto type = container_of(canon, struct EnumType, type);
         struct Redecl *redecl = redecl_definition(&type->decl->redecl);
 
         auto decl = container_of(redecl, struct EnumDecl, redecl);
-        return codegen_type(ctx, decl->compatible);
+        return codegen_type(ctx, decl->compatible->base);
     }
 
     case PointerType:
         return mir_type_ptr();
 
     case RecordType: {
-        auto record_ty = type_container_of(canon, struct RecordType);
+        auto record_ty = container_of(canon, struct RecordType, type);
         return &codegen_record_type(ctx, record_ty)->type;
     }
 
@@ -268,18 +268,18 @@ struct MirType *codegen_type(struct codegen *ctx, struct QualType *type)
     }
 }
 
-struct MirType *codegen_memory_type(struct codegen *ctx, struct QualType *type)
+struct MirType *codegen_memory_type(struct codegen *ctx, struct Type *type)
 {
-    struct QualType *canon = type_canonical(ctx->ast, type);
+    struct Type *canon = type_desugar(type);
     if (IsBoolType(canon))
         return mir_type_i8();
 
     if (IsEnumType(canon)) {
-        auto type = type_container_of(canon, struct EnumType);
+        auto type = container_of(canon, struct EnumType, type);
         struct Redecl *redecl = redecl_definition(&type->decl->redecl);
 
         auto decl = container_of(redecl, struct EnumDecl, redecl);
-        return codegen_memory_type(ctx, decl->compatible);
+        return codegen_memory_type(ctx, decl->compatible->base);
     }
 
     return codegen_type(ctx, canon);

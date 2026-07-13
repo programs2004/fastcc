@@ -152,7 +152,7 @@ static struct VarDecl *return_nrvo_candidate(struct ASTContext *ctx, struct Expr
         return nullptr;
 
     struct QualType *type = type_canonical(ctx, decl->type);
-    if ((type->quals & TQ_VOLATILE) || !IsRecordType(type))
+    if ((type->quals & TQ_VOLATILE) || !IsRecordType(type->base))
         return nullptr;
 
     return decl;
@@ -172,14 +172,14 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_de
     struct QualType *return_ty = proto_ty->return_ty;
 
     struct QualType *canon = type_canonical(ctx, return_ty);
-    if (IsVoidType(canon)) {
+    if (IsVoidType(canon->base)) {
         if (new->result == nullptr)
             return &new->stmt;
 
         new->result = FunctionArrayLValueConversion(ctx, new->result);
         struct QualType *result_ty = type_canonical(ctx, new->result->type);
 
-        if (IsVoidType(result_ty)) {
+        if (IsVoidType(result_ty->base)) {
             report_warning(ctx->report, Loc, "void function '%S' should not return void expression", fn_decl->symbol);
         } else {
             report_error(ctx->report, Loc, "void function '%S' should not return a value", fn_decl->symbol);
@@ -194,13 +194,13 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_de
         new->result = FunctionArrayLValueConversion(ctx, new->result);
         struct QualType *result_ty = type_canonical(ctx, new->result->type);
 
-        if (IsVoidType(result_ty)) {
+        if (IsVoidType(result_ty->base)) {
             report_error(ctx->report, Loc, "returning 'void' from a function with incompatible result type '%T'",
                          return_ty);
             return &new->stmt;
         }
 
-        if (IsPointerType(result_ty) && IsIntegerType(canon) && !IsBoolType(canon)) {
+        if (IsPointerType(result_ty->base) && IsIntegerType(canon->base) && !IsBoolType(canon->base)) {
             report_error(
                 ctx->report, Loc,
                 "incompatible pointer to integer conversion returning '%T' from a function with result type '%T'",

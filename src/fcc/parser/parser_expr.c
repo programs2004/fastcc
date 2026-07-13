@@ -163,7 +163,7 @@ struct Expr *parse_initializer(struct parser *ctx, struct QualType *type)
         return nullptr;
 
     struct QualType *canon = type_canonical(ctx->ast, type);
-    if (IsScalarType(canon)) {
+    if (IsScalarType(canon->base)) {
         struct QualType *unqual = type_unqual(ctx->ast, type);
         expr = TryImplicitConversion(ctx->ast, expr, unqual);
     }
@@ -280,7 +280,7 @@ static struct QualType *select_integer_type(struct parser *ctx, struct mps value
 
     for (size_t i = 0; i < count; i++) {
         auto type = va_arg(ap, struct QualType *);
-        if (type_representable(ctx->ast, type, value)) {
+        if (type_representable(ctx->ast, type->base, value)) {
             va_end(ap);
             return type;
         }
@@ -474,7 +474,7 @@ static bool offsetof_builder_field(struct parser *ctx, struct OffsetOfBuilder *b
                                    struct sv field_name)
 {
     struct QualType *type = type_canonical(builder->ast, builder->type);
-    if (!IsRecordType(type)) {
+    if (!IsRecordType(type->base)) {
         report_error(builder->ast->report, Loc, "offsetof requires struct, union, or class type, '%T' invalid",
                      builder->type);
         return false;
@@ -521,7 +521,7 @@ static bool offsetof_builder_index(struct parser *ctx, struct OffsetOfBuilder *b
     index = LValueConversion(builder->ast, index);
 
     struct QualType *canon = type_canonical(builder->ast, builder->type);
-    if (!IsArrayType(canon)) {
+    if (!IsArrayType(canon->base)) {
         report_error(builder->ast->report, index->Loc, "subscripted value is not an array");
         return false;
     }
@@ -1109,7 +1109,7 @@ struct Expr *parse_cast_expr(struct parser *ctx)
             return nullptr;
 
         struct QualType *canon = type_canonical(ctx->ast, type);
-        enum CastKind kind = IsVoidType(canon) ? CE_ToVoid : CE_NoOp;
+        enum CastKind kind = IsVoidType(canon->base) ? CE_ToVoid : CE_NoOp;
         return CreateCastExpr(ctx->ast, lparen.Loc, kind, type, Sub);
     } else if (is_storage_specifier(ctx)) {
         parse_storage_specifiers(ctx);

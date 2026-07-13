@@ -197,12 +197,12 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Mi
     struct QualType *canon = type_canonical(ctx->ast, var->type);
     if (var->is_constexpr) {
         struct MirValue *init = codegen_constexpr(ctx, var->expr);
-        codegen_store(ctx, canon, dst, init);
+        codegen_store(ctx, canon->base, dst, init);
         return;
     }
 
-    if (IsAggregateType(canon)) {
-        size_t size = type_sizeof(ctx->ast, canon);
+    if (IsAggregateType(canon->base)) {
+        size_t size = type_sizeof(ctx->ast, canon->base);
         struct APValue *value = EvalExpr(ctx->ast, var->expr);
 
         if (IsAPZero(value)) {
@@ -214,7 +214,7 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Mi
         }
 
         if (IsAPConst(value)) {
-            struct MirType *type = codegen_memory_type(ctx, canon);
+            struct MirType *type = codegen_memory_type(ctx, canon->base);
             struct MirValue *init = codegen_constexpr(ctx, var->expr);
 
             const char *sym = fcc_aprintf(&ctx->arena, "__const.%S.%S", ctx->fn_decl->symbol, var->symbol);
@@ -222,12 +222,12 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Mi
 
             struct MirValue *src = mir_value_global(ctx->module, global);
             struct MirValue *len = mir_value_iconst(ctx->module, mir_type_i64(), mpi(size));
-            mir_emit_memcpy(&ctx->builder, dst, src, len, type_alignof(ctx->ast, canon));
+            mir_emit_memcpy(&ctx->builder, dst, src, len, type_alignof(ctx->ast, canon->base));
             return;
         }
     }
 
-    codegen_store_expr(ctx, var->type, var->expr, dst);
+    codegen_store_expr(ctx, var->type->base, var->expr, dst);
 }
 
 static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
@@ -242,7 +242,7 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
             continue;
 
         auto var = list_entry(it, struct VarDecl, decl);
-        struct MirType *type = codegen_memory_type(ctx, var->type);
+        struct MirType *type = codegen_memory_type(ctx, var->type->base);
 
         if (var->is_static) {
             const char *sym = fcc_aprintf(&ctx->arena, "%S.%S", ctx->fn_decl->symbol, var->symbol);
@@ -260,7 +260,7 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
         }
 
         struct QualType *canon = type_canonical(ctx->ast, var->type);
-        if (IsVariableArrayType(canon)) {
+        if (IsVariableArrayType(canon->base)) {
             report_fatal_error(ctx->ast->report, "variable length array used");
         }
 
@@ -287,11 +287,11 @@ static inline void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *s
     if (ctx->fn_return != nullptr) {
         struct QualType *canon = type_canonical(ctx->ast, result->type);
         if (!stmt->nrvo || !stmt->nrvo->is_nrvo) {
-            if (IsBoolType(canon)) {
+            if (IsBoolType(canon->base)) {
                 struct MirValue *value = codegen_expr(ctx, result);
-                mir_emit_store(&ctx->builder, ctx->fn_return, value, 0, type_alignof(ctx->ast, canon));
+                mir_emit_store(&ctx->builder, ctx->fn_return, value, 0, type_alignof(ctx->ast, canon->base));
             } else {
-                codegen_store_expr(ctx, canon, result, ctx->fn_return);
+                codegen_store_expr(ctx, canon->base, result, ctx->fn_return);
             }
         }
 

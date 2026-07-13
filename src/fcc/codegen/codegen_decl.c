@@ -76,7 +76,7 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     return nullptr;
 }
 
-static inline struct MirValue *codegen_return_value(struct codegen *ctx, struct QualType *return_ty)
+static inline struct MirValue *codegen_return_value(struct codegen *ctx, struct Type *return_ty)
 {
     struct MirValue *alloca = ctx->fn_return;
 
@@ -107,9 +107,9 @@ static inline struct MirValue *codegen_return_value(struct codegen *ctx, struct 
     return store->src;
 }
 
-static inline void codegen_return(struct codegen *ctx, struct QualType *return_ty)
+static inline void codegen_return(struct codegen *ctx, struct Type *return_ty)
 {
-    struct QualType *canon = type_canonical(ctx->ast, return_ty);
+    struct Type *canon = type_desugar(return_ty);
     if (IsVoidType(canon)) {
         mir_emit_return(&ctx->builder, nullptr);
         return;
@@ -157,11 +157,11 @@ static void codegen_store_params(struct codegen *ctx, struct FunctionDecl *decl,
     struct ParmVarDecl *it = nullptr;
     while ((it = params_next(ctx->ast, it, decl))) {
         struct abi_type abi;
-        codegen_classify_argument(ctx, it->type, &abi);
+        codegen_classify_argument(ctx, it->type->base, &abi);
 
         bool is_coerce = (abi.kind == ABI_TYPE_COERCE);
         if (is_coerce == coerce) {
-            struct MirValue *alloca = codegen_argument_store(ctx, it->type, &param->value);
+            struct MirValue *alloca = codegen_argument_store(ctx, it->type->base, &param->value);
             codegen_put_value(ctx, &it->decl, alloca);
         }
 
@@ -187,7 +187,7 @@ struct MirGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
 
         bool is_asm_label;
         const char *name = codegen_global_name(ctx, &def->redecl, &is_asm_label);
-        struct MirType *type = codegen_memory_type(ctx, def->type);
+        struct MirType *type = codegen_memory_type(ctx, def->type->base);
 
         struct MirValue *init = nullptr;
         if (def->expr) {
@@ -213,7 +213,7 @@ struct MirFunction *codegen_get_or_create_function(struct codegen *ctx, struct F
     struct Redecl *redecl = redecl_definition(&fn_decl->redecl);
     auto def = container_of(redecl, struct FunctionDecl, redecl);
 
-    assert(IsFunctionProtoType(def->type));
+    assert(IsFunctionProtoType(def->type->base));
     auto proto_ty = type_container_of(def->type, struct FunctionProtoType);
 
     struct MirFunction *fn = codegen_get_function(ctx, &def->decl);
@@ -271,14 +271,14 @@ static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl
 {
     codegen_enter_function(ctx, decl);
 
-    assert(IsFunctionProtoType(decl->type));
+    assert(IsFunctionProtoType(decl->type->base));
     auto proto_ty = type_container_of(decl->type, struct FunctionProtoType);
 
     struct MirBlock *entry = codegen_block_new(ctx);
     codegen_block(ctx, entry);
 
     struct abi_type abi;
-    codegen_classify_return(ctx, proto_ty->return_ty, &abi);
+    codegen_classify_return(ctx, proto_ty->return_ty->base, &abi);
 
     struct QualType *return_ty = type_canonical(ctx->ast, proto_ty->return_ty);
     struct MirParamValue *param = list_first_entry_or_null(&entry->params, struct MirParamValue, node);
@@ -286,16 +286,16 @@ static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl
     if (abi.kind == ABI_TYPE_INDIRECT) {
         ctx->fn_return = &param->value;
         param = list_next_entry(param, node);
-    } else if (IsAggregateType(return_ty)) {
-        ctx->fn_return = codegen_alloca(ctx, return_ty);
-    } else if (!IsVoidType(return_ty)) {
+    } else if (IsAggregateType(return_ty->base)) {
+        ctx->fn_return = codegen_alloca(ctx, return_ty->base);
+    } else if (!IsVoidType(return_ty->base)) {
         ctx->fn_return =
-            mir_emit_alloca(&ctx->builder, codegen_type(ctx, return_ty), type_alignof(ctx->ast, return_ty));
+            mir_emit_alloca(&ctx->builder, codegen_type(ctx, return_ty->base), type_alignof(ctx->ast, return_ty->base));
     }
 
     if (!sv_strcmp(decl->symbol, sv("main"))) {
-        struct MirValue *zero = mir_value_zero(ctx->module, codegen_type(ctx, return_ty));
-        codegen_store(ctx, return_ty, ctx->fn_return, zero);
+        struct MirValue *zero = mir_value_zero(ctx->module, codegen_type(ctx, return_ty->base));
+        codegen_store(ctx, return_ty->base, ctx->fn_return, zero);
     }
 
     codegen_store_params(ctx, decl, param, true);
@@ -303,7 +303,7 @@ static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl
     codegen_stmt(ctx, decl->body);
 
     codegen_return_block(ctx);
-    codegen_return(ctx, return_ty);
+    codegen_return(ctx, return_ty->base);
 
     codegen_del_deferred(ctx, decl);
     codegen_leave_function(ctx);

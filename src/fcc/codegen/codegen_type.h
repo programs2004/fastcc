@@ -3,9 +3,9 @@
 
 #include "codegen.h"
 
-struct MirType *codegen_type(struct codegen *ctx, struct QualType *type);
+struct MirType *codegen_type(struct codegen *ctx, struct Type *type);
 
-struct MirType *codegen_memory_type(struct codegen *ctx, struct QualType *type);
+struct MirType *codegen_memory_type(struct codegen *ctx, struct Type *type);
 
 struct MirArrayType *codegen_array_type(struct codegen *ctx, struct IncompleteArrayType *type);
 

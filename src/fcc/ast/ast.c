@@ -625,7 +625,7 @@ static void ast_dump_flush_decl(struct ASTDumper *ctx, struct Decl *base)
         ast_dump_name(ctx, AEC_GREEN_BOLD, "FieldDecl", base, decl->Loc);
 
         struct QualType *canon = type_canonical(ctx->context, decl->type);
-        bool is_implicit = sv_empty(base->symbol) && IsRecordType(canon);
+        bool is_implicit = sv_empty(base->symbol) && IsRecordType(canon->base);
 
         if (is_implicit) {
             fcc_printf(" ");
@@ -722,7 +722,7 @@ static void ast_dump_flush_decl(struct ASTDumper *ctx, struct Decl *base)
     case ParmVarDecl: {
         auto decl = container_of(base, struct ParmVarDecl, decl);
         struct QualType *canon = type_canonical(ctx->context, decl->type);
-        if (!IsVoidType(canon)) {
+        if (!IsVoidType(canon->base)) {
             ast_dump_decl_name(ctx, "ParmVarDecl", base, decl->type);
             fcc_printf("\n");
             ast_dump_attrs(ctx, &decl->attrs);

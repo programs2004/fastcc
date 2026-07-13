@@ -14,17 +14,17 @@ static inline struct MirValue *codegen_block_param(struct MirBlock *block)
     return &param->value;
 }
 
-static inline struct MirValue *codegen_zero(struct codegen *ctx, struct QualType *type)
+static inline struct MirValue *codegen_zero(struct codegen *ctx, struct Type *type)
 {
     return mir_value_zero(ctx->module, codegen_type(ctx, type));
 }
 
-static inline struct MirValue *codegen_iconst(struct codegen *ctx, struct QualType *type, struct mpi value)
+static inline struct MirValue *codegen_iconst(struct codegen *ctx, struct Type *type, struct mpi value)
 {
     return mir_value_iconst(ctx->module, codegen_type(ctx, type), value);
 }
 
-static inline struct MirValue *codegen_fconst(struct codegen *ctx, struct QualType *type, f64 value)
+static inline struct MirValue *codegen_fconst(struct codegen *ctx, struct Type *type, f64 value)
 {
     return mir_value_fconst(ctx->module, codegen_type(ctx, type), value);
 }
@@ -64,7 +64,7 @@ static struct FieldDecl *codegen_union_field(struct codegen *ctx, struct RecordD
             continue;
 
         auto field = container_of(it, struct FieldDecl, vdecl);
-        size_t size = type_sizeof(ctx->ast, field->type);
+        size_t size = type_sizeof(ctx->ast, field->type->base);
         size_t align = decl_alignof(ctx->ast, it);
 
         size_t aligned = ALIGN(size, align);
@@ -82,8 +82,8 @@ static struct MirValue *codegen_union(struct codegen *ctx, struct RecordType *un
 {
     struct MirValue *values[2] = {value};
 
-    size_t union_size = type_sizeof(ctx->ast, CreateRecordType(ctx->ast, union_ty->decl));
-    size_t field_size = type_sizeof(ctx->ast, field->type);
+    size_t union_size = type_sizeof(ctx->ast, CreateRecordType(ctx->ast, union_ty->decl)->base);
+    size_t field_size = type_sizeof(ctx->ast, field->type->base);
 
     if (union_size > field_size) {
         size_t pad = union_size - field_size;
@@ -108,7 +108,7 @@ static struct MirValue *codegen_gep_imm(struct codegen *ctx, struct PointerType 
     if (index == 0)
         return ptr;
 
-    struct MirValue *idx = codegen_iconst(ctx, GetIntPtrType(ctx->ast), mpi(index));
+    struct MirValue *idx = codegen_iconst(ctx, GetIntPtrType(ctx->ast)->base, mpi(index));
     return codegen_gep(ctx, type, ptr, idx, false);
 }
 
@@ -131,7 +131,7 @@ static inline void codegen_array_tail(struct codegen *ctx, struct PointerType *t
 
     struct AggValueSlot slot;
     value_slot_init(&slot, current);
-    codegen_zero_init(ctx, type->pointee, &slot);
+    codegen_zero_init(ctx, type->pointee->base, &slot);
 
     struct MirValue *next = codegen_gep_imm(ctx, type, current, 1);
     struct MirValue *cond = mir_emit_icmp_eq(&ctx->builder, next, end);
@@ -148,8 +148,8 @@ static inline size_t offset_alignof(size_t offset, size_t align)
     return min(align, offset & -offset);
 }
 
-static inline void codegen_zero_padding(struct codegen *ctx, struct QualType *type, struct AggValueSlot *slot,
-                                        size_t lo, size_t hi)
+static inline void codegen_zero_padding(struct codegen *ctx, struct Type *type, struct AggValueSlot *slot, size_t lo,
+                                        size_t hi)
 {
     if (slot->zeroed || lo >= hi)
         return;
@@ -169,7 +169,7 @@ static inline void codegen_zero_padding(struct codegen *ctx, struct QualType *ty
 static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, struct AggValueSlot *dst)
 {
     struct QualType *canon = type_canonical(ctx->ast, expr->type);
-    if (IsArrayType(canon)) {
+    if (IsArrayType(canon->base)) {
         auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
 
         struct QualType *decay = type_decay(ctx->ast, canon);
@@ -180,10 +180,10 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
 
         list_for_each_entry (it, &expr->inits, node) {
             struct MirValue *elem = codegen_gep_imm(ctx, ptr_ty, dst->addr, i++);
-            codegen_store_expr(ctx, arr_ty->elem, it, elem);
+            codegen_store_expr(ctx, arr_ty->elem->base, it, elem);
         }
 
-        if (IsConstantArrayType(canon)) {
+        if (IsConstantArrayType(canon->base)) {
             auto arr_ty = type_container_of(canon, struct ConstantArrayType);
             codegen_array_tail(ctx, ptr_ty, dst, i, arr_ty->size);
         }
@@ -191,14 +191,14 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
         return;
     }
 
-    if (IsRecordType(canon)) {
+    if (IsRecordType(canon->base)) {
         auto record_ty = type_container_of(canon, struct RecordType);
         struct RecordDecl *record = type_record_decl(record_ty);
 
         if (record->is_union) {
             auto init = list_first_entry(&expr->inits, struct Expr, node);
             struct MirValue *elem = codegen_member(ctx, record_ty, &expr->field->vdecl, dst->addr);
-            codegen_store_expr(ctx, expr->field->type, init, elem);
+            codegen_store_expr(ctx, expr->field->type->base, init, elem);
             return;
         }
 
@@ -209,16 +209,16 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
         list_for_each_entry (it, &expr->inits, node) {
             struct FieldDecl *field = record_indexof(record, i++);
             size_t offset = record->layout->field_offsets[field->index] / 8;
-            codegen_zero_padding(ctx, canon, dst, prev, offset);
+            codegen_zero_padding(ctx, canon->base, dst, prev, offset);
 
             struct MirValue *elem = codegen_member(ctx, record_ty, &field->vdecl, dst->addr);
-            codegen_store_expr(ctx, field->type, it, elem);
+            codegen_store_expr(ctx, field->type->base, it, elem);
 
-            prev = offset + type_sizeof(ctx->ast, field->type);
+            prev = offset + type_sizeof(ctx->ast, field->type->base);
         }
 
-        size_t size = type_sizeof(ctx->ast, canon);
-        codegen_zero_padding(ctx, canon, dst, prev, size);
+        size_t size = type_sizeof(ctx->ast, canon->base);
+        codegen_zero_padding(ctx, canon->base, dst, prev, size);
         return;
     }
 
@@ -243,7 +243,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
     }
 
     case ImplicitValueInitExpr:
-        codegen_zero_init(ctx, base->type, dst);
+        codegen_zero_init(ctx, base->type->base, dst);
         return;
 
     case InitListExpr: {
@@ -294,12 +294,12 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
     }
 
     struct MirValue *value = codegen_expr(ctx, base);
-    codegen_store(ctx, base->type, dst->addr, value);
+    codegen_store(ctx, base->type->base, dst->addr, value);
 }
 
-void codegen_store_expr(struct codegen *ctx, struct QualType *type, struct Expr *expr, struct MirValue *dst)
+void codegen_store_expr(struct codegen *ctx, struct Type *type, struct Expr *expr, struct MirValue *dst)
 {
-    struct QualType *canon = type_canonical(ctx->ast, type);
+    struct Type *canon = type_desugar(type);
     if (IsAggregateType(canon)) {
         struct AggValueSlot slot;
         value_slot_init(&slot, dst);
@@ -311,7 +311,7 @@ void codegen_store_expr(struct codegen *ctx, struct QualType *type, struct Expr 
     codegen_store(ctx, type, dst, value);
 }
 
-static struct MirValue *codegen_cast_int_to_bool(struct codegen *ctx, struct MirValue *value, struct QualType *from)
+static struct MirValue *codegen_cast_int_to_bool(struct codegen *ctx, struct MirValue *value, struct Type *from)
 {
     struct MirInst *inst = mir_value_inst(value);
     if (inst && inst->kind == IR_INST_UEXTEND) {
@@ -329,9 +329,9 @@ static struct MirValue *codegen_cast_int_to_bool(struct codegen *ctx, struct Mir
     return mir_emit_icmp_ne(&ctx->builder, value, zero);
 }
 
-static struct MirValue *codegen_cast_to_bool(struct codegen *ctx, struct MirValue *value, struct QualType *from)
+static struct MirValue *codegen_cast_to_bool(struct codegen *ctx, struct MirValue *value, struct Type *from)
 {
-    struct QualType *canon = type_canonical(ctx->ast, from);
+    struct Type *canon = type_desugar(from);
     if (IsBoolType(canon))
         return value;
 
@@ -351,8 +351,8 @@ static struct MirValue *codegen_cast_to_bool(struct codegen *ctx, struct MirValu
     unreachable();
 }
 
-static struct MirValue *codegen_int_cast(struct codegen *ctx, struct MirValue *value, struct QualType *from,
-                                         struct QualType *to)
+static struct MirValue *codegen_int_cast(struct codegen *ctx, struct MirValue *value, struct Type *from,
+                                         struct Type *to)
 {
     size_t src_bits = type_bitsof(ctx->ast, from);
     size_t dst_bits = type_bitsof(ctx->ast, to);
@@ -368,11 +368,10 @@ static struct MirValue *codegen_int_cast(struct codegen *ctx, struct MirValue *v
                                                             : mir_emit_uextend(&ctx->builder, value, type);
 }
 
-static struct MirValue *codegen_cast(struct codegen *ctx, struct MirValue *value, struct QualType *from,
-                                     struct QualType *to)
+static struct MirValue *codegen_cast(struct codegen *ctx, struct MirValue *value, struct Type *from, struct Type *to)
 {
-    to = type_canonical(ctx->ast, to);
-    from = type_canonical(ctx->ast, from);
+    to = type_desugar(to);
+    from = type_desugar(from);
 
     if (IsVoidType(to))
         return nullptr;
@@ -381,8 +380,8 @@ static struct MirValue *codegen_cast(struct codegen *ctx, struct MirValue *value
         return codegen_cast_to_bool(ctx, value, from);
 
     if (IsArrayType(from) && IsPointerType(to)) {
-        auto array_ty = type_container_of(from, struct IncompleteArrayType);
-        struct MirValue *idx = codegen_iconst(ctx, GetIntPtrType(ctx->ast), mpi(0));
+        auto array_ty = container_of(from, struct IncompleteArrayType, type);
+        struct MirValue *idx = codegen_iconst(ctx, GetIntPtrType(ctx->ast)->base, mpi(0));
         return codegen_array_gep(ctx, array_ty, value, idx, false);
     }
 
@@ -472,7 +471,7 @@ static struct MirValue *codegen_lvalue(struct codegen *ctx, struct Expr *base)
 
     case CompoundLiteralExpr: {
         auto expr = container_of(base, struct CompoundLiteralExpr, expr);
-        struct MirValue *alloca = codegen_alloca(ctx, expr->type);
+        struct MirValue *alloca = codegen_alloca(ctx, expr->type->base);
 
         struct AggValueSlot slot;
         value_slot_init(&slot, alloca);
@@ -512,7 +511,7 @@ static struct MirValue *codegen_lvalue(struct codegen *ctx, struct Expr *base)
         }
 
         struct QualType *canon = type_canonical(ctx->ast, type);
-        assert(IsRecordType(canon));
+        assert(IsRecordType(canon->base));
 
         auto record_ty = type_container_of(canon, struct RecordType);
         struct RecordDecl *record = type_record_decl(record_ty);
@@ -541,14 +540,14 @@ static struct MirValue *codegen_lvalue(struct codegen *ctx, struct Expr *base)
 
         struct MirValue *addr = codegen_expr(ctx, LHS);
         struct MirValue *idx = codegen_expr(ctx, RHS);
-        idx = codegen_int_cast(ctx, idx, RT, GetIntPtrType(ctx->ast));
+        idx = codegen_int_cast(ctx, idx, RT->base, GetIntPtrType(ctx->ast)->base);
 
-        bool nuw = !IsSignedIntegerOrEnumerationType(ctx->ast, RT);
-        if (IsPointerType(LT)) {
+        bool nuw = !IsSignedIntegerOrEnumerationType(ctx->ast, RT->base);
+        if (IsPointerType(LT->base)) {
             auto ptr_ty = type_container_of(LT, struct PointerType);
             return codegen_gep(ctx, ptr_ty, addr, idx, nuw);
         } else {
-            assert(IsArrayType(LT));
+            assert(IsArrayType(LT->base));
             auto arr_ty = type_container_of(LT, struct IncompleteArrayType);
             return codegen_array_gep(ctx, arr_ty, addr, idx, nuw);
         }
@@ -561,7 +560,7 @@ static struct MirValue *codegen_lvalue(struct codegen *ctx, struct Expr *base)
 
 static struct MirValue *codegen_offsetof_expr(struct codegen *ctx, struct OffsetOfExpr *expr)
 {
-    struct MirValue *result = codegen_iconst(ctx, expr->type, mpi(0));
+    struct MirValue *result = codegen_iconst(ctx, expr->type->base, mpi(0));
 
     struct OffsetOfNode *it;
     struct QualType *type = expr->base;
@@ -570,7 +569,7 @@ static struct MirValue *codegen_offsetof_expr(struct codegen *ctx, struct Offset
         struct QualType *canon = type_canonical(ctx->ast, type);
 
         if (it->field) {
-            assert(IsRecordType(canon));
+            assert(IsRecordType(canon->base));
             auto record_ty = type_container_of(canon, struct RecordType);
 
             type = it->field->type;
@@ -582,14 +581,14 @@ static struct MirValue *codegen_offsetof_expr(struct codegen *ctx, struct Offset
         }
 
         if (it->index) {
-            assert(IsArrayType(canon));
+            assert(IsArrayType(canon->base));
             auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
 
             type = arr_ty->elem;
-            size_t elem_size = type_sizeof(ctx->ast, arr_ty->elem);
+            size_t elem_size = type_sizeof(ctx->ast, arr_ty->elem->base);
 
             struct MirValue *offset = codegen_expr(ctx, it->index);
-            offset = codegen_cast(ctx, offset, it->index->type, expr->type);
+            offset = codegen_cast(ctx, offset, it->index->type->base, expr->type->base);
 
             if (elem_size != 1) {
                 offset = codegen_imul_imm(&ctx->builder, offset, elem_size);
@@ -684,9 +683,9 @@ static struct MirValue *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
 
     case UE_Minus: {
         struct QualType *canon = type_canonical(ctx->ast, expr->type);
-        if (IsIntegerType(canon)) {
+        if (IsIntegerType(canon->base)) {
             struct MirValue *value = codegen_expr(ctx, expr->Sub);
-            return mir_emit_ineg(&ctx->builder, value, IsSignedIntegerOrEnumerationType(ctx->ast, canon));
+            return mir_emit_ineg(&ctx->builder, value, IsSignedIntegerOrEnumerationType(ctx->ast, canon->base));
         } else {
             struct MirValue *value = codegen_expr(ctx, expr->Sub);
             return mir_emit_fneg(&ctx->builder, value);
@@ -701,7 +700,7 @@ static struct MirValue *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
     case UE_LNot: {
         struct MirValue *value = codegen_expr_to_bool(ctx, expr->Sub);
         struct MirValue *cmp = codegen_bxor_imm(&ctx->builder, value, 1);
-        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, expr->type));
+        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, expr->type->base));
     }
 
     case UE_AddrOf:
@@ -710,7 +709,7 @@ static struct MirValue *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
     case UE_Deref: {
         struct QualType *pointee = GetPointeeType(ctx->ast, expr->Sub->type);
         struct MirValue *addr = codegen_expr(ctx, expr->Sub);
-        return codegen_load(ctx, pointee, addr);
+        return codegen_load(ctx, pointee->base, addr);
     }
 
     case UE_PreInc:
@@ -722,17 +721,17 @@ static struct MirValue *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
 
         struct MirValue *addr = codegen_lvalue(ctx, expr->Sub);
         struct QualType *canon = type_canonical(ctx->ast, expr->Sub->type);
-        struct MirValue *value = codegen_load(ctx, canon, addr);
+        struct MirValue *value = codegen_load(ctx, canon->base, addr);
 
         struct MirValue *next;
-        if (IsFloatingType(canon)) {
-            struct MirValue *step = codegen_fconst(ctx, canon, is_inc ? 1 : -1);
+        if (IsFloatingType(canon->base)) {
+            struct MirValue *step = codegen_fconst(ctx, canon->base, is_inc ? 1 : -1);
             next = mir_emit_fadd(&ctx->builder, value, step);
-        } else if (IsIntegerType(canon)) {
-            struct MirValue *step = codegen_iconst(ctx, canon, mpi(is_inc ? 1 : -1));
-            next = mir_emit_iadd(&ctx->builder, value, step, IsSignedIntegerOrEnumerationType(ctx->ast, canon));
+        } else if (IsIntegerType(canon->base)) {
+            struct MirValue *step = codegen_iconst(ctx, canon->base, mpi(is_inc ? 1 : -1));
+            next = mir_emit_iadd(&ctx->builder, value, step, IsSignedIntegerOrEnumerationType(ctx->ast, canon->base));
         } else {
-            assert(IsPointerType(canon));
+            assert(IsPointerType(canon->base));
             struct MirType *ty_i32 = mir_type_i32();
             struct MirValue *idx = mir_value_iconst(ctx->module, ty_i32, mpi(is_inc ? 1 : -1));
 
@@ -740,7 +739,7 @@ static struct MirValue *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
             next = codegen_gep(ctx, ptr_ty, value, idx, is_inc);
         }
 
-        codegen_store(ctx, canon, addr, next);
+        codegen_store(ctx, canon->base, addr, next);
         return is_pre ? next : value;
     }
 
@@ -749,7 +748,7 @@ static struct MirValue *codegen_unary(struct codegen *ctx, struct UnaryExpr *exp
     }
 }
 
-static inline struct BinaryExpr *codegen_mul_expr(struct codegen *ctx, struct Expr *expr, struct QualType *type)
+static inline struct BinaryExpr *codegen_mul_expr(struct codegen *ctx, struct Expr *expr, struct Type *type)
 {
     expr = expr_unsugar(expr);
     if (expr->kind != BinaryExpr)
@@ -759,7 +758,7 @@ static inline struct BinaryExpr *codegen_mul_expr(struct codegen *ctx, struct Ex
     if (mul->opcode != BE_Mul)
         return nullptr;
 
-    if (!type_unqual_equals(ctx->ast, mul->type, type))
+    if (!type_unqual_equals(ctx->ast, mul->type->base, type))
         return nullptr;
 
     return mul;
@@ -771,10 +770,10 @@ static inline struct MirValue *codegen_try_fmuladd(struct codegen *ctx, struct B
         return nullptr;
 
     struct QualType *canon = type_canonical(ctx->ast, expr->type);
-    if (!IsFloatingType(canon))
+    if (!IsFloatingType(canon->base))
         return nullptr;
 
-    struct BinaryExpr *LHS = codegen_mul_expr(ctx, expr->LHS, canon);
+    struct BinaryExpr *LHS = codegen_mul_expr(ctx, expr->LHS, canon->base);
     if (LHS) {
         struct MirValue *val = codegen_expr(ctx, LHS->LHS);
         struct MirValue *mul = codegen_expr(ctx, LHS->RHS);
@@ -787,7 +786,7 @@ static inline struct MirValue *codegen_try_fmuladd(struct codegen *ctx, struct B
         return mir_emit_fmuladd(&ctx->builder, val, mul, add);
     }
 
-    struct BinaryExpr *RHS = codegen_mul_expr(ctx, expr->RHS, canon);
+    struct BinaryExpr *RHS = codegen_mul_expr(ctx, expr->RHS, canon->base);
     if (RHS) {
         struct MirValue *add = codegen_expr(ctx, expr->LHS);
         struct MirValue *val = codegen_expr(ctx, RHS->LHS);
@@ -803,8 +802,8 @@ static inline struct MirValue *codegen_try_fmuladd(struct codegen *ctx, struct B
     return nullptr;
 }
 
-static struct MirValue *codegen_shift_cast(struct codegen *ctx, struct MirValue *value, struct QualType *from,
-                                           struct QualType *to)
+static struct MirValue *codegen_shift_cast(struct codegen *ctx, struct MirValue *value, struct Type *from,
+                                           struct Type *to)
 {
     size_t src_bits = type_bitsof(ctx->ast, from);
     size_t dst_bits = type_bitsof(ctx->ast, to);
@@ -834,20 +833,20 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct MirValue *LHS = codegen_expr(ctx, expr->LHS);
         struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
 
-        if (IsPointerType(LT) && IsIntegerType(RT)) {
-            RHS = codegen_int_cast(ctx, RHS, RT, GetIntPtrType(ctx->ast));
+        if (IsPointerType(LT->base) && IsIntegerType(RT->base)) {
+            RHS = codegen_int_cast(ctx, RHS, RT->base, GetIntPtrType(ctx->ast)->base);
             auto ptr_ty = type_container_of(LT, struct PointerType);
-            return codegen_gep(ctx, ptr_ty, LHS, RHS, !IsSignedIntegerOrEnumerationType(ctx->ast, RT));
+            return codegen_gep(ctx, ptr_ty, LHS, RHS, !IsSignedIntegerOrEnumerationType(ctx->ast, RT->base));
         }
 
-        if (IsIntegerType(LT) && IsPointerType(RT)) {
-            LHS = codegen_int_cast(ctx, LHS, LT, GetIntPtrType(ctx->ast));
+        if (IsIntegerType(LT->base) && IsPointerType(RT->base)) {
+            LHS = codegen_int_cast(ctx, LHS, LT->base, GetIntPtrType(ctx->ast)->base);
             auto ptr_ty = type_container_of(RT, struct PointerType);
-            return codegen_gep(ctx, ptr_ty, RHS, LHS, !IsSignedIntegerOrEnumerationType(ctx->ast, LT));
+            return codegen_gep(ctx, ptr_ty, RHS, LHS, !IsSignedIntegerOrEnumerationType(ctx->ast, LT->base));
         }
 
-        if (IsIntegerType(ResultTy)) {
-            return mir_emit_iadd(&ctx->builder, LHS, RHS, IsSignedInteger(ResultTy));
+        if (IsIntegerType(ResultTy->base)) {
+            return mir_emit_iadd(&ctx->builder, LHS, RHS, IsSignedInteger(ResultTy->base));
         } else {
             return mir_emit_fadd(&ctx->builder, LHS, RHS);
         }
@@ -857,21 +856,21 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct MirValue *LHS = codegen_expr(ctx, expr->LHS);
         struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
 
-        if (IsPointerType(LT) && IsIntegerType(RT)) {
-            RHS = codegen_int_cast(ctx, RHS, RT, GetIntPtrType(ctx->ast));
+        if (IsPointerType(LT->base) && IsIntegerType(RT->base)) {
+            RHS = codegen_int_cast(ctx, RHS, RT->base, GetIntPtrType(ctx->ast)->base);
             struct MirValue *offset = mir_emit_ineg(&ctx->builder, RHS, false);
 
             auto ptr_ty = type_container_of(LT, struct PointerType);
             return codegen_gep(ctx, ptr_ty, LHS, offset, false);
         }
 
-        if (IsPointerType(LT) && IsPointerType(RT)) {
-            struct MirType *type = codegen_type(ctx, ResultTy);
+        if (IsPointerType(LT->base) && IsPointerType(RT->base)) {
+            struct MirType *type = codegen_type(ctx, ResultTy->base);
             LHS = mir_emit_ptr_to_int(&ctx->builder, LHS, type);
             RHS = mir_emit_ptr_to_int(&ctx->builder, RHS, type);
 
             auto ptr_ty = type_container_of(LT, struct PointerType);
-            size_t step = type_sizeof(ctx->ast, ptr_ty->pointee);
+            size_t step = type_sizeof(ctx->ast, ptr_ty->pointee->base);
 
             struct MirValue *offset = mir_emit_isub(&ctx->builder, LHS, RHS, false);
             if (step != 1) {
@@ -881,8 +880,8 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
             return offset;
         }
 
-        if (IsIntegerType(ResultTy)) {
-            return mir_emit_isub(&ctx->builder, LHS, RHS, IsSignedInteger(ResultTy));
+        if (IsIntegerType(ResultTy->base)) {
+            return mir_emit_isub(&ctx->builder, LHS, RHS, IsSignedInteger(ResultTy->base));
         } else {
             return mir_emit_fsub(&ctx->builder, LHS, RHS);
         }
@@ -892,8 +891,8 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct MirValue *LHS = codegen_expr(ctx, expr->LHS);
         struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
 
-        if (IsIntegerType(ResultTy)) {
-            return mir_emit_imul(&ctx->builder, LHS, RHS, IsSignedInteger(ResultTy));
+        if (IsIntegerType(ResultTy->base)) {
+            return mir_emit_imul(&ctx->builder, LHS, RHS, IsSignedInteger(ResultTy->base));
         } else {
             return mir_emit_fmul(&ctx->builder, LHS, RHS);
         }
@@ -903,9 +902,9 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct MirValue *LHS = codegen_expr(ctx, expr->LHS);
         struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
 
-        if (IsFloatingType(ResultTy)) {
+        if (IsFloatingType(ResultTy->base)) {
             return mir_emit_fdiv(&ctx->builder, LHS, RHS);
-        } else if (IsSignedInteger(ResultTy)) {
+        } else if (IsSignedInteger(ResultTy->base)) {
             return mir_emit_sdiv(&ctx->builder, LHS, RHS, false);
         } else {
             return mir_emit_udiv(&ctx->builder, LHS, RHS, false);
@@ -916,7 +915,7 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct MirValue *LHS = codegen_expr(ctx, expr->LHS);
         struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
 
-        if (IsSignedInteger(ResultTy)) {
+        if (IsSignedInteger(ResultTy->base)) {
             return mir_emit_srem(&ctx->builder, LHS, RHS);
         } else {
             return mir_emit_urem(&ctx->builder, LHS, RHS);
@@ -945,16 +944,16 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct MirValue *LHS = codegen_expr(ctx, expr->LHS);
         struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
 
-        RHS = codegen_shift_cast(ctx, RHS, RT, ResultTy);
+        RHS = codegen_shift_cast(ctx, RHS, RT->base, ResultTy->base);
         return mir_emit_ishl(&ctx->builder, LHS, RHS, false);
     }
 
     case BE_Shr: {
         struct MirValue *LHS = codegen_expr(ctx, expr->LHS);
         struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
-        RHS = codegen_shift_cast(ctx, RHS, RT, ResultTy);
+        RHS = codegen_shift_cast(ctx, RHS, RT->base, ResultTy->base);
 
-        if (IsSignedInteger(ResultTy)) {
+        if (IsSignedInteger(ResultTy->base)) {
             return mir_emit_sshr(&ctx->builder, LHS, RHS, false);
         } else {
             return mir_emit_ushr(&ctx->builder, LHS, RHS, false);
@@ -966,12 +965,12 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
 
         struct MirValue *cmp;
-        if (IsFloatingType(LT))
+        if (IsFloatingType(LT->base))
             cmp = mir_emit_fcmp_eq(&ctx->builder, LHS, RHS);
         else
             cmp = mir_emit_icmp_eq(&ctx->builder, LHS, RHS);
 
-        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, ResultTy));
+        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, ResultTy->base));
     }
 
     case BE_NE: {
@@ -979,12 +978,12 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
 
         struct MirValue *cmp;
-        if (IsFloatingType(LT))
+        if (IsFloatingType(LT->base))
             cmp = mir_emit_fcmp_une(&ctx->builder, LHS, RHS);
         else
             cmp = mir_emit_icmp_ne(&ctx->builder, LHS, RHS);
 
-        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, ResultTy));
+        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, ResultTy->base));
     }
 
     case BE_GT: {
@@ -992,14 +991,14 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
 
         struct MirValue *cmp;
-        if (IsFloatingType(LT))
+        if (IsFloatingType(LT->base))
             cmp = mir_emit_fcmp_gt(&ctx->builder, LHS, RHS);
-        else if (IsSignedIntegerOrEnumerationType(ctx->ast, LT))
+        else if (IsSignedIntegerOrEnumerationType(ctx->ast, LT->base))
             cmp = mir_emit_icmp_sgt(&ctx->builder, LHS, RHS);
         else
             cmp = mir_emit_icmp_ugt(&ctx->builder, LHS, RHS);
 
-        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, ResultTy));
+        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, ResultTy->base));
     }
 
     case BE_GE: {
@@ -1007,14 +1006,14 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
 
         struct MirValue *cmp;
-        if (IsFloatingType(LT))
+        if (IsFloatingType(LT->base))
             cmp = mir_emit_fcmp_ge(&ctx->builder, LHS, RHS);
-        else if (IsSignedIntegerOrEnumerationType(ctx->ast, LT))
+        else if (IsSignedIntegerOrEnumerationType(ctx->ast, LT->base))
             cmp = mir_emit_icmp_sge(&ctx->builder, LHS, RHS);
         else
             cmp = mir_emit_icmp_uge(&ctx->builder, LHS, RHS);
 
-        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, ResultTy));
+        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, ResultTy->base));
     }
 
     case BE_LT: {
@@ -1022,14 +1021,14 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
 
         struct MirValue *cmp;
-        if (IsFloatingType(LT))
+        if (IsFloatingType(LT->base))
             cmp = mir_emit_fcmp_lt(&ctx->builder, LHS, RHS);
-        else if (IsSignedIntegerOrEnumerationType(ctx->ast, LT))
+        else if (IsSignedIntegerOrEnumerationType(ctx->ast, LT->base))
             cmp = mir_emit_icmp_slt(&ctx->builder, LHS, RHS);
         else
             cmp = mir_emit_icmp_ult(&ctx->builder, LHS, RHS);
 
-        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, ResultTy));
+        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, ResultTy->base));
     }
 
     case BE_LE: {
@@ -1037,14 +1036,14 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
 
         struct MirValue *cmp;
-        if (IsFloatingType(LT))
+        if (IsFloatingType(LT->base))
             cmp = mir_emit_fcmp_le(&ctx->builder, LHS, RHS);
-        else if (IsSignedIntegerOrEnumerationType(ctx->ast, LT))
+        else if (IsSignedIntegerOrEnumerationType(ctx->ast, LT->base))
             cmp = mir_emit_icmp_sle(&ctx->builder, LHS, RHS);
         else
             cmp = mir_emit_icmp_ule(&ctx->builder, LHS, RHS);
 
-        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, ResultTy));
+        return mir_emit_uextend(&ctx->builder, cmp, codegen_type(ctx, ResultTy->base));
     }
 
     case BE_LAnd:
@@ -1067,7 +1066,7 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
 
         codegen_block(ctx, bb_cont);
         struct MirValue *result = codegen_block_param(bb_cont);
-        return mir_emit_uextend(&ctx->builder, result, codegen_type(ctx, ResultTy));
+        return mir_emit_uextend(&ctx->builder, result, codegen_type(ctx, ResultTy->base));
     }
 
     case BE_Comma:
@@ -1075,15 +1074,15 @@ static struct MirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *e
         return codegen_expr(ctx, expr->RHS);
 
     case BE_Assign:
-        if (IsAggregateType(LT)) {
+        if (IsAggregateType(LT->base)) {
             struct MirValue *LHS = codegen_lvalue(ctx, expr->LHS);
             struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
-            codegen_store(ctx, LT, LHS, RHS);
+            codegen_store(ctx, LT->base, LHS, RHS);
             return RHS;
         } else {
             struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
             struct MirValue *LHS = codegen_lvalue(ctx, expr->LHS);
-            codegen_store(ctx, LT, LHS, RHS);
+            codegen_store(ctx, LT->base, LHS, RHS);
             return RHS;
         }
 
@@ -1101,10 +1100,10 @@ static struct MirValue *codegen_compound_assign(struct codegen *ctx, struct Comp
     struct MirValue *RHS = codegen_expr(ctx, expr->RHS);
     struct MirValue *addr = codegen_lvalue(ctx, expr->LHS);
 
-    struct MirValue *LHS = codegen_load(ctx, LT, addr);
-    LHS = codegen_cast(ctx, LHS, LT, expr->ComputeLHSTy);
+    struct MirValue *LHS = codegen_load(ctx, LT->base, addr);
+    LHS = codegen_cast(ctx, LHS, LT->base, expr->ComputeLHSTy->base);
 
-    if (IsPointerType(result_ty)) {
+    if (IsPointerType(result_ty->base)) {
         assert(expr->opcode == BE_AddAssign || expr->opcode == BE_SubAssign);
 
         if (expr->opcode == BE_SubAssign) {
@@ -1112,34 +1111,35 @@ static struct MirValue *codegen_compound_assign(struct codegen *ctx, struct Comp
         }
 
         auto ptr_ty = type_container_of(result_ty, struct PointerType);
-        struct MirValue *offset = codegen_int_cast(ctx, RHS, RT, GetIntPtrType(ctx->ast));
-        struct MirValue *value = codegen_gep(ctx, ptr_ty, LHS, offset, !IsSignedIntegerOrEnumerationType(ctx->ast, RT));
+        struct MirValue *offset = codegen_int_cast(ctx, RHS, RT->base, GetIntPtrType(ctx->ast)->base);
+        struct MirValue *value =
+            codegen_gep(ctx, ptr_ty, LHS, offset, !IsSignedIntegerOrEnumerationType(ctx->ast, RT->base));
 
-        struct MirValue *stored = codegen_cast(ctx, value, expr->ComputeLHSTy, LT);
-        codegen_store(ctx, LT, addr, stored);
+        struct MirValue *stored = codegen_cast(ctx, value, expr->ComputeLHSTy->base, LT->base);
+        codegen_store(ctx, LT->base, addr, stored);
         return stored;
     }
 
     struct MirValue *result;
-    LHS = codegen_cast(ctx, LHS, expr->ComputeLHSTy, result_ty);
+    LHS = codegen_cast(ctx, LHS, expr->ComputeLHSTy->base, result_ty->base);
 
     switch (expr->opcode) {
     case BE_MulAssign:
-        RHS = codegen_cast(ctx, RHS, RT, result_ty);
+        RHS = codegen_cast(ctx, RHS, RT->base, result_ty->base);
 
-        if (IsFloatingType(result_ty)) {
+        if (IsFloatingType(result_ty->base)) {
             result = mir_emit_fmul(&ctx->builder, LHS, RHS);
         } else {
-            result = mir_emit_imul(&ctx->builder, LHS, RHS, IsSignedInteger(result_ty));
+            result = mir_emit_imul(&ctx->builder, LHS, RHS, IsSignedInteger(result_ty->base));
         }
         break;
 
     case BE_DivAssign:
-        RHS = codegen_cast(ctx, RHS, RT, result_ty);
+        RHS = codegen_cast(ctx, RHS, RT->base, result_ty->base);
 
-        if (IsFloatingType(result_ty)) {
+        if (IsFloatingType(result_ty->base)) {
             result = mir_emit_fdiv(&ctx->builder, LHS, RHS);
-        } else if (IsSignedInteger(result_ty)) {
+        } else if (IsSignedInteger(result_ty->base)) {
             result = mir_emit_sdiv(&ctx->builder, LHS, RHS, false);
         } else {
             result = mir_emit_udiv(&ctx->builder, LHS, RHS, false);
@@ -1147,9 +1147,9 @@ static struct MirValue *codegen_compound_assign(struct codegen *ctx, struct Comp
         break;
 
     case BE_RemAssign:
-        RHS = codegen_cast(ctx, RHS, RT, result_ty);
+        RHS = codegen_cast(ctx, RHS, RT->base, result_ty->base);
 
-        if (IsSignedInteger(result_ty)) {
+        if (IsSignedInteger(result_ty->base)) {
             result = mir_emit_srem(&ctx->builder, LHS, RHS);
         } else {
             result = mir_emit_urem(&ctx->builder, LHS, RHS);
@@ -1157,33 +1157,33 @@ static struct MirValue *codegen_compound_assign(struct codegen *ctx, struct Comp
         break;
 
     case BE_AddAssign:
-        RHS = codegen_cast(ctx, RHS, RT, result_ty);
+        RHS = codegen_cast(ctx, RHS, RT->base, result_ty->base);
 
-        if (IsFloatingType(result_ty)) {
+        if (IsFloatingType(result_ty->base)) {
             result = mir_emit_fadd(&ctx->builder, LHS, RHS);
         } else {
-            result = mir_emit_iadd(&ctx->builder, LHS, RHS, IsSignedInteger(result_ty));
+            result = mir_emit_iadd(&ctx->builder, LHS, RHS, IsSignedInteger(result_ty->base));
         }
         break;
 
     case BE_SubAssign:
-        RHS = codegen_cast(ctx, RHS, RT, result_ty);
+        RHS = codegen_cast(ctx, RHS, RT->base, result_ty->base);
 
-        if (IsFloatingType(result_ty)) {
+        if (IsFloatingType(result_ty->base)) {
             result = mir_emit_fsub(&ctx->builder, LHS, RHS);
         } else {
-            result = mir_emit_isub(&ctx->builder, LHS, RHS, IsSignedInteger(result_ty));
+            result = mir_emit_isub(&ctx->builder, LHS, RHS, IsSignedInteger(result_ty->base));
         }
         break;
 
     case BE_ShlAssign:
-        RHS = codegen_shift_cast(ctx, RHS, RT, result_ty);
+        RHS = codegen_shift_cast(ctx, RHS, RT->base, result_ty->base);
         result = mir_emit_ishl(&ctx->builder, LHS, RHS, false);
         break;
 
     case BE_ShrAssign:
-        RHS = codegen_shift_cast(ctx, RHS, RT, result_ty);
-        if (IsSignedInteger(result_ty)) {
+        RHS = codegen_shift_cast(ctx, RHS, RT->base, result_ty->base);
+        if (IsSignedInteger(result_ty->base)) {
             result = mir_emit_sshr(&ctx->builder, LHS, RHS, false);
         } else {
             result = mir_emit_ushr(&ctx->builder, LHS, RHS, false);
@@ -1191,17 +1191,17 @@ static struct MirValue *codegen_compound_assign(struct codegen *ctx, struct Comp
         break;
 
     case BE_AndAssign:
-        RHS = codegen_cast(ctx, RHS, RT, result_ty);
+        RHS = codegen_cast(ctx, RHS, RT->base, result_ty->base);
         result = mir_emit_band(&ctx->builder, LHS, RHS);
         break;
 
     case BE_XorAssign:
-        RHS = codegen_cast(ctx, RHS, RT, result_ty);
+        RHS = codegen_cast(ctx, RHS, RT->base, result_ty->base);
         result = mir_emit_bxor(&ctx->builder, LHS, RHS);
         break;
 
     case BE_OrAssign:
-        RHS = codegen_cast(ctx, RHS, RT, result_ty);
+        RHS = codegen_cast(ctx, RHS, RT->base, result_ty->base);
         result = mir_emit_bor(&ctx->builder, LHS, RHS, false);
         break;
 
@@ -1209,8 +1209,8 @@ static struct MirValue *codegen_compound_assign(struct codegen *ctx, struct Comp
         unreachable();
     }
 
-    result = codegen_cast(ctx, result, result_ty, LT);
-    codegen_store(ctx, LT, addr, result);
+    result = codegen_cast(ctx, result, result_ty->base, LT->base);
+    codegen_store(ctx, LT->base, addr, result);
 
     return result;
 }
@@ -1277,7 +1277,7 @@ static bool codegen_builtin_memcpy_chk(struct codegen *ctx, struct CallExpr *exp
     *result = codegen_expr(ctx, dst);
     struct MirValue *src_v = codegen_expr(ctx, src);
     struct MirValue *size = codegen_expr(ctx, len);
-    size = codegen_cast(ctx, size, len->type, GetSizeType(ctx->ast));
+    size = codegen_cast(ctx, size, len->type->base, GetSizeType(ctx->ast)->base);
 
     mir_emit_memcpy(&ctx->builder, *result, src_v, size, 1);
     return true;
@@ -1295,9 +1295,9 @@ static bool codegen_builtin_memset_chk(struct codegen *ctx, struct CallExpr *exp
 
     *result = codegen_expr(ctx, dest);
     struct MirValue *byte = codegen_expr(ctx, value);
-    byte = codegen_cast(ctx, byte, value->type, GetUCharType(ctx->ast));
+    byte = codegen_cast(ctx, byte, value->type->base, GetUCharType(ctx->ast)->base);
     struct MirValue *size = codegen_expr(ctx, len);
-    size = codegen_cast(ctx, size, len->type, GetSizeType(ctx->ast));
+    size = codegen_cast(ctx, size, len->type->base, GetSizeType(ctx->ast)->base);
 
     mir_emit_memset(&ctx->builder, *result, byte, size, 1);
     return true;
@@ -1311,12 +1311,12 @@ static struct MirValue *codegen_builtin_count_zero(struct codegen *ctx, struct C
     if (IsAPInt(val)) {
         struct mps ival = container_of(val, struct APInt, base)->value;
         int count = clz ? mpi_clz(ival.base) : mpi_ctz(ival.base);
-        return codegen_iconst(ctx, expr->type, mpi(count));
+        return codegen_iconst(ctx, expr->type->base, mpi(count));
     }
 
     struct MirValue *value = codegen_expr(ctx, arg);
     struct MirValue *count = clz ? mir_emit_ctlz(&ctx->builder, value) : mir_emit_cttz(&ctx->builder, value);
-    return codegen_cast(ctx, count, arg->type, expr->type);
+    return codegen_cast(ctx, count, arg->type->base, expr->type->base);
 }
 
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct MirValue **result)
@@ -1416,27 +1416,27 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
     case StmtExpr: {
         auto expr = container_of(base, struct StmtExpr, expr);
         struct QualType *canon = type_canonical(ctx->ast, expr->type);
-        if (IsVoidType(canon)) {
+        if (IsVoidType(canon->base)) {
             codegen_stmt_expr(ctx, expr);
             return nullptr;
         }
 
         struct MirValue *result = codegen_stmt_expr(ctx, expr);
-        if (IsAggregateType(expr->type))
+        if (IsAggregateType(expr->type->base))
             return result;
 
-        struct MirValue *alloca = codegen_alloca(ctx, expr->type);
-        codegen_store(ctx, expr->type, alloca, result);
-        return codegen_load(ctx, expr->type, alloca);
+        struct MirValue *alloca = codegen_alloca(ctx, expr->type->base);
+        codegen_store(ctx, expr->type->base, alloca, result);
+        return codegen_load(ctx, expr->type->base, alloca);
     }
 
     case CompoundLiteralExpr: {
         struct MirValue *addr = codegen_lvalue(ctx, base);
-        return codegen_load(ctx, base->type, addr);
+        return codegen_load(ctx, base->type->base, addr);
     }
 
     case ImplicitValueInitExpr:
-        return codegen_zero(ctx, base->type);
+        return codegen_zero(ctx, base->type->base);
 
     case InitListExpr: {
         auto expr = container_of(base, struct InitListExpr, expr);
@@ -1446,7 +1446,7 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
         }
 
         assert(list_empty(&expr->inits));
-        return codegen_zero(ctx, base->type);
+        return codegen_zero(ctx, base->type->base);
     }
 
     case OffsetOfExpr: {
@@ -1457,24 +1457,24 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
     case UnaryExprOrTypeTraitExpr: {
         auto expr = container_of(base, struct UnaryExprOrTypeTraitExpr, expr);
         struct QualType *type = expr->SubType ? expr->SubType : expr->SubExpr->type;
-        size_t value = expr->is_sizeof ? type_sizeof(ctx->ast, type) : type_alignof(ctx->ast, type);
-        return codegen_iconst(ctx, expr->type, mpi(value));
+        size_t value = expr->is_sizeof ? type_sizeof(ctx->ast, type->base) : type_alignof(ctx->ast, type->base);
+        return codegen_iconst(ctx, expr->type->base, mpi(value));
     }
 
     case CStyleCastExpr:
     case ImplicitCastExpr: {
         auto expr = container_of(base, struct CastExpr, expr);
         struct QualType *canon = type_canonical(ctx->ast, expr->type);
-        if (IsVoidType(canon)) {
+        if (IsVoidType(canon->base)) {
             codegen_expr(ctx, expr->Sub);
             return nullptr;
         }
 
         struct MirValue *value = codegen_expr(ctx, expr->Sub);
-        if (IsAggregateType(canon))
+        if (IsAggregateType(canon->base))
             return value;
 
-        return codegen_cast(ctx, value, expr->Sub->type, expr->type);
+        return codegen_cast(ctx, value, expr->Sub->type->base, expr->type->base);
     }
 
     case GenericSelectionExpr: {
@@ -1484,17 +1484,17 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
 
     case BoolLiteralExpr: {
         auto expr = container_of(base, struct BoolLiteral, expr);
-        return codegen_iconst(ctx, expr->type, mpi(expr->val));
+        return codegen_iconst(ctx, expr->type->base, mpi(expr->val));
     }
 
     case CharacterLiteral: {
         auto expr = container_of(base, struct CharacterLiteral, expr);
-        return codegen_iconst(ctx, expr->type, mpi(expr->val));
+        return codegen_iconst(ctx, expr->type->base, mpi(expr->val));
     }
 
     case FloatingLiteral: {
         auto expr = container_of(base, struct FloatingLiteral, expr);
-        return codegen_fconst(ctx, expr->type, expr->val);
+        return codegen_fconst(ctx, expr->type->base, expr->val);
     }
 
     case NullptrLiteralExpr:
@@ -1508,7 +1508,7 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
     case MemberExpr: {
         auto expr = container_of(base, struct MemberExpr, expr);
         struct MirValue *addr = codegen_lvalue(ctx, base);
-        return codegen_load(ctx, expr->type, addr);
+        return codegen_load(ctx, expr->type->base, addr);
     }
 
     case StringLiteral:
@@ -1517,7 +1517,7 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
 
     case IntegerLiteral: {
         auto expr = container_of(base, struct IntegerLiteral, expr);
-        return codegen_iconst(ctx, expr->type, expr->val.base);
+        return codegen_iconst(ctx, expr->type->base, expr->val.base);
     }
 
     case ConditionalExpr: {
@@ -1539,13 +1539,13 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
         struct MirBlock *bb_else = codegen_block_new(ctx);
 
         struct QualType *canon = type_canonical(ctx->ast, expr->type);
-        bool is_void = IsVoidType(canon);
+        bool is_void = IsVoidType(canon->base);
 
         struct MirType *phi_ty;
-        if (IsArrayType(canon) || IsRecordType(canon)) {
+        if (IsArrayType(canon->base) || IsRecordType(canon->base)) {
             phi_ty = mir_type_ptr();
         } else {
-            phi_ty = codegen_type(ctx, canon);
+            phi_ty = codegen_type(ctx, canon->base);
         }
 
         struct MirBlock *bb_next = mir_block_new(&ctx->builder, !is_void ? 1 : 0, !is_void ? &phi_ty : nullptr);
@@ -1576,19 +1576,19 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
         }
 
         struct MirValue *cond = codegen_expr(ctx, expr->Cond);
-        struct MirValue *cast = codegen_cast_to_bool(ctx, cond, expr->Cond->type);
+        struct MirValue *cast = codegen_cast_to_bool(ctx, cond, expr->Cond->type->base);
 
         struct MirBlock *bb_then = codegen_block_new(ctx);
         struct MirBlock *bb_else = codegen_block_new(ctx);
 
         struct QualType *canon = type_canonical(ctx->ast, expr->type);
-        bool is_void = IsVoidType(canon);
+        bool is_void = IsVoidType(canon->base);
 
         struct MirType *phi_ty;
-        if (IsArrayType(canon) || IsRecordType(canon)) {
+        if (IsArrayType(canon->base) || IsRecordType(canon->base)) {
             phi_ty = mir_type_ptr();
         } else {
-            phi_ty = codegen_type(ctx, canon);
+            phi_ty = codegen_type(ctx, canon->base);
         }
 
         struct MirBlock *bb_next = mir_block_new(&ctx->builder, !is_void ? 1 : 0, !is_void ? &phi_ty : nullptr);
@@ -1596,7 +1596,7 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
         mir_emit_brif(&ctx->builder, cast, bb_then, bb_else, nullptr, nullptr);
 
         codegen_block(ctx, bb_then);
-        struct MirValue *lhs = codegen_cast(ctx, cond, expr->Cond->type, expr->type);
+        struct MirValue *lhs = codegen_cast(ctx, cond, expr->Cond->type->base, expr->type->base);
         codegen_branch_with(ctx, bb_next, !is_void ? &lhs : nullptr);
 
         codegen_block(ctx, bb_else);
@@ -1616,11 +1616,11 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
             if (var->is_constexpr)
                 return codegen_constexpr_as(ctx, var->value, var->type);
 
-            return codegen_load(ctx, decl->type, codegen_decl_addr(ctx, decl));
+            return codegen_load(ctx, decl->type->base, codegen_decl_addr(ctx, decl));
         }
 
         if (decl->kind == ParmVarDecl)
-            return codegen_load(ctx, decl->type, codegen_decl_addr(ctx, decl));
+            return codegen_load(ctx, decl->type->base, codegen_decl_addr(ctx, decl));
 
         if (decl->kind == FunctionDecl)
             return codegen_decl_addr(ctx, decl);
@@ -1628,7 +1628,7 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
         if (decl->kind == EnumConstantDecl) {
             auto enum_const = container_of(decl, struct EnumConstantDecl, decl);
             struct APInt *ival = enum_const->value;
-            return codegen_iconst(ctx, enum_const->type, ival->value.base);
+            return codegen_iconst(ctx, enum_const->type->base, ival->value.base);
         }
 
         unreachable();
@@ -1636,7 +1636,7 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
 
     case ArraySubscriptExpr: {
         struct MirValue *addr = codegen_lvalue(ctx, base);
-        return codegen_load(ctx, base->type, addr);
+        return codegen_load(ctx, base->type->base, addr);
     }
 
     case UnaryExpr: {
@@ -1647,7 +1647,7 @@ struct MirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
     case VaArgExpr: {
         auto expr = container_of(base, struct VaArgExpr, expr);
         struct MirValue *ptr = codegen_lvalue(ctx, expr->ap);
-        struct MirType *type = codegen_memory_type(ctx, expr->type);
+        struct MirType *type = codegen_memory_type(ctx, expr->type->base);
         return mir_emit_va_arg(&ctx->builder, ptr, type);
     }
 
@@ -1681,15 +1681,15 @@ static struct MirValue *codegen_constexpr_as(struct codegen *ctx, struct APValue
         auto value = container_of(base, struct APInt, base);
 
         if (!mps_sign(value->value))
-            return codegen_zero(ctx, type);
+            return codegen_zero(ctx, type->base);
 
         struct mps ival = value->value;
-        return codegen_iconst(ctx, type, ival.base);
+        return codegen_iconst(ctx, type->base, ival.base);
     }
 
     case APV_Float: {
         auto value = container_of(base, struct APFloat, base);
-        return codegen_fconst(ctx, type, value->val);
+        return codegen_fconst(ctx, type->base, value->val);
     }
 
     case APV_String: {
@@ -1704,7 +1704,7 @@ static struct MirValue *codegen_constexpr_as(struct codegen *ctx, struct APValue
         struct QualType *elem = GetElementType(ctx->ast, type);
 
         struct QualType *canon = type_canonical(ctx->ast, type);
-        if (IsConstantArrayType(canon)) {
+        if (IsConstantArrayType(canon->base)) {
             auto arr_ty = type_container_of(canon, struct ConstantArrayType);
             num_elem = arr_ty->size;
         }
@@ -1718,13 +1718,13 @@ static struct MirValue *codegen_constexpr_as(struct codegen *ctx, struct APValue
         }
 
         while (i < num_elem) {
-            elems[i++] = codegen_zero(ctx, elem);
+            elems[i++] = codegen_zero(ctx, elem->base);
         }
 
-        struct MirArrayType *array_ty = mir_type_array(ctx->module, num_elem, codegen_type(ctx, elem));
+        struct MirArrayType *array_ty = mir_type_array(ctx->module, num_elem, codegen_type(ctx, elem->base));
         struct MirValue *new = mir_value_array(ctx->module, array_ty, elems);
 
-        if (IsPointerType(canon)) {
+        if (IsPointerType(canon->base)) {
             static int num_array;
             const char *sym = fcc_aprintf(&ctx->arena, ".const.arr.%d", num_array++);
 
@@ -1740,7 +1740,7 @@ static struct MirValue *codegen_constexpr_as(struct codegen *ctx, struct APValue
         auto value = container_of(base, struct APUnion, base);
         struct QualType *canon = type_canonical(ctx->ast, type);
 
-        assert(IsRecordType(canon));
+        assert(IsRecordType(canon->base));
         auto record_ty = type_container_of(canon, struct RecordType);
 
         struct RecordDecl *record = type_record_decl(record_ty);
@@ -1748,11 +1748,11 @@ static struct MirValue *codegen_constexpr_as(struct codegen *ctx, struct APValue
 
         struct FieldDecl *field = value->field;
         if (!field)
-            return codegen_zero(ctx, canon);
+            return codegen_zero(ctx, canon->base);
 
         struct MirValue *field_value = codegen_constexpr_as(ctx, value->value, field->type);
         if (field == codegen_union_field(ctx, record)) {
-            struct MirType *mir_type = codegen_type(ctx, canon);
+            struct MirType *mir_type = codegen_type(ctx, canon->base);
             auto struct_ty = container_of(mir_type, struct MirStructType, type);
             return mir_value_struct(ctx->module, struct_ty, &field_value);
         }
@@ -1781,7 +1781,7 @@ static struct MirValue *codegen_constexpr_as(struct codegen *ctx, struct APValue
             }
         }
 
-        struct MirType *mir_type = codegen_type(ctx, type);
+        struct MirType *mir_type = codegen_type(ctx, type->base);
         auto struct_ty = container_of(mir_type, struct MirStructType, type);
 
         return mir_value_struct(ctx->module, struct_ty, fields);
@@ -1803,5 +1803,5 @@ struct MirValue *codegen_constexpr(struct codegen *ctx, struct Expr *expr)
 struct MirValue *codegen_expr_to_bool(struct codegen *ctx, struct Expr *expr)
 {
     struct MirValue *value = codegen_expr(ctx, expr);
-    return codegen_cast_to_bool(ctx, value, expr->type);
+    return codegen_cast_to_bool(ctx, value, expr->type->base);
 }

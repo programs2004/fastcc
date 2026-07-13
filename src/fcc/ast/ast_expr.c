@@ -566,13 +566,13 @@ size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr)
 
     case DeclRefExpr: {
         auto expr = container_of(base, struct DeclRefExpr, expr);
-        return type_sizeof(ctx, expr->decl->type);
+        return type_sizeof(ctx, expr->decl->type->base);
     }
 
     case StringLiteral:
     case PredefinedExpr: {
         auto expr = container_of(base, struct StringLiteral, expr);
-        return type_sizeof(ctx, expr->type);
+        return type_sizeof(ctx, expr->type->base);
     }
 
     default:
@@ -583,54 +583,54 @@ size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr)
 bool IsArrayExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
-    return IsArrayType(canon);
+    return IsArrayType(canon->base);
 }
 
 bool IsScalarExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
-    return IsScalarType(canon);
+    return IsScalarType(canon->base);
 }
 
 bool IsIntegerExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
-    return IsIntegerType(canon);
+    return IsIntegerType(canon->base);
 }
 
 bool IsPointerExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
-    return IsPointerType(canon);
+    return IsPointerType(canon->base);
 }
 
 static inline bool IsErrorExpr(struct Expr *expr)
 {
-    return IsErrorType(expr->type);
+    return IsErrorType(expr->type->base);
 }
 
 static inline bool IsArithmeticExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
-    return IsArithmeticType(canon);
+    return IsArithmeticType(canon->base);
 }
 
 static inline bool IsVoidExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
-    return IsVoidType(canon);
+    return IsVoidType(canon->base);
 }
 
 static inline bool IsRecordExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
-    return IsRecordType(canon);
+    return IsRecordType(canon->base);
 }
 
 static inline bool IsNullptrExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
-    return IsNullptrType(canon);
+    return IsNullptrType(canon->base);
 }
 
 bool IsExprDiscardsQualifiers(struct ASTContext *ctx, struct QualType *dst, struct QualType *src)
@@ -638,7 +638,7 @@ bool IsExprDiscardsQualifiers(struct ASTContext *ctx, struct QualType *dst, stru
     dst = type_canonical(ctx, dst);
     src = type_canonical(ctx, src);
 
-    if (!IsPointerType(dst) || !IsPointerType(src))
+    if (!IsPointerType(dst->base) || !IsPointerType(src->base))
         return false;
 
     dst = GetPointeeType(ctx, dst);
@@ -673,13 +673,13 @@ static struct Expr *ImpCastExprToType(struct ASTContext *ctx, struct Expr *expr,
 struct Expr *FunctionArrayConversion(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
-    if (IsArrayType(canon)) {
+    if (IsArrayType(canon->base)) {
         struct QualType *elem_ty = GetElementType(ctx, canon);
         struct QualType *ptr_ty = CreatePointerType(ctx, elem_ty);
         return ImpCastExprToType(ctx, expr, ptr_ty, CE_ArrayToPointerDecay);
     }
 
-    if (IsFunctionProtoType(canon)) {
+    if (IsFunctionProtoType(canon->base)) {
         struct QualType *ptr_ty = CreatePointerType(ctx, expr->type);
         return ImpCastExprToType(ctx, expr, ptr_ty, CE_FunctionToPointerDecay);
     }
@@ -693,7 +693,7 @@ struct Expr *LValueConversion(struct ASTContext *ctx, struct Expr *expr)
         return expr;
 
     struct QualType *canon = type_canonical(ctx, expr->type);
-    if (IsArrayExpr(ctx, expr) || IsFunctionProtoType(canon))
+    if (IsArrayExpr(ctx, expr) || IsFunctionProtoType(canon->base))
         return expr;
 
     struct QualType *unqual = type_unqual(ctx, expr->type);
@@ -713,59 +713,59 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
     struct QualType *src = type_canonical(ctx, expr->type);
     struct QualType *dst = type_canonical(ctx, type);
 
-    if (IsErrorType(src))
+    if (IsErrorType(src->base))
         return expr;
 
-    if (IsErrorType(dst))
+    if (IsErrorType(dst->base))
         return ImpCastExprToType(ctx, expr, type, CE_NoOp);
 
-    if (type_unqual_equals(ctx, src, dst))
+    if (type_unqual_equals(ctx, src->base, dst->base))
         return expr;
 
-    if (IsVoidType(dst))
+    if (IsVoidType(dst->base))
         return ImpCastExprToType(ctx, expr, type, CE_ToVoid);
 
-    if (IsIntegerType(src)) {
-        if (IsBoolType(dst))
+    if (IsIntegerType(src->base)) {
+        if (IsBoolType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralToBoolean);
 
-        if (IsIntegerType(dst))
+        if (IsIntegerType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralCast);
 
-        if (IsFloatingType(dst))
+        if (IsFloatingType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralToFloating);
 
-        if (IsPointerType(dst))
+        if (IsPointerType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralToPointer);
     }
 
-    if (IsFloatingType(src)) {
-        if (IsBoolType(dst))
+    if (IsFloatingType(src->base)) {
+        if (IsBoolType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_FloatingToBoolean);
 
-        if (IsFloatingType(dst))
+        if (IsFloatingType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_FloatingCast);
 
-        if (IsIntegerType(dst))
+        if (IsIntegerType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_FloatingToIntegral);
     }
 
-    if (IsPointerType(src)) {
-        if (IsPointerType(dst))
+    if (IsPointerType(src->base)) {
+        if (IsPointerType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_BitCast);
 
-        if (IsBoolType(dst))
+        if (IsBoolType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_PointerToBoolean);
 
-        if (IsIntegerType(dst))
+        if (IsIntegerType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_PointerToIntegral);
     }
 
-    if (IsNullptrType(src)) {
-        if (IsPointerType(dst))
+    if (IsNullptrType(src->base)) {
+        if (IsPointerType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_NullToPointer);
 
-        if (IsBoolType(dst)) {
+        if (IsBoolType(dst->base)) {
             struct QualType *ty_vptr = CreatePointerType(ctx, GetVoidType(ctx));
             expr = ImpCastExprToType(ctx, expr, ty_vptr, CE_NullToPointer);
             return ImpCastExprToType(ctx, expr, type, CE_PointerToBoolean);
@@ -855,9 +855,9 @@ struct Expr *CreateFloatingLiteral(struct ASTContext *ctx, struct SrcLoc Loc, f6
     return &new->expr;
 }
 
-static inline struct mps apint_cast(struct ASTContext *ctx, struct mps value, struct QualType *type)
+static inline struct mps apint_cast(struct ASTContext *ctx, struct mps value, struct Type *type)
 {
-    struct QualType *canon = type_canonical(ctx, type);
+    struct Type *canon = type_desugar(type);
     value = mps_resize(value, type_bitsof(ctx, canon));
     return mps_signed(value, IsSignedIntegerOrEnumerationType(ctx, canon));
 }
@@ -867,7 +867,7 @@ struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, str
     struct IntegerLiteral *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, IntegerLiteral, false, false, false);
     new->type = type;
-    new->val = apint_cast(ctx, val, type);
+    new->val = apint_cast(ctx, val, type->base);
     return &new->expr;
 }
 
@@ -989,10 +989,10 @@ static inline bool IsModifiableLValueExpr(struct ASTContext *ctx, struct Expr *e
     if (canon->quals & TQ_CONST)
         return false;
 
-    if (IsArrayType(canon))
+    if (IsArrayType(canon->base))
         return false;
 
-    if (IsRecordType(canon)) {
+    if (IsRecordType(canon->base)) {
         auto record_ty = type_container_of(canon, struct RecordType);
         return !record_lookup_const_member(ctx, record_ty->decl);
     }
@@ -1003,18 +1003,18 @@ static inline bool IsModifiableLValueExpr(struct ASTContext *ctx, struct Expr *e
 static inline bool CheckPointerArithmetic(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *pointee)
 {
     struct QualType *canon = type_canonical(ctx, pointee);
-    if (IsVoidType(canon)) {
+    if (IsVoidType(canon->base)) {
         report_warning(ctx->report, Loc, "arithmetic on a pointer to void is a GNU extension");
         return true;
     }
 
-    if (IsFunctionProtoType(canon)) {
+    if (IsFunctionProtoType(canon->base)) {
         report_warning(ctx->report, Loc, "arithmetic on a pointer to the function type '%T' is a GNU extension",
                        pointee);
         return true;
     }
 
-    if (!IsCompleteType(ctx, canon)) {
+    if (!IsCompleteType(ctx, canon->base)) {
         report_error(ctx->report, Loc, "arithmetic on a pointer to an incomplete type '%T'", pointee);
         return false;
     }
@@ -1028,12 +1028,12 @@ static inline bool CheckAssignable(struct ASTContext *ctx, struct SrcLoc Loc, st
         return true;
 
     struct QualType *canon = type_canonical(ctx, LHS->type);
-    if (IsArrayType(canon)) {
+    if (IsArrayType(canon->base)) {
         report_error(ctx->report, Loc, "array type '%T' is not assignable", LHS->type);
         return false;
     }
 
-    if (IsFunctionProtoType(canon)) {
+    if (IsFunctionProtoType(canon->base)) {
         report_error(ctx->report, Loc, "non-object type '%T' is not assignable", LHS->type);
         return false;
     }
@@ -1049,7 +1049,7 @@ static inline bool CheckAssignable(struct ASTContext *ctx, struct SrcLoc Loc, st
         auto expr = container_of(LHS, struct DeclRefExpr, expr);
 
         struct ValueDecl *member = nullptr;
-        if (IsRecordType(canon)) {
+        if (IsRecordType(canon->base)) {
             auto record_ty = type_container_of(canon, struct RecordType);
             member = record_lookup_const_member(ctx, record_ty->decl);
         }
@@ -1093,7 +1093,7 @@ static inline struct QualType *CheckIncDecExpr(struct ASTContext *ctx, struct Sr
 static inline struct QualType *CheckAddrOfExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **Sub)
 {
     struct QualType *canon = type_canonical(ctx, (*Sub)->type);
-    if (!IsFunctionProtoType(canon)) {
+    if (!IsFunctionProtoType(canon->base)) {
         if (!IsLValueExpr(*Sub)) {
             report_error(ctx->report, Loc, "cannot take the address of an rvalue of type '%T'", (*Sub)->type);
             return nullptr;
@@ -1216,7 +1216,7 @@ struct Expr *CreateUnaryExpr(struct ASTContext *ctx, enum UnaryClass opcode, str
     bool is_lvalue = false;
     if (opcode == UE_Deref) {
         struct QualType *canon = type_canonical(ctx, ResultTy);
-        is_lvalue = !IsFunctionProtoType(canon);
+        is_lvalue = !IsFunctionProtoType(canon->base);
     }
 
     return NewUnaryExpr(ctx, Loc, opcode, Sub, ResultTy, is_lvalue);
@@ -1309,18 +1309,18 @@ static inline struct QualType *CheckAddExpr(struct ASTContext *ctx, struct SrcLo
 static inline bool CheckPointerSubtraction(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *pointee)
 {
     struct QualType *canon = type_canonical(ctx, pointee);
-    if (IsVoidType(canon)) {
+    if (IsVoidType(canon->base)) {
         report_warning(ctx->report, Loc, "arithmetic on pointers to void is a GNU extension");
         return true;
     }
 
-    if (IsFunctionProtoType(canon)) {
+    if (IsFunctionProtoType(canon->base)) {
         report_warning(ctx->report, Loc, "arithmetic on pointers to the function type '%T' is a GNU extension",
                        pointee);
         return true;
     }
 
-    if (!IsCompleteType(ctx, canon)) {
+    if (!IsCompleteType(ctx, canon->base)) {
         report_error(ctx->report, Loc, "arithmetic on a pointer to an incomplete type '%T'", pointee);
         return false;
     }
@@ -1346,7 +1346,7 @@ static inline struct QualType *CheckSubExpr(struct ASTContext *ctx, struct SrcLo
     }
 
     if (IsPointerExpr(ctx, *LHS) && IsPointerExpr(ctx, *RHS)) {
-        if (!type_unqual_equals(ctx, (*LHS)->type, (*RHS)->type)) {
+        if (!type_unqual_equals(ctx, (*LHS)->type->base, (*RHS)->type->base)) {
             report_error(ctx->report, Loc, "'%T' and '%T' are not pointers to compatible types", LT, RT);
             return nullptr;
         }
@@ -1461,7 +1461,7 @@ static inline struct QualType *CheckRelExpr(struct ASTContext *ctx, struct SrcLo
     E_UsualUnaryConversions(ctx, RHS);
 
     if (IsPointerExpr(ctx, *LHS) && IsPointerExpr(ctx, *RHS)) {
-        if (!type_unqual_equals(ctx, (*LHS)->type, (*RHS)->type)) {
+        if (!type_unqual_equals(ctx, (*LHS)->type->base, (*RHS)->type->base)) {
             report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
             return nullptr;
         }
@@ -1496,7 +1496,7 @@ static inline struct QualType *CheckEqExpr(struct ASTContext *ctx, struct SrcLoc
         if (IsVoidExpr(ctx, *LHS) || IsVoidExpr(ctx, *RHS))
             return GetIntType(ctx);
 
-        if (!type_unqual_equals(ctx, (*LHS)->type, (*RHS)->type)) {
+        if (!type_unqual_equals(ctx, (*LHS)->type->base, (*RHS)->type->base)) {
             report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
             return nullptr;
         }
@@ -1672,7 +1672,7 @@ static inline struct QualType *CheckSubAssignExpr(struct ASTContext *ctx, struct
     E_UsualUnaryConversions(ctx, &ConvRHS);
 
     if (IsPointerExpr(ctx, ConvLHS) && IsPointerExpr(ctx, ConvRHS)) {
-        if (!type_unqual_equals(ctx, ConvLHS->type, ConvRHS->type)) {
+        if (!type_unqual_equals(ctx, ConvLHS->type->base, ConvRHS->type->base)) {
             report_error(ctx->report, Loc, "'%T' and '%T' are not pointers to compatible types", LT, RT);
             return nullptr;
         }
@@ -1769,7 +1769,7 @@ static struct QualType *CheckConditionalOperands(struct ASTContext *ctx, struct 
         return E_UsualArithmeticConversions(ctx, LHS, RHS);
 
     if (IsRecordExpr(ctx, *LHS) && IsRecordExpr(ctx, *RHS)) {
-        if (!type_unqual_equals(ctx, (*LHS)->type, (*RHS)->type)) {
+        if (!type_unqual_equals(ctx, (*LHS)->type->base, (*RHS)->type->base)) {
             report_error(ctx->report, Loc, "incompatible operand types ('%T' and '%T')", LT, RT);
             return nullptr;
         }
@@ -1790,17 +1790,17 @@ static struct QualType *CheckConditionalOperands(struct ASTContext *ctx, struct 
         pLT = type_canonical(ctx, pLT);
         pRT = type_canonical(ctx, pRT);
 
-        if (IsVoidType(pLT)) {
+        if (IsVoidType(pLT->base)) {
             *RHS = TryImplicitConversion(ctx, *RHS, (*LHS)->type);
             return (*LHS)->type;
         }
 
-        if (IsVoidType(pRT)) {
+        if (IsVoidType(pRT->base)) {
             *LHS = TryImplicitConversion(ctx, *LHS, (*RHS)->type);
             return (*RHS)->type;
         }
 
-        if (type_unqual_equals(ctx, pLT, pRT))
+        if (type_unqual_equals(ctx, pLT->base, pRT->base))
             return (*LHS)->type;
 
         report_error(ctx->report, Loc, "pointer type mismatch ('%T' and '%T')", LT, RT);
@@ -1915,21 +1915,21 @@ struct Expr *CreateGenericExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct
         }
 
         struct QualType *assoc_ty = type_canonical(ctx, it->type);
-        if (IsErrorType(assoc_ty))
+        if (IsErrorType(assoc_ty->base))
             continue;
 
-        if (!IsObjectType(ctx, assoc_ty)) {
+        if (!IsObjectType(ctx, assoc_ty->base)) {
             report_error(ctx->report, it->expr->Loc, "type '%T' in generic association not an object type", (it->type));
             return &new->expr;
         }
 
-        if (IsVariablyModifiedType(ctx, assoc_ty)) {
+        if (IsVariablyModifiedType(ctx, assoc_ty->base)) {
             report_error(ctx->report, it->expr->Loc, "type '%T' in generic association is a variably modified type",
                          it->type);
             return &new->expr;
         }
 
-        if (!IsCompleteType(ctx, assoc_ty)) {
+        if (!IsCompleteType(ctx, assoc_ty->base)) {
             report_warning(ctx->report, it->expr->Loc,
                            "incomplete type '%T' in a '_Generic' association is a C2y extension", it->type);
         }
@@ -2030,10 +2030,10 @@ struct Expr *CreateDesignatedInitExpr(struct ASTContext *ctx, struct SrcLoc Loc,
 static inline struct QualType *init_expr_typeof(struct ASTContext *ast, struct InitListExpr *expr, size_t index)
 {
     struct QualType *canon = type_canonical(ast, expr->type);
-    if (IsArrayType(canon))
+    if (IsArrayType(canon->base))
         return GetElementType(ast, canon);
 
-    if (IsRecordType(canon)) {
+    if (IsRecordType(canon->base)) {
         auto record_ty = type_container_of(canon, struct RecordType);
         struct RecordDecl *record = type_record_decl(record_ty);
         struct FieldDecl *field = record_indexof(record, index);
@@ -2156,7 +2156,7 @@ static void writer_index(struct InitWriter *ctx, struct ASTContext *ast, size_t 
 static inline struct QualType *InitListSemanticType(struct ASTContext *ctx, struct QualType *type)
 {
     struct QualType *canon = type_canonical(ctx, type);
-    if (IsRecordType(canon))
+    if (IsRecordType(canon->base))
         return type_unqual(ctx, type);
 
     return type;
@@ -2197,13 +2197,13 @@ static struct Expr *CheckSubElementType(struct ASTContext *ctx, struct InitReade
     }
 
     struct QualType *canon = type_canonical(ctx, type);
-    if (IsScalarType(canon)) {
+    if (IsScalarType(canon->base)) {
         reader_next(src);
         return CompleteInitListSingle(ctx, expr, type);
     }
 
     // todo: implement CheckSingleAssignmentConstraints
-    if (type_unqual_equals(ctx, expr->type, canon)) {
+    if (type_unqual_equals(ctx, expr->type->base, canon->base)) {
         reader_next(src);
         return CompleteInitListSingle(ctx, expr, type);
     }
@@ -2286,7 +2286,7 @@ static void CheckFieldDesignator(struct ASTContext *ctx, struct InitReader *src,
     struct InitListExpr *init = dst->init;
 
     struct QualType *canon = type_canonical(ctx, init->type);
-    if (!IsRecordType(canon)) {
+    if (!IsRecordType(canon->base)) {
         report_error(ctx->report, it->Loc, "field designator cannot initialize non-record type '%T'", init->type);
         return;
     }
@@ -2317,13 +2317,13 @@ static struct QualType *InitListDesignatorArrayInfo(struct ASTContext *ctx, stru
     struct InitListExpr *init = dst->init;
 
     struct QualType *canon = type_canonical(ctx, init->type);
-    if (!IsArrayType(canon)) {
+    if (!IsArrayType(canon->base)) {
         report_error(ctx->report, it->Loc, "array designator cannot initialize non-array type '%T'", init->type);
         return nullptr;
     }
 
     *max = zu(-1);
-    if (IsConstantArrayType(canon)) {
+    if (IsConstantArrayType(canon->base)) {
         auto arr_ty = type_container_of(canon, struct ConstantArrayType);
         *max = arr_ty->size;
     }
@@ -2479,7 +2479,7 @@ static void CheckArrayType(struct ASTContext *ctx, struct InitReader *src, struc
     struct QualType *elem = GetElementType(ctx, canon);
 
     size_t max = zu(-1);
-    if (IsConstantArrayType(canon)) {
+    if (IsConstantArrayType(canon->base)) {
         auto arr_ty = type_container_of(canon, struct ConstantArrayType);
         max = arr_ty->size;
     }
@@ -2501,7 +2501,7 @@ static void CheckArrayType(struct ASTContext *ctx, struct InitReader *src, struc
         writer_put(dst, ctx, sub);
     }
 
-    if (top && IsIncompleteArrayType(canon)) {
+    if (top && IsIncompleteArrayType(canon->base)) {
         size_t count = list_count_nodes(&init->inits);
         auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
         init->type = CreateConstantArrayType(ctx, arr_ty->elem, count, arr_ty->quals);
@@ -2593,9 +2593,9 @@ static void CheckScalarType(struct ASTContext *ctx, struct InitReader *src, stru
 static void CheckListElementTypes(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst, bool top)
 {
     struct QualType *canon = type_canonical(ctx, dst->init->type);
-    if (IsArrayType(canon)) {
+    if (IsArrayType(canon->base)) {
         CheckArrayType(ctx, src, dst, top);
-    } else if (IsRecordType(canon)) {
+    } else if (IsRecordType(canon->base)) {
         CheckRecordType(ctx, src, dst, top);
     } else {
         CheckScalarType(ctx, src, dst);
@@ -2655,17 +2655,17 @@ struct Expr *CreateCompoundLiteralExpr(struct ASTContext *ctx, struct SrcLoc Loc
     assert(init->kind == InitListExpr);
 
     struct QualType *canon = type_canonical(ctx, type);
-    if (IsVariableArrayType(canon)) {
+    if (IsVariableArrayType(canon->base)) {
         report_error(ctx->report, Loc, "compound literal cannot be of variable-length array type");
         return CreateRecoveryExpr(ctx, Loc, 1, expr);
     }
 
-    if (IsIncompleteArrayType(canon)) {
+    if (IsIncompleteArrayType(canon->base)) {
         struct QualType *elem_ty = GetElementType(ctx, canon);
         type = CreateConstantArrayType(ctx, elem_ty, list_count_nodes(&init->inits), TQ_NONE);
     }
 
-    if (!IsCompleteType(ctx, type)) {
+    if (!IsCompleteType(ctx, type->base)) {
         report_error(ctx->report, Loc, "variable has incomplete type '%T'", type);
         return CreateRecoveryExpr(ctx, Loc, 1, expr);
     }
@@ -2694,7 +2694,7 @@ struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool is
 
     struct QualType *canon = type_canonical(ctx, base->type);
     if (is_arrow) {
-        if (!IsPointerType(canon)) {
+        if (!IsPointerType(canon->base)) {
             report_error(ctx->report, Loc, "member reference type '%T' is not a pointer", base->type);
             return CreateRecoveryExpr(ctx, Loc, 1, base);
         }
@@ -2703,7 +2703,7 @@ struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool is
         canon = type_canonical(ctx, pointee);
     }
 
-    if (!IsRecordType(canon)) {
+    if (!IsRecordType(canon->base)) {
         report_error(ctx->report, Loc, "member reference base type '%T' is not a structure or union", base->type);
         return CreateRecoveryExpr(ctx, Loc, 1, base);
     }
@@ -2811,17 +2811,17 @@ static inline struct Expr *NewArraySubscriptExpr(struct ASTContext *ctx, struct 
 static inline bool CheckSubscriptType(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *pointee)
 {
     struct QualType *canon = type_canonical(ctx, pointee);
-    if (IsVoidType(canon)) {
+    if (IsVoidType(canon->base)) {
         report_warning(ctx->report, Loc, "subscript of a pointer to void is a GNU extension");
         return true;
     }
 
-    if (IsFunctionProtoType(canon)) {
+    if (IsFunctionProtoType(canon->base)) {
         report_error(ctx->report, Loc, "subscript of pointer to function type '%T'", pointee);
         return false;
     }
 
-    if (!IsCompleteType(ctx, canon)) {
+    if (!IsCompleteType(ctx, canon->base)) {
         report_error(ctx->report, Loc, "subscript of pointer to incomplete type '%T'", pointee);
         return false;
     }
@@ -2879,7 +2879,7 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         return NewCallExpr(ctx, Loc, callee, args, CreateErrorType(ctx));
 
     struct QualType *canon = type_canonical(ctx, callee->type);
-    if (IsPointerType(canon)) {
+    if (IsPointerType(canon->base)) {
         canon = GetPointeeType(ctx, canon);
         canon = type_canonical(ctx, canon);
     }
@@ -2930,7 +2930,7 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
             decayed = TryImplicitConversion(ctx, decayed, param);
         } else {
             struct QualType *promoted = UsualUnaryConversions(ctx, decayed->type);
-            if (IsBuiltinClass(promoted, Float)) {
+            if (IsBuiltinClass(promoted->base, Float)) {
                 promoted = GetDoubleType(ctx);
             }
             decayed = TryImplicitConversion(ctx, decayed, promoted);
@@ -2979,13 +2979,13 @@ struct Expr *CreateUnaryExprOrTypeTraitExpr(struct ASTContext *ctx, struct SrcLo
     struct QualType *type = SubType ? SubType : SubExpr->type;
 
     struct QualType *canon = type_canonical(ctx, type);
-    if (IsVoidType(canon)) {
+    if (IsVoidType(canon->base)) {
         report_warning(ctx->report, Loc, "invalid application of '%s' to a void type", keyword);
-    } else if (IsFunctionProtoType(canon)) {
+    } else if (IsFunctionProtoType(canon->base)) {
         report_warning(ctx->report, Loc, "invalid application of '%s' to a function type", keyword);
-    } else if (!is_sizeof && IsIncompleteArrayType(canon)) {
+    } else if (!is_sizeof && IsIncompleteArrayType(canon->base)) {
         report_warning(ctx->report, Loc, "'%s' on an incomplete array type is a C2y extension", keyword);
-    } else if (!IsCompleteType(ctx, type)) {
+    } else if (!IsCompleteType(ctx, type->base)) {
         report_error(ctx->report, Loc, "invalid application of '%s' to an incomplete type '%T'", keyword, type);
         return CreateRecoveryExpr(ctx, Loc, SubExpr ? 1 : 0, SubExpr);
     }
@@ -3029,8 +3029,8 @@ static inline void InitAPValue(struct APValue *value, enum APValueKind kind)
     value->kind = kind;
 }
 
-static struct APValue *apint_u64(struct ASTContext *ctx, struct QualType *type, u64 value);
-static struct APValue *APValue_Zero(struct ASTContext *ctx, struct QualType *type);
+static struct APValue *apint_u64(struct ASTContext *ctx, struct Type *type, u64 value);
+static struct APValue *APValue_Zero(struct ASTContext *ctx, struct Type *type);
 static struct APValue *eval_init_record(struct ASTContext *ctx, struct InitListExpr *init, struct RecordType *type);
 static struct APValue *eval_unary_expr_or_type_trait(struct ASTContext *ctx, struct UnaryExprOrTypeTraitExpr *expr);
 static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr *expr);
@@ -3052,7 +3052,7 @@ struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *expr)
     struct Expr *base = expr_unsugar(expr);
     switch (base->kind) {
     case NullptrLiteralExpr:
-        return apint_u64(ctx, GetUIntPtrType(ctx), 0);
+        return apint_u64(ctx, GetUIntPtrType(ctx)->base, 0);
 
     case IntegerLiteral: {
         auto expr = container_of(base, struct IntegerLiteral, expr);
@@ -3061,12 +3061,12 @@ struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *expr)
 
     case BoolLiteralExpr: {
         auto expr = container_of(base, struct BoolLiteral, expr);
-        return apint_u64(ctx, expr->type, expr->val);
+        return apint_u64(ctx, expr->type->base, expr->val);
     }
 
     case CharacterLiteral: {
         auto expr = container_of(base, struct CharacterLiteral, expr);
-        return apint_u64(ctx, expr->type, expr->val);
+        return apint_u64(ctx, expr->type->base, expr->val);
     }
 
     case FloatingLiteral: {
@@ -3083,29 +3083,29 @@ struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *expr)
 
         struct sv str = expr->val;
         for (size_t i = 0; i < str.size; i++) {
-            struct APValue *elem = apint_u64(ctx, GetCharType(ctx), str.data[i]);
+            struct APValue *elem = apint_u64(ctx, GetCharType(ctx)->base, str.data[i]);
             list_add_tail(&elem->node, &arr->elems);
         }
 
-        struct APValue *elem = apint_u64(ctx, GetCharType(ctx), 0);
+        struct APValue *elem = apint_u64(ctx, GetCharType(ctx)->base, 0);
         list_add_tail(&elem->node, &arr->elems);
 
         return result;
     }
 
     case ImplicitValueInitExpr:
-        return APValue_Zero(ctx, base->type);
+        return APValue_Zero(ctx, base->type->base);
 
     case InitListExpr: {
         auto expr = container_of(base, struct InitListExpr, expr);
 
         struct QualType *canon = type_canonical(ctx, expr->type);
-        if (IsRecordType(canon)) {
+        if (IsRecordType(canon->base)) {
             auto record_ty = type_container_of(canon, struct RecordType);
             return eval_init_record(ctx, expr, record_ty);
         }
 
-        if (IsConstantArrayType(canon)) {
+        if (IsConstantArrayType(canon->base)) {
             struct APValue *new = CreateAPArray(ctx);
             auto arr = container_of(new, struct APArray, base);
 
@@ -3204,9 +3204,9 @@ bool IntegerValueEquals(struct APInt *a, struct APInt *b)
     return !mpi_ucmp(lhs.base, rhs.base);
 }
 
-static inline struct APValue *apint_u64(struct ASTContext *ctx, struct QualType *type, u64 value)
+static inline struct APValue *apint_u64(struct ASTContext *ctx, struct Type *type, u64 value)
 {
-    struct QualType *canon = type_canonical(ctx, type);
+    struct Type *canon = type_desugar(type);
     struct mpi bits = mpi_new(0, value, type_bitsof(ctx, canon));
     return CreateAPInt(ctx, mps_new(bits, IsSignedInteger(canon)));
 }
@@ -3349,12 +3349,12 @@ bool IsAPConst(struct APValue *base)
     }
 }
 
-static struct APValue *APValue_Zero(struct ASTContext *ctx, struct QualType *type)
+static struct APValue *APValue_Zero(struct ASTContext *ctx, struct Type *type)
 {
-    struct QualType *canon = type_canonical(ctx, type);
+    struct Type *canon = type_desugar(type);
 
     if (IsPointerType(canon))
-        return apint_u64(ctx, GetUIntPtrType(ctx), 0);
+        return apint_u64(ctx, GetUIntPtrType(ctx)->base, 0);
 
     if (IsIntegerType(canon))
         return apint_u64(ctx, canon, 0);
@@ -3363,13 +3363,13 @@ static struct APValue *APValue_Zero(struct ASTContext *ctx, struct QualType *typ
         return CreateAPFloat(ctx, 0);
 
     if (IsArrayType(canon)) {
-        auto arr_ty = type_container_of(canon, struct ConstantArrayType);
+        auto arr_ty = container_of(canon, struct ConstantArrayType, type);
 
         struct APValue *val = CreateAPArray(ctx);
         auto arr = container_of(val, struct APArray, base);
 
         for (size_t i = 0; i < arr_ty->size; i++) {
-            struct APValue *elem = APValue_Zero(ctx, arr_ty->elem);
+            struct APValue *elem = APValue_Zero(ctx, arr_ty->elem->base);
             list_add_tail(&elem->node, &arr->elems);
         }
 
@@ -3377,7 +3377,7 @@ static struct APValue *APValue_Zero(struct ASTContext *ctx, struct QualType *typ
     }
 
     if (IsRecordType(canon)) {
-        auto record_ty = type_container_of(canon, struct RecordType);
+        auto record_ty = container_of(canon, struct RecordType, type);
         struct RecordDecl *record = type_record_decl(record_ty);
 
         if (record->is_union) {
@@ -3385,7 +3385,7 @@ static struct APValue *APValue_Zero(struct ASTContext *ctx, struct QualType *typ
             while ((it = record_next(it, record))) {
                 if (it->kind == FieldDecl) {
                     auto field = container_of(it, struct FieldDecl, vdecl);
-                    return CreateAPUnion(ctx, field, APValue_Zero(ctx, field->type));
+                    return CreateAPUnion(ctx, field, APValue_Zero(ctx, field->type->base));
                 }
             }
         } else {
@@ -3396,7 +3396,7 @@ static struct APValue *APValue_Zero(struct ASTContext *ctx, struct QualType *typ
             while ((it = record_next(it, record))) {
                 if (it->kind == FieldDecl) {
                     auto field = container_of(it, struct FieldDecl, vdecl);
-                    struct APValue *field_v = APValue_Zero(ctx, field->type);
+                    struct APValue *field_v = APValue_Zero(ctx, field->type->base);
                     list_add_tail(&field_v->node, &v_struct->fields);
                 }
             }
@@ -3439,7 +3439,7 @@ static void record_set_path(struct ASTContext *ctx, struct APValue *record, stru
 
             if (union_v->field != head) {
                 union_v->field = head;
-                union_v->value = APValue_Zero(ctx, head->type);
+                union_v->value = APValue_Zero(ctx, head->type->base);
             }
 
             record = union_v->value;
@@ -3450,7 +3450,7 @@ static void record_set_path(struct ASTContext *ctx, struct APValue *record, stru
 static struct APValue *eval_init_record(struct ASTContext *ctx, struct InitListExpr *init, struct RecordType *type)
 {
     struct RecordDecl *record = type_record_decl(type);
-    struct APValue *result = APValue_Zero(ctx, init->type);
+    struct APValue *result = APValue_Zero(ctx, init->type->base);
 
     if (record->is_union) {
         auto it = list_first_entry_or_null(&init->inits, struct Expr, node);
@@ -3494,8 +3494,8 @@ static struct APValue *eval_init_record(struct ASTContext *ctx, struct InitListE
 static struct APValue *eval_unary_expr_or_type_trait(struct ASTContext *ctx, struct UnaryExprOrTypeTraitExpr *expr)
 {
     struct QualType *type = expr->SubType ? expr->SubType : expr->SubExpr->type;
-    size_t value = expr->is_sizeof ? type_sizeof(ctx, type) : type_alignof(ctx, type);
-    return apint_u64(ctx, GetSizeType(ctx), value);
+    size_t value = expr->is_sizeof ? type_sizeof(ctx, type->base) : type_alignof(ctx, type->base);
+    return apint_u64(ctx, GetSizeType(ctx)->base, value);
 }
 
 static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr *expr)
@@ -3521,7 +3521,7 @@ static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr 
         case UE_Minus:
             return CreateAPFloat(ctx, -fval->val);
         case UE_LNot:
-            return apint_u64(ctx, expr->type, fval->val == 0);
+            return apint_u64(ctx, expr->type->base, fval->val == 0);
         default:
             return CreateAPInvalid(ctx);
         }
@@ -3537,7 +3537,7 @@ static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr 
         case UE_Not:
             return CreateAPInt(ctx, mps_not(ival->value));
         case UE_LNot:
-            return apint_u64(ctx, expr->type, !mps_sign(ival->value));
+            return apint_u64(ctx, expr->type->base, !mps_sign(ival->value));
         default:
             return CreateAPInvalid(ctx);
         }
@@ -3589,17 +3589,17 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
         case BE_Sub:
             return CreateAPFloat(ctx, fLHS - fRHS);
         case BE_LT:
-            return apint_u64(ctx, expr->type, fLHS < fRHS);
+            return apint_u64(ctx, expr->type->base, fLHS < fRHS);
         case BE_GT:
-            return apint_u64(ctx, expr->type, fLHS > fRHS);
+            return apint_u64(ctx, expr->type->base, fLHS > fRHS);
         case BE_LE:
-            return apint_u64(ctx, expr->type, fLHS <= fRHS);
+            return apint_u64(ctx, expr->type->base, fLHS <= fRHS);
         case BE_GE:
-            return apint_u64(ctx, expr->type, fLHS >= fRHS);
+            return apint_u64(ctx, expr->type->base, fLHS >= fRHS);
         case BE_EQ:
-            return apint_u64(ctx, expr->type, fLHS == fRHS);
+            return apint_u64(ctx, expr->type->base, fLHS == fRHS);
         case BE_NE:
-            return apint_u64(ctx, expr->type, fLHS != fRHS);
+            return apint_u64(ctx, expr->type->base, fLHS != fRHS);
         case BE_Comma:
             return RHS;
         default:
@@ -3611,8 +3611,8 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
         auto iLHS = container_of(LHS, struct APInt, base);
         auto iRHS = container_of(RHS, struct APInt, base);
 
-        struct mps lhs = apint_cast(ctx, iLHS->value, expr->LHS->type);
-        struct mps rhs = apint_cast(ctx, iRHS->value, expr->RHS->type);
+        struct mps lhs = apint_cast(ctx, iLHS->value, expr->LHS->type->base);
+        struct mps rhs = apint_cast(ctx, iRHS->value, expr->RHS->type->base);
 
         switch (expr->opcode) {
         case BE_Mul:
@@ -3630,17 +3630,17 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
         case BE_Shr:
             return CreateAPInt(ctx, mps_shr(lhs, rhs));
         case BE_LT:
-            return apint_u64(ctx, expr->type, mps_cmp(lhs, rhs) < 0);
+            return apint_u64(ctx, expr->type->base, mps_cmp(lhs, rhs) < 0);
         case BE_GT:
-            return apint_u64(ctx, expr->type, mps_cmp(lhs, rhs) > 0);
+            return apint_u64(ctx, expr->type->base, mps_cmp(lhs, rhs) > 0);
         case BE_LE:
-            return apint_u64(ctx, expr->type, mps_cmp(lhs, rhs) <= 0);
+            return apint_u64(ctx, expr->type->base, mps_cmp(lhs, rhs) <= 0);
         case BE_GE:
-            return apint_u64(ctx, expr->type, mps_cmp(lhs, rhs) >= 0);
+            return apint_u64(ctx, expr->type->base, mps_cmp(lhs, rhs) >= 0);
         case BE_EQ:
-            return apint_u64(ctx, expr->type, mps_cmp(lhs, rhs) == 0);
+            return apint_u64(ctx, expr->type->base, mps_cmp(lhs, rhs) == 0);
         case BE_NE:
-            return apint_u64(ctx, expr->type, mps_cmp(lhs, rhs) != 0);
+            return apint_u64(ctx, expr->type->base, mps_cmp(lhs, rhs) != 0);
         case BE_And:
             return CreateAPInt(ctx, mps_and(lhs, rhs));
         case BE_Xor:
@@ -3648,9 +3648,9 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
         case BE_Or:
             return CreateAPInt(ctx, mps_or(lhs, rhs));
         case BE_LAnd:
-            return apint_u64(ctx, expr->type, mps_sign(lhs) && mps_sign(rhs));
+            return apint_u64(ctx, expr->type->base, mps_sign(lhs) && mps_sign(rhs));
         case BE_LOr:
-            return apint_u64(ctx, expr->type, mps_sign(lhs) || mps_sign(rhs));
+            return apint_u64(ctx, expr->type->base, mps_sign(lhs) || mps_sign(rhs));
         case BE_Comma:
             return RHS;
         default:
@@ -3729,7 +3729,7 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
             return CreateAPInvalid(ctx);
 
         auto ival = container_of(val, struct APInt, base);
-        struct mps value = apint_cast(ctx, ival->value, expr->type);
+        struct mps value = apint_cast(ctx, ival->value, expr->type->base);
         return CreateAPInt(ctx, value);
     }
 
@@ -3738,7 +3738,7 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
             return CreateAPInvalid(ctx);
 
         auto ival = container_of(val, struct APInt, base);
-        return apint_u64(ctx, expr->type, mps_sign(ival->value));
+        return apint_u64(ctx, expr->type->base, mps_sign(ival->value));
     }
 
     case CE_IntegralToFloating: {
@@ -3762,7 +3762,7 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
             return CreateAPInvalid(ctx);
 
         auto fval = container_of(val, struct APFloat, base);
-        return apint_u64(ctx, expr->type, fval->val);
+        return apint_u64(ctx, expr->type->base, fval->val);
     }
 
     case CE_FloatingToBoolean: {
@@ -3770,7 +3770,7 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
             return CreateAPInvalid(ctx);
 
         auto fval = container_of(val, struct APFloat, base);
-        return apint_u64(ctx, expr->type, fval->val != 0);
+        return apint_u64(ctx, expr->type->base, fval->val != 0);
     }
 
     case CE_PointerToBoolean: {
@@ -3778,7 +3778,7 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
             return CreateAPInvalid(ctx);
 
         auto ival = container_of(val, struct APInt, base);
-        return apint_u64(ctx, expr->type, mps_sign(ival->value));
+        return apint_u64(ctx, expr->type->base, mps_sign(ival->value));
     }
 
     case CE_ArrayToPointerDecay: {
@@ -3804,7 +3804,7 @@ static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetO
         struct QualType *canon = type_canonical(ctx, type);
 
         if (it->field) {
-            assert(IsRecordType(canon));
+            assert(IsRecordType(canon->base));
             auto record_ty = type_container_of(canon, struct RecordType);
             struct RecordDecl *record = type_record_decl(record_ty);
 
@@ -3814,7 +3814,7 @@ static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetO
         }
 
         if (it->index) {
-            assert(IsArrayType(canon));
+            assert(IsArrayType(canon->base));
             auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
 
             struct APValue *val = EvalExpr(ctx, it->index);
@@ -3822,7 +3822,7 @@ static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetO
                 return CreateAPLValue(ctx, nullptr);
 
             auto ival = container_of(val, struct APInt, base);
-            offset += mps_u64(ival->value) * type_sizeof(ctx, arr_ty->elem);
+            offset += mps_u64(ival->value) * type_sizeof(ctx, arr_ty->elem->base);
             type = arr_ty->elem;
             continue;
         }
@@ -3830,5 +3830,5 @@ static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetO
         return CreateAPInvalid(ctx);
     }
 
-    return apint_u64(ctx, GetSizeType(ctx), offset);
+    return apint_u64(ctx, GetSizeType(ctx)->base, offset);
 }

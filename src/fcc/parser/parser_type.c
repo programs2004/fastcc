@@ -121,7 +121,7 @@ struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
     enum typespec TS = spec->specs;
 
     if (spec->type) {
-        if (IsBitIntType(spec->type) && (TS == TS_None || TS == TS_Signed || TS == TS_Unsigned)) {
+        if (IsBitIntType(spec->type->base) && (TS == TS_None || TS == TS_Signed || TS == TS_Unsigned)) {
             auto bit_ty = type_container_of(spec->type, struct BitIntType);
 
             bool is_unsigned = bit_ty->is_unsigned;
@@ -177,7 +177,7 @@ struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
 
     if (spec->quals & TQ_RESTRICT) {
         struct QualType *canon = type_canonical(ctx->ast, type);
-        if (!IsPointerType(canon)) {
+        if (!IsPointerType(canon->base)) {
             report_error(ctx->report, spec->Loc, "restrict requires a pointer or reference ('%T' is invalid)", type);
         }
     }
@@ -241,7 +241,7 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
             }
 
             struct QualType *size_ty = type_canonical(ctx->ast, size->type);
-            if (!IsIntegerType(size_ty)) {
+            if (!IsIntegerType(size_ty->base)) {
                 report_error(ctx->report, size->Loc, "size of array has non-integer type '%T'", size->type);
                 break;
             }
@@ -989,7 +989,8 @@ struct QualType *parse_enum_specifier(struct parser *ctx, struct declspec *spec)
                 return nullptr;
             }
 
-            if ((underlying && def->underlying) && !type_unqual_equals(ctx->ast, underlying, def->underlying)) {
+            if ((underlying && def->underlying) &&
+                !type_unqual_equals(ctx->ast, underlying->base, def->underlying->base)) {
                 report_error(ctx->report, ident.Loc,
                              "enumeration redeclared with different underlying type '%T' (was '%T')", underlying,
                              def->underlying);

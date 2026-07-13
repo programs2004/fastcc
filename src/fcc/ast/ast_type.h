@@ -27,6 +27,42 @@ struct Type {
     } kind;
 };
 
+bool IsScalarType(struct Type *type);
+
+bool IsIntegerType(struct Type *type);
+
+bool IsSignedInteger(struct Type *type);
+
+bool IsSignedIntegerOrEnumerationType(struct ASTContext *ctx, struct Type *type);
+
+bool IsUnsignedInteger(struct Type *type);
+
+bool IsUnsignedIntegerOrEnumerationType(struct ASTContext *ctx, struct Type *type);
+
+bool IsFloatingType(struct Type *type);
+
+bool IsArithmeticType(struct Type *type);
+
+bool IsObjectType(struct ASTContext *ctx, struct Type *type);
+
+bool IsCompleteType(struct ASTContext *ctx, struct Type *type);
+
+bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type);
+
+void type_format(FFILE *ctx, va_list *arg);
+
+struct Type *type_desugar(struct Type *type);
+
+size_t type_bitsof(struct ASTContext *ctx, struct Type *type);
+
+size_t type_sizeof(struct ASTContext *ctx, struct Type *type);
+
+size_t type_alignof(struct ASTContext *ctx, struct Type *type);
+
+bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b);
+
+bool type_representable(struct ASTContext *ctx, struct Type *type, struct mps value);
+
 struct QualType {
     enum typequal {
         TQ_NONE = 0,
@@ -56,45 +92,11 @@ static inline enum TypeClass type_kind(struct QualType *type)
 
 struct QualType *CreateQualType(struct ASTContext *ctx, struct Type *base, enum typequal quals);
 
-bool IsScalarType(struct QualType *type);
-
-bool IsIntegerType(struct QualType *type);
-
-bool IsSignedInteger(struct QualType *type);
-
-bool IsSignedIntegerOrEnumerationType(struct ASTContext *ctx, struct QualType *type);
-
-bool IsUnsignedInteger(struct QualType *type);
-
-bool IsUnsignedIntegerOrEnumerationType(struct ASTContext *ctx, struct QualType *type);
-
-bool IsFloatingType(struct QualType *type);
-
-bool IsArithmeticType(struct QualType *type);
-
-bool IsObjectType(struct ASTContext *ctx, struct QualType *type);
-
-bool IsCompleteType(struct ASTContext *ctx, struct QualType *type);
-
-bool IsVariablyModifiedType(struct ASTContext *ctx, struct QualType *type);
-
-bool IsHomogeneousType(struct ASTContext *ctx, struct QualType *type, struct QualType **member, size_t *num_members);
-
-void type_format(FFILE *ctx, va_list *arg);
-
-size_t type_bitsof(struct ASTContext *ctx, struct QualType *type);
-
-size_t type_sizeof(struct ASTContext *ctx, struct QualType *type);
-
-size_t type_alignof(struct ASTContext *ctx, struct QualType *type);
+bool IsHomogeneousType(struct ASTContext *ctx, struct Type *type, struct Type **member, size_t *num_members);
 
 bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b);
 
-bool type_unqual_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b);
-
 bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType *b);
-
-bool type_representable(struct ASTContext *ctx, struct QualType *type, struct mps value);
 
 struct QualType *type_dup(struct ASTContext *ctx, struct QualType *type);
 
@@ -121,9 +123,9 @@ struct ErrorType {
 
 struct QualType *CreateErrorType(struct ASTContext *ctx);
 
-static inline bool IsErrorType(struct QualType *type)
+static inline bool IsErrorType(struct Type *type)
 {
-    return type_kind(type) == ErrorType;
+    return type->kind == ErrorType;
 }
 
 struct ParenType {
@@ -137,9 +139,9 @@ struct ParenType {
 
 struct QualType *CreateParenType(struct ASTContext *ctx, struct QualType *sub);
 
-static inline bool IsParenType(struct QualType *type)
+static inline bool IsParenType(struct Type *type)
 {
-    return type_kind(type) == ParenType;
+    return type->kind == ParenType;
 }
 
 struct AutoType {
@@ -153,9 +155,9 @@ struct AutoType {
 
 struct QualType *CreateAutoType(struct ASTContext *ctx, struct QualType *infer);
 
-static inline bool IsAutoType(struct QualType *type)
+static inline bool IsAutoType(struct Type *type)
 {
-    return type_kind(type) == AutoType;
+    return type->kind == AutoType;
 }
 
 struct BitIntType {
@@ -170,9 +172,9 @@ struct BitIntType {
 
 struct QualType *CreateBitintType(struct ASTContext *ctx, size_t bit_width, bool is_unsigned);
 
-static inline bool IsBitIntType(struct QualType *type)
+static inline bool IsBitIntType(struct Type *type)
 {
-    return type_kind(type) == BitIntType;
+    return type->kind == BitIntType;
 }
 
 struct BuiltinType {
@@ -217,31 +219,31 @@ struct QualType *GetPtrdiffType(struct ASTContext *ctx);
 
 struct QualType *CreateBuiltinType(struct ASTContext *ctx, enum BuiltinClass bkind);
 
-static inline bool IsBuiltinType(struct QualType *type)
+static inline bool IsBuiltinType(struct Type *type)
 {
-    return type_kind(type) == BuiltinType;
+    return type->kind == BuiltinType;
 }
 
-static inline bool IsBuiltinClass(struct QualType *type, enum BuiltinClass bkind)
+static inline bool IsBuiltinClass(struct Type *type, enum BuiltinClass bkind)
 {
     if (IsBuiltinType(type)) {
-        auto builtin = type_container_of(type, struct BuiltinType);
+        auto builtin = container_of(type, struct BuiltinType, type);
         return builtin->bkind == bkind;
     }
     return false;
 }
 
-static inline bool IsVoidType(struct QualType *type)
+static inline bool IsVoidType(struct Type *type)
 {
     return IsBuiltinClass(type, Void);
 }
 
-static inline bool IsBoolType(struct QualType *type)
+static inline bool IsBoolType(struct Type *type)
 {
     return IsBuiltinClass(type, Bool);
 }
 
-static inline bool IsNullptrType(struct QualType *type)
+static inline bool IsNullptrType(struct Type *type)
 {
     return IsBuiltinClass(type, Nullptr);
 }
@@ -344,9 +346,9 @@ struct QualType *GetPointeeType(struct ASTContext *ctx, struct QualType *ptr_ty)
 
 struct QualType *CreatePointerType(struct ASTContext *ctx, struct QualType *pointee);
 
-static inline bool IsPointerType(struct QualType *type)
+static inline bool IsPointerType(struct Type *type)
 {
-    return type_kind(type) == PointerType;
+    return type->kind == PointerType;
 }
 
 struct EnumType {
@@ -360,9 +362,9 @@ struct EnumType {
 
 struct QualType *CreateEnumType(struct ASTContext *ctx, struct EnumDecl *decl);
 
-static inline bool IsEnumType(struct QualType *type)
+static inline bool IsEnumType(struct Type *type)
 {
-    return type_kind(type) == EnumType;
+    return type->kind == EnumType;
 }
 
 struct RecordType {
@@ -378,9 +380,9 @@ struct RecordDecl *type_record_decl(struct RecordType *type);
 
 struct QualType *CreateRecordType(struct ASTContext *ctx, struct RecordDecl *decl);
 
-static inline bool IsRecordType(struct QualType *type)
+static inline bool IsRecordType(struct Type *type)
 {
-    return type_kind(type) == RecordType;
+    return type->kind == RecordType;
 }
 
 struct TypedefType {
@@ -394,9 +396,9 @@ struct TypedefType {
 
 struct QualType *CreateTypedefType(struct ASTContext *ctx, struct TypedefDecl *decl);
 
-static inline bool IsTypedefType(struct QualType *type)
+static inline bool IsTypedefType(struct Type *type)
 {
-    return type_kind(type) == TypedefType;
+    return type->kind == TypedefType;
 }
 
 struct TypeOfType {
@@ -411,9 +413,9 @@ struct TypeOfType {
 
 struct QualType *CreateTypeOfType(struct ASTContext *ctx, struct QualType *operand, bool is_unqual);
 
-static inline bool IsTypeOfType(struct QualType *type)
+static inline bool IsTypeOfType(struct Type *type)
 {
-    return type_kind(type) == TypeOfType;
+    return type->kind == TypeOfType;
 }
 
 struct TypeOfExprType {
@@ -428,9 +430,9 @@ struct TypeOfExprType {
 
 struct QualType *CreateTypeOfExprType(struct ASTContext *ctx, struct Expr *expr, bool is_unqual);
 
-static inline bool IsTypeOfExprType(struct QualType *type)
+static inline bool IsTypeOfExprType(struct Type *type)
 {
-    return type_kind(type) == TypeOfExprType;
+    return type->kind == TypeOfExprType;
 }
 
 struct FunctionProtoType {
@@ -450,9 +452,9 @@ struct QualType *proto_next(struct ASTContext *ctx, struct QualType *param, stru
 struct QualType *CreateFunctionProtoType(struct ASTContext *ctx, struct QualType *return_ty, struct list_head *params,
                                          bool is_vararg);
 
-static inline bool IsFunctionProtoType(struct QualType *type)
+static inline bool IsFunctionProtoType(struct Type *type)
 {
-    return type_kind(type) == FunctionProto;
+    return type->kind == FunctionProto;
 }
 
 struct IncompleteArrayType {
@@ -469,9 +471,9 @@ struct QualType *GetElementType(struct ASTContext *ctx, struct QualType *type);
 
 struct QualType *CreateIncompleteArrayType(struct ASTContext *ctx, struct QualType *elem, enum typequal quals);
 
-static inline bool IsIncompleteArrayType(struct QualType *type)
+static inline bool IsIncompleteArrayType(struct Type *type)
 {
-    return type_kind(type) == IncompleteArray;
+    return type->kind == IncompleteArray;
 }
 
 struct ConstantArrayType {
@@ -486,9 +488,9 @@ struct ConstantArrayType {
 struct QualType *CreateConstantArrayType(struct ASTContext *ctx, struct QualType *elem, size_t size,
                                          enum typequal quals);
 
-static inline bool IsConstantArrayType(struct QualType *type)
+static inline bool IsConstantArrayType(struct Type *type)
 {
-    return type_kind(type) == ConstantArray;
+    return type->kind == ConstantArray;
 }
 
 struct VariableArrayType {
@@ -503,17 +505,17 @@ struct VariableArrayType {
 struct QualType *CreateVariableArrayType(struct ASTContext *ctx, struct QualType *elem, struct Expr *size,
                                          enum typequal quals);
 
-static inline bool IsVariableArrayType(struct QualType *type)
+static inline bool IsVariableArrayType(struct Type *type)
 {
-    return type_kind(type) == VariableArray;
+    return type->kind == VariableArray;
 }
 
-static inline bool IsArrayType(struct QualType *type)
+static inline bool IsArrayType(struct Type *type)
 {
     return IsConstantArrayType(type) || IsVariableArrayType(type) || IsIncompleteArrayType(type);
 }
 
-static inline bool IsAggregateType(struct QualType *type)
+static inline bool IsAggregateType(struct Type *type)
 {
     return IsArrayType(type) || IsRecordType(type);
 }

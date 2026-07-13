@@ -36,7 +36,7 @@ struct AggValueSlot {
 
 void value_slot_init(struct AggValueSlot *slot, struct MirValue *addr);
 
-void codegen_zero_init(struct codegen *ctx, struct QualType *type, struct AggValueSlot *slot);
+void codegen_zero_init(struct codegen *ctx, struct Type *type, struct AggValueSlot *slot);
 
 struct break_ctx {
     enum break_kind {
@@ -84,11 +84,11 @@ void codegen_branch(struct codegen *ctx, struct MirBlock *block);
 
 void codegen_branch_with(struct codegen *ctx, struct MirBlock *block, struct MirValue *args[]);
 
-struct MirValue *codegen_alloca(struct codegen *ctx, struct QualType *type);
+struct MirValue *codegen_alloca(struct codegen *ctx, struct Type *type);
 
-struct MirValue *codegen_load(struct codegen *ctx, struct QualType *type, struct MirValue *addr);
+struct MirValue *codegen_load(struct codegen *ctx, struct Type *type, struct MirValue *addr);
 
-void codegen_store(struct codegen *ctx, struct QualType *type, struct MirValue *dst, struct MirValue *value);
+void codegen_store(struct codegen *ctx, struct Type *type, struct MirValue *dst, struct MirValue *value);
 
 struct MirValue *codegen_gep(struct codegen *ctx, struct PointerType *type, struct MirValue *ptr, struct MirValue *idx,
                              bool nuw);
@@ -122,15 +122,15 @@ struct abi_registers {
     size_t num_fp;
 };
 
-void codegen_classify_return(struct codegen *ctx, struct QualType *type, struct abi_type *abi);
+void codegen_classify_return(struct codegen *ctx, struct Type *type, struct abi_type *abi);
 
-void codegen_classify_argument(struct codegen *ctx, struct QualType *type, struct abi_type *abi);
+void codegen_classify_argument(struct codegen *ctx, struct Type *type, struct abi_type *abi);
 
-void codegen_classify_registers(struct codegen *ctx, struct QualType *type, struct abi_registers *abi);
+void codegen_classify_registers(struct codegen *ctx, struct Type *type, struct abi_registers *abi);
 
-struct MirValue *codegen_load_return(struct codegen *ctx, struct QualType *type, struct MirValue *value);
+struct MirValue *codegen_load_return(struct codegen *ctx, struct Type *type, struct MirValue *value);
 
-struct MirValue *codegen_argument_store(struct codegen *ctx, struct QualType *type, struct MirValue *value);
+struct MirValue *codegen_argument_store(struct codegen *ctx, struct Type *type, struct MirValue *value);
 
 struct MirSignature *codegen_function_signature(struct codegen *ctx, struct FunctionProtoType *proto_ty, bool noreturn);
 

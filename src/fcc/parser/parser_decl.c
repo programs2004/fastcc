@@ -58,7 +58,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
                          "'alignas' attribute only applies to variables, data members and tag types");
         }
 
-        if (!ctx->fn_scope.fn_decl && IsVariableArrayType(type)) {
+        if (!ctx->fn_scope.fn_decl && IsVariableArrayType(type->base)) {
             report_error(ctx->report, decl->Loc, "variable length array declaration not allowed at file scope");
         }
 
@@ -68,7 +68,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
         return new;
     }
 
-    if (IsFunctionProtoType(type)) {
+    if (IsFunctionProtoType(type->base)) {
         struct decltail *it;
         struct function_tail *fn = nullptr;
 
@@ -423,7 +423,7 @@ void parse_member_decls(struct parser *ctx, struct list_head *decls, bool is_uni
         struct QualType *canon = type_canonical(ctx->ast, type);
 
         if (lexer_is(ctx->lexer, SemicolonToken)) {
-            if (canon && IsRecordType(canon)) {
+            if (canon && IsRecordType(canon->base)) {
                 auto record_ty = type_container_of(canon, struct RecordType);
                 struct RecordDecl *record = type_record_decl(record_ty);
 
@@ -564,7 +564,7 @@ static bool parse_parameters(struct parser *ctx, struct list_head *params)
         if (type_invalid(type))
             continue;
 
-        bool is_auto = (spec.quals & TQ_AUTO) && !IsAutoType(type);
+        bool is_auto = (spec.quals & TQ_AUTO) && !IsAutoType(type->base);
         enum typequal invalid = TQ_CONSTEXPR | TQ_EXTERN | TQ_STATIC | TQ_TYPEDEF;
 
         if (is_auto || (spec.quals & invalid)) {
