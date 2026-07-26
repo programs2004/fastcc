@@ -178,6 +178,9 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
     char **argp = argv + 1;
     char **argv_end = argv + argc;
 
+    bool char_signed = false;
+    bool char_unsigned = false;
+
     bool use_llvm_explicit = false;
     bool opt_level_explicit = false;
 
@@ -212,6 +215,18 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         if (!strcmp(arg, "-fno-llvm")) {
             ctx->use_llvm = false;
             use_llvm_explicit = true;
+            continue;
+        }
+
+        if (!strcmp(arg, "-fsigned-char")) {
+            char_signed = true;
+            char_unsigned = false;
+            continue;
+        }
+
+        if (!strcmp(arg, "-funsigned-char")) {
+            char_signed = false;
+            char_unsigned = true;
             continue;
         }
 
@@ -483,6 +498,14 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         if (src != nullptr) {
             list_add_tail(&src->node, &ctx->sources);
         }
+    }
+
+    if (char_signed) {
+        ctx->char_unsigned = false;
+    } else if (char_unsigned) {
+        ctx->char_unsigned = true;
+    } else {
+        ctx->char_unsigned = target_linux(&ctx->target) && target_aarch64(&ctx->target);
     }
 
     if (!use_llvm_explicit && opt_level_explicit) {

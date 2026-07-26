@@ -7,6 +7,7 @@ struct TranslationUnitDecl;
 
 struct ASTContext {
     struct arena arena;
+    struct driver *driver;
     struct report *report;
     struct target *target;
 };

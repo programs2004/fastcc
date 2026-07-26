@@ -442,44 +442,49 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     builtin_keyword_macro(ctx, sv("__has_include"));
 
     predefine_macro(ctx, sv("__STDC__"), sv("1"), true);
-    predefine_macro(ctx, sv("__STDC_EMBED_NOT_FOUND__"), sv("0"), true);
-    predefine_macro(ctx, sv("__STDC_EMBED_FOUND__"), sv("1"), true);
     predefine_macro(ctx, sv("__STDC_EMBED_EMPTY__"), sv("2"), true);
+    predefine_macro(ctx, sv("__STDC_EMBED_FOUND__"), sv("1"), true);
+    predefine_macro(ctx, sv("__STDC_EMBED_NOT_FOUND__"), sv("0"), true);
     predefine_macro(ctx, sv("__STDC_HOSTED__"), sv("1"), true);
-    predefine_macro(ctx, sv("__STDC_UTF_16__"), sv("1"), true);
-    predefine_macro(ctx, sv("__STDC_UTF_32__"), sv("1"), true);
-    predefine_macro(ctx, sv("__STDC_VERSION__"), sv("202311L"), true);
     predefine_macro(ctx, sv("__STDC_NO_ATOMICS__"), sv("1"), true);
     predefine_macro(ctx, sv("__STDC_NO_COMPLEX__"), sv("1"), true);
     predefine_macro(ctx, sv("__STDC_NO_THREADS__"), sv("1"), true);
     predefine_macro(ctx, sv("__STDC_NO_VLA__"), sv("1"), true);
+    predefine_macro(ctx, sv("__STDC_UTF_16__"), sv("1"), true);
+    predefine_macro(ctx, sv("__STDC_UTF_32__"), sv("1"), true);
+    predefine_macro(ctx, sv("__STDC_VERSION__"), sv("202311L"), true);
 
     predefine_macro(ctx, sv("__clang__"), sv("1"), true);
+    predefine_macro(ctx, sv("__extension__"), sv(""), true);
     predefine_macro(ctx, sv("__GNUC__"), sv("4"), true);
     predefine_macro(ctx, sv("__GNUC_MINOR__"), sv("2"), true);
-    predefine_macro(ctx, sv("__extension__"), sv(""), true);
+    predefine_macro(ctx, sv("__LP64__"), sv("1"), true);
     predefine_macro(ctx, sv("__PRETTY_FUNCTION__"), sv("__func__"), true);
+    predefine_macro(ctx, sv("_LP64"), sv("1"), true);
+
+    if (ctx->driver->char_unsigned)
+        predefine_macro(ctx, sv("__CHAR_UNSIGNED__"), sv("1"), true);
 
     struct target target = ctx->driver->target;
     if (target_x86_64(&target)) {
-        predefine_macro(ctx, sv("__amd64"), sv("1"), true);
         predefine_macro(ctx, sv("__amd64__"), sv("1"), true);
-        predefine_macro(ctx, sv("__x86_64"), sv("1"), true);
+        predefine_macro(ctx, sv("__amd64"), sv("1"), true);
         predefine_macro(ctx, sv("__x86_64__"), sv("1"), true);
+        predefine_macro(ctx, sv("__x86_64"), sv("1"), true);
     } else if (target_aarch64(&target)) {
         predefine_macro(ctx, sv("__aarch64__"), sv("1"), true);
-        predefine_macro(ctx, sv("__arm64"), sv("1"), true);
         predefine_macro(ctx, sv("__arm64__"), sv("1"), true);
+        predefine_macro(ctx, sv("__arm64"), sv("1"), true);
     } else {
         unreachable();
     }
 
     if (target_linux(&target)) {
-        predefine_macro(ctx, sv("__linux"), sv("1"), true);
         predefine_macro(ctx, sv("__linux__"), sv("1"), true);
-        predefine_macro(ctx, sv("__unix"), sv("1"), true);
-        predefine_macro(ctx, sv("__unix__"), sv("1"), true);
+        predefine_macro(ctx, sv("__linux"), sv("1"), true);
         predefine_macro(ctx, sv("__STRICT_ANSI__"), sv("1"), true);
+        predefine_macro(ctx, sv("__unix__"), sv("1"), true);
+        predefine_macro(ctx, sv("__unix"), sv("1"), true);
         predefine_macro(ctx, sv("__USER_LABEL_PREFIX__"), sv(""), true);
         predefine_macro(ctx, sv("_DEFAULT_SOURCE"), sv("1"), true);
     } else if (target_darwin(&target)) {
@@ -490,8 +495,8 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     }
 
     predefine_fn_macro(ctx, sv("__builtin_expect"), sv("0"));
-    predefine_fn_macro(ctx, sv("__has_feature"), sv("0"));
     predefine_fn_macro(ctx, sv("__has_attribute"), sv("0"));
+    predefine_fn_macro(ctx, sv("__has_feature"), sv("0"));
 
     struct driver_define *it;
     list_for_each_entry (it, &ctx->driver->defines, node) {

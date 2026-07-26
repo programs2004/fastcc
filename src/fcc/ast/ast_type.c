@@ -50,9 +50,11 @@ bool IsSignedInteger(struct Type *type)
 bool IsSignedIntegerOrEnumerationType(struct ASTContext *ctx, struct Type *type)
 {
     struct Type *canon = type_desugar(type);
-
-    if (IsBuiltinClass(canon, Char) || IsSignedInteger(canon))
+    if (IsSignedInteger(canon))
         return true;
+
+    if (IsBuiltinClass(canon, Char))
+        return !ctx->driver->char_unsigned;
 
     if (IsEnumType(canon)) {
         auto type = container_of(canon, struct EnumType, type);
@@ -83,9 +85,11 @@ bool IsUnsignedInteger(struct Type *type)
 bool IsUnsignedIntegerOrEnumerationType(struct ASTContext *ctx, struct Type *type)
 {
     struct Type *canon = type_desugar(type);
-
     if (IsUnsignedInteger(canon))
         return true;
+
+    if (IsBuiltinClass(canon, Char))
+        return ctx->driver->char_unsigned;
 
     if (IsEnumType(canon)) {
         auto type = container_of(canon, struct EnumType, type);
@@ -1032,7 +1036,7 @@ bool type_representable(struct ASTContext *ctx, struct Type *type, struct mps va
     struct Type *canon = type_desugar(type);
     int bits = type_bitsof(ctx, canon);
 
-    if (IsSignedInteger(canon))
+    if (IsSignedIntegerOrEnumerationType(ctx, canon))
         return mps_bits(value) < bits;
 
     return mps_bits(value) <= bits;

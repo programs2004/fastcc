@@ -3208,7 +3208,7 @@ static inline struct APValue *apint_u64(struct ASTContext *ctx, struct Type *typ
 {
     struct Type *canon = type_desugar(type);
     struct mpi bits = mpi_new(0, value, type_bitsof(ctx, canon));
-    return CreateAPInt(ctx, mps_new(bits, IsSignedInteger(canon)));
+    return CreateAPInt(ctx, mps_new(bits, IsSignedIntegerOrEnumerationType(ctx, canon)));
 }
 
 struct APValue *CreateAPFloat(struct ASTContext *ctx, f64 val)

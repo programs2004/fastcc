@@ -768,7 +768,7 @@ static inline void enum_complete(struct ASTContext *ctx, struct SrcLoc Loc, stru
     }
 
     size_t bits = type_bitsof(ctx, type->base);
-    bool is_signed = !IsUnsignedInteger(type->base);
+    bool is_signed = IsSignedIntegerOrEnumerationType(ctx, type->base);
 
     struct Decl *it;
     list_for_each_entry (it, &decl->enums, node) {

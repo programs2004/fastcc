@@ -14,9 +14,13 @@ static struct HirType *codegen_builtin_type(struct codegen *ctx, struct BuiltinT
     case Bool:
         return hir_type_bool();
 
-    case Char:
     case SChar:
         return hir_type_i8();
+
+    case Char: {
+        struct driver *driver = ctx->ast->driver;
+        return driver->char_unsigned ? hir_type_u8() : hir_type_i8();
+    }
 
     case UChar:
         return hir_type_u8();
