@@ -99,21 +99,40 @@ struct HirValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, stru
     return codegen_member_path(ctx, ptr, field->paths, field->num_paths);
 }
 
-static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, bool **reusable)
+static inline bool expr_lvalue(struct Expr *expr)
+{
+    expr = expr_unsugar(expr);
+    if (expr->kind != ImplicitCastExpr)
+        return false;
+
+    auto cast = container_of(expr, struct CastExpr, expr);
+    return cast->cast_kind == CE_LValueToRValue;
+}
+
+static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, bool **lvalue)
 {
     size_t index = 0;
     size_t count = list_count_nodes(&expr->args);
 
-    *reusable = arena_bump(&ctx->arena, count * sizeof(bool));
+    *lvalue = arena_bump(&ctx->arena, count * sizeof(bool));
     struct HirValue *args = arena_bump(&ctx->arena, count * sizeof(*args));
 
     struct Expr *it;
     list_for_each_entry (it, &expr->args, node) {
-        struct HirValue value = codegen_expr(ctx, it);
-        value.type = codegen_type(ctx, it->type->base);
+        bool is_lvalue = expr_lvalue(it);
+        struct HirType *type = codegen_type(ctx, it->type->base);
 
-        (*reusable)[index] = (expr_unsugar(it)->kind == CallExpr);
-        args[index++] = value;
+        struct HirValue value;
+        if (!is_lvalue && type_aggregate(type)) {
+            value = hir_emit_alloca(&ctx->builder, type);
+            codegen_store_expr(ctx, it, value);
+        } else {
+            value = codegen_expr(ctx, it);
+        }
+
+        value.type = type;
+        args[index] = value;
+        (*lvalue)[index++] = is_lvalue;
     }
 
     return args;
@@ -124,12 +143,12 @@ static struct HirValue codegen_call_internal(struct codegen *ctx, struct CallExp
     struct FunctionDecl *fn_decl = call_function_definition(expr);
     bool noreturn = fn_decl && fn_decl->is_noreturn;
 
-    bool *reusable;
+    bool *lvalue;
     struct HirValue callee = codegen_expr(ctx, expr->callee);
-    struct HirValue *args = codegen_call_arguments(ctx, expr, &reusable);
+    struct HirValue *args = codegen_call_arguments(ctx, expr, &lvalue);
 
     size_t num_args = list_count_nodes(&expr->args);
-    struct HirValue result = hir_emit_call(&ctx->builder, callee, args, reusable, num_args, dst);
+    struct HirValue result = hir_emit_call(&ctx->builder, callee, args, lvalue, num_args, dst);
 
     if (noreturn)
         hir_emit_unreachable(&ctx->builder);

@@ -1636,7 +1636,7 @@ struct HirValue hir_emit_bool_to_float(struct HirBuilder *ctx, struct HirValue v
     return hir_value(mir_emit_fcvt_from_uint(&ctx->builder, value.value, mir_type), type);
 }
 
-static size_t call_argument(struct HirBuilder *ctx, struct MirValue *result[], struct HirValue value, bool reusable)
+static size_t call_argument(struct HirBuilder *ctx, struct MirValue *result[], struct HirValue value, bool lvalue)
 {
     struct HirValue addr = hir_value(value.value, hir_type_pointer(ctx->module, value.type));
 
@@ -1673,21 +1673,23 @@ static size_t call_argument(struct HirBuilder *ctx, struct MirValue *result[], s
         return 1;
 
     case HIR_ABI_INDIRECT: {
-        if (reusable) {
-            result[0] = addr.value;
-        } else {
-            struct HirValue dst = hir_emit_alloca(ctx, value.type);
-            if (type_aggregate(value.type)) {
-                struct HirValue src = hir_value(value.value, hir_type_pointer(ctx->module, value.type));
-                struct HirValue len = hir_value_iconst(ctx->module, hir_type_i64(), mpi(type_sizeof(value.type)));
-                hir_emit_memcpy(ctx, dst, src, len);
-            } else {
-                hir_emit_store(ctx, dst, value);
+        if (type_aggregate(value.type)) {
+            if (!lvalue || abi.IndirectByVal) {
+                result[0] = addr.value;
+                return 1;
             }
 
+            struct HirValue dst = hir_emit_alloca(ctx, value.type);
+            struct HirValue src = hir_value(value.value, hir_type_pointer(ctx->module, value.type));
+            struct HirValue len = hir_value_iconst(ctx->module, hir_type_i64(), mpi(type_sizeof(value.type)));
+            hir_emit_memcpy(ctx, dst, src, len);
             result[0] = dst.value;
+            return 1;
         }
 
+        struct HirValue dst = hir_emit_alloca(ctx, value.type);
+        hir_emit_store(ctx, dst, value);
+        result[0] = dst.value;
         return 1;
     }
 
@@ -1697,7 +1699,7 @@ static size_t call_argument(struct HirBuilder *ctx, struct MirValue *result[], s
 }
 
 static struct MirValue **call_arguments(struct HirBuilder *ctx, struct HirFunctionType *type, struct HirValue args[],
-                                        bool reusable[], size_t num_args, struct HirValue result)
+                                        bool lvalue[], size_t num_args, struct HirValue result)
 {
     struct HirAbiInfo abi;
     abi_classify_return(ctx->module, type->result, &abi);
@@ -1712,7 +1714,7 @@ static struct MirValue **call_arguments(struct HirBuilder *ctx, struct HirFuncti
     }
 
     for (size_t i = 0; i < num_args; i++) {
-        index += call_argument(ctx, &new[index], args[i], reusable[i]);
+        index += call_argument(ctx, &new[index], args[i], lvalue[i]);
     }
 
     return new;
@@ -1758,7 +1760,7 @@ static void call_store_return(struct HirBuilder *ctx, struct HirValue result, st
     emit_store(ctx, result, value, abi.offset);
 }
 
-struct HirValue hir_emit_call(struct HirBuilder *ctx, struct HirValue callee, struct HirValue args[], bool reusable[],
+struct HirValue hir_emit_call(struct HirBuilder *ctx, struct HirValue callee, struct HirValue args[], bool lvalue[],
                               size_t num_args, struct HirValue result)
 {
     assert(type_pointer(callee.type));
@@ -1770,7 +1772,7 @@ struct HirValue hir_emit_call(struct HirBuilder *ctx, struct HirValue callee, st
     struct HirAbiInfo return_abi;
     abi_classify_return(ctx->module, function_ty->result, &return_abi);
 
-    struct MirValue **call_args = call_arguments(ctx, function_ty, args, reusable, num_args, result);
+    struct MirValue **call_args = call_arguments(ctx, function_ty, args, lvalue, num_args, result);
     struct MirSignature *signature = function_variadic_signature(ctx->module, function_ty, args, num_args);
 
     struct MirValue *inst = mir_emit_call(&ctx->builder, signature, callee.value, call_args);

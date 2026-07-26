@@ -410,7 +410,7 @@ struct HirValue hir_emit_bool_to_int(struct HirBuilder *ctx, struct HirValue val
 
 struct HirValue hir_emit_bool_to_float(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
 
-struct HirValue hir_emit_call(struct HirBuilder *ctx, struct HirValue callee, struct HirValue args[], bool reusable[],
+struct HirValue hir_emit_call(struct HirBuilder *ctx, struct HirValue callee, struct HirValue args[], bool lvalue[],
                               size_t num_args, struct HirValue result);
 
 struct HirValue hir_emit_objsize(struct HirBuilder *ctx, struct HirValue addr, bool min, bool dynamic);
