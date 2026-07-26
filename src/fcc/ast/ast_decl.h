@@ -5,6 +5,7 @@
 
 struct Attr {
     enum AttrClass {
+        BuiltinAttr,
         DeprecatedAttr,
         FallthroughAttr,
         MaybeUnusedAttr,
@@ -20,9 +21,33 @@ struct Attr {
     struct list_head node;
 };
 
+struct BuiltinAttr {
+    union {
+        struct Attr;
+        struct Attr attr;
+    };
+
+    enum BuiltinFunctionClass {
+        BuiltinNone,
+        BuiltinC23VaStart,
+        BuiltinClz,
+        BuiltinCtz,
+        BuiltinMemcpy,
+        BuiltinMemcpyChk,
+        BuiltinMemset,
+        BuiltinMemsetChk,
+        BuiltinObjectSize,
+        BuiltinUnreachable,
+        BuiltinVaCopy,
+        BuiltinVaEnd,
+    } builtin;
+};
+
 struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr);
 
 struct Attr *CreateAttr(struct ASTContext *ctx, enum AttrClass kind, struct SrcLoc Loc);
+
+struct Attr *CreateBuiltinAttr(struct ASTContext *ctx, enum BuiltinFunctionClass builtin);
 
 struct Attr *attrs_lookup(struct list_head *attrs, enum AttrClass kind);
 

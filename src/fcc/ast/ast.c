@@ -523,13 +523,18 @@ static void ast_dump_flush_null(struct ASTDumper *ctx)
 static void ast_dump_flush_attr(struct ASTDumper *ctx, struct Attr *attr)
 {
     static const char *str_attr[] = {
-        [DeprecatedAttr] = "DeprecatedAttr",     [FallthroughAttr] = "FallthroughAttr",
-        [MaybeUnusedAttr] = "MaybeUnusedAttr",   [NodiscardAttr] = "NodiscardAttr",
-        [NoreturnAttr] = "NoreturnAttr",         [UnsequencedAttr] = "UnsequencedAttr",
-        [ReproducibleAttr] = "ReproducibleAttr", [AlignedAttr] = "AlignedAttr",
+        [BuiltinAttr] = "BuiltinAttr",         [DeprecatedAttr] = "DeprecatedAttr",
+        [FallthroughAttr] = "FallthroughAttr", [MaybeUnusedAttr] = "MaybeUnusedAttr",
+        [NodiscardAttr] = "NodiscardAttr",     [NoreturnAttr] = "NoreturnAttr",
+        [UnsequencedAttr] = "UnsequencedAttr", [ReproducibleAttr] = "ReproducibleAttr",
+        [AlignedAttr] = "AlignedAttr",
     };
 
-    if (attr->kind == AlignedAttr) {
+    if (attr->kind == BuiltinAttr) {
+        auto builtin = container_of(attr, struct BuiltinAttr, attr);
+        ast_dump_name(ctx, AEC_BLUE, str_attr[attr->kind], attr, attr->Loc);
+        fcc_printf(" Implicit %u\n", builtin->builtin);
+    } else if (attr->kind == AlignedAttr) {
         auto aligned = container_of(attr, struct AlignedAttr, attr);
         ast_dump_name(ctx, AEC_BLUE, str_attr[attr->kind], attr, attr->Loc);
         fcc_printf(aligned->gnu ? " aligned" : " alignas");

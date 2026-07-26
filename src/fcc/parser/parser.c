@@ -372,6 +372,8 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_ctzl"), Int, false, 1, ULong);
     builtin_fn_proto(ctx, sv("__builtin_ctzll"), Int, false, 1, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_ctzs"), Int, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("__builtin_memcpy"), VoidPtr, false, 3, VoidPtr, ConstVoidPtr, Size);
+    builtin_fn_proto(ctx, sv("__builtin_memset"), VoidPtr, false, 3, VoidPtr, Int, Size);
     builtin_fn_proto(ctx, sv("__builtin_object_size"), Size, false, 2, ConstVoidPtr, Int);
     builtin_fn_proto(ctx, sv("__builtin_unreachable"), Void, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_va_arg"), Void, true, 1, VaList);

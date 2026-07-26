@@ -25,6 +25,12 @@ static const char *codegen_global_name(struct codegen *ctx, struct Redecl *redec
 
 static const char *codegen_builtin_function_name(struct sv symbol)
 {
+    if (!sv_strcmp(symbol, sv("__builtin_memcpy")))
+        return "memcpy";
+
+    if (!sv_strcmp(symbol, sv("__builtin_memset")))
+        return "memset";
+
     if (!sv_strcmp(symbol, sv("__builtin___memccpy_chk")))
         return "__memccpy_chk";
 

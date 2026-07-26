@@ -30,6 +30,12 @@ static inline bool is_char_pointer_pointer(struct ASTContext *ctx, struct Type *
 
 struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr)
 {
+    if (attr->kind == BuiltinAttr) {
+        struct BuiltinAttr *new = arena_bump(&ctx->arena, sizeof *new);
+        memcpy(new, attr, sizeof *new);
+        return &new->attr;
+    }
+
     if (attr->kind == AlignedAttr) {
         struct AlignedAttr *new = arena_bump(&ctx->arena, sizeof *new);
         memcpy(new, attr, sizeof *new);
@@ -52,6 +58,16 @@ struct Attr *CreateAttr(struct ASTContext *ctx, enum AttrClass kind, struct SrcL
     attr->Loc = Loc;
     INIT_LIST_HEAD(&attr->node);
     return attr;
+}
+
+struct Attr *CreateBuiltinAttr(struct ASTContext *ctx, enum BuiltinFunctionClass builtin)
+{
+    struct BuiltinAttr *new = arena_bump(&ctx->arena, sizeof *new);
+    new->kind = BuiltinAttr;
+    new->Loc = BuiltinLoc;
+    new->builtin = builtin;
+    INIT_LIST_HEAD(&new->node);
+    return &new->attr;
 }
 
 struct Attr *attrs_lookup(struct list_head *attrs, enum AttrClass kind)
@@ -372,6 +388,93 @@ static void diagnose_main_signature(struct ASTContext *ctx, struct FunctionDecl 
     }
 }
 
+static bool function_builtin_memcpy_type(struct ASTContext *ctx, struct QualType *type)
+{
+    struct QualType *Void = GetVoidType(ctx);
+    struct QualType *VoidPtr = CreatePointerType(ctx, Void);
+    struct QualType *ConstVoid = CreateQualType(ctx, Void->base, TQ_CONST);
+    struct QualType *ConstVoidPtr = CreatePointerType(ctx, ConstVoid);
+
+    LIST_HEAD(params);
+    struct QualType *param = type_dup(ctx, VoidPtr);
+    list_add_tail(&param->node, &params);
+
+    param = type_dup(ctx, ConstVoidPtr);
+    list_add_tail(&param->node, &params);
+
+    param = type_dup(ctx, GetSizeType(ctx));
+    list_add_tail(&param->node, &params);
+
+    struct QualType *memcpy = CreateFunctionProtoType(ctx, VoidPtr, &params, false);
+    return type_compatible(ctx, memcpy, type);
+}
+
+static bool function_builtin_memset_type(struct ASTContext *ctx, struct QualType *type)
+{
+    struct QualType *VoidPtr = CreatePointerType(ctx, GetVoidType(ctx));
+
+    LIST_HEAD(params);
+    struct QualType *param = type_dup(ctx, VoidPtr);
+    list_add_tail(&param->node, &params);
+
+    param = type_dup(ctx, GetIntType(ctx));
+    list_add_tail(&param->node, &params);
+
+    param = type_dup(ctx, GetSizeType(ctx));
+    list_add_tail(&param->node, &params);
+
+    struct QualType *memset = CreateFunctionProtoType(ctx, VoidPtr, &params, false);
+    return type_compatible(ctx, memset, type);
+}
+
+static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct sv symbol, struct QualType *type)
+{
+    if (!sv_strcmp(symbol, sv("__builtin_c23_va_start")))
+        return BuiltinC23VaStart;
+
+    if (!sv_strcmp(symbol, sv("__builtin_unreachable")))
+        return BuiltinUnreachable;
+
+    if (!sv_strcmp(symbol, sv("__builtin_va_copy")))
+        return BuiltinVaCopy;
+
+    if (!sv_strcmp(symbol, sv("__builtin_va_end")))
+        return BuiltinVaEnd;
+
+    if (!sv_strcmp(symbol, sv("__builtin_clz")) || !sv_strcmp(symbol, sv("__builtin_clzl")) ||
+        !sv_strcmp(symbol, sv("__builtin_clzll")) || !sv_strcmp(symbol, sv("__builtin_clzs")))
+        return BuiltinClz;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ctz")) || !sv_strcmp(symbol, sv("__builtin_ctzl")) ||
+        !sv_strcmp(symbol, sv("__builtin_ctzll")) || !sv_strcmp(symbol, sv("__builtin_ctzs")))
+        return BuiltinCtz;
+
+    if (!sv_strcmp(symbol, sv("__builtin_object_size")))
+        return BuiltinObjectSize;
+
+    if (!sv_strcmp(symbol, sv("__builtin___memcpy_chk")))
+        return BuiltinMemcpyChk;
+
+    if (!sv_strcmp(symbol, sv("__builtin___memset_chk")))
+        return BuiltinMemsetChk;
+
+    if (!sv_strcmp(symbol, sv("__builtin_memcpy")))
+        return BuiltinMemcpy;
+
+    if (!sv_strcmp(symbol, sv("__builtin_memset")))
+        return BuiltinMemset;
+
+    if (!ctx->driver->no_builtin) {
+        if (!sv_strcmp(symbol, sv("memcpy")) && function_builtin_memcpy_type(ctx, type))
+            return BuiltinMemcpy;
+
+        if (!sv_strcmp(symbol, sv("memset")) && function_builtin_memset_type(ctx, type))
+            return BuiltinMemset;
+    }
+
+    return BuiltinNone;
+}
+
 struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
                                 struct list_head *params, struct list_head *attrs, bool is_static, bool is_extern,
                                 bool is_inline, bool is_noreturn)
@@ -386,12 +489,17 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struc
     new->body = nullptr;
     new->symbol = symbol;
 
+    new->is_invalid = false;
     new->is_static = is_static;
     new->is_extern = is_extern;
     new->is_inline = is_inline;
     new->is_noreturn = is_noreturn;
 
-    new->is_invalid = false;
+    enum BuiltinFunctionClass builtin = function_builtin(ctx, symbol, type);
+    if (builtin != BuiltinNone) {
+        struct Attr *attr = CreateBuiltinAttr(ctx, builtin);
+        list_add_tail(&attr->node, &new->attrs);
+    }
 
     auto proto_ty = type_container_of(type, struct FunctionProtoType);
     if (IsAutoType(proto_ty->return_ty->base)) {

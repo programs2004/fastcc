@@ -1025,20 +1025,6 @@ static struct HirValue codegen_stmt_expr(struct codegen *ctx, struct StmtExpr *e
     return (struct HirValue){};
 }
 
-static bool codegen_builtin_name(struct CallExpr *expr, struct sv *name)
-{
-    struct Expr *callee = expr->callee;
-    if (callee->kind != DeclRefExpr)
-        return false;
-
-    auto deref = container_of(callee, struct DeclRefExpr, expr);
-    if (deref->decl->kind != FunctionDecl)
-        return false;
-
-    *name = deref->decl->symbol;
-    return true;
-}
-
 static bool codegen_builtin_chk(struct codegen *ctx, struct Expr *len, struct Expr *size)
 {
     struct APValue *len_v = EvalExpr(ctx->ast, len);
@@ -1057,6 +1043,21 @@ static bool codegen_builtin_chk(struct codegen *ctx, struct Expr *len, struct Ex
     return size_num == u64(-1) || len_num <= size_num;
 }
 
+static bool codegen_builtin_memcpy(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
+{
+    auto dst = list_first_entry(&expr->args, struct Expr, node);
+    auto src = list_next_entry(dst, node);
+    auto len = list_next_entry(src, node);
+
+    *result = codegen_expr(ctx, dst);
+    struct HirValue src_v = codegen_expr(ctx, src);
+    struct HirValue size = codegen_expr(ctx, len);
+    size = codegen_cast(ctx, size, GetSizeType(ctx->ast)->base);
+
+    hir_emit_memcpy(&ctx->builder, *result, src_v, size);
+    return true;
+}
+
 static bool codegen_builtin_memcpy_chk(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
 {
     auto dst = list_first_entry(&expr->args, struct Expr, node);
@@ -1067,12 +1068,24 @@ static bool codegen_builtin_memcpy_chk(struct codegen *ctx, struct CallExpr *exp
     if (!codegen_builtin_chk(ctx, len, os))
         return false;
 
-    *result = codegen_expr(ctx, dst);
-    struct HirValue src_v = codegen_expr(ctx, src);
+    return codegen_builtin_memcpy(ctx, expr, result);
+}
+
+static bool codegen_builtin_memset(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
+{
+    auto dest = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(dest, node);
+    auto len = list_next_entry(value, node);
+
+    *result = codegen_expr(ctx, dest);
+
+    struct HirValue byte = codegen_expr(ctx, value);
+    byte = codegen_cast(ctx, byte, GetUCharType(ctx->ast)->base);
+
     struct HirValue size = codegen_expr(ctx, len);
     size = codegen_cast(ctx, size, GetSizeType(ctx->ast)->base);
 
-    hir_emit_memcpy(&ctx->builder, *result, src_v, size);
+    hir_emit_memset(&ctx->builder, *result, byte, size);
     return true;
 }
 
@@ -1086,16 +1099,7 @@ static bool codegen_builtin_memset_chk(struct codegen *ctx, struct CallExpr *exp
     if (!codegen_builtin_chk(ctx, len, os))
         return false;
 
-    *result = codegen_expr(ctx, dest);
-
-    struct HirValue byte = codegen_expr(ctx, value);
-    byte = codegen_cast(ctx, byte, GetUCharType(ctx->ast)->base);
-
-    struct HirValue size = codegen_expr(ctx, len);
-    size = codegen_cast(ctx, size, GetSizeType(ctx->ast)->base);
-
-    hir_emit_memset(&ctx->builder, *result, byte, size);
-    return true;
+    return codegen_builtin_memset(ctx, expr, result);
 }
 
 static struct HirValue codegen_builtin_count_zero(struct codegen *ctx, struct CallExpr *expr, bool clz)
@@ -1114,13 +1118,31 @@ static struct HirValue codegen_builtin_count_zero(struct codegen *ctx, struct Ca
     return codegen_cast(ctx, count, expr->type->base);
 }
 
+static inline enum BuiltinFunctionClass codegen_builtin_function(struct CallExpr *expr)
+{
+    struct Expr *callee = expr->callee;
+    if (callee->kind != DeclRefExpr)
+        return BuiltinNone;
+
+    auto ref = container_of(callee, struct DeclRefExpr, expr);
+    if (ref->decl->kind != FunctionDecl)
+        return BuiltinNone;
+
+    auto decl = container_of(ref->decl, struct FunctionDecl, decl);
+    struct Attr *attr = attrs_lookup(&decl->attrs, BuiltinAttr);
+    if (!attr)
+        return BuiltinNone;
+
+    return container_of(attr, struct BuiltinAttr, attr)->builtin;
+}
+
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
 {
-    struct sv name;
-    if (!codegen_builtin_name(expr, &name))
+    switch (codegen_builtin_function(expr)) {
+    case BuiltinNone:
         return false;
 
-    if (!sv_strcmp(name, sv("__builtin_c23_va_start"))) {
+    case BuiltinC23VaStart: {
         auto ap = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue ptr_ap = codegen_lvalue(ctx, ap);
         hir_emit_va_start(&ctx->builder, ptr_ap);
@@ -1128,13 +1150,12 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    if (!sv_strcmp(name, sv("__builtin_unreachable"))) {
+    case BuiltinUnreachable:
         hir_emit_unreachable(&ctx->builder);
         *result = (struct HirValue){};
         return true;
-    }
 
-    if (!sv_strcmp(name, sv("__builtin_va_copy"))) {
+    case BuiltinVaCopy: {
         auto dst = list_first_entry(&expr->args, struct Expr, node);
         auto src = list_next_entry(dst, node);
 
@@ -1145,7 +1166,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    if (!sv_strcmp(name, sv("__builtin_va_end"))) {
+    case BuiltinVaEnd: {
         auto ap = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue ptr_ap = codegen_lvalue(ctx, ap);
         hir_emit_va_end(&ctx->builder, ptr_ap);
@@ -1153,19 +1174,15 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    if (!sv_strcmp(name, sv("__builtin_clz")) || !sv_strcmp(name, sv("__builtin_clzl")) ||
-        !sv_strcmp(name, sv("__builtin_clzll")) || !sv_strcmp(name, sv("__builtin_clzs"))) {
+    case BuiltinClz:
         *result = codegen_builtin_count_zero(ctx, expr, true);
         return true;
-    }
 
-    if (!sv_strcmp(name, sv("__builtin_ctz")) || !sv_strcmp(name, sv("__builtin_ctzl")) ||
-        !sv_strcmp(name, sv("__builtin_ctzll")) || !sv_strcmp(name, sv("__builtin_ctzs"))) {
+    case BuiltinCtz:
         *result = codegen_builtin_count_zero(ctx, expr, false);
         return true;
-    }
 
-    if (!sv_strcmp(name, sv("__builtin_object_size"))) {
+    case BuiltinObjectSize: {
         auto ptr = list_first_entry(&expr->args, struct Expr, node);
         auto type = list_next_entry(ptr, node);
 
@@ -1188,13 +1205,18 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    if (!sv_strcmp(name, sv("__builtin___memcpy_chk")))
+    case BuiltinMemcpy:
+        return codegen_builtin_memcpy(ctx, expr, result);
+
+    case BuiltinMemset:
+        return codegen_builtin_memset(ctx, expr, result);
+
+    case BuiltinMemcpyChk:
         return codegen_builtin_memcpy_chk(ctx, expr, result);
 
-    if (!sv_strcmp(name, sv("__builtin___memset_chk")))
+    case BuiltinMemsetChk:
         return codegen_builtin_memset_chk(ctx, expr, result);
-
-    return false;
+    }
 }
 
 static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue *base, struct QualType *type);

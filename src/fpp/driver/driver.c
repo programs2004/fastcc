@@ -230,6 +230,11 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
             continue;
         }
 
+        if (!strcmp(arg, "-fno-builtin")) {
+            ctx->no_builtin = true;
+            continue;
+        }
+
         if (!strcmp(arg, "-fsyntax-only")) {
             ctx->cc_only = true;
             continue;
