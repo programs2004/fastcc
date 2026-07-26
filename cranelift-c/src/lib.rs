@@ -1,7 +1,7 @@
 use cranelift::prelude::*;
 use cranelift_codegen::ir::{
-    AbiParam, ArgumentPurpose, Block, BlockArg, InstBuilder, MemFlags, Signature, StackSlot,
-    StackSlotData, StackSlotKind, TrapCode, Type, UserFuncName, Value,
+    AbiParam, ArgumentExtension, ArgumentPurpose, Block, BlockArg, InstBuilder, MemFlags, Signature,
+    StackSlot, StackSlotData, StackSlotKind, TrapCode, Type, UserFuncName, Value,
 };
 use cranelift_codegen::isa;
 use cranelift_codegen::settings;
@@ -66,6 +66,40 @@ pub enum CraneliftType {
     I128 = 4,
     F32 = 5,
     F64 = 6,
+    I8X2 = 7,
+    I8X4 = 8,
+    I16X2 = 9,
+    F16X2 = 10,
+    I8X8 = 11,
+    I16X4 = 12,
+    I32X2 = 13,
+    F16X4 = 14,
+    F32X2 = 15,
+    I8X16 = 16,
+    I16X8 = 17,
+    I32X4 = 18,
+    I64X2 = 19,
+    F16X8 = 20,
+    F32X4 = 21,
+    F64X2 = 22,
+    I8X32 = 23,
+    I16X16 = 24,
+    I32X8 = 25,
+    I64X4 = 26,
+    I128X2 = 27,
+    F16X16 = 28,
+    F32X8 = 29,
+    F64X4 = 30,
+    F128X2 = 31,
+    I8X64 = 32,
+    I16X32 = 33,
+    I32X16 = 34,
+    I64X8 = 35,
+    I128X4 = 36,
+    F16X32 = 37,
+    F32X16 = 38,
+    F64X8 = 39,
+    F128X4 = 40,
 }
 
 impl From<CraneliftType> for Type {
@@ -78,7 +112,66 @@ impl From<CraneliftType> for Type {
             CraneliftType::I128 => types::I128,
             CraneliftType::F32 => types::F32,
             CraneliftType::F64 => types::F64,
+            CraneliftType::I8X2 => types::I8X2,
+            CraneliftType::I8X4 => types::I8X4,
+            CraneliftType::I16X2 => types::I16X2,
+            CraneliftType::F16X2 => types::F16X2,
+            CraneliftType::I8X8 => types::I8X8,
+            CraneliftType::I16X4 => types::I16X4,
+            CraneliftType::I32X2 => types::I32X2,
+            CraneliftType::F16X4 => types::F16X4,
+            CraneliftType::F32X2 => types::F32X2,
+            CraneliftType::I8X16 => types::I8X16,
+            CraneliftType::I16X8 => types::I16X8,
+            CraneliftType::I32X4 => types::I32X4,
+            CraneliftType::I64X2 => types::I64X2,
+            CraneliftType::F16X8 => types::F16X8,
+            CraneliftType::F32X4 => types::F32X4,
+            CraneliftType::F64X2 => types::F64X2,
+            CraneliftType::I8X32 => types::I8X32,
+            CraneliftType::I16X16 => types::I16X16,
+            CraneliftType::I32X8 => types::I32X8,
+            CraneliftType::I64X4 => types::I64X4,
+            CraneliftType::I128X2 => types::I128X2,
+            CraneliftType::F16X16 => types::F16X16,
+            CraneliftType::F32X8 => types::F32X8,
+            CraneliftType::F64X4 => types::F64X4,
+            CraneliftType::F128X2 => types::F128X2,
+            CraneliftType::I8X64 => types::I8X64,
+            CraneliftType::I16X32 => types::I16X32,
+            CraneliftType::I32X16 => types::I32X16,
+            CraneliftType::I64X8 => types::I64X8,
+            CraneliftType::I128X4 => types::I128X4,
+            CraneliftType::F16X32 => types::F16X32,
+            CraneliftType::F32X16 => types::F32X16,
+            CraneliftType::F64X8 => types::F64X8,
+            CraneliftType::F128X4 => types::F128X4,
         }
+    }
+}
+
+#[repr(u32)]
+pub enum CraneliftArgumentExtension {
+    None = 0,
+    Uext = 1,
+    Sext = 2,
+}
+
+impl From<CraneliftArgumentExtension> for ArgumentExtension {
+    fn from(extension: CraneliftArgumentExtension) -> Self {
+        match extension {
+            CraneliftArgumentExtension::None => ArgumentExtension::None,
+            CraneliftArgumentExtension::Uext => ArgumentExtension::Uext,
+            CraneliftArgumentExtension::Sext => ArgumentExtension::Sext,
+        }
+    }
+}
+
+fn abi_param_with_extension(param: AbiParam, extension: CraneliftArgumentExtension) -> AbiParam {
+    match extension.into() {
+        ArgumentExtension::None => param,
+        ArgumentExtension::Uext => param.uext(),
+        ArgumentExtension::Sext => param.sext(),
     }
 }
 
@@ -89,6 +182,18 @@ fn cranelift_type_size(ty: CraneliftType) -> u8 {
         CraneliftType::I32 | CraneliftType::F32 => 4,
         CraneliftType::I64 | CraneliftType::F64 => 8,
         CraneliftType::I128 => 16,
+        CraneliftType::I8X2 => 2,
+        CraneliftType::I8X4 | CraneliftType::I16X2 | CraneliftType::F16X2 => 4,
+        CraneliftType::I8X8 | CraneliftType::I16X4 | CraneliftType::I32X2 | CraneliftType::F16X4 |
+        CraneliftType::F32X2 => 8,
+        CraneliftType::I8X16 | CraneliftType::I16X8 | CraneliftType::I32X4 | CraneliftType::I64X2 |
+        CraneliftType::F16X8 | CraneliftType::F32X4 | CraneliftType::F64X2 => 16,
+        CraneliftType::I8X32 | CraneliftType::I16X16 | CraneliftType::I32X8 | CraneliftType::I64X4 |
+        CraneliftType::I128X2 | CraneliftType::F16X16 | CraneliftType::F32X8 | CraneliftType::F64X4 |
+        CraneliftType::F128X2 => 32,
+        CraneliftType::I8X64 | CraneliftType::I16X32 | CraneliftType::I32X16 | CraneliftType::I64X8 |
+        CraneliftType::I128X4 | CraneliftType::F16X32 | CraneliftType::F32X16 | CraneliftType::F64X8 |
+        CraneliftType::F128X4 => 64,
     }
 }
 
@@ -269,9 +374,14 @@ pub extern "C" fn cranelift_signature_create(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_signature_add_param(sig: *mut CraneliftSignature, ty: CraneliftType) {
+pub extern "C" fn cranelift_signature_add_param(
+    sig: *mut CraneliftSignature,
+    ty: CraneliftType,
+    extension: CraneliftArgumentExtension,
+) {
     unsafe {
-        (*sig).params.push(AbiParam::new(ty.into()));
+        let param = abi_param_with_extension(AbiParam::new(ty.into()), extension);
+        (*sig).params.push(param);
     }
 }
 
@@ -302,9 +412,14 @@ pub extern "C" fn cranelift_signature_add_param_struct_return(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_signature_add_return(sig: *mut CraneliftSignature, ty: CraneliftType) {
+pub extern "C" fn cranelift_signature_add_return(
+    sig: *mut CraneliftSignature,
+    ty: CraneliftType,
+    extension: CraneliftArgumentExtension,
+) {
     unsafe {
-        (*sig).returns.push(AbiParam::new(ty.into()));
+        let param = abi_param_with_extension(AbiParam::new(ty.into()), extension);
+        (*sig).returns.push(param);
     }
 }
 
@@ -986,6 +1101,40 @@ pub extern "C" fn cranelift_typeof(
             types::I128 => CraneliftType::I128,
             types::F32 => CraneliftType::F32,
             types::F64 => CraneliftType::F64,
+            types::I8X2 => CraneliftType::I8X2,
+            types::I8X4 => CraneliftType::I8X4,
+            types::I16X2 => CraneliftType::I16X2,
+            types::F16X2 => CraneliftType::F16X2,
+            types::I8X8 => CraneliftType::I8X8,
+            types::I16X4 => CraneliftType::I16X4,
+            types::I32X2 => CraneliftType::I32X2,
+            types::F16X4 => CraneliftType::F16X4,
+            types::F32X2 => CraneliftType::F32X2,
+            types::I8X16 => CraneliftType::I8X16,
+            types::I16X8 => CraneliftType::I16X8,
+            types::I32X4 => CraneliftType::I32X4,
+            types::I64X2 => CraneliftType::I64X2,
+            types::F16X8 => CraneliftType::F16X8,
+            types::F32X4 => CraneliftType::F32X4,
+            types::F64X2 => CraneliftType::F64X2,
+            types::I8X32 => CraneliftType::I8X32,
+            types::I16X16 => CraneliftType::I16X16,
+            types::I32X8 => CraneliftType::I32X8,
+            types::I64X4 => CraneliftType::I64X4,
+            types::I128X2 => CraneliftType::I128X2,
+            types::F16X16 => CraneliftType::F16X16,
+            types::F32X8 => CraneliftType::F32X8,
+            types::F64X4 => CraneliftType::F64X4,
+            types::F128X2 => CraneliftType::F128X2,
+            types::I8X64 => CraneliftType::I8X64,
+            types::I16X32 => CraneliftType::I16X32,
+            types::I32X16 => CraneliftType::I32X16,
+            types::I64X8 => CraneliftType::I64X8,
+            types::I128X4 => CraneliftType::I128X4,
+            types::F16X32 => CraneliftType::F16X32,
+            types::F32X16 => CraneliftType::F32X16,
+            types::F64X8 => CraneliftType::F64X8,
+            types::F128X4 => CraneliftType::F128X4,
             _ => CraneliftType::I64,
         }
     }
@@ -1182,7 +1331,7 @@ pub extern "C" fn cranelift_declare_global(
     module: *mut CraneliftModule,
     name: *const c_char,
     linkage: CraneliftLinkage,
-    is_const: bool,
+    constant: bool,
     mangling: bool,
 ) -> CraneliftGlobal {
     unsafe {
@@ -1194,7 +1343,7 @@ pub extern "C" fn cranelift_declare_global(
             .module
             .as_mut()
             .unwrap()
-            .declare_data(&name_str, linkage, !is_const, false)
+            .declare_data(&name_str, linkage, !constant, false)
             .unwrap();
 
         if !mangling {
@@ -1216,9 +1365,9 @@ pub extern "C" fn cranelift_declare_global(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_data_create(num_bytes: usize) -> *mut CraneliftData {
+pub extern "C" fn cranelift_data_create(num_bytes: usize, alignment: usize) -> *mut CraneliftData {
     let mut desc = cranelift_module::DataDescription::new();
-    desc.set_align(8);
+    desc.set_align(alignment as u64);
 
     Box::into_raw(Box::new(CraneliftData {
         desc,

@@ -63,12 +63,13 @@ void driver_add_linkarg(struct driver *ctx, const char *arg)
     list_add_tail(&new->node, &ctx->linkargs);
 }
 
-static void driver_add_include(struct driver *ctx, const char *path, bool is_system)
+static void driver_add_include(struct driver *ctx, const char *path, bool is_quote, bool is_system)
 {
     struct sv real = sv_realpath(&ctx->arena, path);
     if (!sv_empty(real)) {
         struct include_path *new = arena_bump(&ctx->arena, sizeof *new);
         new->path = real;
+        new->is_quote = is_quote;
         new->is_system = is_system;
 
         struct source_map *map = &ctx->source_map;
@@ -124,12 +125,12 @@ static inline void driver_set_sysroot(struct driver *ctx, const char *exec, cons
 static inline void driver_add_sysroot(struct driver *ctx, const char *suffix)
 {
     char *new = fcc_aprintf(&ctx->arena, "%s%s", ctx->sysroot, suffix);
-    driver_add_include(ctx, new, true);
+    driver_add_include(ctx, new, false, true);
 }
 
 static inline void driver_builtin_includes(struct driver *ctx)
 {
-    driver_add_include(ctx, STANDARD_INCLUDE_DIR, true);
+    driver_add_include(ctx, STANDARD_INCLUDE_DIR, false, true);
 
     if (target_linux(&ctx->target)) {
         if (target_x86_64(&ctx->target)) {
@@ -381,7 +382,18 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
                 return false;
             }
 
-            driver_add_include(ctx, option, true);
+            driver_add_include(ctx, option, false, true);
+            continue;
+        }
+
+        if (!sv_strncmp(arg, sv("-iquote"))) {
+            const char *option = driver_parse_option(arg, "-iquote", "-iquote", &argp, argv_end);
+            if (!option) {
+                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)", "-iquote");
+                return false;
+            }
+
+            driver_add_include(ctx, option, true, false);
             continue;
         }
 
@@ -392,7 +404,7 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
                 return false;
             }
 
-            driver_add_include(ctx, option, false);
+            driver_add_include(ctx, option, false, false);
             continue;
         }
 

@@ -25,6 +25,40 @@ enum CraneliftType {
     CRANELIFT_TYPE_I128 = 4,
     CRANELIFT_TYPE_F32 = 5,
     CRANELIFT_TYPE_F64 = 6,
+    CRANELIFT_TYPE_I8X2 = 7,
+    CRANELIFT_TYPE_I8X4 = 8,
+    CRANELIFT_TYPE_I16X2 = 9,
+    CRANELIFT_TYPE_F16X2 = 10,
+    CRANELIFT_TYPE_I8X8 = 11,
+    CRANELIFT_TYPE_I16X4 = 12,
+    CRANELIFT_TYPE_I32X2 = 13,
+    CRANELIFT_TYPE_F16X4 = 14,
+    CRANELIFT_TYPE_F32X2 = 15,
+    CRANELIFT_TYPE_I8X16 = 16,
+    CRANELIFT_TYPE_I16X8 = 17,
+    CRANELIFT_TYPE_I32X4 = 18,
+    CRANELIFT_TYPE_I64X2 = 19,
+    CRANELIFT_TYPE_F16X8 = 20,
+    CRANELIFT_TYPE_F32X4 = 21,
+    CRANELIFT_TYPE_F64X2 = 22,
+    CRANELIFT_TYPE_I8X32 = 23,
+    CRANELIFT_TYPE_I16X16 = 24,
+    CRANELIFT_TYPE_I32X8 = 25,
+    CRANELIFT_TYPE_I64X4 = 26,
+    CRANELIFT_TYPE_I128X2 = 27,
+    CRANELIFT_TYPE_F16X16 = 28,
+    CRANELIFT_TYPE_F32X8 = 29,
+    CRANELIFT_TYPE_F64X4 = 30,
+    CRANELIFT_TYPE_F128X2 = 31,
+    CRANELIFT_TYPE_I8X64 = 32,
+    CRANELIFT_TYPE_I16X32 = 33,
+    CRANELIFT_TYPE_I32X16 = 34,
+    CRANELIFT_TYPE_I64X8 = 35,
+    CRANELIFT_TYPE_I128X4 = 36,
+    CRANELIFT_TYPE_F16X32 = 37,
+    CRANELIFT_TYPE_F32X16 = 38,
+    CRANELIFT_TYPE_F64X8 = 39,
+    CRANELIFT_TYPE_F128X4 = 40,
 };
 
 enum CraneliftLinkage {
@@ -40,9 +74,16 @@ enum CraneliftOptLevel {
     CRANELIFT_OPT_SPEED_AND_SIZE = 2,
 };
 
+enum CraneliftArgumentExtension {
+    CRANELIFT_ARGUMENT_EXTENSION_NONE = 0,
+    CRANELIFT_ARGUMENT_EXTENSION_UEXT = 1,
+    CRANELIFT_ARGUMENT_EXTENSION_SEXT = 2,
+};
+
 typedef enum CraneliftType CraneliftType;
 typedef enum CraneliftLinkage CraneliftLinkage;
 typedef enum CraneliftOptLevel CraneliftOptLevel;
+typedef enum CraneliftArgumentExtension CraneliftArgumentExtension;
 
 struct CraneliftModule *cranelift_module_create(const char *target, CraneliftOptLevel level, bool verify);
 
@@ -58,22 +99,24 @@ CraneliftFunction cranelift_declare_function(struct CraneliftModule *ctx, struct
 void cranelift_define_function(struct CraneliftModule *ctx, CraneliftFunction func, CraneliftContext context);
 
 CraneliftGlobal cranelift_declare_global(struct CraneliftModule *ctx, const char *name, CraneliftLinkage linkage,
-                                         bool is_const, bool mangling);
+                                         bool constant, bool mangling);
 
 CraneliftContext cranelift_context_create(struct CraneliftModule *ctx, struct CraneliftSignature **sig,
                                           const char *name);
 
 struct CraneliftSignature *cranelift_signature_create(struct CraneliftModule *module);
 
-void cranelift_signature_add_param(struct CraneliftSignature *ctx, CraneliftType type);
+void cranelift_signature_add_param(struct CraneliftSignature *ctx, CraneliftType type,
+                                   CraneliftArgumentExtension extension);
 
 void cranelift_signature_add_param_by_val(struct CraneliftSignature *ctx, CraneliftType type, u32 size);
 
 void cranelift_signature_add_param_struct_return(struct CraneliftSignature *ctx, CraneliftType type);
 
-void cranelift_signature_add_return(struct CraneliftSignature *ctx, CraneliftType type);
+void cranelift_signature_add_return(struct CraneliftSignature *ctx, CraneliftType type,
+                                    CraneliftArgumentExtension extension);
 
-struct CraneliftData *cranelift_data_create(size_t num_bytes);
+struct CraneliftData *cranelift_data_create(size_t num_bytes, size_t alignment);
 
 void cranelift_data_write(struct CraneliftData *ctx, size_t offset, const u8 bytes[], size_t num_bytes);
 

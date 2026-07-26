@@ -1,16 +1,11 @@
 #ifndef CODEGEN_TYPE_H
 #define CODEGEN_TYPE_H
 
+#include "ast_type.h"
 #include "codegen.h"
 
-struct MirType *codegen_type(struct codegen *ctx, struct Type *type);
+struct HirType *codegen_type(struct codegen *ctx, struct Type *type);
 
-struct MirType *codegen_memory_type(struct codegen *ctx, struct Type *type);
-
-struct MirArrayType *codegen_array_type(struct codegen *ctx, struct IncompleteArrayType *type);
-
-struct MirStructType *codegen_union_type(struct codegen *ctx, struct RecordType *type, struct FieldDecl *field);
-
-struct MirStructType *codegen_struct_type(struct codegen *ctx, struct RecordType *type);
+struct HirFunctionType *codegen_function_type(struct codegen *ctx, struct FunctionProtoType *type);
 
 #endif

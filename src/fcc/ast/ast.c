@@ -531,7 +531,7 @@ static void ast_dump_flush_attr(struct ASTDumper *ctx, struct Attr *attr)
     if (attr->kind == AlignedAttr) {
         auto aligned = container_of(attr, struct AlignedAttr, attr);
         ast_dump_name(ctx, AEC_BLUE, str_attr[attr->kind], attr, attr->Loc);
-        fcc_printf(" alignas");
+        fcc_printf(aligned->gnu ? " aligned" : " alignas");
 
         if (aligned->type) {
             fcc_printf(" ");

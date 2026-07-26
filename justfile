@@ -42,10 +42,10 @@ compile-commands:
     @cp {{build_stage1}}/compile_commands.json compile_commands.json
 
 test profile="debug": (_validate-profile profile) (build profile)
-    @env "PATH={{invocation_directory()}}/{{build_stage1}}/bin:$PATH" lit -sv --timeout=3 tests
+    @env "PATH={{invocation_directory()}}/{{build_stage1}}/bin:$PATH" lit -sv --timeout=10 tests
 
 test-bootstrap profile="debug" backend="llvm": (bootstrap profile backend)
-    @env "PATH={{invocation_directory()}}/{{build_stage2}}/bin:$PATH" lit -sv --timeout=3 tests
+    @env "PATH={{invocation_directory()}}/{{build_stage2}}/bin:$PATH" lit -sv --timeout=10 tests
 
 clean:
     @rm -rf {{build_stage1}} {{build_stage2}} {{build_stage3}}

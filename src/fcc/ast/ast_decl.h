@@ -32,7 +32,9 @@ struct AlignedAttr {
         struct Attr attr;
     };
 
+    bool gnu;
     bool is_invalid;
+
     size_t align;
     struct Expr *expr;
     struct QualType *type;
@@ -40,7 +42,7 @@ struct AlignedAttr {
 
 struct AlignedAttr *attrs_max_aligned(struct list_head *attrs);
 
-struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *expr);
+struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *expr, bool gnu);
 
 struct Attr *CreateAlignedTypeAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type);
 

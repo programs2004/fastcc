@@ -2,7 +2,8 @@ file(GLOB LIBFCC_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/ast/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/codegen/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/ir/*.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/ir/backend/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ir/abi/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ir/targets/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/lexer/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/parser/*.c"
 )
@@ -13,6 +14,7 @@ target_include_directories(libfcc PUBLIC ${FCC_INCLUDE_DIRS})
 target_include_directories(libfcc SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
 target_link_libraries(libfcc PUBLIC LLVM pthread CRANELIFT dl m)
 
+target_compile_options(libfcc PUBLIC ${FCC_QUOTE_INCLUDE_FLAGS})
 target_compile_options(libfcc PRIVATE ${FCC_COMPILE_FLAGS})
 target_link_options(libfcc PRIVATE ${FCC_LINK_FLAGS})
 

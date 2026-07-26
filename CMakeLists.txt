@@ -29,17 +29,21 @@ set(FCC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ast
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/codegen
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ir
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ir/backend
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ir/abi
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ir/targets
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/lexer
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/parser
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/driver
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/lexer
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/libs
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/libs/linux
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/libs/mpv
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/report
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/parser
+)
+
+set(FCC_QUOTE_INCLUDE_FLAGS
+    -iquote${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/libs
 )
 
 # Warning flags

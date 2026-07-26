@@ -30,6 +30,7 @@ struct MirType {
         IR_TYPE_PTR,
         IR_TYPE_ARRAY,
         IR_TYPE_STRUCT,
+        IR_TYPE_VECTOR,
     } kind;
 };
 
@@ -69,7 +70,7 @@ struct MirArrayType {
     struct MirType *elem;
 };
 
-struct MirArrayType *mir_type_array(struct MirModule *ctx, struct MirType *elem, size_t num_elem);
+struct MirArrayType *mir_type_array(struct MirModule *ctx, struct MirType *elem, size_t num_elems);
 
 struct MirStructType {
     union {
@@ -83,6 +84,18 @@ struct MirStructType {
 
 struct MirStructType *mir_type_struct(struct MirModule *ctx, struct MirType *fields[], size_t num_fields);
 
+struct MirVectorType {
+    union {
+        struct MirType;
+        struct MirType type;
+    };
+
+    size_t num_elems;
+    struct MirType *elem;
+};
+
+struct MirVectorType *mir_type_vector(struct MirModule *ctx, struct MirType *elem, size_t num_elems);
+
 enum MirExtendKind {
     IR_EXT_NONE,
     IR_EXT_SIGN,
@@ -93,11 +106,9 @@ enum MirParamKind {
     IR_PARAM_NONE,
     IR_PARAM_SRET,
     IR_PARAM_BYVAL,
-    IR_PARAM_DEAD_ON_RETURN,
 };
 
 struct MirSignature {
-    bool noreturn;
     bool variadic;
     size_t num_params;
     struct list_head params;
@@ -105,10 +116,9 @@ struct MirSignature {
     enum MirExtendKind return_ext;
 };
 
-struct MirSignature *mir_signature_new(struct MirModule *ctx, bool noreturn, bool variadic);
+struct MirSignature *mir_signature_new(struct MirModule *ctx, bool variadic);
 
 struct MirSignatureParam {
-    bool noundef;
     bool variadic;
     struct MirType *type;
     enum MirParamKind param;
@@ -119,7 +129,7 @@ struct MirSignatureParam {
 void mir_signature_set_return(struct MirSignature *signature, struct MirType *type, enum MirExtendKind extend);
 
 void mir_signature_add_param(struct MirModule *ctx, struct MirSignature *signature, struct MirType *type,
-                             enum MirParamKind param, enum MirExtendKind extend, bool noundef, bool variadic);
+                             enum MirParamKind param, enum MirExtendKind extend, bool variadic);
 
 enum MirLinkageKind {
     IR_LINKAGE_LOCAL,
@@ -128,7 +138,7 @@ enum MirLinkageKind {
 };
 
 struct MirGlobal {
-    bool is_const;
+    bool constant;
     bool mangling;
     const char *name;
     struct MirType *type;
@@ -138,7 +148,7 @@ struct MirGlobal {
 };
 
 struct MirGlobal *mir_module_global(struct MirModule *ctx, const char *name, struct MirType *type,
-                                    struct MirValue *init, enum MirLinkageKind linkage, bool is_const, bool mangling);
+                                    struct MirValue *init, enum MirLinkageKind linkage, bool constant, bool mangling);
 
 struct MirFunction {
     bool mangling;
@@ -149,7 +159,7 @@ struct MirFunction {
     struct list_head node;
 };
 
-struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirSignature *signature, const char *name,
+struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirSignature *type, const char *name,
                                         enum MirLinkageKind linkage, bool mangling);
 
 struct MirValue {
@@ -309,8 +319,6 @@ void mir_builder_append(struct MirBuilder *ctx, struct MirBlock *block);
 
 void mir_builder_switch(struct MirBuilder *ctx, struct MirBlock *block);
 
-void mir_builder_insert(struct MirBuilder *ctx, struct MirBlock *block, struct MirBlock *after);
-
 struct MirInst {
     enum MirInstKind {
         IR_INST_UNREACHABLE,
@@ -463,7 +471,7 @@ struct StoreInst {
     struct MirValue *src;
 };
 
-struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *ptr, struct MirValue *value, u64 offset,
+struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 offset,
                                u64 align);
 
 struct MemCpyInst {
@@ -472,14 +480,15 @@ struct MemCpyInst {
         struct MirInst inst;
     };
 
-    u64 align;
-    struct MirValue *dest;
+    u64 src_align;
+    u64 dest_align;
     struct MirValue *src;
+    struct MirValue *dest;
     struct MirValue *len;
 };
 
-struct MirInst *mir_emit_memcpy(struct MirBuilder *ctx, struct MirValue *dest, struct MirValue *src,
-                                struct MirValue *len, u64 align);
+struct MirInst *mir_emit_memcpy(struct MirBuilder *ctx, struct MirValue *dst, u64 dst_align, struct MirValue *src,
+                                u64 src_align, struct MirValue *len);
 
 struct MemSetInst {
     union {
@@ -493,7 +502,7 @@ struct MemSetInst {
     struct MirValue *len;
 };
 
-struct MirInst *mir_emit_memset(struct MirBuilder *ctx, struct MirValue *dest, struct MirValue *value,
+struct MirInst *mir_emit_memset(struct MirBuilder *ctx, struct MirValue *dst, struct MirValue *value,
                                 struct MirValue *len, u64 align);
 
 struct ReturnInst {
@@ -516,9 +525,9 @@ struct VAInst {
     struct MirValue *ptr;
 };
 
-struct MirInst *mir_emit_va_start(struct MirBuilder *ctx, struct MirValue *ptr);
+struct MirInst *mir_emit_va_start(struct MirBuilder *ctx, struct MirValue *addr);
 
-struct MirInst *mir_emit_va_end(struct MirBuilder *ctx, struct MirValue *ptr);
+struct MirInst *mir_emit_va_end(struct MirBuilder *ctx, struct MirValue *addr);
 
 struct VACopyInst {
     union {
@@ -530,9 +539,9 @@ struct VACopyInst {
     struct MirValue *src;
 };
 
-struct MirInst *mir_emit_va_copy(struct MirBuilder *ctx, struct MirValue *dest, struct MirValue *src);
+struct MirInst *mir_emit_va_copy(struct MirBuilder *ctx, struct MirValue *dst, struct MirValue *src);
 
-struct MirInst *mir_decay_va_copy(struct MirBuilder *ctx, struct VACopyInst *inst);
+struct MirInst *mir_transform_va_copy(struct MirBuilder *ctx, struct VACopyInst *inst);
 
 struct VAArgInst {
     union {
@@ -540,13 +549,14 @@ struct VAArgInst {
         struct MirInst inst;
     };
 
+    u64 align;
     struct MirType *type;
     struct MirValue *ptr;
 };
 
-struct MirValue *mir_emit_va_arg(struct MirBuilder *ctx, struct MirValue *ptr, struct MirType *type);
+struct MirValue *mir_emit_va_arg(struct MirBuilder *ctx, struct MirValue *addr, struct MirType *type, u64 align);
 
-struct MirInst *mir_decay_va_arg(struct MirBuilder *ctx, struct VAArgInst *inst);
+struct MirInst *mir_transform_va_arg(struct MirBuilder *ctx, struct VAArgInst *inst);
 
 struct AllocaInst {
     union {
@@ -572,7 +582,7 @@ struct LoadInst {
     struct MirType *type;
 };
 
-struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *ptr, u64 offset,
+struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 offset,
                                u64 align);
 
 struct GepInst {
@@ -581,14 +591,13 @@ struct GepInst {
         struct MirInst inst;
     };
 
-    bool nuw;
     struct MirType *type;
     struct MirValue *ptr;
     struct MirValue *index;
 };
 
-struct MirValue *mir_emit_gep(struct MirBuilder *ctx, struct MirType *type, struct MirValue *ptr,
-                              struct MirValue *index, bool nuw);
+struct MirValue *mir_emit_gep(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,
+                              struct MirValue *index);
 
 struct ArrayGepInst {
     union {
@@ -596,14 +605,13 @@ struct ArrayGepInst {
         struct MirInst inst;
     };
 
-    bool nuw;
     struct MirArrayType *type;
     struct MirValue *ptr;
     struct MirValue *index;
 };
 
-struct MirValue *mir_emit_array_gep(struct MirBuilder *ctx, struct MirArrayType *type, struct MirValue *ptr,
-                                    struct MirValue *index, bool nuw);
+struct MirValue *mir_emit_array_gep(struct MirBuilder *ctx, struct MirArrayType *type, struct MirValue *addr,
+                                    struct MirValue *index);
 
 struct StructGepInst {
     union {
@@ -611,14 +619,13 @@ struct StructGepInst {
         struct MirInst inst;
     };
 
-    bool nuw;
     u64 index;
     struct MirStructType *type;
     struct MirValue *ptr;
 };
 
-struct MirValue *mir_emit_struct_gep(struct MirBuilder *ctx, struct MirStructType *type, struct MirValue *ptr,
-                                     u64 index, bool nuw);
+struct MirValue *mir_emit_struct_gep(struct MirBuilder *ctx, struct MirStructType *type, struct MirValue *addr,
+                                     u64 index);
 
 struct UnaryInst {
     union {
@@ -626,7 +633,6 @@ struct UnaryInst {
         struct MirInst inst;
     };
 
-    bool nsw;
     struct MirValue *value;
 };
 
@@ -634,7 +640,7 @@ struct MirValue *mir_emit_bnot(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_fneg(struct MirBuilder *ctx, struct MirValue *value);
 
-struct MirValue *mir_emit_ineg(struct MirBuilder *ctx, struct MirValue *value, bool nsw);
+struct MirValue *mir_emit_ineg(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_ctlz(struct MirBuilder *ctx, struct MirValue *value);
 
@@ -646,7 +652,6 @@ struct BinaryInst {
         struct MirInst inst;
     };
 
-    bool nsw;
     struct MirValue *lhs;
     struct MirValue *rhs;
 };
@@ -659,15 +664,15 @@ struct MirValue *mir_emit_fmul(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 struct MirValue *mir_emit_fdiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_iadd(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs, bool nsw);
+struct MirValue *mir_emit_iadd(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_isub(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs, bool nsw);
+struct MirValue *mir_emit_isub(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_imul(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs, bool nsw);
+struct MirValue *mir_emit_imul(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_sdiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs, bool exact);
+struct MirValue *mir_emit_sdiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_udiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs, bool exact);
+struct MirValue *mir_emit_udiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_srem(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
@@ -675,15 +680,15 @@ struct MirValue *mir_emit_urem(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 struct MirValue *mir_emit_band(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_bor(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs, bool disjoint);
+struct MirValue *mir_emit_bor(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_bxor(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_ishl(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs, bool nsw);
+struct MirValue *mir_emit_ishl(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_ushr(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs, bool exact);
+struct MirValue *mir_emit_ushr(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_sshr(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs, bool exact);
+struct MirValue *mir_emit_sshr(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_fcmp_eq(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
@@ -735,34 +740,33 @@ struct CastInst {
         struct MirInst inst;
     };
 
-    bool nsw;
     struct MirType *type;
     struct MirValue *value;
 };
 
-struct MirValue *mir_emit_ireduce(struct MirBuilder *ctx, struct MirValue *from, struct MirType *to, bool nsw);
+struct MirValue *mir_emit_ireduce(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 
-struct MirValue *mir_emit_sextend(struct MirBuilder *ctx, struct MirValue *from, struct MirType *to);
+struct MirValue *mir_emit_sextend(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 
-struct MirValue *mir_emit_uextend(struct MirBuilder *ctx, struct MirValue *from, struct MirType *to);
+struct MirValue *mir_emit_uextend(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 
-struct MirValue *mir_emit_fcvt_from_sint(struct MirBuilder *ctx, struct MirValue *from, struct MirType *to);
+struct MirValue *mir_emit_fcvt_from_sint(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 
-struct MirValue *mir_emit_fcvt_from_uint(struct MirBuilder *ctx, struct MirValue *from, struct MirType *to);
+struct MirValue *mir_emit_fcvt_from_uint(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 
-struct MirValue *mir_emit_fcvt_to_sint(struct MirBuilder *ctx, struct MirValue *from, struct MirType *to);
+struct MirValue *mir_emit_fcvt_to_sint(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 
-struct MirValue *mir_emit_fcvt_to_uint(struct MirBuilder *ctx, struct MirValue *from, struct MirType *to);
+struct MirValue *mir_emit_fcvt_to_uint(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 
-struct MirValue *mir_emit_fpromote(struct MirBuilder *ctx, struct MirValue *from, struct MirType *to);
+struct MirValue *mir_emit_fpromote(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 
-struct MirValue *mir_emit_fdemote(struct MirBuilder *ctx, struct MirValue *from, struct MirType *to);
+struct MirValue *mir_emit_fdemote(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 
-struct MirValue *mir_emit_reinterpret(struct MirBuilder *ctx, struct MirValue *from, struct MirType *to);
+struct MirValue *mir_emit_reinterpret(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 
-struct MirValue *mir_emit_ptr_to_int(struct MirBuilder *ctx, struct MirValue *from, struct MirType *to);
+struct MirValue *mir_emit_ptr_to_int(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 
-struct MirValue *mir_emit_int_to_ptr(struct MirBuilder *ctx, struct MirValue *from);
+struct MirValue *mir_emit_int_to_ptr(struct MirBuilder *ctx, struct MirValue *value);
 
 struct CallInst {
     union {
@@ -790,7 +794,7 @@ struct ObjectSizeInst {
     struct MirValue *ptr;
 };
 
-struct MirValue *mir_emit_object_size(struct MirBuilder *ctx, struct MirValue *ptr, bool min, bool null_unknown,
+struct MirValue *mir_emit_object_size(struct MirBuilder *ctx, struct MirValue *addr, bool min, bool null_unknown,
                                       bool dynamic);
 
 struct SelectInst {

@@ -19,6 +19,7 @@ extern const struct SrcLoc BuiltinLoc;
 void InitSrcLoc(struct SrcLoc *ctx, const char *path, const char *start);
 
 struct include_path {
+    bool is_quote;
     bool is_system;
     struct sv path;
     struct list_head node;

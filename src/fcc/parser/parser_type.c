@@ -781,7 +781,7 @@ void parse_alignment_specifier(struct parser *ctx, struct list_head *attrs)
         if (expr_invalid(expr))
             return;
 
-        attr = CreateAlignedExprAttr(ctx->ast, tt.Loc, expr);
+        attr = CreateAlignedExprAttr(ctx->ast, tt.Loc, expr, false);
     }
 
     if (!lexer_match(ctx->lexer, RightParenToken)) {
@@ -1073,6 +1073,7 @@ struct QualType *parse_record_specifier(struct parser *ctx, struct declspec *spe
         }
 
         has_body = true;
+        parse_attribute_specifiers_opt(ctx, &attrs);
     }
 
     if (!has_ident) {
@@ -1409,6 +1410,32 @@ static void parse_attribute(struct parser *ctx, struct token tt, struct list_hea
     parse_balanced_tokens_opt(ctx);
 }
 
+static void parse_attribute_gnu(struct parser *ctx, struct token tt, struct list_head *attrs)
+{
+    if (!sv_strcmp(tt.lexeme, sv("aligned"))) {
+        if (!lexer_match(ctx->lexer, LeftParenToken)) {
+            lexer_error(ctx->lexer, "expected '('");
+            return;
+        }
+
+        struct Expr *expr = parse_constant_expr(ctx);
+        if (expr_invalid(expr))
+            return;
+
+        if (!lexer_match(ctx->lexer, RightParenToken)) {
+            lexer_error(ctx->lexer, "expected ')'");
+            parser_skip(ctx, StopAtSemi | StopAtParen);
+            return;
+        }
+
+        struct Attr *new = CreateAlignedExprAttr(ctx->ast, tt.Loc, expr, true);
+        list_add_tail(&new->node, attrs);
+        return;
+    }
+
+    parse_attribute(ctx, tt, attrs);
+}
+
 void parse_attribute_specifier(struct parser *ctx, struct list_head *attrs)
 {
     /**
@@ -1491,7 +1518,7 @@ void parse_gnu_attribute_specifier(struct parser *ctx, struct list_head *attrs)
         struct token tt = ctx->lexer->current;
         lexer_advance(ctx->lexer);
 
-        parse_attribute(ctx, tt, attrs);
+        parse_attribute_gnu(ctx, tt, attrs);
     } while (lexer_match(ctx->lexer, CommaToken));
 
     if (!lexer_match(ctx->lexer, RightParenToken)) {

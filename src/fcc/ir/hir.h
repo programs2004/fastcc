@@ -1,0 +1,423 @@
+#ifndef HIR_H
+#define HIR_H
+
+#include "mir.h"
+
+struct HirModule {
+    struct arena arena;
+    struct target *target;
+    struct MirModule module;
+};
+
+void hir_module_init(struct HirModule *ctx, struct target *target);
+
+void hir_module_dispose(struct HirModule *ctx);
+
+struct HirType {
+    enum HirTypeKind {
+        HIR_TYPE_ARRAY,
+        HIR_TYPE_BOOL,
+        HIR_TYPE_COMPLEX,
+        HIR_TYPE_FLOAT,
+        HIR_TYPE_FUNCTION,
+        HIR_TYPE_INTEGER,
+        HIR_TYPE_POINTER,
+        HIR_TYPE_RECORD,
+        HIR_TYPE_VECTOR,
+        HIR_TYPE_VOID,
+    } kind;
+
+    size_t size;
+    size_t alignment;
+};
+
+static inline bool type_bool(struct HirType *type)
+{
+    return type->kind == HIR_TYPE_BOOL;
+}
+
+struct HirType *hir_type_bool(void);
+
+static inline bool type_void(struct HirType *type)
+{
+    return type->kind == HIR_TYPE_VOID;
+}
+
+struct HirType *hir_type_void(void);
+
+struct HirPointerType {
+    union {
+        struct HirType;
+        struct HirType type;
+    };
+
+    struct HirType *pointee;
+};
+
+static inline bool type_pointer(struct HirType *type)
+{
+    return type->kind == HIR_TYPE_POINTER;
+}
+
+struct HirType *hir_type_pointer(struct HirModule *ctx, struct HirType *pointee);
+
+struct HirIntegerType {
+    union {
+        struct HirType;
+        struct HirType type;
+    };
+
+    bool IsBitInt;
+    bool IsSigned;
+};
+
+struct HirType *hir_type_i8(void);
+
+struct HirType *hir_type_u8(void);
+
+struct HirType *hir_type_i16(void);
+
+struct HirType *hir_type_u16(void);
+
+struct HirType *hir_type_i32(void);
+
+struct HirType *hir_type_u32(void);
+
+struct HirType *hir_type_i64(void);
+
+struct HirType *hir_type_u64(void);
+
+struct HirType *hir_type_i128(void);
+
+struct HirType *hir_type_u128(void);
+
+static inline bool type_integer(struct HirType *type)
+{
+    return type->kind == HIR_TYPE_INTEGER;
+}
+
+static inline bool type_bool_or_integer(struct HirType *type)
+{
+    return type_bool(type) || type_integer(type);
+}
+
+struct HirType *hir_type_integer(struct HirModule *ctx, size_t size, size_t alignment, bool IsBitInt, bool IsSigned);
+
+struct HirFloatType {
+    union {
+        struct HirType;
+        struct HirType type;
+    };
+
+    enum HirFloatSemantics {
+        HIR_FLOAT_IEEE_HALF,
+        HIR_FLOAT_IEEE_SINGLE,
+        HIR_FLOAT_IEEE_DOUBLE,
+        HIR_FLOAT_IEEE_QUAD,
+        HIR_FLOAT_X87_DOUBLE_EXTENDED,
+    } Semantics;
+};
+
+struct HirType *hir_type_f16(void);
+
+struct HirType *hir_type_f32(void);
+
+struct HirType *hir_type_f64(void);
+
+struct HirType *hir_type_f80(void);
+
+struct HirType *hir_type_f128(void);
+
+static inline bool type_floating(struct HirType *type)
+{
+    return type->kind == HIR_TYPE_FLOAT;
+}
+
+struct HirComplexType {
+    union {
+        struct HirType;
+        struct HirType type;
+    };
+
+    struct HirType *elem;
+};
+
+static inline bool type_complex(struct HirType *type)
+{
+    return type->kind == HIR_TYPE_COMPLEX;
+}
+
+struct HirType *hir_type_complex(struct HirModule *ctx, struct HirType *elem);
+
+struct HirArrayType {
+    union {
+        struct HirType;
+        struct HirType type;
+    };
+
+    size_t num_elems;
+    struct HirType *elem;
+};
+
+static inline bool type_array(struct HirType *type)
+{
+    return type->kind == HIR_TYPE_ARRAY;
+}
+
+struct HirType *hir_type_array(struct HirModule *ctx, struct HirType *elem, size_t num_elems, size_t size);
+
+struct HirFieldInfo {
+    size_t size;
+    size_t offset;
+    bool IsBitField;
+    bool IsUnnamedBitField;
+    struct HirType *type;
+    struct list_head node;
+};
+
+struct HirFieldInfo *hir_type_field(struct HirModule *ctx, struct HirType *type, size_t size, size_t offset,
+                                    bool IsBitField, bool IsUnnamedBitField);
+
+struct HirRecordType {
+    union {
+        struct HirType;
+        struct HirType type;
+    };
+
+    bool IsUnion;
+    struct list_head fields;
+};
+
+static inline bool type_record(struct HirType *type)
+{
+    return type->kind == HIR_TYPE_RECORD;
+}
+
+struct HirType *hir_type_struct(struct HirModule *ctx, size_t size, size_t alignment);
+
+struct HirType *hir_type_union(struct HirModule *ctx, size_t size, size_t alignment);
+
+struct HirVectorType {
+    union {
+        struct HirType;
+        struct HirType type;
+    };
+
+    size_t num_elems;
+    struct HirType *elem;
+};
+
+static inline bool type_vector(struct HirType *type)
+{
+    return type->kind == HIR_TYPE_VECTOR;
+}
+struct HirType *hir_type_vector(struct HirModule *ctx, struct HirType *elem, size_t num_elems);
+
+struct HirFunctionType {
+    union {
+        struct HirType;
+        struct HirType type;
+    };
+
+    bool variadic;
+    size_t num_params;
+    struct HirType *result;
+    struct HirType *params[];
+};
+
+static inline bool type_function(struct HirType *type)
+{
+    return type->kind == HIR_TYPE_FUNCTION;
+}
+
+struct HirType *hir_type_function(struct HirModule *ctx, struct HirType *result, struct HirType *params[],
+                                  size_t num_params, bool variadic);
+
+static inline bool type_aggregate(struct HirType *type)
+{
+    return type_array(type) || type_record(type);
+}
+
+static inline bool type_scalar(struct HirType *type)
+{
+    return !type_complex(type) && !type_aggregate(type);
+}
+
+struct MirType *hir_type_convert(struct HirModule *ctx, struct HirType *type);
+
+struct HirValue {
+    struct HirType *type;
+    struct MirValue *value;
+};
+
+struct HirValue hir_value_zero(struct HirModule *ctx, struct HirType *type);
+
+struct HirValue hir_value_fconst(struct HirModule *ctx, struct HirType *type, f64 value);
+
+struct HirValue hir_value_iconst(struct HirModule *ctx, struct HirType *type, struct mpi value);
+
+struct HirValue hir_value_string(struct HirModule *ctx, struct sv value);
+
+struct HirValue hir_value_array(struct HirModule *ctx, struct HirType *type, struct HirValue elems[]);
+
+struct HirValue hir_value_struct(struct HirModule *ctx, struct HirType *type, struct HirValue fields[]);
+
+struct HirGlobal {
+    struct HirType *type;
+    struct MirGlobal *global;
+};
+
+struct HirValue hir_value_global(struct HirModule *ctx, struct HirGlobal *global);
+
+struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, struct HirType *type, struct HirValue init,
+                                    enum MirLinkageKind linkage, bool constant, bool mangling);
+
+struct HirFunction {
+    struct HirValue result;
+    struct HirBlock *bb_return;
+    struct MirFunction *function;
+    struct HirFunctionType *type;
+};
+
+struct HirValue hir_value_function(struct HirModule *ctx, struct HirFunction *function);
+
+struct HirFunction *hir_module_function(struct HirModule *ctx, struct HirFunctionType *type, const char *name,
+                                        enum MirLinkageKind linkage, bool mangling);
+
+struct HirBuilder {
+    struct HirModule *module;
+    struct MirBuilder builder;
+    struct HirFunction *function;
+};
+
+void hir_builder_init(struct HirBuilder *ctx, struct HirModule *module, struct HirFunction *function);
+
+void hir_builder_dispose(struct HirBuilder *ctx);
+
+struct HirValue *hir_function_params(struct HirBuilder *ctx);
+
+struct HirBlock {
+    size_t num_params;
+    struct MirBlock *block;
+    struct HirValue params[];
+};
+
+struct HirBlock *hir_block_new(struct HirBuilder *ctx, struct HirType *params[], size_t num_params);
+
+void hir_builder_append(struct HirBuilder *ctx, struct HirBlock *block);
+
+struct MirInst *hir_emit_unreachable(struct HirBuilder *ctx);
+
+struct MirInst *hir_emit_br(struct HirBuilder *ctx, struct HirBlock *block, struct HirValue args[]);
+
+struct MirInst *hir_emit_brif(struct HirBuilder *ctx, struct HirValue cond, struct HirBlock *true_block,
+                              struct HirBlock *false_block, struct HirValue true_args[], struct HirValue false_args[]);
+
+struct MirInst *hir_emit_switch(struct HirBuilder *ctx, struct HirValue cond, struct HirBlock *default_block,
+                                struct HirValue default_args[]);
+
+void hir_switch_add_case(struct HirBuilder *ctx, struct SwitchInst *inst, struct mpi value, struct HirBlock *block,
+                         struct HirValue args[]);
+
+struct MirInst *hir_emit_store(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value);
+
+struct MirInst *hir_emit_memcpy(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, struct HirValue len);
+
+struct MirInst *hir_emit_memset(struct HirBuilder *ctx, struct HirValue dst, struct HirValue value,
+                                struct HirValue len);
+
+struct MirInst *hir_emit_return(struct HirBuilder *ctx, struct HirValue value);
+
+struct MirInst *hir_emit_va_start(struct HirBuilder *ctx, struct HirValue addr);
+
+struct MirInst *hir_emit_va_end(struct HirBuilder *ctx, struct HirValue addr);
+
+struct MirInst *hir_emit_va_copy(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src);
+
+struct HirValue hir_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type);
+
+struct HirValue hir_emit_alloca(struct HirBuilder *ctx, struct HirType *type);
+
+struct HirValue hir_emit_load(struct HirBuilder *ctx, struct HirValue addr);
+
+struct HirValue hir_emit_ptr_stride(struct HirBuilder *ctx, struct HirValue addr, struct HirValue index);
+
+struct HirValue hir_emit_get_element(struct HirBuilder *ctx, struct HirValue addr, struct HirValue index);
+
+struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr, u64 index);
+
+struct HirValue hir_emit_not(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_clz(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_add(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_sub(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_mul(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_div(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_rem(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_and(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_or(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_xor(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_shl(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_shr(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_eq(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_ne(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_gt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_ge(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_lt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_le(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_integral(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_floating(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_int_to_float(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_float_to_int(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_bitcast(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_ptr_to_int(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_int_to_ptr(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_ptr_to_bool(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_int_to_bool(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_float_to_bool(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_bool_to_int(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_bool_to_float(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_call(struct HirBuilder *ctx, struct HirValue callee, struct HirValue args[], bool reusable[],
+                              size_t num_args, struct HirValue result);
+
+struct HirValue hir_emit_objsize(struct HirBuilder *ctx, struct HirValue addr, bool min, bool dynamic);
+
+struct HirValue hir_emit_select(struct HirBuilder *ctx, struct HirValue cond, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_fmuladd(struct HirBuilder *ctx, struct HirValue value, struct HirValue mul,
+                                 struct HirValue add);
+
+#endif

@@ -85,10 +85,11 @@ struct AlignedAttr *attrs_max_aligned(struct list_head *attrs)
     return found;
 }
 
-static inline void InitAlignedAttr(struct AlignedAttr *new, struct SrcLoc Loc)
+static inline void InitAlignedAttr(struct AlignedAttr *new, struct SrcLoc Loc, bool gnu)
 {
     new->kind = AlignedAttr;
     new->Loc = Loc;
+    new->gnu = gnu;
     new->expr = nullptr;
     new->type = nullptr;
     new->align = 0;
@@ -101,10 +102,11 @@ static inline bool ispow2(size_t n)
     return n != 0 && (n & (n - 1)) == 0;
 }
 
-struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *expr)
+struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *expr, bool gnu)
 {
     struct AlignedAttr *new = arena_bump(&ctx->arena, sizeof *new);
-    InitAlignedAttr(new, Loc);
+    InitAlignedAttr(new, Loc, false);
+    new->gnu = gnu;
     new->expr = expr;
 
     struct APValue *val = EvalExpr(ctx, expr);
@@ -130,7 +132,7 @@ struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, st
 struct Attr *CreateAlignedTypeAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type)
 {
     struct AlignedAttr *new = arena_bump(&ctx->arena, sizeof *new);
-    InitAlignedAttr(new, Loc);
+    InitAlignedAttr(new, Loc, false);
     new->type = type;
     new->align = type_alignof(ctx, type->base);
     return &new->attr;
@@ -1182,7 +1184,8 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
     if (bits != nullptr) {
         if (aligned != nullptr) {
             new->is_invalid = true;
-            report_error(ctx->report, aligned->Loc, "'alignas' attribute cannot be applied to a bit-field");
+            report_error(ctx->report, aligned->Loc, "'%s' attribute cannot be applied to a bit-field",
+                         aligned->gnu ? "aligned" : "alignas");
         }
 
         if (!IsIntegerType(canon->base)) {

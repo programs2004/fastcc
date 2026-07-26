@@ -7,800 +7,154 @@
 
 #include <assert.h>
 
-void value_slot_init(struct AggValueSlot *slot, struct MirValue *addr)
+void value_slot_init(struct AggValueSlot *slot, struct HirValue addr)
 {
     slot->addr = addr;
     slot->zeroed = false;
 }
 
-void codegen_zero_init(struct codegen *ctx, struct Type *type, struct AggValueSlot *dst)
+void codegen_zero_init(struct codegen *ctx, struct AggValueSlot *dst)
 {
     if (dst->zeroed)
         return;
 
-    struct Type *canon = type_desugar(type);
-    if (IsAggregateType(canon)) {
-        size_t size = type_sizeof(ctx->ast, canon);
-        size_t align = type_alignof(ctx->ast, canon);
-        struct MirValue *value = mir_value_iconst(ctx->module, mir_type_i8(), mpi(0));
-        struct MirValue *len = mir_value_iconst(ctx->module, mir_type_i64(), mpi(size));
-        mir_emit_memset(&ctx->builder, dst->addr, value, len, align);
+    auto ptr_ty = container_of(dst->addr.type, struct HirPointerType, type);
+    struct HirType *type = ptr_ty->pointee;
+
+    if (type_array(type) || type_record(type)) {
+        size_t size = ALIGN((type->size + 7) / 8, type->alignment);
+        struct HirValue value = hir_value_iconst(ctx->module, hir_type_i8(), mpi(0));
+        struct HirValue len = hir_value_iconst(ctx->module, hir_type_i64(), mpi(size));
+        hir_emit_memset(&ctx->builder, dst->addr, value, len);
     } else {
-        struct MirType *type = codegen_type(ctx, canon);
-        struct MirValue *zero = mir_value_zero(ctx->module, type);
-        codegen_store(ctx, canon, dst->addr, zero);
+        struct HirValue zero = hir_value_zero(ctx->module, type);
+        codegen_store(ctx, dst->addr, zero);
     }
 
     dst->zeroed = true;
 }
 
-struct MirValue *codegen_alloca(struct codegen *ctx, struct Type *type)
+struct HirValue codegen_load(struct codegen *ctx, struct HirValue addr)
 {
-    size_t align = type_alignof(ctx->ast, type);
-    return mir_emit_alloca(&ctx->builder, codegen_memory_type(ctx, type), align);
-}
+    auto ptr_ty = container_of(addr.type, struct HirPointerType, type);
+    struct HirType *type = ptr_ty->pointee;
 
-struct MirValue *codegen_load(struct codegen *ctx, struct Type *type, struct MirValue *addr)
-{
-    struct Type *canon = type_desugar(type);
-    if (IsAggregateType(canon))
+    if (type_array(type) || type_record(type))
         return addr;
 
-    size_t align = type_alignof(ctx->ast, canon);
-    if (IsBoolType(canon)) {
-        struct MirValue *value = mir_emit_load(&ctx->builder, mir_type_i8(), addr, 0, align);
-        return mir_emit_ireduce(&ctx->builder, value, mir_type_i1(), false);
-    }
-
-    return mir_emit_load(&ctx->builder, codegen_type(ctx, canon), addr, 0, align);
+    return hir_emit_load(&ctx->builder, addr);
 }
 
-void codegen_store(struct codegen *ctx, struct Type *type, struct MirValue *dst, struct MirValue *value)
+void codegen_store(struct codegen *ctx, struct HirValue dst, struct HirValue value)
 {
-    struct Type *canon = type_desugar(type);
-    size_t align = type_alignof(ctx->ast, canon);
+    auto ptr_ty = container_of(dst.type, struct HirPointerType, type);
+    struct HirType *type = ptr_ty->pointee;
 
-    if (IsAggregateType(canon)) {
-        size_t size = type_sizeof(ctx->ast, canon);
-        struct MirValue *len = mir_value_iconst(ctx->module, mir_type_i64(), mpi(size));
-        mir_emit_memcpy(&ctx->builder, dst, value, len, align);
+    if (type_array(type) || type_record(type)) {
+        size_t size = ALIGN((type->size + 7) / 8, type->alignment);
+        if (size > 0) {
+            struct HirValue len = hir_value_iconst(ctx->module, hir_type_i64(), mpi(size));
+            hir_emit_memcpy(&ctx->builder, dst, value, len);
+        }
+
         return;
     }
 
-    if (IsBoolType(canon)) {
-        struct MirType *type = codegen_memory_type(ctx, canon);
-        struct MirValue *stored = mir_emit_uextend(&ctx->builder, value, type);
-        mir_emit_store(&ctx->builder, dst, stored, 0, align);
-        return;
-    }
-
-    mir_emit_store(&ctx->builder, dst, value, 0, align);
+    hir_emit_store(&ctx->builder, dst, value);
 }
 
-struct MirValue *codegen_gep(struct codegen *ctx, struct PointerType *type, struct MirValue *ptr, struct MirValue *idx,
-                             bool nuw)
-{
-    return mir_emit_gep(&ctx->builder, codegen_memory_type(ctx, type->pointee->base), ptr, idx, nuw);
-}
-
-struct MirValue *codegen_array_gep(struct codegen *ctx, struct IncompleteArrayType *type, struct MirValue *ptr,
-                                   struct MirValue *idx, bool nuw)
-{
-    return mir_emit_array_gep(&ctx->builder, codegen_array_type(ctx, type), ptr, idx, nuw);
-}
-
-struct MirValue *codegen_struct_gep(struct codegen *ctx, struct RecordType *type, struct FieldDecl *field,
-                                    struct MirValue *ptr)
-{
-    return mir_emit_struct_gep(&ctx->builder, codegen_struct_type(ctx, type), ptr, field->index, true);
-}
-
-static struct MirValue *codegen_member_path(struct codegen *ctx, struct RecordType *type, struct MirValue *ptr,
-                                            struct FieldDecl **paths, size_t num_paths)
+static struct HirValue codegen_member_path(struct codegen *ctx, struct HirValue ptr, struct FieldDecl **paths,
+                                           size_t num_paths)
 {
     for (size_t i = 0; i < num_paths; i++) {
         struct FieldDecl *path = paths[i];
-        struct RecordDecl *record = type->decl;
+        auto ptr_ty = container_of(ptr.type, struct HirPointerType, type);
+        auto record_ty = container_of(ptr_ty->pointee, struct HirRecordType, type);
 
-        if (!record->is_union) {
-            ptr = codegen_struct_gep(ctx, type, path, ptr);
+        if (!record_ty->IsUnion) {
+            ptr = hir_emit_get_member(&ctx->builder, ptr, path->index);
+        } else {
+            struct HirType *field = codegen_type(ctx, path->type->base);
+            ptr = hir_emit_bitcast(&ctx->builder, ptr, hir_type_pointer(ctx->module, field));
         }
 
         if (i + 1 == num_paths)
             break;
 
         assert(IsRecordType(path->type->base));
-        type = type_container_of(path->type, struct RecordType);
     }
 
     return ptr;
 }
 
-struct MirValue *codegen_member(struct codegen *ctx, struct RecordType *type, struct ValueDecl *decl,
-                                struct MirValue *ptr)
+struct HirValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, struct HirValue ptr)
 {
     if (decl->kind == FieldDecl) {
         auto field = container_of(decl, struct FieldDecl, decl);
-        return codegen_member_path(ctx, type, ptr, &field, 1);
+        return codegen_member_path(ctx, ptr, &field, 1);
     }
 
     assert(decl->kind == IndirectFieldDecl);
     auto field = container_of(decl, struct IndirectFieldDecl, decl);
-    return codegen_member_path(ctx, type, ptr, field->paths, field->num_paths);
+    return codegen_member_path(ctx, ptr, field->paths, field->num_paths);
 }
 
-enum SystemVSlot {
-    SYSV_SLOT_NONE,
-    SYSV_SLOT_GP,
-    SYSV_SLOT_FP,
-    SYSV_SLOT_STACK,
-};
-
-static void sysv_merge_arguments(enum SystemVSlot slots[2], size_t offset, size_t size, enum SystemVSlot kind)
-{
-    if (size + offset > 16) {
-        slots[0] = SYSV_SLOT_STACK;
-        slots[1] = SYSV_SLOT_STACK;
-        return;
-    }
-
-    size_t begin = offset / 8;
-    size_t end = (offset + size - 1) / 8;
-
-    for (size_t i = begin; i <= end; i++) {
-        if (slots[i] == SYSV_SLOT_NONE) {
-            slots[i] = kind;
-        } else if (slots[i] != kind) {
-            slots[i] = SYSV_SLOT_STACK;
-        }
-    }
-}
-
-static void codegen_sysv_classify_slots(struct codegen *ctx, struct Type *type, size_t base, enum SystemVSlot slots[2])
-{
-    size_t size = type_sizeof(ctx->ast, type);
-
-    struct Type *canon = type_desugar(type);
-    if (IsBuiltinClass(canon, LongDouble)) {
-        sysv_merge_arguments(slots, base, size, SYSV_SLOT_STACK);
-        return;
-    }
-
-    if (IsFloatingType(canon)) {
-        sysv_merge_arguments(slots, base, size, SYSV_SLOT_FP);
-        return;
-    }
-
-    if (IsIntegerType(canon) || IsPointerType(canon)) {
-        sysv_merge_arguments(slots, base, size, SYSV_SLOT_GP);
-        return;
-    }
-
-    if (IsConstantArrayType(canon)) {
-        auto arr_ty = container_of(canon, struct ConstantArrayType, type);
-        size_t elem_size = type_sizeof(ctx->ast, arr_ty->elem->base);
-
-        for (size_t i = 0; i < arr_ty->size; i++) {
-            size_t offset = i * elem_size;
-            codegen_sysv_classify_slots(ctx, arr_ty->elem->base, base + offset, slots);
-        }
-
-        return;
-    }
-
-    if (IsRecordType(canon)) {
-        auto record_ty = container_of(canon, struct RecordType, type);
-
-        size_t offset = 0;
-        struct RecordDecl *record = type_record_decl(record_ty);
-
-        struct ValueDecl *it = nullptr;
-        while ((it = record_next(it, record))) {
-            if (it->kind != FieldDecl)
-                continue;
-
-            auto field = container_of(it, struct FieldDecl, vdecl);
-            size_t align = decl_alignof(ctx->ast, it);
-            offset = ALIGN(offset, align);
-
-            codegen_sysv_classify_slots(ctx, field->type->base, base + offset, slots);
-            offset += type_sizeof(ctx->ast, field->type->base);
-        }
-
-        return;
-    }
-
-    sysv_merge_arguments(slots, base, size, SYSV_SLOT_STACK);
-}
-
-static struct MirType *codegen_registers_type(struct codegen *ctx, struct abi_registers *abi)
-{
-    size_t num_regs = abi->num_gp + abi->num_fp;
-    assert(num_regs > 0 && num_regs <= 2);
-
-    struct MirType *ty_i64 = mir_type_i64();
-    struct MirType *ty_f64 = mir_type_f64();
-
-    if (num_regs == 1)
-        return abi->num_gp ? ty_i64 : ty_f64;
-
-    bool gp_second = (abi->num_gp == 2) || (!abi->gp_first && abi->num_gp);
-    struct MirType *fields[2] = {
-        abi->gp_first ? ty_i64 : ty_f64,
-        gp_second ? ty_i64 : ty_f64,
-    };
-
-    return &mir_type_struct(ctx->module, fields, 2)->type;
-}
-
-void codegen_classify_registers(struct codegen *ctx, struct Type *type, struct abi_registers *abi)
-{
-    abi->gp_first = false;
-    abi->num_gp = 0;
-    abi->num_fp = 0;
-
-    struct Type *canon = type_desugar(type);
-    if (!IsAggregateType(canon)) {
-        if (IsBuiltinClass(canon, LongDouble))
-            return;
-
-        bool fp = IsFloatingType(canon);
-        abi->gp_first = !fp;
-        abi->num_gp = !fp;
-        abi->num_fp = fp;
-        return;
-    }
-
-    enum SystemVSlot slots[2] = {
-        SYSV_SLOT_NONE,
-        SYSV_SLOT_NONE,
-    };
-    codegen_sysv_classify_slots(ctx, canon, 0, slots);
-
-    if (slots[0] == SYSV_SLOT_STACK || slots[1] == SYSV_SLOT_STACK)
-        return;
-
-    abi->gp_first = (slots[0] == SYSV_SLOT_GP);
-    for (size_t i = 0; i < 2; i++) {
-        abi->num_gp += (slots[i] == SYSV_SLOT_GP);
-        abi->num_fp += (slots[i] == SYSV_SLOT_FP);
-    }
-}
-
-static inline void abi_argument_init_coerce(struct abi_type *abi, struct MirType *type)
-{
-    abi->kind = ABI_TYPE_COERCE;
-    abi->noundef = false;
-    abi->type = type;
-    abi->byval = nullptr;
-    abi->extend = IR_EXT_NONE;
-}
-
-static inline void abi_argument_init_direct(struct abi_type *abi, struct MirType *type, bool noundef)
-{
-    abi->kind = ABI_TYPE_DIRECT;
-    abi->noundef = noundef;
-    abi->type = type;
-    abi->byval = nullptr;
-    abi->extend = IR_EXT_NONE;
-}
-
-static inline void abi_argument_init_indirect(struct abi_type *abi, struct MirType *type, struct MirType *byval,
-                                              bool noundef)
-{
-    abi->kind = ABI_TYPE_INDIRECT;
-    abi->noundef = noundef;
-    abi->type = type;
-    abi->byval = byval;
-    abi->extend = IR_EXT_NONE;
-}
-
-static inline bool mir_type_is_integer(struct MirType *type)
-{
-    switch (type->kind) {
-    case IR_TYPE_I1:
-    case IR_TYPE_I8:
-    case IR_TYPE_I16:
-    case IR_TYPE_I32:
-    case IR_TYPE_I64:
-    case IR_TYPE_I128:
-        return true;
-    default:
-        return false;
-    }
-}
-
-static inline size_t mir_type_bitsof(struct MirType *type)
-{
-    switch (type->kind) {
-    case IR_TYPE_I1:
-        return 1;
-    case IR_TYPE_I8:
-        return 8;
-    case IR_TYPE_I16:
-        return 16;
-    case IR_TYPE_I32:
-        return 32;
-    case IR_TYPE_I64:
-        return 64;
-    case IR_TYPE_I128:
-        return 128;
-    default:
-        unreachable();
-    }
-}
-
-static struct MirValue *codegen_cast_coerce(struct codegen *ctx, struct MirValue *value, struct MirType *type)
-{
-    struct MirType *from = value->type;
-    if (from == type)
-        return value;
-
-    if (type == mir_type_ptr() && mir_type_is_integer(from))
-        return mir_emit_int_to_ptr(&ctx->builder, value);
-
-    if (from == mir_type_ptr() && mir_type_is_integer(type))
-        return mir_emit_ptr_to_int(&ctx->builder, value, type);
-
-    if (mir_type_is_integer(from) && mir_type_is_integer(type)) {
-        size_t src_bits = mir_type_bitsof(from);
-        size_t dst_bits = mir_type_bitsof(type);
-
-        if (dst_bits < src_bits)
-            return mir_emit_ireduce(&ctx->builder, value, type, false);
-
-        if (dst_bits > src_bits)
-            return mir_emit_uextend(&ctx->builder, value, type);
-    }
-
-    return value;
-}
-
-static inline bool abi_is_direct_scalar(struct abi_type *abi)
-{
-    if (abi->kind != ABI_TYPE_DIRECT)
-        return false;
-
-    return abi->type == mir_type_ptr() || mir_type_is_integer(abi->type);
-}
-
-static inline struct ValueDecl *record_single(struct RecordDecl *record)
-{
-    if (record->num_fields != 1)
-        return nullptr;
-
-    struct ValueDecl *it = nullptr;
-    while ((it = record_next(it, record))) {
-        if (sv_empty(it->symbol))
-            continue;
-
-        return it;
-    }
-
-    unreachable();
-}
-
-struct MirValue *codegen_load_return(struct codegen *ctx, struct Type *type, struct MirValue *src)
-{
-    struct abi_type abi;
-    codegen_classify_return(ctx, type, &abi);
-
-    if (!abi_is_direct_scalar(&abi))
-        goto fallback;
-
-    struct Type *canon = type_desugar(type);
-    if (!IsRecordType(canon))
-        goto fallback;
-
-    auto record_ty = container_of(canon, struct RecordType, type);
-    struct RecordDecl *record = type_record_decl(record_ty);
-
-    struct ValueDecl *field = record_single(record);
-    if (!field)
-        goto fallback;
-
-    struct MirValue *addr = codegen_member(ctx, record_ty, field, src);
-    struct MirValue *value = codegen_load(ctx, field->type->base, addr);
-    return codegen_cast_coerce(ctx, value, abi.type);
-
-fallback:
-    size_t align = type_alignof(ctx->ast, type);
-    return mir_emit_load(&ctx->builder, abi.type, src, 0, align);
-}
-
-static void codegen_store_return(struct codegen *ctx, struct Type *type, struct MirValue *dst, struct MirValue *value)
-{
-    struct abi_type abi;
-    codegen_classify_return(ctx, type, &abi);
-
-    if (!abi_is_direct_scalar(&abi))
-        goto fallback;
-
-    struct Type *canon = type_desugar(type);
-    if (!IsRecordType(canon))
-        goto fallback;
-
-    auto record_ty = container_of(canon, struct RecordType, type);
-    struct RecordDecl *record = type_record_decl(record_ty);
-
-    struct ValueDecl *field = record_single(record);
-    if (!field)
-        goto fallback;
-
-    struct MirValue *addr = codegen_member(ctx, record_ty, field, dst);
-    struct MirValue *cast = codegen_cast_coerce(ctx, value, codegen_type(ctx, field->type->base));
-    codegen_store(ctx, field->type->base, addr, cast);
-    return;
-
-fallback:
-    size_t align = type_alignof(ctx->ast, type);
-    mir_emit_store(&ctx->builder, dst, value, 0, align);
-}
-
-static enum MirExtendKind codegen_integer_extend(struct codegen *ctx, struct Type *type)
-{
-    if (target_aarch64(ctx->target) && target_linux(ctx->target))
-        return IR_EXT_NONE;
-
-    struct Type *canon = type_desugar(type);
-    if (!IsIntegerType(canon))
-        return IR_EXT_NONE;
-
-    if (type_sizeof(ctx->ast, canon) >= 4)
-        return IR_EXT_NONE;
-
-    return IsUnsignedIntegerOrEnumerationType(ctx->ast, canon) ? IR_EXT_ZERO : IR_EXT_SIGN;
-}
-
-static inline struct MirType *small_argument_type(struct codegen *ctx, struct Type *type)
-{
-    struct Type *canon = type_desugar(type);
-    if (!IsRecordType(canon))
-        return mir_type_i64();
-
-    auto record_ty = container_of(canon, struct RecordType, type);
-    struct RecordDecl *record = type_record_decl(record_ty);
-
-    struct ValueDecl *field = record_single(record);
-    if (!field)
-        return mir_type_i64();
-
-    struct Type *member_ty = type_desugar(field->type->base);
-    if (!IsPointerType(member_ty))
-        return mir_type_i64();
-
-    return mir_type_ptr();
-}
-
-void codegen_classify_argument(struct codegen *ctx, struct Type *type, struct abi_type *abi)
-{
-    struct Type *canon = type_desugar(type);
-    if (!IsAggregateType(canon)) {
-        abi_argument_init_direct(abi, codegen_type(ctx, canon), true);
-        abi->extend = codegen_integer_extend(ctx, canon);
-        return;
-    }
-
-    struct target *target = ctx->target;
-    if (target_x86_64(target)) {
-        struct abi_registers regs;
-        codegen_classify_registers(ctx, canon, &regs);
-
-        size_t num_regs = regs.num_gp + regs.num_fp;
-        if (num_regs == 0) {
-            struct MirType *byval_ty = codegen_type(ctx, canon);
-            abi_argument_init_indirect(abi, mir_type_ptr(), byval_ty, true);
-            return;
-        }
-
-        abi_argument_init_coerce(abi, codegen_registers_type(ctx, &regs));
-        return;
-    }
-
-    if (target_aarch64(target)) {
-        size_t num_members = 0;
-        struct Type *member = nullptr;
-
-        if (IsHomogeneousType(ctx->ast, canon, &member, &num_members)) {
-            struct MirType *member_ty = codegen_type(ctx, member);
-            struct MirArrayType *param_ty = mir_type_array(ctx->module, member_ty, num_members);
-            abi_argument_init_coerce(abi, &param_ty->type);
-            return;
-        }
-
-        size_t size = type_sizeof(ctx->ast, canon);
-        if (size <= 8) {
-            abi_argument_init_coerce(abi, small_argument_type(ctx, canon));
-            return;
-        }
-
-        if (size <= 16) {
-            struct MirArrayType *i64x2 = mir_type_array(ctx->module, mir_type_i64(), 2);
-            abi_argument_init_coerce(abi, &i64x2->type);
-            return;
-        }
-
-        abi_argument_init_indirect(abi, mir_type_ptr(), nullptr, true);
-        return;
-    }
-
-    unreachable();
-}
-
-static void codegen_signature_add_argument(struct codegen *ctx, struct MirSignature *sig, struct Type *type,
-                                           bool is_variadic)
-{
-    struct abi_type abi;
-    codegen_classify_argument(ctx, type, &abi);
-
-    if (abi.byval != nullptr) {
-        mir_signature_add_param(ctx->module, sig, abi.byval, IR_PARAM_BYVAL, abi.extend, abi.noundef, is_variadic);
-    } else if (abi.kind == ABI_TYPE_INDIRECT) {
-        mir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_DEAD_ON_RETURN, abi.extend, abi.noundef,
-                                is_variadic);
-    } else {
-        mir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_NONE, abi.extend, abi.noundef, is_variadic);
-    }
-}
-
-static inline struct MirValue *codegen_argument_load(struct codegen *ctx, struct Expr *expr, struct MirValue *value)
-{
-    expr = expr_unsugar(expr);
-
-    struct abi_type abi;
-    codegen_classify_argument(ctx, expr->type->base, &abi);
-
-    if (abi.kind == ABI_TYPE_DIRECT)
-        return value;
-
-    if (abi.kind == ABI_TYPE_INDIRECT) {
-        if (expr->kind == CallExpr)
-            return value;
-
-        struct MirValue *dst = codegen_alloca(ctx, expr->type->base);
-        codegen_store(ctx, expr->type->base, dst, value);
-        return dst;
-    }
-
-    return mir_emit_load(&ctx->builder, abi.type, value, 0, type_alignof(ctx->ast, expr->type->base));
-}
-
-struct MirValue *codegen_argument_store(struct codegen *ctx, struct Type *type, struct MirValue *value)
-{
-    struct abi_type abi;
-    codegen_classify_argument(ctx, type, &abi);
-
-    if (abi.kind == ABI_TYPE_DIRECT) {
-        struct MirValue *dst = codegen_alloca(ctx, type);
-        codegen_store(ctx, type, dst, value);
-        return dst;
-    }
-
-    if (abi.kind == ABI_TYPE_INDIRECT) {
-        struct MirValue *dst = mir_emit_alloca(&ctx->builder, mir_type_ptr(), 8);
-        mir_emit_store(&ctx->builder, dst, value, 0, 8);
-        return value;
-    }
-
-    struct MirValue *dst = codegen_alloca(ctx, type);
-    mir_emit_store(&ctx->builder, dst, value, 0, type_alignof(ctx->ast, type));
-    return dst;
-}
-
-static inline struct MirType *codegen_integer_type(size_t size)
-{
-    switch (size) {
-    case 1:
-        return mir_type_i8();
-    case 2:
-        return mir_type_i16();
-    case 4:
-        return mir_type_i32();
-    case 8:
-        return mir_type_i64();
-    default:
-        unreachable();
-    }
-}
-
-void codegen_classify_return(struct codegen *ctx, struct Type *type, struct abi_type *abi)
-{
-    struct Type *canon = type_desugar(type);
-    if (IsVoidType(canon)) {
-        abi_argument_init_direct(abi, nullptr, false);
-        return;
-    }
-
-    if (!IsAggregateType(canon)) {
-        abi_argument_init_direct(abi, codegen_type(ctx, type), false);
-        abi->extend = codegen_integer_extend(ctx, canon);
-        return;
-    }
-
-    struct target *target = ctx->target;
-    if (target_x86_64(target)) {
-        struct abi_registers regs;
-        codegen_classify_registers(ctx, canon, &regs);
-
-        size_t num_regs = regs.num_gp + regs.num_fp;
-        if (num_regs == 0) {
-            abi_argument_init_indirect(abi, codegen_type(ctx, type), nullptr, false);
-            return;
-        }
-
-        struct MirType *ret_ty = codegen_registers_type(ctx, &regs);
-        if (num_regs == 1) {
-            abi_argument_init_direct(abi, ret_ty, false);
-            return;
-        }
-
-        abi_argument_init_coerce(abi, ret_ty);
-        return;
-    }
-
-    if (target_aarch64(target)) {
-        size_t num_members = 0;
-        struct Type *member = nullptr;
-
-        if (IsHomogeneousType(ctx->ast, canon, &member, &num_members)) {
-            abi_argument_init_coerce(abi, codegen_type(ctx, type));
-            return;
-        }
-
-        size_t size = type_sizeof(ctx->ast, canon);
-        if (size <= 8) {
-            abi_argument_init_direct(abi, codegen_integer_type(size), false);
-            return;
-        }
-
-        if (size <= 16) {
-            struct MirArrayType *i64x2 = mir_type_array(ctx->module, mir_type_i64(), 2);
-            abi_argument_init_coerce(abi, &i64x2->type);
-            return;
-        }
-
-        abi_argument_init_indirect(abi, codegen_type(ctx, type), nullptr, false);
-        return;
-    }
-
-    unreachable();
-}
-
-struct MirSignature *codegen_function_signature(struct codegen *ctx, struct FunctionProtoType *proto_ty, bool noreturn)
-{
-    struct MirSignature *sig = mir_signature_new(ctx->module, noreturn, proto_ty->is_vararg);
-
-    struct abi_type abi;
-    codegen_classify_return(ctx, proto_ty->return_ty->base, &abi);
-
-    if (abi.kind == ABI_TYPE_INDIRECT) {
-        mir_signature_add_param(ctx->module, sig, abi.type, IR_PARAM_SRET, IR_EXT_NONE, false, false);
-    } else if (abi.type != nullptr) {
-        mir_signature_set_return(sig, abi.type, abi.extend);
-    }
-
-    struct QualType *it = nullptr;
-    while ((it = proto_next(ctx->ast, it, proto_ty))) {
-        codegen_signature_add_argument(ctx, sig, it->base, false);
-    }
-
-    return sig;
-}
-
-static inline struct FunctionProtoType *codegen_call_prototype(struct codegen *ctx, struct CallExpr *expr)
-{
-    struct QualType *canon = type_canonical(ctx->ast, expr->callee->type);
-    if (IsPointerType(canon->base)) {
-        struct QualType *pointee = GetPointeeType(ctx->ast, canon);
-        canon = type_canonical(ctx->ast, pointee);
-    }
-
-    assert(IsFunctionProtoType(canon->base));
-    return type_container_of(canon, struct FunctionProtoType);
-}
-
-static inline struct MirSignature *codegen_call_signature(struct codegen *ctx, struct CallExpr *expr, bool noreturn)
-{
-    struct FunctionProtoType *proto_ty = codegen_call_prototype(ctx, expr);
-    struct MirSignature *sig = codegen_function_signature(ctx, proto_ty, noreturn);
-
-    struct Expr *it;
-    size_t index = 0;
-
-    list_for_each_entry (it, &expr->args, node) {
-        if (index >= proto_ty->num_params) {
-            assert(proto_ty->is_vararg);
-            codegen_signature_add_argument(ctx, sig, it->type->base, true);
-        }
-
-        index++;
-    }
-
-    return sig;
-}
-
-static struct MirValue **codegen_exprs(struct codegen *ctx, struct list_head *exprs)
+static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, bool **reusable)
 {
     size_t index = 0;
-    struct MirValue **new = arena_bump(&ctx->arena, list_count_nodes(exprs) * sizeof(*new));
+    size_t count = list_count_nodes(&expr->args);
 
-    struct Expr *it;
-    list_for_each_entry (it, exprs, node) {
-        new[index++] = codegen_expr(ctx, it);
-    }
-
-    return new;
-}
-
-static struct MirValue **codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, struct MirValue *dst)
-{
-    struct abi_type return_abi;
-    codegen_classify_return(ctx, expr->type->base, &return_abi);
-
-    size_t index = 0;
-    struct MirValue **args = codegen_exprs(ctx, &expr->args);
-
-    size_t count = list_count_nodes(&expr->args) + 1;
-    struct MirValue **new = arena_bump(&ctx->arena, count * sizeof(*new));
-
-    if (return_abi.kind == ABI_TYPE_INDIRECT) {
-        new[index++] = dst;
-    }
+    *reusable = arena_bump(&ctx->arena, count * sizeof(bool));
+    struct HirValue *args = arena_bump(&ctx->arena, count * sizeof(*args));
 
     struct Expr *it;
     list_for_each_entry (it, &expr->args, node) {
-        new[index++] = codegen_argument_load(ctx, it, *args++);
+        struct HirValue value = codegen_expr(ctx, it);
+        value.type = codegen_type(ctx, it->type->base);
+
+        (*reusable)[index] = (expr_unsugar(it)->kind == CallExpr);
+        args[index++] = value;
     }
 
-    return new;
+    return args;
 }
 
-static struct MirValue *codegen_call_internal(struct codegen *ctx, struct CallExpr *expr, struct MirValue *dst)
+static struct HirValue codegen_call_internal(struct codegen *ctx, struct CallExpr *expr, struct HirValue dst)
 {
-    struct abi_type return_abi;
-    codegen_classify_return(ctx, expr->type->base, &return_abi);
-
     struct FunctionDecl *fn_decl = call_function_definition(expr);
     bool noreturn = fn_decl && fn_decl->is_noreturn;
 
-    struct MirValue *callee = codegen_expr(ctx, expr->callee);
-    struct MirSignature *sig = codegen_call_signature(ctx, expr, noreturn);
+    bool *reusable;
+    struct HirValue callee = codegen_expr(ctx, expr->callee);
+    struct HirValue *args = codegen_call_arguments(ctx, expr, &reusable);
 
-    struct MirValue **args = codegen_call_arguments(ctx, expr, dst);
-    struct MirValue *result = mir_emit_call(&ctx->builder, sig, callee, args);
+    size_t num_args = list_count_nodes(&expr->args);
+    struct HirValue result = hir_emit_call(&ctx->builder, callee, args, reusable, num_args, dst);
 
-    if (sig->noreturn) {
-        mir_emit_unreachable(&ctx->builder);
-    }
+    if (noreturn)
+        hir_emit_unreachable(&ctx->builder);
 
-    if (dst == nullptr)
-        return result;
-
-    if (return_abi.kind != ABI_TYPE_INDIRECT) {
-        codegen_store_return(ctx, expr->type->base, dst, result);
-    }
-
-    return dst;
+    return result;
 }
 
-struct MirValue *codegen_call(struct codegen *ctx, struct CallExpr *expr)
+struct HirValue codegen_call(struct codegen *ctx, struct CallExpr *expr)
 {
     struct QualType *canon = type_canonical(ctx->ast, expr->type);
 
-    struct MirValue *dst = nullptr;
+    struct HirValue dst = {};
     if (IsAggregateType(canon->base)) {
-        dst = codegen_alloca(ctx, expr->type->base);
+        dst = hir_emit_alloca(&ctx->builder, codegen_type(ctx, expr->type->base));
     }
 
     return codegen_call_internal(ctx, expr, dst);
 }
 
-void codegen_call_aggregate(struct codegen *ctx, struct CallExpr *expr, struct MirValue *dst)
+void codegen_call_aggregate(struct codegen *ctx, struct CallExpr *expr, struct HirValue dst)
 {
     codegen_call_internal(ctx, expr, dst);
 }
 
-static void break_push(struct codegen *ctx, struct break_ctx *brk, enum break_kind kind, struct MirBlock *bb_break)
+static void break_push(struct codegen *ctx, struct break_ctx *brk, enum break_kind kind, struct HirBlock *bb_break)
 {
     brk->kind = kind;
     brk->prev = ctx->brk;
@@ -808,13 +162,13 @@ static void break_push(struct codegen *ctx, struct break_ctx *brk, enum break_ki
     ctx->brk = brk;
 }
 
-void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct MirBlock *bb_break, struct MirBlock *bb_continue)
+void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct HirBlock *bb_break, struct HirBlock *bb_continue)
 {
     break_push(ctx, &loop->brk, BREAK_LOOP, bb_break);
     loop->bb_continue = bb_continue;
 }
 
-void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct MirBlock *bb_break, struct MirBlock *bb_default,
+void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct HirBlock *bb_break, struct HirBlock *bb_default,
                  struct SwitchInst *inst)
 {
     break_push(ctx, &sw->brk, BREAK_SWITCH, bb_break);
@@ -829,37 +183,35 @@ void break_pop(struct codegen *ctx)
     ctx->brk = ctx->brk->prev;
 }
 
-struct MirBlock *codegen_block_new(struct codegen *ctx)
+struct HirBlock *codegen_block_new(struct codegen *ctx)
 {
-    return mir_block_new(&ctx->builder, nullptr, 0);
+    return hir_block_new(&ctx->builder, nullptr, 0);
 }
 
-void codegen_block(struct codegen *ctx, struct MirBlock *block)
+void codegen_block(struct codegen *ctx, struct HirBlock *block)
 {
-    struct MirBuilder *builder = &ctx->builder;
-    mir_emit_br(builder, block, nullptr);
+    struct HirBuilder *builder = &ctx->builder;
+    hir_emit_br(builder, block, nullptr);
 
-    if (list_empty(&builder->function->blocks) || !list_empty(&block->preds)) {
-        mir_builder_append(builder, block);
+    if (list_empty(&builder->function->function->blocks) || !list_empty(&block->block->preds)) {
+        hir_builder_append(builder, block);
     }
 }
 
-void codegen_branch(struct codegen *ctx, struct MirBlock *block)
+void codegen_branch(struct codegen *ctx, struct HirBlock *block)
 {
-    mir_emit_br(&ctx->builder, block, nullptr);
+    hir_emit_br(&ctx->builder, block, nullptr);
 }
 
-void codegen_branch_with(struct codegen *ctx, struct MirBlock *block, struct MirValue *args[])
+void codegen_branch_with(struct codegen *ctx, struct HirBlock *block, struct HirValue args[])
 {
-    mir_emit_br(&ctx->builder, block, args);
+    hir_emit_br(&ctx->builder, block, args);
 }
 
-void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct MirModule *module)
+void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule *module)
 {
     ctx->brk = nullptr;
     ctx->fn_decl = nullptr;
-    ctx->fn_return = nullptr;
-    ctx->fn_return_block = nullptr;
 
     ctx->ast = ast;
     ctx->module = module;
@@ -929,61 +281,63 @@ static struct decl_entry *decl_put(struct codegen *ctx, struct rb_root *root, st
     return new;
 }
 
-struct MirType *codegen_get_type(struct codegen *ctx, struct Decl *key)
+struct HirType *codegen_get_type(struct codegen *ctx, struct RecordDecl *key)
 {
-    struct decl_entry *found = decl_get(&ctx->types, key);
+    struct decl_entry *found = decl_get(&ctx->types, &key->decl);
     return found ? found->value : nullptr;
 }
 
-void codegen_put_type(struct codegen *ctx, struct Decl *key, struct MirType *addr)
+void codegen_put_type(struct codegen *ctx, struct RecordDecl *key, struct HirType *type)
 {
-    struct decl_entry *found = decl_put(ctx, &ctx->types, key);
-    found->value = addr;
+    struct decl_entry *found = decl_put(ctx, &ctx->types, &key->decl);
+    found->value = type;
 }
 
-struct MirBlock *codegen_get_block(struct codegen *ctx, struct Decl *key)
+struct HirBlock *codegen_get_block(struct codegen *ctx, struct Decl *key)
 {
     struct decl_entry *found = decl_get(&ctx->blocks, key);
     return found ? found->value : nullptr;
 }
 
-void codegen_put_block(struct codegen *ctx, struct Decl *key, struct MirBlock *addr)
+void codegen_put_block(struct codegen *ctx, struct Decl *key, struct HirBlock *addr)
 {
     struct decl_entry *found = decl_put(ctx, &ctx->blocks, key);
     found->value = addr;
 }
 
-struct MirValue *codegen_get_value(struct codegen *ctx, struct Decl *key)
+struct HirValue codegen_get_value(struct codegen *ctx, struct Decl *key)
 {
     struct decl_entry *found = decl_get(&ctx->values, key);
-    return found ? found->value : nullptr;
+    return found ? *(struct HirValue *)found->value : (struct HirValue){};
 }
 
-void codegen_put_value(struct codegen *ctx, struct Decl *key, struct MirValue *addr)
+void codegen_put_value(struct codegen *ctx, struct Decl *key, struct HirValue addr)
 {
     struct decl_entry *found = decl_put(ctx, &ctx->values, key);
-    found->value = addr;
+    struct HirValue *stored = arena_bump(&ctx->arena, sizeof *stored);
+    *stored = addr;
+    found->value = stored;
 }
 
-struct MirGlobal *codegen_get_global(struct codegen *ctx, struct Decl *key)
+struct HirGlobal *codegen_get_global(struct codegen *ctx, struct Decl *key)
 {
     struct decl_entry *found = decl_get(&ctx->globals, key);
     return found ? found->value : nullptr;
 }
 
-void codegen_put_global(struct codegen *ctx, struct Decl *key, struct MirGlobal *addr)
+void codegen_put_global(struct codegen *ctx, struct Decl *key, struct HirGlobal *addr)
 {
     struct decl_entry *found = decl_put(ctx, &ctx->globals, key);
     found->value = addr;
 }
 
-struct MirFunction *codegen_get_function(struct codegen *ctx, struct Decl *key)
+struct HirFunction *codegen_get_function(struct codegen *ctx, struct Decl *key)
 {
     struct decl_entry *found = decl_get(&ctx->functions, key);
     return found ? found->value : nullptr;
 }
 
-void codegen_put_function(struct codegen *ctx, struct Decl *key, struct MirFunction *addr)
+void codegen_put_function(struct codegen *ctx, struct Decl *key, struct HirFunction *addr)
 {
     struct decl_entry *found = decl_put(ctx, &ctx->functions, key);
     found->value = addr;

@@ -273,28 +273,22 @@ const char *source_map_fullpath(struct source_map *map, struct sv filename, stru
             return path;
     }
 
-    if (list_empty(&map->includes))
-        return nullptr;
-
-    auto item = list_first_entry(&map->includes, struct include_path, node);
+    auto it = list_entry(&map->includes, struct include_path, node);
 
     if (include_next) {
-        while (!list_entry_is_head(item, &map->includes, node)) {
-            if (path_contains(real, item->path)) {
-                item = list_next_entry(item, node);
+        list_for_each_entry_continue (it, &map->includes, node) {
+            if (path_contains(real, it->path))
                 break;
-            }
-
-            item = list_next_entry(item, node);
         }
     }
 
-    while (!list_entry_is_head(item, &map->includes, node)) {
-        const char *path = source_filename_join(map, item->path, filename);
+    list_for_each_entry_continue (it, &map->includes, node) {
+        if (is_system && it->is_quote)
+            continue;
+
+        const char *path = source_filename_join(map, it->path, filename);
         if (!stat(path, &buf))
             return path;
-
-        item = list_next_entry(item, node);
     }
 
     return nullptr;

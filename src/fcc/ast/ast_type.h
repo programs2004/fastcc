@@ -92,8 +92,6 @@ static inline enum TypeClass type_kind(struct QualType *type)
 
 struct QualType *CreateQualType(struct ASTContext *ctx, struct Type *base, enum typequal quals);
 
-bool IsHomogeneousType(struct ASTContext *ctx, struct Type *type, struct Type **member, size_t *num_members);
-
 bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b);
 
 bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType *b);

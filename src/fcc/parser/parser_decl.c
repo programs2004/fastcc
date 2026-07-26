@@ -52,8 +52,8 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
             report_error(ctx->report, decl->Loc, "'noreturn' only applies to function types; type here is '%T'", type);
         }
 
-        struct AlignedAttr *aligned = attrs_max_aligned(&spec->attrs);
-        if (aligned) {
+        struct AlignedAttr *aligned = attrs_max_aligned(&attrs);
+        if (aligned && !aligned->gnu) {
             report_error(ctx->report, aligned->Loc,
                          "'alignas' attribute only applies to variables, data members and tag types");
         }
@@ -84,10 +84,11 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
             report_error(ctx->report, spec->Loc, "illegal storage class on function");
         }
 
-        struct AlignedAttr *aligned = attrs_max_aligned(&spec->attrs);
+        struct AlignedAttr *aligned = attrs_max_aligned(&attrs);
         if (aligned) {
             report_error(ctx->report, aligned->Loc,
-                         "'alignas' attribute only applies to variables, data members and tag types");
+                         "'%s' attribute only applies to variables, data members and tag types",
+                         aligned->gnu ? "aligned" : "alignas");
         }
 
         struct Decl *new = CreateFunctionDecl(ctx->ast, decl->Loc, decl->symbol, type, &fn->params, &attrs, is_static,
@@ -117,10 +118,11 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
         type = CreateQualType(ctx->ast, type->base, type->quals | TQ_CONST);
     }
 
-    struct AlignedAttr *aligned = attrs_max_aligned(&spec->attrs);
+    struct AlignedAttr *aligned = attrs_max_aligned(&attrs);
     if (aligned && is_register) {
         report_error(ctx->report, aligned->Loc,
-                     "'alignas' attribute cannot be applied to a variable with 'register' storage class");
+                     "'%s' attribute cannot be applied to a variable with 'register' storage class",
+                     aligned->gnu ? "aligned" : "alignas");
     }
 
     struct Decl *new = CreateVarDecl(ctx->ast, ctx->fn_scope.fn_decl, decl->Loc, decl->symbol, type, &attrs, is_static,
@@ -552,7 +554,8 @@ static bool parse_parameters(struct parser *ctx, struct list_head *params)
 
         struct AlignedAttr *aligned = attrs_max_aligned(&spec.attrs);
         if (aligned) {
-            report_error(ctx->report, aligned->Loc, "'alignas' attribute cannot be applied to a function parameter");
+            report_error(ctx->report, aligned->Loc, "'%s' attribute cannot be applied to a function parameter",
+                         aligned->gnu ? "aligned" : "alignas");
         }
 
         struct declarator decl;

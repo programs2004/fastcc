@@ -3,8 +3,7 @@
 
 #include "ast_decl.h"
 #include "ast_expr.h"
-#include "ast_type.h"
-#include "mir.h"
+#include "hir.h"
 
 struct codegen {
     struct arena arena;
@@ -12,12 +11,9 @@ struct codegen {
     struct break_ctx *brk;
     struct ASTContext *ast;
 
-    struct MirModule *module;
-    struct MirBuilder builder;
-
+    struct HirModule *module;
+    struct HirBuilder builder;
     struct FunctionDecl *fn_decl;
-    struct MirValue *fn_return;
-    struct MirBlock *fn_return_block;
 
     struct rb_root types;
     struct rb_root blocks;
@@ -27,16 +23,16 @@ struct codegen {
     struct rb_root functions;
 };
 
-void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct MirModule *module);
+void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule *module);
 
 struct AggValueSlot {
     bool zeroed;
-    struct MirValue *addr;
+    struct HirValue addr;
 };
 
-void value_slot_init(struct AggValueSlot *slot, struct MirValue *addr);
+void value_slot_init(struct AggValueSlot *slot, struct HirValue addr);
 
-void codegen_zero_init(struct codegen *ctx, struct Type *type, struct AggValueSlot *slot);
+void codegen_zero_init(struct codegen *ctx, struct AggValueSlot *slot);
 
 struct break_ctx {
     enum break_kind {
@@ -45,7 +41,7 @@ struct break_ctx {
     } kind;
 
     struct break_ctx *prev;
-    struct MirBlock *bb_break;
+    struct HirBlock *bb_break;
 };
 
 struct loop_ctx {
@@ -54,10 +50,10 @@ struct loop_ctx {
         struct break_ctx brk;
     };
 
-    struct MirBlock *bb_continue;
+    struct HirBlock *bb_continue;
 };
 
-void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct MirBlock *bb_break, struct MirBlock *bb_continue);
+void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct HirBlock *bb_break, struct HirBlock *bb_continue);
 
 struct switch_ctx {
     union {
@@ -67,96 +63,52 @@ struct switch_ctx {
 
     struct CaseStmt *entry;
     struct SwitchInst *inst;
-    struct MirBlock *bb_case;
-    struct MirBlock *bb_default;
+    struct HirBlock *bb_case;
+    struct HirBlock *bb_default;
 };
 
-void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct MirBlock *bb_break, struct MirBlock *bb_default,
+void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct HirBlock *bb_break, struct HirBlock *bb_default,
                  struct SwitchInst *inst);
 
 void break_pop(struct codegen *ctx);
 
-struct MirBlock *codegen_block_new(struct codegen *ctx);
+struct HirBlock *codegen_block_new(struct codegen *ctx);
 
-void codegen_block(struct codegen *ctx, struct MirBlock *block);
+void codegen_block(struct codegen *ctx, struct HirBlock *block);
 
-void codegen_branch(struct codegen *ctx, struct MirBlock *block);
+void codegen_branch(struct codegen *ctx, struct HirBlock *block);
 
-void codegen_branch_with(struct codegen *ctx, struct MirBlock *block, struct MirValue *args[]);
+void codegen_branch_with(struct codegen *ctx, struct HirBlock *block, struct HirValue args[]);
 
-struct MirValue *codegen_alloca(struct codegen *ctx, struct Type *type);
+struct HirValue codegen_load(struct codegen *ctx, struct HirValue addr);
 
-struct MirValue *codegen_load(struct codegen *ctx, struct Type *type, struct MirValue *addr);
+void codegen_store(struct codegen *ctx, struct HirValue dst, struct HirValue value);
 
-void codegen_store(struct codegen *ctx, struct Type *type, struct MirValue *dst, struct MirValue *value);
+struct HirValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, struct HirValue ptr);
 
-struct MirValue *codegen_gep(struct codegen *ctx, struct PointerType *type, struct MirValue *ptr, struct MirValue *idx,
-                             bool nuw);
+struct HirValue codegen_call(struct codegen *ctx, struct CallExpr *expr);
 
-struct MirValue *codegen_array_gep(struct codegen *ctx, struct IncompleteArrayType *type, struct MirValue *ptr,
-                                   struct MirValue *idx, bool nuw);
+void codegen_call_aggregate(struct codegen *ctx, struct CallExpr *expr, struct HirValue dst);
 
-struct MirValue *codegen_struct_gep(struct codegen *ctx, struct RecordType *type, struct FieldDecl *field,
-                                    struct MirValue *ptr);
+struct HirType *codegen_get_type(struct codegen *ctx, struct RecordDecl *key);
 
-struct MirValue *codegen_member(struct codegen *ctx, struct RecordType *type, struct ValueDecl *decl,
-                                struct MirValue *ptr);
+void codegen_put_type(struct codegen *ctx, struct RecordDecl *key, struct HirType *type);
 
-enum abi_type_kind {
-    ABI_TYPE_COERCE,
-    ABI_TYPE_DIRECT,
-    ABI_TYPE_INDIRECT,
-};
+struct HirBlock *codegen_get_block(struct codegen *ctx, struct Decl *key);
 
-struct abi_type {
-    enum abi_type_kind kind;
-    bool noundef;
-    struct MirType *type;
-    struct MirType *byval;
-    enum MirExtendKind extend;
-};
+void codegen_put_block(struct codegen *ctx, struct Decl *key, struct HirBlock *addr);
 
-struct abi_registers {
-    bool gp_first;
-    size_t num_gp;
-    size_t num_fp;
-};
+struct HirValue codegen_get_value(struct codegen *ctx, struct Decl *key);
 
-void codegen_classify_return(struct codegen *ctx, struct Type *type, struct abi_type *abi);
+void codegen_put_value(struct codegen *ctx, struct Decl *key, struct HirValue addr);
 
-void codegen_classify_argument(struct codegen *ctx, struct Type *type, struct abi_type *abi);
+struct HirGlobal *codegen_get_global(struct codegen *ctx, struct Decl *key);
 
-void codegen_classify_registers(struct codegen *ctx, struct Type *type, struct abi_registers *abi);
+void codegen_put_global(struct codegen *ctx, struct Decl *key, struct HirGlobal *addr);
 
-struct MirValue *codegen_load_return(struct codegen *ctx, struct Type *type, struct MirValue *value);
+struct HirFunction *codegen_get_function(struct codegen *ctx, struct Decl *key);
 
-struct MirValue *codegen_argument_store(struct codegen *ctx, struct Type *type, struct MirValue *value);
-
-struct MirSignature *codegen_function_signature(struct codegen *ctx, struct FunctionProtoType *proto_ty, bool noreturn);
-
-struct MirValue *codegen_call(struct codegen *ctx, struct CallExpr *expr);
-
-void codegen_call_aggregate(struct codegen *ctx, struct CallExpr *expr, struct MirValue *dst);
-
-struct MirType *codegen_get_type(struct codegen *ctx, struct Decl *key);
-
-void codegen_put_type(struct codegen *ctx, struct Decl *key, struct MirType *addr);
-
-struct MirBlock *codegen_get_block(struct codegen *ctx, struct Decl *key);
-
-void codegen_put_block(struct codegen *ctx, struct Decl *key, struct MirBlock *addr);
-
-struct MirValue *codegen_get_value(struct codegen *ctx, struct Decl *key);
-
-void codegen_put_value(struct codegen *ctx, struct Decl *key, struct MirValue *addr);
-
-struct MirGlobal *codegen_get_global(struct codegen *ctx, struct Decl *key);
-
-void codegen_put_global(struct codegen *ctx, struct Decl *key, struct MirGlobal *addr);
-
-struct MirFunction *codegen_get_function(struct codegen *ctx, struct Decl *key);
-
-void codegen_put_function(struct codegen *ctx, struct Decl *key, struct MirFunction *addr);
+void codegen_put_function(struct codegen *ctx, struct Decl *key, struct HirFunction *addr);
 
 struct FunctionEmit {
     struct FunctionDecl *decl;

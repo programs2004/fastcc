@@ -146,7 +146,7 @@ bool IsCompleteType(struct ASTContext *ctx, struct Type *type)
     case RecordType: {
         auto type = container_of(canon, struct RecordType, type);
         struct RecordDecl *record = type_record_decl(type);
-        return !list_empty(&record->fields);
+        return record->is_definition;
     }
 
     case ConstantArray:
@@ -181,59 +181,6 @@ bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type)
 
         return false;
     }
-}
-
-bool IsHomogeneousType(struct ASTContext *ctx, struct Type *type, struct Type **member, size_t *num_members)
-{
-    struct Type *canon = type_desugar(type);
-    if (IsFloatingType(canon)) {
-        if (*member == nullptr) {
-            *member = canon;
-            *num_members = 1;
-            return true;
-        }
-
-        if (type_unqual_equals(ctx, canon, *member)) {
-            *num_members += 1;
-            return *num_members <= 4;
-        }
-
-        return false;
-    }
-
-    if (IsConstantArrayType(canon)) {
-        auto arr_ty = container_of(canon, struct ConstantArrayType, type);
-        size_t num_elems = arr_ty->size;
-
-        for (size_t i = 0; i < num_elems; i++) {
-            if (!IsHomogeneousType(ctx, arr_ty->elem->base, member, num_members))
-                return false;
-        }
-
-        return true;
-    }
-
-    if (IsRecordType(canon)) {
-        auto record_ty = container_of(canon, struct RecordType, type);
-        struct RecordDecl *record = type_record_decl(record_ty);
-
-        if (record->is_union)
-            return false;
-
-        struct ValueDecl *it = nullptr;
-        while ((it = record_next(it, record))) {
-            if (it->kind != FieldDecl)
-                continue;
-
-            auto field = container_of(it, struct FieldDecl, vdecl);
-            if (!IsHomogeneousType(ctx, field->type->base, member, num_members))
-                return false;
-        }
-
-        return true;
-    }
-
-    return false;
 }
 
 struct Type *type_desugar(struct Type *base)
@@ -761,16 +708,43 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
     }
 }
 
-size_t type_alignof(struct ASTContext *ctx, struct Type *type)
+size_t type_alignof(struct ASTContext *ctx, struct Type *base)
 {
-    struct Type *canon = type_desugar(type);
+    switch (base->kind) {
+    case ParenType: {
+        auto paren = container_of(base, struct ParenType, type);
+        return type_alignof(ctx, paren->sub->base);
+    }
 
-    switch (canon->kind) {
+    case AutoType: {
+        auto auto_type = container_of(base, struct AutoType, type);
+        return type_alignof(ctx, auto_type->infer->base);
+    }
+
+    case TypedefType: {
+        auto typedef_type = container_of(base, struct TypedefType, type);
+        struct AlignedAttr *attr = attrs_max_aligned(&typedef_type->decl->attrs);
+        if (attr && attr->align)
+            return attr->align;
+
+        return type_alignof(ctx, typedef_type->decl->type->base);
+    }
+
+    case TypeOfType: {
+        auto typeof_type = container_of(base, struct TypeOfType, type);
+        return type_alignof(ctx, typeof_type->operand->base);
+    }
+
+    case TypeOfExprType: {
+        auto typeof_type = container_of(base, struct TypeOfExprType, type);
+        return type_alignof(ctx, typeof_type->expr->type->base);
+    }
+
     case BuiltinType:
-        return type_sizeof(ctx, canon);
+        return type_sizeof(ctx, base);
 
     case EnumType: {
-        auto type = container_of(canon, struct EnumType, type);
+        auto type = container_of(base, struct EnumType, type);
         struct Redecl *redecl = redecl_definition(&type->decl->redecl);
 
         auto decl = container_of(redecl, struct EnumDecl, redecl);
@@ -778,7 +752,7 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
     }
 
     case BitIntType: {
-        size_t size = type_sizeof(ctx, canon);
+        size_t size = type_sizeof(ctx, base);
         assert(size <= 16);
         return roundup_pow_of_two(size);
     }
@@ -790,12 +764,12 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
     case ConstantArray:
     case VariableArray:
     case IncompleteArray: {
-        auto type = container_of(canon, struct IncompleteArrayType, type);
+        auto type = container_of(base, struct IncompleteArrayType, type);
         return type_alignof(ctx, type->elem->base);
     }
 
     case RecordType: {
-        auto type = container_of(canon, struct RecordType, type);
+        auto type = container_of(base, struct RecordType, type);
         struct RecordDecl *record = type_record_decl(type);
         return record->layout ? record->layout->alignment : 1;
     }
