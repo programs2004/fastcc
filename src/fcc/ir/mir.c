@@ -716,6 +716,19 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
         break;
     }
 
+    case IR_INST_EXTRACT_VALUE: {
+        auto inst = container_of(base, struct ExtractValueInst, inst);
+        mir_replace_inst_value(&inst->src, from, to);
+        break;
+    }
+
+    case IR_INST_INSERT_VALUE: {
+        auto inst = container_of(base, struct InsertValueInst, inst);
+        mir_replace_inst_value(&inst->dst, from, to);
+        mir_replace_inst_value(&inst->src, from, to);
+        break;
+    }
+
     case IR_INST_PTRMASK: {
         auto inst = container_of(base, struct PtrMaskInst, inst);
         mir_replace_inst_value(&inst->ptr, from, to);
@@ -946,6 +959,19 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case IR_INST_STRUCT_GEP: {
         auto inst = container_of(base, struct StructGepInst, inst);
         mir_value_unuse(inst->ptr);
+        break;
+    }
+
+    case IR_INST_EXTRACT_VALUE: {
+        auto inst = container_of(base, struct ExtractValueInst, inst);
+        mir_value_unuse(inst->src);
+        break;
+    }
+
+    case IR_INST_INSERT_VALUE: {
+        auto inst = container_of(base, struct InsertValueInst, inst);
+        mir_value_unuse(inst->dst);
+        mir_value_unuse(inst->src);
         break;
     }
 
@@ -1402,6 +1428,52 @@ struct MirValue *mir_emit_struct_gep(struct MirBuilder *ctx, struct MirStructTyp
     new->index = index;
     mir_value_use(&new->ptr, addr);
     return mir_value_new(ctx->module, &new->inst, mir_type_ptr());
+}
+
+static struct MirType *mir_element_type(struct MirType *type, u64 index)
+{
+    if (type->kind == IR_TYPE_ARRAY) {
+        auto array_ty = container_of(type, struct MirArrayType, type);
+        assert(index < array_ty->num_elems);
+        return array_ty->elem;
+    }
+
+    if (type->kind == IR_TYPE_STRUCT) {
+        auto struct_ty = container_of(type, struct MirStructType, type);
+        assert(index < struct_ty->num_fields);
+        return struct_ty->fields[index];
+    }
+
+    unreachable();
+}
+
+struct MirValue *mir_emit_extract_value(struct MirBuilder *ctx, struct MirValue *src, u64 index)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct ExtractValueInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(ctx, &new->inst, IR_INST_EXTRACT_VALUE);
+    new->index = index;
+    mir_value_use(&new->src, src);
+
+    struct MirType *type = mir_element_type(src->type, index);
+    return mir_value_new(ctx->module, &new->inst, type);
+}
+
+struct MirValue *mir_emit_insert_value(struct MirBuilder *ctx, struct MirValue *dst, struct MirValue *src, u64 index)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct InsertValueInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(ctx, &new->inst, IR_INST_INSERT_VALUE);
+    new->index = index;
+    mir_value_use(&new->dst, dst);
+    mir_value_use(&new->src, src);
+
+    assert(src->type == mir_element_type(dst->type, index));
+    return mir_value_new(ctx->module, &new->inst, dst->type);
 }
 
 static struct MirValue *mir_unary(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *value)

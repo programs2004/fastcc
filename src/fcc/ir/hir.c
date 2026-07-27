@@ -1720,6 +1720,23 @@ static struct MirValue **call_arguments(struct HirBuilder *ctx, struct HirFuncti
     return new;
 }
 
+static void call_store_aggregate_coercion(struct HirBuilder *ctx, struct HirValue result, struct HirValue value,
+                                          struct HirType *type)
+{
+    struct MirType *coercion = hir_type_convert(ctx->module, type);
+    auto record_ty = container_of(type, struct HirRecordType, type);
+    auto struct_ty = container_of(coercion, struct MirStructType, type);
+
+    size_t index = 0;
+    struct HirFieldInfo *it;
+    list_for_each_entry (it, &record_ty->fields, node) {
+        struct MirValue *addr = mir_emit_struct_gep(&ctx->builder, struct_ty, result.value, index);
+        struct HirValue ptr = hir_value(addr, hir_type_pointer(ctx->module, it->type));
+        struct HirValue inst = hir_value(mir_emit_extract_value(&ctx->builder, value.value, index++), it->type);
+        hir_emit_store(ctx, ptr, inst);
+    }
+}
+
 static void call_store_return(struct HirBuilder *ctx, struct HirValue result, struct HirValue value)
 {
     struct HirType *type = container_of(result.type, struct HirPointerType, type)->pointee;
@@ -1731,6 +1748,11 @@ static void call_store_return(struct HirBuilder *ctx, struct HirValue result, st
     if (type_record(type)) {
         auto record_ty = container_of(type, struct HirRecordType, type);
         if (abi.coercion != type) {
+            if (type_record(coercion)) {
+                call_store_aggregate_coercion(ctx, result, value, coercion);
+                return;
+            }
+
             if (type_vector(coercion) && !list_empty(&record_ty->fields)) {
                 auto field = list_first_entry(&record_ty->fields, struct HirFieldInfo, node);
                 if (type_sizeof(field->type) == type_sizeof(type)) {

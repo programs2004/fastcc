@@ -3,6 +3,7 @@
 
 #include "align.h"
 
+#include <assert.h>
 #include <string.h>
 
 struct ptr_entry {
@@ -1335,6 +1336,79 @@ static CraneliftValue cl_emit_struct_gep(struct CLBuilder *ctx, struct StructGep
     return cranelift_iadd_imm(ctx->builder, ptr, offset);
 }
 
+static struct MirType *cl_aggregate_element_offset(struct MirModule *module, struct MirType *type, u64 index,
+                                                   size_t *offset)
+{
+    if (type->kind == IR_TYPE_ARRAY) {
+        auto array_ty = container_of(type, struct MirArrayType, type);
+        assert(index < array_ty->num_elems);
+        *offset = index * mir_type_sizeof(module, array_ty->elem);
+        return array_ty->elem;
+    }
+
+    if (type->kind == IR_TYPE_STRUCT) {
+        auto struct_ty = container_of(type, struct MirStructType, type);
+        assert(index < struct_ty->num_fields);
+
+        *offset = 0;
+        for (size_t i = 0; i <= index; i++) {
+            struct MirType *field = struct_ty->fields[i];
+            *offset = ALIGN(*offset, mir_type_alignof(module, field));
+
+            if (i == index)
+                return field;
+
+            *offset += mir_type_sizeof(module, field);
+        }
+    }
+
+    unreachable();
+}
+
+static CraneliftValue cl_emit_extract_value(struct CLBuilder *ctx, struct ExtractValueInst *inst)
+{
+    struct MirModule *module = ctx->module->mir_module;
+
+    size_t offset;
+    struct MirType *element = cl_aggregate_element_offset(module, inst->src->type, inst->index, &offset);
+
+    CraneliftValue addr = cl_value(ctx, inst->src);
+    if (mir_type_is_aggregate(element))
+        return offset > 0 ? cranelift_iadd_imm(ctx->builder, addr, offset) : addr;
+
+    size_t align = mir_type_alignof(module, element);
+    return cranelift_load(ctx->builder, cl_builtin_type(element), addr, offset, align);
+}
+
+static CraneliftValue cl_emit_insert_value(struct CLBuilder *ctx, struct InsertValueInst *inst)
+{
+    struct MirModule *module = ctx->module->mir_module;
+
+    size_t size = mir_type_sizeof(module, inst->dst->type);
+    size_t align = mir_type_alignof(module, inst->dst->type);
+    CraneliftStackSlot slot = cranelift_create_stack_slot(ctx->builder, size, align);
+
+    CraneliftValue src = cl_value(ctx, inst->dst);
+    CraneliftValue dst = cranelift_stack_addr(ctx->builder, slot, 0);
+    cranelift_emit_small_memory_copy(ctx->builder, ctx->module->module, dst, src, size, align, align, true);
+
+    size_t offset;
+    struct MirType *element = cl_aggregate_element_offset(module, inst->dst->type, inst->index, &offset);
+
+    CraneliftValue value = cl_value(ctx, inst->src);
+    if (mir_type_is_aggregate(element)) {
+        CraneliftValue field = offset > 0 ? cranelift_iadd_imm(ctx->builder, dst, offset) : dst;
+        size_t size = mir_type_sizeof(module, element);
+        size_t align = mir_type_alignof(module, element);
+        cranelift_emit_small_memory_copy(ctx->builder, ctx->module->module, field, value, size, align, align, true);
+    } else {
+        size_t align = mir_type_alignof(module, element);
+        cranelift_store(ctx->builder, dst, value, offset, align);
+    }
+
+    return dst;
+}
+
 static CraneliftValue cl_emit_unary(struct CLBuilder *ctx, struct UnaryInst *inst)
 {
     CraneliftValue value = cl_value(ctx, inst->value);
@@ -1737,6 +1811,20 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case IR_INST_STRUCT_GEP: {
         auto gep = container_of(inst, struct StructGepInst, inst);
         CraneliftValue value = cl_emit_struct_gep(ctx, gep);
+        ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
+        break;
+    }
+
+    case IR_INST_EXTRACT_VALUE: {
+        auto extract = container_of(inst, struct ExtractValueInst, inst);
+        CraneliftValue value = cl_emit_extract_value(ctx, extract);
+        ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
+        break;
+    }
+
+    case IR_INST_INSERT_VALUE: {
+        auto insert = container_of(inst, struct InsertValueInst, inst);
+        CraneliftValue value = cl_emit_insert_value(ctx, insert);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }

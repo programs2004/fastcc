@@ -338,6 +338,8 @@ struct MirInst {
         IR_INST_GEP,
         IR_INST_ARRAY_GEP,
         IR_INST_STRUCT_GEP,
+        IR_INST_EXTRACT_VALUE,
+        IR_INST_INSERT_VALUE,
         IR_INST_BNOT,
         IR_INST_FNEG,
         IR_INST_INEG,
@@ -626,6 +628,31 @@ struct StructGepInst {
 
 struct MirValue *mir_emit_struct_gep(struct MirBuilder *ctx, struct MirStructType *type, struct MirValue *addr,
                                      u64 index);
+
+struct ExtractValueInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    u64 index;
+    struct MirValue *src;
+};
+
+struct MirValue *mir_emit_extract_value(struct MirBuilder *ctx, struct MirValue *src, u64 index);
+
+struct InsertValueInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    u64 index;
+    struct MirValue *dst;
+    struct MirValue *src;
+};
+
+struct MirValue *mir_emit_insert_value(struct MirBuilder *ctx, struct MirValue *dst, struct MirValue *src, u64 index);
 
 struct UnaryInst {
     union {

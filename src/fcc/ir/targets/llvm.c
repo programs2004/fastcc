@@ -647,6 +647,17 @@ static LLVMValueRef llvm_emit_struct_gep(struct LLVMBuilder *ctx, struct StructG
     return llvm_build_gep(ctx, &inst->type->type, inst->ptr, indices, 2);
 }
 
+static LLVMValueRef llvm_emit_extract_value(struct LLVMBuilder *ctx, struct ExtractValueInst *inst)
+{
+    return LLVMBuildExtractValue(ctx->builder, llvm_value(ctx->module, inst->src), inst->index, "");
+}
+
+static LLVMValueRef llvm_emit_insert_value(struct LLVMBuilder *ctx, struct InsertValueInst *inst)
+{
+    return LLVMBuildInsertValue(ctx->builder, llvm_value(ctx->module, inst->dst), llvm_value(ctx->module, inst->src),
+                                inst->index, "");
+}
+
 static LLVMValueRef llvm_emit_unary(struct LLVMBuilder *ctx, struct UnaryInst *inst)
 {
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
@@ -934,6 +945,12 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 
     case IR_INST_STRUCT_GEP:
         return llvm_emit_struct_gep(ctx, container_of(inst, struct StructGepInst, inst));
+
+    case IR_INST_EXTRACT_VALUE:
+        return llvm_emit_extract_value(ctx, container_of(inst, struct ExtractValueInst, inst));
+
+    case IR_INST_INSERT_VALUE:
+        return llvm_emit_insert_value(ctx, container_of(inst, struct InsertValueInst, inst));
 
     case IR_INST_PTRMASK:
         return llvm_emit_ptrmask(ctx, container_of(inst, struct PtrMaskInst, inst));
