@@ -10,6 +10,7 @@ struct ASTContext {
     struct driver *driver;
     struct report *report;
     struct target *target;
+    struct QualType *va_list;
 };
 
 void InitASTContext(struct ASTContext *ctx, struct driver *driver);

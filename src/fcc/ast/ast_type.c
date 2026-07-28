@@ -1433,18 +1433,24 @@ static inline struct QualType *GetVaListTagTypeAapcs64(struct ASTContext *ctx)
 
 struct QualType *GetVaListType(struct ASTContext *ctx)
 {
+    if (ctx->va_list)
+        return ctx->va_list;
+
     if (target_x86_64(ctx->target)) {
         struct QualType *va_list_tag = GetVaListTagTypeSysvAmd64(ctx);
-        return CreateConstantArrayType(ctx, va_list_tag, 1, TQ_NONE);
+        ctx->va_list = CreateConstantArrayType(ctx, va_list_tag, 1, TQ_NONE);
+        return ctx->va_list;
     }
 
     if (target_linux(ctx->target)) {
-        struct QualType *va_list_tag = GetVaListTagTypeAapcs64(ctx);
-        return CreateConstantArrayType(ctx, va_list_tag, 1, TQ_NONE);
+        ctx->va_list = GetVaListTagTypeAapcs64(ctx);
+        return ctx->va_list;
     }
 
-    if (target_darwin(ctx->target))
-        return CreatePointerType(ctx, GetVoidType(ctx));
+    if (target_darwin(ctx->target)) {
+        ctx->va_list = CreatePointerType(ctx, GetVoidType(ctx));
+        return ctx->va_list;
+    }
 
     unreachable();
 }

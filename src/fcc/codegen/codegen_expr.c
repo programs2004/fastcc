@@ -422,6 +422,9 @@ static struct HirValue codegen_lvalue(struct codegen *ctx, struct Expr *base)
     case ImplicitCastExpr:
     case CStyleCastExpr: {
         auto expr = container_of(base, struct CastExpr, expr);
+        if (expr->cast_kind == CE_ArrayToPointerDecay)
+            return codegen_expr(ctx, base);
+
         return codegen_lvalue(ctx, expr->Sub);
     }
 

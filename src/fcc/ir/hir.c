@@ -1209,10 +1209,10 @@ struct HirValue hir_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     }
 
     if (target_x86_64(module->target))
-        return hir_value(x86_emit_va_arg(module, &ctx->builder, addr.value, type), result);
+        return x86_emit_va_arg(ctx, addr, type);
 
     if (target_aarch64(module->target))
-        return hir_value(aarch64_emit_va_arg(module, &ctx->builder, addr.value, type), result);
+        return aarch64_emit_va_arg(ctx, addr, type);
 
     unreachable();
 }
@@ -1817,6 +1817,11 @@ struct HirValue hir_emit_objsize(struct HirBuilder *ctx, struct HirValue addr, b
 struct HirValue hir_emit_select(struct HirBuilder *ctx, struct HirValue cond, struct HirValue lhs, struct HirValue rhs)
 {
     return hir_value(mir_emit_select(&ctx->builder, cond.value, lhs.value, rhs.value), lhs.type);
+}
+
+struct HirValue hir_emit_ptrmask(struct HirBuilder *ctx, struct HirValue addr, struct HirValue mask)
+{
+    return hir_value(mir_emit_ptrmask(&ctx->builder, addr.value, mask.value), addr.type);
 }
 
 struct HirValue hir_emit_fmuladd(struct HirBuilder *ctx, struct HirValue value, struct HirValue mul,
