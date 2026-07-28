@@ -27,10 +27,17 @@ void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule 
 
 struct AggValueSlot {
     bool zeroed;
+    bool potentially_aliased;
     struct HirValue addr;
 };
 
-void value_slot_init(struct AggValueSlot *slot, struct HirValue addr);
+void value_slot_init(struct AggValueSlot *slot, struct HirValue addr, bool aliased);
+
+void value_slot_ignore(struct AggValueSlot *slot);
+
+bool value_slot_empty(struct AggValueSlot *slot);
+
+void value_slot_ensure(struct codegen *ctx, struct Expr *expr, struct AggValueSlot *slot);
 
 void codegen_zero_init(struct codegen *ctx, struct AggValueSlot *slot);
 
@@ -79,10 +86,6 @@ void codegen_block(struct codegen *ctx, struct HirBlock *block);
 void codegen_branch(struct codegen *ctx, struct HirBlock *block);
 
 void codegen_branch_with(struct codegen *ctx, struct HirBlock *block, struct HirValue args[]);
-
-struct HirValue codegen_load(struct codegen *ctx, struct HirValue addr);
-
-void codegen_store(struct codegen *ctx, struct HirValue dst, struct HirValue value);
 
 struct HirValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, struct HirValue ptr);
 

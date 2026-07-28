@@ -198,7 +198,7 @@ static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl
 
     if (!sv_strcmp(decl->symbol, sv("main"))) {
         struct HirValue zero = hir_value_zero(ctx->module, function->type->result);
-        codegen_store(ctx, function->result, zero);
+        hir_emit_store(&ctx->builder, function->result, zero);
     }
 
     codegen_store_params(ctx, decl);

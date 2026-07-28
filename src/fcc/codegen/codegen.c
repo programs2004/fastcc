@@ -7,10 +7,32 @@
 
 #include <assert.h>
 
-void value_slot_init(struct AggValueSlot *slot, struct HirValue addr)
+void value_slot_init(struct AggValueSlot *slot, struct HirValue addr, bool aliased)
 {
     slot->addr = addr;
     slot->zeroed = false;
+    slot->potentially_aliased = aliased;
+}
+
+void value_slot_ignore(struct AggValueSlot *slot)
+{
+    slot->zeroed = false;
+    slot->potentially_aliased = false;
+    slot->addr.type = nullptr;
+    slot->addr.value = nullptr;
+}
+
+bool value_slot_empty(struct AggValueSlot *slot)
+{
+    return slot->addr.value == nullptr;
+}
+
+void value_slot_ensure(struct codegen *ctx, struct Expr *expr, struct AggValueSlot *slot)
+{
+    if (value_slot_empty(slot)) {
+        struct HirValue addr = hir_emit_alloca(&ctx->builder, codegen_type(ctx, expr->type->base));
+        value_slot_init(slot, addr, false);
+    }
 }
 
 void codegen_zero_init(struct codegen *ctx, struct AggValueSlot *dst)
@@ -28,39 +50,10 @@ void codegen_zero_init(struct codegen *ctx, struct AggValueSlot *dst)
         hir_emit_memset(&ctx->builder, dst->addr, value, len);
     } else {
         struct HirValue zero = hir_value_zero(ctx->module, type);
-        codegen_store(ctx, dst->addr, zero);
+        hir_emit_store(&ctx->builder, dst->addr, zero);
     }
 
     dst->zeroed = true;
-}
-
-struct HirValue codegen_load(struct codegen *ctx, struct HirValue addr)
-{
-    auto ptr_ty = container_of(addr.type, struct HirPointerType, type);
-    struct HirType *type = ptr_ty->pointee;
-
-    if (type_array(type) || type_record(type))
-        return addr;
-
-    return hir_emit_load(&ctx->builder, addr);
-}
-
-void codegen_store(struct codegen *ctx, struct HirValue dst, struct HirValue value)
-{
-    auto ptr_ty = container_of(dst.type, struct HirPointerType, type);
-    struct HirType *type = ptr_ty->pointee;
-
-    if (type_array(type) || type_record(type)) {
-        size_t size = ALIGN((type->size + 7) / 8, type->alignment);
-        if (size > 0) {
-            struct HirValue len = hir_value_iconst(ctx->module, hir_type_i64(), mpi(size));
-            hir_emit_memcpy(&ctx->builder, dst, value, len);
-        }
-
-        return;
-    }
-
-    hir_emit_store(&ctx->builder, dst, value);
 }
 
 static struct HirValue codegen_member_path(struct codegen *ctx, struct HirValue ptr, struct FieldDecl **paths,
@@ -99,14 +92,17 @@ struct HirValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, stru
     return codegen_member_path(ctx, ptr, field->paths, field->num_paths);
 }
 
-static inline bool expr_lvalue(struct Expr *expr)
+static inline struct Expr *expr_lvalue(struct Expr *expr)
 {
     expr = expr_unsugar(expr);
     if (expr->kind != ImplicitCastExpr)
-        return false;
+        return nullptr;
 
     auto cast = container_of(expr, struct CastExpr, expr);
-    return cast->cast_kind == CE_LValueToRValue;
+    if (cast->cast_kind != CE_LValueToRValue)
+        return nullptr;
+
+    return cast->Sub;
 }
 
 static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, bool **lvalue)
@@ -119,20 +115,19 @@ static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallE
 
     struct Expr *it;
     list_for_each_entry (it, &expr->args, node) {
-        bool is_lvalue = expr_lvalue(it);
+        struct Expr *expr = expr_lvalue(it);
         struct HirType *type = codegen_type(ctx, it->type->base);
 
         struct HirValue value;
-        if (!is_lvalue && type_aggregate(type)) {
-            value = hir_emit_alloca(&ctx->builder, type);
-            codegen_store_expr(ctx, it, value);
+        if (expr && type_aggregate(type)) {
+            value = codegen_lvalue(ctx, expr);
         } else {
             value = codegen_expr(ctx, it);
         }
 
         value.type = type;
         args[index] = value;
-        (*lvalue)[index++] = is_lvalue;
+        (*lvalue)[index++] = (expr != nullptr);
     }
 
     return args;

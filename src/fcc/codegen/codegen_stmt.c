@@ -163,7 +163,7 @@ static void codegen_for(struct codegen *ctx, struct ForStmt *stmt)
 
     if (bb_iter != nullptr) {
         codegen_block(ctx, bb_iter);
-        codegen_expr(ctx, stmt->iter);
+        codegen_ignored_expr(ctx, stmt->iter);
         codegen_branch(ctx, bb_loop);
     }
 
@@ -197,7 +197,7 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
     struct QualType *canon = type_canonical(ctx->ast, var->type);
     if (var->is_constexpr) {
         struct HirValue init = codegen_constexpr(ctx, var->expr);
-        codegen_store(ctx, dst, init);
+        hir_emit_store(&ctx->builder, dst, init);
         return;
     }
 
@@ -361,7 +361,7 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
 
     case ExprStmt: {
         auto stmt = container_of(base, struct ExprStmt, stmt);
-        codegen_expr(ctx, stmt->expr);
+        codegen_ignored_expr(ctx, stmt->expr);
         break;
     }
 
