@@ -1311,13 +1311,77 @@ static inline bool type_signed(struct HirType *type)
     return container_of(type, struct HirIntegerType, type)->IsSigned;
 }
 
+static struct MirValue *build_fmuladd(struct HirBuilder *ctx, struct BinaryInst *mul, struct MirValue *add,
+                                      bool neg_mul, bool neg_add)
+{
+    struct MirValue *lhs = mul->lhs;
+    if (neg_mul)
+        lhs = mir_emit_fneg(&ctx->builder, lhs);
+
+    if (neg_add)
+        add = mir_emit_fneg(&ctx->builder, add);
+
+    struct MirValue *result = mir_emit_fmuladd(&ctx->builder, lhs, mul->rhs, add);
+    mir_block_unlink(ctx->builder.current, &mul->inst);
+
+    return result;
+}
+
+static struct MirValue *try_emit_fmuladd(struct HirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs, bool sub)
+{
+    struct MirValue *LHS = lhs;
+    struct MirValue *RHS = rhs;
+
+    bool NegLHS = false;
+    struct MirInst *LHSUnOp = mir_value_inst(LHS);
+    if (LHSUnOp != nullptr && LHSUnOp->kind == IR_INST_FNEG && LHS->num_uses == 0) {
+        auto neg = container_of(LHSUnOp, struct UnaryInst, inst);
+        if (neg->value->num_uses == 1) {
+            LHS = neg->value;
+            NegLHS = true;
+        }
+    }
+
+    bool NegRHS = false;
+    struct MirInst *RHSUnOp = mir_value_inst(RHS);
+    if (RHSUnOp != nullptr && RHSUnOp->kind == IR_INST_FNEG && RHS->num_uses == 0) {
+        auto neg = container_of(RHSUnOp, struct UnaryInst, inst);
+        if (neg->value->num_uses == 1) {
+            RHS = neg->value;
+            NegRHS = true;
+        }
+    }
+
+    struct MirInst *LHSBinOp = mir_value_inst(LHS);
+    if (LHSBinOp != nullptr && LHSBinOp->kind == IR_INST_FMUL && (LHS->num_uses == 0 || NegLHS)) {
+        if (NegLHS)
+            mir_block_unlink(ctx->builder.current, LHSUnOp);
+
+        auto mul = container_of(LHSBinOp, struct BinaryInst, inst);
+        return build_fmuladd(ctx, mul, rhs, NegLHS, sub);
+    }
+
+    struct MirInst *RHSBinOp = mir_value_inst(RHS);
+    if (RHSBinOp != nullptr && RHSBinOp->kind == IR_INST_FMUL && (RHS->num_uses == 0 || NegRHS)) {
+        if (NegRHS)
+            mir_block_unlink(ctx->builder.current, RHSUnOp);
+
+        auto mul = container_of(RHSBinOp, struct BinaryInst, inst);
+        return build_fmuladd(ctx, mul, lhs, sub != NegRHS, false);
+    }
+
+    return nullptr;
+}
+
 struct HirValue hir_emit_add(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     struct MirValue *inst;
-    if (type_floating(lhs.type))
-        inst = mir_emit_fadd(&ctx->builder, lhs.value, rhs.value);
-    else
+    if (type_floating(lhs.type)) {
+        struct MirValue *fmuladd = try_emit_fmuladd(ctx, lhs.value, rhs.value, false);
+        inst = fmuladd ?: mir_emit_fadd(&ctx->builder, lhs.value, rhs.value);
+    } else {
         inst = mir_emit_iadd(&ctx->builder, lhs.value, rhs.value);
+    }
 
     return hir_value(inst, lhs.type);
 }
@@ -1325,10 +1389,12 @@ struct HirValue hir_emit_add(struct HirBuilder *ctx, struct HirValue lhs, struct
 struct HirValue hir_emit_sub(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     struct MirValue *inst;
-    if (type_floating(lhs.type))
-        inst = mir_emit_fsub(&ctx->builder, lhs.value, rhs.value);
-    else
+    if (type_floating(lhs.type)) {
+        struct MirValue *fmuladd = try_emit_fmuladd(ctx, lhs.value, rhs.value, true);
+        inst = fmuladd ?: mir_emit_fsub(&ctx->builder, lhs.value, rhs.value);
+    } else {
         inst = mir_emit_isub(&ctx->builder, lhs.value, rhs.value);
+    }
 
     return hir_value(inst, lhs.type);
 }
@@ -1822,10 +1888,4 @@ struct HirValue hir_emit_select(struct HirBuilder *ctx, struct HirValue cond, st
 struct HirValue hir_emit_ptrmask(struct HirBuilder *ctx, struct HirValue addr, struct HirValue mask)
 {
     return hir_value(mir_emit_ptrmask(&ctx->builder, addr.value, mask.value), addr.type);
-}
-
-struct HirValue hir_emit_fmuladd(struct HirBuilder *ctx, struct HirValue value, struct HirValue mul,
-                                 struct HirValue add)
-{
-    return hir_value(mir_emit_fmuladd(&ctx->builder, value.value, mul.value, add.value), value.type);
 }

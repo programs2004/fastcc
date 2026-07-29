@@ -419,7 +419,4 @@ struct HirValue hir_emit_select(struct HirBuilder *ctx, struct HirValue cond, st
 
 struct HirValue hir_emit_ptrmask(struct HirBuilder *ctx, struct HirValue addr, struct HirValue mask);
 
-struct HirValue hir_emit_fmuladd(struct HirBuilder *ctx, struct HirValue value, struct HirValue mul,
-                                 struct HirValue add);
-
 #endif
