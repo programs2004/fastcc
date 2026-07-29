@@ -5,7 +5,6 @@
 
 struct HirModule {
     struct arena arena;
-    struct target *target;
     struct MirModule module;
 };
 
@@ -164,7 +163,7 @@ static inline bool type_array(struct HirType *type)
     return type->kind == HIR_TYPE_ARRAY;
 }
 
-struct HirType *hir_type_array(struct HirModule *ctx, struct HirType *elem, size_t num_elems, size_t size);
+struct HirType *hir_type_array(struct HirModule *ctx, struct HirType *elem, size_t num_elems);
 
 struct HirFieldInfo {
     size_t size;
@@ -276,6 +275,7 @@ struct HirFunction {
     struct HirValue result;
     struct HirBlock *bb_return;
     struct MirFunction *function;
+    struct FunctionInfo *abi;
     struct HirFunctionType *type;
 };
 
@@ -285,7 +285,6 @@ struct HirFunction *hir_module_function(struct HirModule *ctx, struct HirFunctio
                                         enum MirLinkageKind linkage, bool mangling);
 
 struct HirBuilder {
-    struct HirModule *module;
     struct MirBuilder builder;
     struct HirFunction *function;
 };
@@ -297,7 +296,6 @@ void hir_builder_dispose(struct HirBuilder *ctx);
 struct HirValue *hir_function_params(struct HirBuilder *ctx);
 
 struct HirBlock {
-    size_t num_params;
     struct MirBlock *block;
     struct HirValue params[];
 };

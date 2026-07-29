@@ -221,7 +221,7 @@ static struct HirType *classify_small_return(struct HirModule *ctx, struct HirTy
     if (type->alignment == 16)
         return hir_type_i128();
 
-    return hir_type_array(ctx, hir_type_i64(), 2, 128);
+    return hir_type_array(ctx, hir_type_i64(), 2);
 }
 
 static struct HirType *classify_small_argument(struct HirModule *ctx, struct HirType *type)
@@ -241,27 +241,21 @@ static struct HirType *classify_small_argument(struct HirModule *ctx, struct Hir
         return base;
 
     size_t num_elems = size / alignment;
-    return hir_type_array(ctx, base, num_elems, size * 8);
+    return hir_type_array(ctx, base, num_elems);
 }
 
-static void classify_scalar(struct HirModule *ctx, struct HirType *type, struct HirAbiInfo *abi)
+static struct ArgInfo classify_scalar(struct HirModule *ctx, struct HirType *type)
 {
-    if (!target_darwin(ctx->target)) {
-        abi_init_direct(abi, nullptr, 0);
-        return;
-    }
+    if (!target_darwin(ctx->module.target))
+        return abi_init_direct(nullptr, 0);
 
-    if (type->size >= 32) {
-        abi_init_direct(abi, nullptr, 0);
-        return;
-    }
+    if (type->size >= 32)
+        return abi_init_direct(nullptr, 0);
 
-    if (!type_integer(type)) {
-        abi_init_direct(abi, nullptr, 0);
-        return;
-    }
+    if (!type_integer(type))
+        return abi_init_direct(nullptr, 0);
 
-    abi_init_extend(abi, type);
+    return abi_init_extend(type);
 }
 
 static inline bool ispow2(size_t value)
@@ -277,113 +271,100 @@ static bool type_legal_vector(struct HirVectorType *type)
     return type->size == 64 || (type->size == 128 && type->num_elems != 1);
 }
 
-static void classify_vector_argument(struct HirModule *ctx, struct HirVectorType *type, struct HirAbiInfo *abi)
+static struct ArgInfo classify_vector_argument(struct HirModule *ctx, struct HirVectorType *type)
 {
-    if (type_legal_vector(type)) {
-        abi_init_direct(abi, nullptr, 0);
-        return;
-    }
+    if (type_legal_vector(type))
+        return abi_init_direct(nullptr, 0);
 
-    if (type->size <= 32) {
-        abi_init_direct(abi, hir_type_i32(), 0);
-        return;
-    }
+    if (type->size <= 32)
+        return abi_init_direct(hir_type_i32(), 0);
 
     if (type->size == 64 || type->size == 128) {
         struct HirType *coercion = hir_type_vector(ctx, hir_type_i32(), type->size / 32);
-        abi_init_direct(abi, coercion, 0);
-        return;
+        return abi_init_direct(coercion, 0);
     }
 
-    abi_init_indirect(abi, false);
+    return abi_init_indirect(false);
 }
 
-void aarch64_classify_return(struct HirModule *ctx, struct HirType *type, struct HirAbiInfo *abi)
+static struct ArgInfo aarch64_classify_return(struct HirModule *ctx, struct HirType *type)
 {
-    if (type_empty(type)) {
-        abi_init_ignore(abi);
-        return;
-    }
+    if (type_empty(type))
+        return abi_init_ignore();
 
     if (type_vector(type)) {
         if (type->size > 128)
-            abi_init_indirect(abi, false);
-        else
-            abi_init_direct(abi, nullptr, 0);
-        return;
+            return abi_init_indirect(false);
+
+        return abi_init_direct(nullptr, 0);
     }
 
     if (type_scalar(type)) {
         assert(type->size <= 128);
-        classify_scalar(ctx, type, abi);
-        return;
+        return classify_scalar(ctx, type);
     }
 
     size_t count;
     struct HirType *member;
 
-    if (type_homogeneous(type, &member, &count)) {
-        abi_init_direct(abi, nullptr, 0);
-        return;
-    }
+    if (type_homogeneous(type, &member, &count))
+        return abi_init_direct(nullptr, 0);
 
     size_t size = type_sizeof(type);
-    if (size > 16) {
-        abi_init_indirect(abi, false);
-        return;
-    }
+    if (size > 16)
+        return abi_init_indirect(false);
 
     struct HirType *coercion = classify_small_return(ctx, type);
-    abi_init_direct(abi, coercion, 0);
+    return abi_init_direct(coercion, 0);
 }
 
-void aarch64_classify_argument(struct HirModule *ctx, struct HirType *type, struct HirAbiInfo *abi)
+static struct ArgInfo aarch64_classify_argument(struct HirModule *ctx, struct HirType *type)
 {
-    if (type_empty(type)) {
-        abi_init_ignore(abi);
-        return;
-    }
+    if (type_empty(type))
+        return abi_init_ignore();
 
     if (type_vector(type)) {
         auto vector_ty = container_of(type, struct HirVectorType, type);
-        classify_vector_argument(ctx, vector_ty, abi);
-        return;
+        return classify_vector_argument(ctx, vector_ty);
     }
 
     if (type_scalar(type)) {
         assert(type->size <= 128);
-        classify_scalar(ctx, type, abi);
-        return;
+        return classify_scalar(ctx, type);
     }
 
     size_t count;
     struct HirType *member;
 
     if (type_homogeneous(type, &member, &count)) {
-        size_t size = member->size * count;
-        struct HirType *coercion = hir_type_array(ctx, member, count, size);
-        abi_init_direct(abi, coercion, 0);
-        return;
+        struct HirType *coercion = hir_type_array(ctx, member, count);
+        return abi_init_direct(coercion, 0);
     }
 
     size_t size = type_sizeof(type);
-    if (size > 16) {
-        abi_init_indirect(abi, false);
-        return;
-    }
+    if (size > 16)
+        return abi_init_indirect(false);
 
     struct HirType *coercion = classify_small_argument(ctx, type);
-    abi_init_direct(abi, coercion, 0);
+    return abi_init_direct(coercion, 0);
 }
 
-static void classify_va_arg(struct HirType *type, struct HirAbiInfo *abi, size_t *num_gp, size_t *num_fp,
+void aarch64_compute_info(struct HirModule *ctx, struct FunctionInfo *info)
+{
+    info->result.info = aarch64_classify_return(ctx, info->result.type);
+    for (size_t i = 0; i < info->num_args; i++) {
+        info->args[i].info = aarch64_classify_argument(ctx, info->args[i].type);
+    }
+}
+
+static void classify_va_arg(struct HirType *type, struct ArgInfo *abi, size_t *num_gp, size_t *num_fp,
                             struct HirType **member)
 {
     *num_gp = 0;
     *num_fp = 0;
     *member = nullptr;
 
-    if (abi->kind == HIR_ABI_INDIRECT) {
+    if (abi->kind == Indirect) {
         *num_gp = 1;
         return;
     }
@@ -418,17 +399,20 @@ static void classify_va_arg(struct HirType *type, struct HirAbiInfo *abi, size_t
 
 static inline struct HirValue imm32(struct HirBuilder *ctx, u32 imm)
 {
-    return hir_value_iconst(ctx->module, hir_type_i32(), mpi(imm));
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    return hir_value_iconst(module, hir_type_i32(), mpi(imm));
 }
 
 static inline struct HirValue imm64(struct HirBuilder *ctx, u64 imm)
 {
-    return hir_value_iconst(ctx->module, hir_type_i64(), mpi(imm));
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    return hir_value_iconst(module, hir_type_i64(), mpi(imm));
 }
 
 static struct HirValue emit_ptradd(struct HirBuilder *ctx, struct HirValue addr, struct HirValue offset)
 {
-    struct HirType *ty_ptr = hir_type_pointer(ctx->module, hir_type_u8());
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirType *ty_ptr = hir_type_pointer(module, hir_type_u8());
     struct HirValue value = hir_emit_bitcast(ctx, addr, ty_ptr);
     struct HirValue result = hir_emit_ptr_stride(ctx, value, offset);
     return hir_emit_bitcast(ctx, result, addr.type);
@@ -436,21 +420,21 @@ static struct HirValue emit_ptradd(struct HirBuilder *ctx, struct HirValue addr,
 
 static struct HirValue va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type)
 {
-    struct HirAbiInfo abi;
-    aarch64_classify_argument(ctx->module, type, &abi);
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct ArgInfo abi = aarch64_classify_argument(module, type);
 
-    if (abi.kind == HIR_ABI_IGNORE)
+    if (abi.kind == Ignore)
         return (struct HirValue){};
 
     size_t num_gp, num_fp;
     struct HirType *member;
     classify_va_arg(type, &abi, &num_gp, &num_fp, &member);
 
-    bool indirect = (abi.kind == HIR_ABI_INDIRECT);
-    struct HirType *ty_result = hir_type_pointer(ctx->module, type);
+    bool indirect = (abi.kind == Indirect);
+    struct HirType *ty_result = hir_type_pointer(module, type);
 
     if (indirect)
-        ty_result = hir_type_pointer(ctx->module, ty_result);
+        ty_result = hir_type_pointer(module, ty_result);
 
     struct HirBlock *bb_step = hir_block_new(ctx, nullptr, 0);
     struct HirBlock *bb_register = hir_block_new(ctx, nullptr, 0);
@@ -488,7 +472,7 @@ static struct HirValue va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue ad
 
         for (size_t i = 0; i < num_fp; i++) {
             struct HirValue src = emit_ptradd(ctx, reg_addr, imm64(ctx, i * 16));
-            src = hir_emit_bitcast(ctx, src, hir_type_pointer(ctx->module, member));
+            src = hir_emit_bitcast(ctx, src, hir_type_pointer(module, member));
 
             struct HirValue dst = hir_emit_get_element(ctx, result, imm64(ctx, i));
             struct HirValue value = hir_emit_load(ctx, src);
@@ -530,19 +514,19 @@ static struct HirValue va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue ad
 
 static struct HirValue va_arg_apple_aapcs64(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type)
 {
-    struct HirAbiInfo abi;
-    aarch64_classify_argument(ctx->module, type, &abi);
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct ArgInfo abi = aarch64_classify_argument(module, type);
 
-    if (abi.kind == HIR_ABI_IGNORE)
+    if (abi.kind == Ignore)
         return (struct HirValue){};
 
     struct HirValue result = hir_emit_load(ctx, addr);
-    if (abi.kind == HIR_ABI_INDIRECT) {
+    if (abi.kind == Indirect) {
         struct HirValue next = emit_ptradd(ctx, result, imm64(ctx, 8));
         hir_emit_store(ctx, addr, next);
 
-        struct HirType *ty_ptr = hir_type_pointer(ctx->module, type);
-        result = hir_emit_bitcast(ctx, result, hir_type_pointer(ctx->module, ty_ptr));
+        struct HirType *ty_ptr = hir_type_pointer(module, type);
+        result = hir_emit_bitcast(ctx, result, hir_type_pointer(module, ty_ptr));
 
         result = hir_emit_load(ctx, result);
         return type_scalar(type) ? hir_emit_load(ctx, result) : result;
@@ -558,13 +542,14 @@ static struct HirValue va_arg_apple_aapcs64(struct HirBuilder *ctx, struct HirVa
     struct HirValue next = emit_ptradd(ctx, result, imm64(ctx, size));
     hir_emit_store(ctx, addr, next);
 
-    result = hir_emit_bitcast(ctx, result, hir_type_pointer(ctx->module, type));
+    result = hir_emit_bitcast(ctx, result, hir_type_pointer(module, type));
     return type_scalar(type) ? hir_emit_load(ctx, result) : result;
 }
 
 struct HirValue aarch64_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type)
 {
-    if (target_apple_aarch64(ctx->module->target))
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    if (target_apple_aarch64(module->module.target))
         return va_arg_apple_aapcs64(ctx, addr, type);
 
     return va_arg_aapcs64(ctx, addr, type);

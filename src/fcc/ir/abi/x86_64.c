@@ -93,7 +93,7 @@ static void x86_post_merge(struct HirModule *ctx, size_t size, enum X86Class *lo
     if (*hi == X86_MEMORY)
         *lo = X86_MEMORY;
 
-    if (*hi == X86_X87_UP && *lo != X86_X87 && !target_darwin(ctx->target))
+    if (*hi == X86_X87_UP && *lo != X86_X87 && !target_darwin(ctx->module.target))
         *lo = X86_MEMORY;
 
     if (size > 128 && (*lo != X86_SSE || *hi != X86_SSE_UP))
@@ -217,7 +217,7 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
                     return;
             }
 
-            if (target_darwin(ctx->target) && vector_ty->num_elems == 1 && type_integer(vector_ty->elem)) {
+            if (target_darwin(ctx->module.target) && vector_ty->num_elems == 1 && type_integer(vector_ty->elem)) {
                 *current = X86_INTEGER;
             } else {
                 *current = X86_SSE;
@@ -557,39 +557,35 @@ static struct HirType *create_complex_x87_type(struct HirModule *ctx)
     return result;
 }
 
-static void classify_scalar(struct HirType *type, struct HirAbiInfo *abi)
+static struct ArgInfo classify_scalar(struct HirType *type)
 {
     if (type_promotable_integer(type))
-        abi_init_extend(abi, type);
-    else
-        abi_init_direct(abi, nullptr, 0);
+        return abi_init_extend(type);
+
+    return abi_init_direct(nullptr, 0);
 }
 
-static void get_indirect_result(struct HirType *type, struct HirAbiInfo *abi)
+static struct ArgInfo get_indirect_result(struct HirType *type)
 {
-    if (type_scalar(type) && !type_bitint(type) && !type_illegal_vector(type)) {
-        classify_scalar(type, abi);
-        return;
-    }
+    if (type_scalar(type) && !type_bitint(type) && !type_illegal_vector(type))
+        return classify_scalar(type);
 
-    abi_init_indirect(abi, true);
+    return abi_init_indirect(true);
 }
 
-static void get_indirect_return_result(struct HirType *type, struct HirAbiInfo *abi)
+static struct ArgInfo get_indirect_return_result(struct HirType *type)
 {
     if (type_scalar(type)) {
-        if (type_bitint(type)) {
-            abi_init_indirect(abi, true);
-        } else {
-            classify_scalar(type, abi);
-        }
-        return;
+        if (type_bitint(type))
+            return abi_init_indirect(true);
+
+        return classify_scalar(type);
     }
 
-    abi_init_indirect(abi, true);
+    return abi_init_indirect(true);
 }
 
-void x86_classify_return(struct HirModule *ctx, struct HirType *type, struct HirAbiInfo *abi)
+static struct ArgInfo x86_classify_return(struct HirModule *ctx, struct HirType *type)
 {
     enum X86Class lo, hi;
     x86_classify(ctx, type, 0, &lo, &hi);
@@ -600,10 +596,8 @@ void x86_classify_return(struct HirModule *ctx, struct HirType *type, struct Hir
     struct HirType *result = nullptr;
     switch (lo) {
     case X86_NO_CLASS:
-        if (hi == X86_NO_CLASS) {
-            abi_init_ignore(abi);
-            return;
-        }
+        if (hi == X86_NO_CLASS)
+            return abi_init_ignore();
 
         assert(hi == X86_SSE || hi == X86_INTEGER || hi == X86_X87_UP);
         break;
@@ -613,21 +607,17 @@ void x86_classify_return(struct HirModule *ctx, struct HirType *type, struct Hir
         unreachable();
 
     case X86_MEMORY:
-        get_indirect_return_result(type, abi);
-        return;
+        return get_indirect_return_result(type);
 
     case X86_INTEGER:
         result = get_integer_type_at_offset(type, 0, type, 0);
 
-        if (hi == X86_NO_CLASS && type_promotable_integer(type)) {
-            abi_init_extend(abi, type);
-            return;
-        }
+        if (hi == X86_NO_CLASS && type_promotable_integer(type))
+            return abi_init_extend(type);
 
         if (type_integer(result) && result->size == 128) {
             assert(hi == X86_INTEGER);
-            abi_init_direct(abi, result, 0);
-            return;
+            return abi_init_direct(result, 0);
         }
         break;
 
@@ -657,18 +647,16 @@ void x86_classify_return(struct HirModule *ctx, struct HirType *type, struct Hir
 
     case X86_INTEGER:
         high = get_integer_type_at_offset(type, 8, type, 8);
-        if (lo == X86_NO_CLASS) {
-            abi_init_direct(abi, high, 8);
-            return;
-        }
+        if (lo == X86_NO_CLASS)
+            return abi_init_direct(high, 8);
+
         break;
 
     case X86_SSE:
         high = get_sse_type_at_offset(ctx, type, 8, type, 8);
-        if (lo == X86_NO_CLASS) {
-            abi_init_direct(abi, high, 8);
-            return;
-        }
+        if (lo == X86_NO_CLASS)
+            return abi_init_direct(high, 8);
+
         break;
 
     case X86_SSE_UP:
@@ -679,10 +667,8 @@ void x86_classify_return(struct HirModule *ctx, struct HirType *type, struct Hir
     case X86_X87_UP:
         if (lo != X86_X87) {
             high = get_sse_type_at_offset(ctx, type, 8, type, 8);
-            if (lo == X86_NO_CLASS) {
-                abi_init_direct(abi, high, 8);
-                return;
-            }
+            if (lo == X86_NO_CLASS)
+                return abi_init_direct(high, 8);
         }
         break;
     }
@@ -690,11 +676,11 @@ void x86_classify_return(struct HirModule *ctx, struct HirType *type, struct Hir
     if (high != nullptr)
         result = create_pair_type(ctx, result, high);
 
-    abi_init_direct(abi, result, 0);
+    return abi_init_direct(result, 0);
 }
 
-static void x86_classify_argument_type(struct HirModule *ctx, struct HirType *type, struct HirAbiInfo *abi,
-                                       size_t *needed_int, size_t *needed_sse, enum X86Class *lo, enum X86Class *hi)
+static struct ArgInfo x86_classify_argument_type(struct HirModule *ctx, struct HirType *type, size_t *needed_int,
+                                                 size_t *needed_sse, enum X86Class *lo, enum X86Class *hi)
 {
     x86_classify(ctx, type, 0, lo, hi);
 
@@ -707,10 +693,8 @@ static void x86_classify_argument_type(struct HirModule *ctx, struct HirType *ty
 
     switch (*lo) {
     case X86_NO_CLASS:
-        if (*hi == X86_NO_CLASS) {
-            abi_init_ignore(abi);
-            return;
-        }
+        if (*hi == X86_NO_CLASS)
+            return abi_init_ignore();
 
         assert(*hi == X86_SSE || *hi == X86_INTEGER || *hi == X86_X87_UP);
         break;
@@ -718,8 +702,7 @@ static void x86_classify_argument_type(struct HirModule *ctx, struct HirType *ty
     case X86_MEMORY:
     case X86_X87:
     case X86_COMPLEX_X87:
-        get_indirect_result(type, abi);
-        return;
+        return get_indirect_result(type);
 
     case X86_SSE_UP:
     case X86_X87_UP:
@@ -729,16 +712,13 @@ static void x86_classify_argument_type(struct HirModule *ctx, struct HirType *ty
         (*needed_int)++;
         result = get_integer_type_at_offset(type, 0, type, 0);
 
-        if (*hi == X86_NO_CLASS && type_promotable_integer(type)) {
-            abi_init_extend(abi, type);
-            return;
-        }
+        if (*hi == X86_NO_CLASS && type_promotable_integer(type))
+            return abi_init_extend(type);
 
         if (type_integer(result) && result->size == 128) {
             assert(*hi == X86_INTEGER);
             (*needed_int)++;
-            abi_init_direct(abi, result, 0);
-            return;
+            return abi_init_direct(result, 0);
         }
         break;
 
@@ -761,22 +741,18 @@ static void x86_classify_argument_type(struct HirModule *ctx, struct HirType *ty
     case X86_INTEGER:
         (*needed_int)++;
         high = get_integer_type_at_offset(type, 8, type, 8);
+        if (*lo == X86_NO_CLASS)
+            return abi_init_direct(high, 8);
 
-        if (*lo == X86_NO_CLASS) {
-            abi_init_direct(abi, high, 8);
-            return;
-        }
         break;
 
     case X86_X87_UP:
     case X86_SSE:
         (*needed_sse)++;
         high = get_sse_type_at_offset(ctx, type, 8, type, 8);
+        if (*lo == X86_NO_CLASS)
+            return abi_init_direct(high, 8);
 
-        if (*lo == X86_NO_CLASS) {
-            abi_init_direct(abi, high, 8);
-            return;
-        }
         break;
 
     case X86_SSE_UP:
@@ -788,29 +764,51 @@ static void x86_classify_argument_type(struct HirModule *ctx, struct HirType *ty
     if (high != nullptr)
         result = create_pair_type(ctx, result, high);
 
-    abi_init_direct(abi, result, 0);
+    return abi_init_direct(result, 0);
 }
 
-void x86_classify_argument(struct HirModule *ctx, struct HirType *type, struct HirAbiInfo *abi)
+void x86_compute_info(struct HirModule *ctx, struct FunctionInfo *info)
 {
-    enum X86Class lo, hi;
-    size_t needed_int, needed_sse;
-    x86_classify_argument_type(ctx, type, abi, &needed_int, &needed_sse, &lo, &hi);
+    size_t free_int = ctx->module.target->num_gpregs;
+    size_t free_sse = ctx->module.target->num_fpregs;
+
+    info->result.info = x86_classify_return(ctx, info->result.type);
+    if (info->result.info.kind == Indirect)
+        free_int--;
+
+    for (size_t i = 0; i < info->num_args; i++) {
+        struct ArgEntry *arg = &info->args[i];
+
+        enum X86Class lo, hi;
+        size_t needed_int, needed_sse;
+        arg->info = x86_classify_argument_type(ctx, arg->type, &needed_int, &needed_sse, &lo, &hi);
+
+        if (needed_int <= free_int && needed_sse <= free_sse) {
+            free_int -= needed_int;
+            free_sse -= needed_sse;
+            continue;
+        }
+
+        arg->info = get_indirect_result(arg->type);
+    }
 }
 
 static inline struct HirValue imm32(struct HirBuilder *ctx, u32 imm)
 {
-    return hir_value_iconst(ctx->module, hir_type_u32(), mpi(imm));
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    return hir_value_iconst(module, hir_type_u32(), mpi(imm));
 }
 
 static inline struct HirValue imm64(struct HirBuilder *ctx, u64 imm)
 {
-    return hir_value_iconst(ctx->module, hir_type_u64(), mpi(imm));
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    return hir_value_iconst(module, hir_type_u64(), mpi(imm));
 }
 
 static struct HirValue emit_ptradd(struct HirBuilder *ctx, struct HirValue addr, struct HirValue offset)
 {
-    struct HirType *ty_ptr = hir_type_pointer(ctx->module, hir_type_u8());
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirType *ty_ptr = hir_type_pointer(module, hir_type_u8());
     struct HirValue value = hir_emit_bitcast(ctx, addr, ty_ptr);
     struct HirValue result = hir_emit_ptr_stride(ctx, value, offset);
     return hir_emit_bitcast(ctx, result, addr.type);
@@ -830,7 +828,8 @@ static struct HirValue va_arg_memory(struct HirBuilder *ctx, struct HirValue ptr
     size_t size = type_aligned(type, 8);
     struct HirValue next = emit_ptradd(ctx, overflow_arg_area, imm32(ctx, size));
     hir_emit_store(ctx, overflow_arg_area_p, next);
-    return hir_emit_bitcast(ctx, overflow_arg_area, hir_type_pointer(ctx->module, type));
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    return hir_emit_bitcast(ctx, overflow_arg_area, hir_type_pointer(module, type));
 }
 
 static inline bool x86_class_fp(enum X86Class class)
@@ -850,10 +849,9 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     enum X86Class lo, hi;
     size_t needed_int, needed_sse;
 
-    struct HirAbiInfo abi;
-    x86_classify_argument_type(ctx->module, type, &abi, &needed_int, &needed_sse, &lo, &hi);
-
-    if (abi.kind == HIR_ABI_IGNORE)
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct ArgInfo abi = x86_classify_argument_type(module, type, &needed_int, &needed_sse, &lo, &hi);
+    if (abi.kind == Ignore)
         return (struct HirValue){};
 
     if (!needed_int && !needed_sse) {
@@ -888,7 +886,7 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
 
     struct HirValue reg_addr;
     if (needed_int > 0 && needed_sse > 0) {
-        assert(abi.kind == HIR_ABI_DIRECT);
+        assert(abi.kind == Direct);
 
         reg_addr = hir_emit_alloca(ctx, type);
         struct HirValue gp_addr = emit_ptradd(ctx, reg_save_area, gp_offset);
@@ -903,7 +901,7 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
         size_t size = type_sizeof(type);
         size_t reg_size = needed_int ? needed_int * 8 : 16;
 
-        if ((abi.kind == HIR_ABI_DIRECT) && (abi.offset == 8 || reg_size < size)) {
+        if ((abi.kind == Direct) && (abi.offset == 8 || reg_size < size)) {
             reg_addr = hir_emit_alloca(ctx, type);
             struct HirValue src = emit_ptradd(ctx, reg_save_area, offset);
             struct HirValue value = hir_emit_load(ctx, src);
@@ -921,7 +919,7 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
         }
     } else {
         assert(needed_sse == 2);
-        assert(abi.kind == HIR_ABI_DIRECT);
+        assert(abi.kind == Direct);
 
         reg_addr = hir_emit_alloca(ctx, type);
         struct HirValue lo_addr = emit_ptradd(ctx, reg_save_area, fp_offset);
@@ -941,7 +939,7 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
         hir_emit_store(ctx, fp_offset_p, next);
     }
 
-    struct HirType *ty_result = hir_type_pointer(ctx->module, type);
+    struct HirType *ty_result = hir_type_pointer(module, type);
     struct HirBlock *bb_cont = hir_block_new(ctx, &ty_result, 1);
     hir_emit_br(ctx, bb_cont, &reg_addr);
 

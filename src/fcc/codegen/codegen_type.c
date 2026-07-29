@@ -147,8 +147,7 @@ struct HirType *codegen_type(struct codegen *ctx, struct Type *type)
         auto type = container_of(canon, struct ConstantArrayType, type);
         struct HirType *elem = codegen_type(ctx, type->elem->base);
 
-        size_t size = type_sizeof(ctx->ast, &type->type) * 8;
-        return hir_type_array(ctx->module, elem, type->size, size);
+        return hir_type_array(ctx->module, elem, type->size);
     }
 
     case VariableArray:
@@ -157,7 +156,7 @@ struct HirType *codegen_type(struct codegen *ctx, struct Type *type)
     case IncompleteArray: {
         auto type = container_of(canon, struct IncompleteArrayType, type);
         struct HirType *elem = codegen_type(ctx, type->elem->base);
-        return hir_type_array(ctx->module, elem, 0, 0);
+        return hir_type_array(ctx->module, elem, 0);
     }
 
     case EnumType: {

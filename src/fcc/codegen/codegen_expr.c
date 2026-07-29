@@ -29,25 +29,29 @@ static inline struct HirValue codegen_fconst(struct codegen *ctx, struct Type *t
 
 static inline struct HirValue codegen_add_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
 {
-    struct HirValue imm = hir_value_iconst(ctx->module, lhs.type, mpi(rhs));
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue imm = hir_value_iconst(module, lhs.type, mpi(rhs));
     return hir_emit_add(ctx, lhs, imm);
 }
 
 static inline struct HirValue codegen_mul_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
 {
-    struct HirValue imm = hir_value_iconst(ctx->module, lhs.type, mpi(rhs));
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue imm = hir_value_iconst(module, lhs.type, mpi(rhs));
     return hir_emit_mul(ctx, lhs, imm);
 }
 
 static inline struct HirValue codegen_div_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
 {
-    struct HirValue imm = hir_value_iconst(ctx->module, lhs.type, mpi(rhs));
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue imm = hir_value_iconst(module, lhs.type, mpi(rhs));
     return hir_emit_div(ctx, lhs, imm);
 }
 
 static inline struct HirValue codegen_xor_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
 {
-    struct HirValue imm = hir_value_iconst(ctx->module, lhs.type, mpi(rhs));
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue imm = hir_value_iconst(module, lhs.type, mpi(rhs));
     return hir_emit_xor(ctx, lhs, imm);
 }
 
@@ -91,7 +95,7 @@ static struct HirValue codegen_union(struct codegen *ctx, struct RecordType *uni
             elems[i] = hir_value_iconst(ctx->module, ty_i8, mpi(0));
         }
 
-        struct HirType *array_ty = hir_type_array(ctx->module, hir_type_i8(), pad, pad * 8);
+        struct HirType *array_ty = hir_type_array(ctx->module, hir_type_i8(), pad);
         values[1] = hir_value_array(ctx->module, array_ty, elems);
     }
 
@@ -1611,7 +1615,7 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
         }
 
         struct HirType *elem_ty = codegen_type(ctx, elem->base);
-        struct HirType *array_ty = hir_type_array(ctx->module, elem_ty, num_elem, elem_ty->size * num_elem);
+        struct HirType *array_ty = hir_type_array(ctx->module, elem_ty, num_elem);
         struct HirValue new = hir_value_array(ctx->module, array_ty, elems);
 
         if (IsPointerType(canon->base)) {

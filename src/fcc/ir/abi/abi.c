@@ -1,84 +1,78 @@
 #include "abi.h"
-
 #include "aarch64.h"
-#include "target.h"
 #include "x86_64.h"
+
+#include "overflow.h"
+#include "target.h"
 
 #include <assert.h>
 
-static inline void abi_init(struct HirAbiInfo *abi, enum HirAbiKind kind)
+static inline struct ArgInfo abi_init(enum ArgKind kind)
 {
-    abi->kind = kind;
-    abi->offset = 0;
-    abi->coercion = nullptr;
-    abi->SignExt = false;
-    abi->ZeroExt = false;
-    abi->IndirectByVal = false;
+    return (struct ArgInfo){.kind = kind};
 }
 
-void abi_init_direct(struct HirAbiInfo *abi, struct HirType *coercion, size_t offset)
+struct ArgInfo abi_init_direct(struct HirType *coercion, size_t offset)
 {
-    abi_init(abi, HIR_ABI_DIRECT);
-    abi->offset = offset;
-    abi->coercion = coercion;
+    struct ArgInfo abi = abi_init(Direct);
+    abi.offset = offset;
+    abi.coercion = coercion;
+    return abi;
 }
 
-void abi_init_extend(struct HirAbiInfo *abi, struct HirType *type)
+struct ArgInfo abi_init_extend(struct HirType *type)
 {
-    abi_init(abi, HIR_ABI_EXTEND);
-    abi->coercion = type;
+    struct ArgInfo abi = abi_init(Extend);
+    abi.coercion = type;
 
     if (type_bool(type)) {
-        abi->ZeroExt = true;
-        return;
+        abi.ZeroExt = true;
+        return abi;
     }
 
     assert(type_integer(type));
     auto integer_ty = container_of(type, struct HirIntegerType, type);
 
     if (integer_ty->IsSigned)
-        abi->SignExt = true;
+        abi.SignExt = true;
     else
-        abi->ZeroExt = true;
+        abi.ZeroExt = true;
+
+    return abi;
 }
 
-void abi_init_indirect(struct HirAbiInfo *abi, bool byval)
+struct ArgInfo abi_init_indirect(bool byval)
 {
-    abi_init(abi, HIR_ABI_INDIRECT);
-    abi->IndirectByVal = byval;
+    struct ArgInfo abi = abi_init(Indirect);
+    abi.IndirectByVal = byval;
+    return abi;
 }
 
-void abi_init_ignore(struct HirAbiInfo *abi)
+struct ArgInfo abi_init_ignore(void)
 {
-    abi_init(abi, HIR_ABI_IGNORE);
+    return abi_init(Ignore);
 }
 
-void abi_classify_return(struct HirModule *ctx, struct HirType *type, struct HirAbiInfo *abi)
+struct FunctionInfo *abi_function_info(struct HirModule *ctx, struct HirType *result, struct HirType *args[],
+                                       size_t num_args, size_t num_required)
 {
-    if (target_x86_64(ctx->target)) {
-        x86_classify_return(ctx, type, abi);
-        return;
+
+    struct FunctionInfo *new = arena_bump(&ctx->arena, struct_size(new, args, num_args));
+    new->result.type = result;
+    new->num_args = num_args;
+    new->num_required = num_required;
+
+    for (size_t i = 0; i < num_args; i++) {
+        new->args[i].type = args[i];
     }
 
-    if (target_aarch64(ctx->target)) {
-        aarch64_classify_return(ctx, type, abi);
-        return;
+    if (target_x86_64(ctx->module.target)) {
+        x86_compute_info(ctx, new);
+    } else if (target_aarch64(ctx->module.target)) {
+        aarch64_compute_info(ctx, new);
+    } else {
+        unreachable();
     }
 
-    unreachable();
-}
-
-void abi_classify_argument(struct HirModule *ctx, struct HirType *type, struct HirAbiInfo *abi)
-{
-    if (target_x86_64(ctx->target)) {
-        x86_classify_argument(ctx, type, abi);
-        return;
-    }
-
-    if (target_aarch64(ctx->target)) {
-        aarch64_classify_argument(ctx, type, abi);
-        return;
-    }
-
-    unreachable();
+    return new;
 }

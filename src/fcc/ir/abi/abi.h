@@ -3,12 +3,12 @@
 
 #include "hir.h"
 
-struct HirAbiInfo {
-    enum HirAbiKind {
-        HIR_ABI_DIRECT,
-        HIR_ABI_EXTEND,
-        HIR_ABI_INDIRECT,
-        HIR_ABI_IGNORE,
+struct ArgInfo {
+    enum ArgKind {
+        Direct,
+        Extend,
+        Indirect,
+        Ignore,
     } kind;
 
     size_t offset;
@@ -19,16 +19,27 @@ struct HirAbiInfo {
     bool IndirectByVal;
 };
 
-void abi_init_direct(struct HirAbiInfo *abi, struct HirType *coercion, size_t offset);
+struct ArgInfo abi_init_direct(struct HirType *coercion, size_t offset);
 
-void abi_init_extend(struct HirAbiInfo *abi, struct HirType *type);
+struct ArgInfo abi_init_extend(struct HirType *type);
 
-void abi_init_indirect(struct HirAbiInfo *abi, bool byval);
+struct ArgInfo abi_init_indirect(bool byval);
 
-void abi_init_ignore(struct HirAbiInfo *abi);
+struct ArgInfo abi_init_ignore(void);
 
-void abi_classify_return(struct HirModule *ctx, struct HirType *type, struct HirAbiInfo *abi);
+struct ArgEntry {
+    struct ArgInfo info;
+    struct HirType *type;
+};
 
-void abi_classify_argument(struct HirModule *ctx, struct HirType *type, struct HirAbiInfo *abi);
+struct FunctionInfo {
+    size_t num_args;
+    size_t num_required;
+    struct ArgEntry result;
+    struct ArgEntry args[];
+};
+
+struct FunctionInfo *abi_function_info(struct HirModule *ctx, struct HirType *result, struct HirType *args[],
+                                       size_t num_args, size_t num_required);
 
 #endif
