@@ -27,6 +27,59 @@ static inline struct HirValue codegen_fconst(struct codegen *ctx, struct Type *t
     return hir_value_fconst(ctx->module, codegen_type(ctx, type), value);
 }
 
+static bool expr_zero(struct Expr *expr)
+{
+    struct Expr *base = expr_unsugar(expr);
+    switch (base->kind) {
+    case CharacterLiteral: {
+        auto expr = container_of(base, struct CharacterLiteral, expr);
+        return expr->val == 0;
+    }
+
+    case FloatingLiteral: {
+        auto expr = container_of(base, struct FloatingLiteral, expr);
+        return expr->val == 0;
+    }
+
+    case CStyleCastExpr:
+    case ImplicitCastExpr: {
+        auto expr = container_of(base, struct CastExpr, expr);
+        return expr_zero(expr->Sub);
+    }
+
+    case ImplicitValueInitExpr:
+        return true;
+
+    case IntegerLiteral: {
+        auto expr = container_of(base, struct IntegerLiteral, expr);
+        return !mps_sign(expr->val);
+    }
+
+    default:
+        return false;
+    }
+}
+
+static size_t expr_nonzero(struct codegen *ctx, struct Expr *expr)
+{
+    struct Expr *base = expr_unsugar(expr);
+    if (expr_zero(base))
+        return 0;
+
+    if (base->kind != InitListExpr)
+        return type_sizeof(ctx->ast, expr->type->base);
+
+    size_t bytes = 0;
+    auto init = container_of(base, struct InitListExpr, expr);
+
+    struct Expr *it;
+    list_for_each_entry (it, &init->inits, node) {
+        bytes += expr_nonzero(ctx, it);
+    }
+
+    return bytes;
+}
+
 static inline struct HirValue codegen_add_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
@@ -167,6 +220,30 @@ static inline void codegen_zero_padding(struct codegen *ctx, struct AggValueSlot
     hir_emit_memset(&ctx->builder, dst, value, len);
 }
 
+static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *expr);
+
+static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struct AggValueSlot *dst);
+
+static void codegen_init_store_expr(struct codegen *ctx, struct Expr *expr, struct HirValue dst, bool zeroed)
+{
+    if (zeroed && expr_zero(expr))
+        return;
+
+    struct QualType *canon = type_canonical(ctx->ast, expr->type);
+    if (IsScalarType(canon->base)) {
+        struct HirValue value = codegen_scalar_expr(ctx, expr);
+        hir_emit_store(&ctx->builder, dst, value);
+        return;
+    }
+
+    struct AggValueSlot slot;
+    value_slot_init(&slot, dst, false);
+    slot.zeroed = zeroed;
+
+    assert(IsAggregateType(canon->base));
+    codegen_aggregate_expr(ctx, expr, &slot);
+}
+
 static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, struct AggValueSlot *dst)
 {
     struct QualType *canon = type_canonical(ctx->ast, expr->type);
@@ -176,7 +253,7 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
 
         list_for_each_entry (it, &expr->inits, node) {
             struct HirValue elem = codegen_gep_imm(ctx, dst->addr, i++);
-            codegen_store_expr(ctx, it, elem);
+            codegen_init_store_expr(ctx, it, elem, dst->zeroed);
         }
 
         if (IsConstantArrayType(canon->base))
@@ -192,7 +269,7 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
         if (record->is_union) {
             auto init = list_first_entry(&expr->inits, struct Expr, node);
             struct HirValue elem = codegen_member(ctx, &expr->field->vdecl, dst->addr);
-            codegen_store_expr(ctx, init, elem);
+            codegen_init_store_expr(ctx, init, elem, dst->zeroed);
             return;
         }
 
@@ -206,7 +283,7 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
             codegen_zero_padding(ctx, dst, prev, offset);
 
             struct HirValue elem = codegen_member(ctx, &field->vdecl, dst->addr);
-            codegen_store_expr(ctx, it, elem);
+            codegen_init_store_expr(ctx, it, elem, dst->zeroed);
 
             prev = offset + type_sizeof(ctx->ast, field->type->base);
         }
@@ -217,6 +294,22 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
     }
 
     unreachable();
+}
+
+static void codegen_try_init(struct codegen *ctx, struct Expr *expr, struct AggValueSlot *dst)
+{
+    if (dst->zeroed || value_slot_empty(dst))
+        return;
+
+    size_t size = type_sizeof(ctx->ast, expr->type->base);
+    if (size <= 16)
+        return;
+
+    size_t nonzero = expr_nonzero(ctx, expr);
+    if (size < nonzero * 4)
+        return;
+
+    codegen_zero_init(ctx, dst);
 }
 
 static void codegen_aggregate_store(struct codegen *ctx, struct AggValueSlot *dst, struct HirValue value)
@@ -238,6 +331,8 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
 {
     struct QualType *canon = type_canonical(ctx->ast, expr->type);
     assert(IsAggregateType(canon->base));
+
+    codegen_try_init(ctx, expr, dst);
 
     struct Expr *base = expr_unsugar(expr);
     switch (base->kind) {
@@ -383,8 +478,6 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
         unreachable();
     }
 }
-
-static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *expr);
 
 void codegen_store_expr(struct codegen *ctx, struct Expr *expr, struct HirValue dst)
 {
