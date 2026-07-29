@@ -173,7 +173,7 @@ void cranelift_trap(struct CraneliftBuilder *ctx);
 void cranelift_br_table(struct CraneliftBuilder *ctx, CraneliftValue cond, CraneliftBlock bb_default, u64 values[],
                         CraneliftBlock blocks[], size_t num_cases);
 
-void cranelift_finalize(struct CraneliftBuilder *ctx);
+void cranelift_finalize(struct CraneliftBuilder *ctx, struct CraneliftModule *module);
 
 size_t cranelift_call(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftFunction func,
                       CraneliftValue args[], size_t num_args, CraneliftValue results[]);

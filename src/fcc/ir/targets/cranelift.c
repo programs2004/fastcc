@@ -148,7 +148,7 @@ static void cl_builder_dispose(struct CLBuilder *ctx)
     CraneliftFunction function = ptr_entry_get(&ctx->module->functions, ctx->function);
     arena_dispose(&ctx->arena);
     mir_builder_dispose(&ctx->mir_builder);
-    cranelift_finalize(ctx->builder);
+    cranelift_finalize(ctx->builder, ctx->module->module);
     cranelift_define_function(ctx->module->module, function, ctx->context);
 }
 

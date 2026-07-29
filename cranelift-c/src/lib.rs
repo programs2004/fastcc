@@ -1,7 +1,7 @@
 use cranelift::prelude::*;
 use cranelift_codegen::ir::{
-    AbiParam, ArgumentExtension, ArgumentPurpose, Block, BlockArg, InstBuilder, MemFlags, Signature,
-    StackSlot, StackSlotData, StackSlotKind, TrapCode, Type, UserFuncName, Value,
+    AbiParam, ArgumentExtension, ArgumentPurpose, Block, BlockArg, InstBuilder, MemFlagsData,
+    Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Type, UserFuncName, Value,
 };
 use cranelift_codegen::isa;
 use cranelift_codegen::settings;
@@ -184,24 +184,44 @@ fn cranelift_type_size(ty: CraneliftType) -> u8 {
         CraneliftType::I128 => 16,
         CraneliftType::I8X2 => 2,
         CraneliftType::I8X4 | CraneliftType::I16X2 | CraneliftType::F16X2 => 4,
-        CraneliftType::I8X8 | CraneliftType::I16X4 | CraneliftType::I32X2 | CraneliftType::F16X4 |
-        CraneliftType::F32X2 => 8,
-        CraneliftType::I8X16 | CraneliftType::I16X8 | CraneliftType::I32X4 | CraneliftType::I64X2 |
-        CraneliftType::F16X8 | CraneliftType::F32X4 | CraneliftType::F64X2 => 16,
-        CraneliftType::I8X32 | CraneliftType::I16X16 | CraneliftType::I32X8 | CraneliftType::I64X4 |
-        CraneliftType::I128X2 | CraneliftType::F16X16 | CraneliftType::F32X8 | CraneliftType::F64X4 |
-        CraneliftType::F128X2 => 32,
-        CraneliftType::I8X64 | CraneliftType::I16X32 | CraneliftType::I32X16 | CraneliftType::I64X8 |
-        CraneliftType::I128X4 | CraneliftType::F16X32 | CraneliftType::F32X16 | CraneliftType::F64X8 |
-        CraneliftType::F128X4 => 64,
+        CraneliftType::I8X8
+        | CraneliftType::I16X4
+        | CraneliftType::I32X2
+        | CraneliftType::F16X4
+        | CraneliftType::F32X2 => 8,
+        CraneliftType::I8X16
+        | CraneliftType::I16X8
+        | CraneliftType::I32X4
+        | CraneliftType::I64X2
+        | CraneliftType::F16X8
+        | CraneliftType::F32X4
+        | CraneliftType::F64X2 => 16,
+        CraneliftType::I8X32
+        | CraneliftType::I16X16
+        | CraneliftType::I32X8
+        | CraneliftType::I64X4
+        | CraneliftType::I128X2
+        | CraneliftType::F16X16
+        | CraneliftType::F32X8
+        | CraneliftType::F64X4
+        | CraneliftType::F128X2 => 32,
+        CraneliftType::I8X64
+        | CraneliftType::I16X32
+        | CraneliftType::I32X16
+        | CraneliftType::I64X8
+        | CraneliftType::I128X4
+        | CraneliftType::F16X32
+        | CraneliftType::F32X16
+        | CraneliftType::F64X8
+        | CraneliftType::F128X4 => 64,
     }
 }
 
-fn mem_flags_for_align(align: u8, size: u8) -> MemFlags {
+fn mem_flags_for_align(align: u8, size: u8) -> MemFlagsData {
     if align >= size {
-        MemFlags::new().with_aligned()
+        MemFlagsData::new().with_aligned()
     } else {
-        MemFlags::new()
+        MemFlagsData::new()
     }
 }
 
@@ -721,6 +741,12 @@ pub extern "C" fn cranelift_global_addr(
 ) -> CraneliftValue {
     unsafe {
         let module = &mut *module;
+        let pointer_type = module
+            .module
+            .as_ref()
+            .unwrap()
+            .target_config()
+            .pointer_type();
         let gv = module
             .module
             .as_mut()
@@ -728,7 +754,7 @@ pub extern "C" fn cranelift_global_addr(
             .declare_data_in_func(DataId::from_u32(global), builder_mut(builder).func);
         builder_mut(builder)
             .ins()
-            .global_value(types::I64, gv)
+            .symbol_value(pointer_type, gv)
             .as_u32()
     }
 }
@@ -797,7 +823,7 @@ pub extern "C" fn cranelift_iadd_imm(
     lhs: CraneliftValue,
     imm: i64,
 ) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().iadd_imm(l, i)) }
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().iadd_imm_s(l, i)) }
 }
 
 #[unsafe(no_mangle)]
@@ -837,7 +863,7 @@ pub extern "C" fn cranelift_imul_imm(
     lhs: CraneliftValue,
     imm: i64,
 ) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().imul_imm(l, i)) }
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().imul_imm_s(l, i)) }
 }
 
 #[unsafe(no_mangle)]
@@ -1211,11 +1237,12 @@ pub extern "C" fn cranelift_fdemote(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_finalize(builder: *mut CraneliftBuilder) {
+pub extern "C" fn cranelift_finalize(builder: *mut CraneliftBuilder, module: *mut CraneliftModule) {
     unsafe {
         let mut builder = *Box::from_raw(builder);
         builder.seal_all_blocks();
-        builder.finalize();
+        let config = (*module).module.as_ref().unwrap().target_config();
+        builder.finalize(config);
     }
 }
 
@@ -1545,7 +1572,7 @@ pub extern "C" fn cranelift_emit_small_memory_copy(
             dest_align,
             src_align,
             non_overlapping,
-            MemFlags::new(),
+            MemFlagsData::new(),
         );
     }
 }
@@ -1584,7 +1611,7 @@ pub extern "C" fn cranelift_emit_small_memset(
             byte,
             size,
             buffer_align,
-            MemFlags::new(),
+            MemFlagsData::new(),
         );
     }
 }
@@ -1843,7 +1870,7 @@ pub extern "C" fn cranelift_bitcast(
     unsafe {
         builder_mut(builder)
             .ins()
-            .bitcast(ty.into(), MemFlags::new(), Value::from_u32(val))
+            .bitcast(ty.into(), MemFlagsData::new(), Value::from_u32(val))
             .as_u32()
     }
 }
