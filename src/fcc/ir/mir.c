@@ -796,10 +796,15 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
 
     case IR_INST_FNEG:
     case IR_INST_INEG:
-    case IR_INST_BNOT:
+    case IR_INST_BNOT: {
+        auto inst = container_of(base, struct UnaryInst, inst);
+        mir_replace_inst_value(&inst->value, from, to);
+        break;
+    }
+
     case IR_INST_CTLZ:
     case IR_INST_CTTZ: {
-        auto inst = container_of(base, struct UnaryInst, inst);
+        auto inst = container_of(base, struct CountZeroInst, inst);
         mir_replace_inst_value(&inst->value, from, to);
         break;
     }
@@ -1042,10 +1047,15 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
 
     case IR_INST_FNEG:
     case IR_INST_INEG:
-    case IR_INST_BNOT:
+    case IR_INST_BNOT: {
+        auto inst = container_of(base, struct UnaryInst, inst);
+        mir_value_unuse(inst->value);
+        break;
+    }
+
     case IR_INST_CTLZ:
     case IR_INST_CTTZ: {
-        auto inst = container_of(base, struct UnaryInst, inst);
+        auto inst = container_of(base, struct CountZeroInst, inst);
         mir_value_unuse(inst->value);
         break;
     }
@@ -1502,14 +1512,27 @@ struct MirValue *mir_emit_ineg(struct MirBuilder *ctx, struct MirValue *value)
     return mir_unary(ctx, IR_INST_INEG, value);
 }
 
-struct MirValue *mir_emit_ctlz(struct MirBuilder *ctx, struct MirValue *value)
+static struct MirValue *mir_count_zero(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *value,
+                                       bool zero_undef)
 {
-    return mir_unary(ctx, IR_INST_CTLZ, value);
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct CountZeroInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(ctx, &new->inst, kind);
+    new->zero_undef = zero_undef;
+    mir_value_use(&new->value, value);
+    return mir_value_new(ctx->module, &new->inst, value->type);
 }
 
-struct MirValue *mir_emit_cttz(struct MirBuilder *ctx, struct MirValue *value)
+struct MirValue *mir_emit_ctlz(struct MirBuilder *ctx, struct MirValue *value, bool zero_undef)
 {
-    return mir_unary(ctx, IR_INST_CTTZ, value);
+    return mir_count_zero(ctx, IR_INST_CTLZ, value, zero_undef);
+}
+
+struct MirValue *mir_emit_cttz(struct MirBuilder *ctx, struct MirValue *value, bool zero_undef)
+{
+    return mir_count_zero(ctx, IR_INST_CTTZ, value, zero_undef);
 }
 
 static struct MirValue *mir_binary(struct MirBuilder *ctx, enum MirInstKind kind, struct MirType *type,

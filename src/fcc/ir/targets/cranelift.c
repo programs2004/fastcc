@@ -1419,13 +1419,15 @@ static CraneliftValue cl_emit_unary(struct CLBuilder *ctx, struct UnaryInst *ins
         return cranelift_fneg(ctx->builder, value);
     case IR_INST_INEG:
         return cranelift_ineg(ctx->builder, value);
-    case IR_INST_CTLZ:
-        return cranelift_clz(ctx->builder, value);
-    case IR_INST_CTTZ:
-        return cranelift_ctz(ctx->builder, value);
     default:
         unreachable();
     }
+}
+
+static CraneliftValue cl_emit_count_zero(struct CLBuilder *ctx, struct CountZeroInst *inst)
+{
+    CraneliftValue value = cl_value(ctx, inst->value);
+    return inst->kind == IR_INST_CTLZ ? cranelift_clz(ctx->builder, value) : cranelift_ctz(ctx->builder, value);
 }
 
 static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *inst)
@@ -1700,11 +1702,17 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
 
     case IR_INST_FNEG:
     case IR_INST_INEG:
-    case IR_INST_BNOT:
-    case IR_INST_CTLZ:
-    case IR_INST_CTTZ: {
+    case IR_INST_BNOT: {
         auto unary = container_of(inst, struct UnaryInst, inst);
         CraneliftValue value = cl_emit_unary(ctx, unary);
+        ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
+        break;
+    }
+
+    case IR_INST_CTLZ:
+    case IR_INST_CTTZ: {
+        auto count_zero = container_of(inst, struct CountZeroInst, inst);
+        CraneliftValue value = cl_emit_count_zero(ctx, count_zero);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }

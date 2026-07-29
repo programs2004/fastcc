@@ -661,32 +661,28 @@ static LLVMValueRef llvm_emit_insert_value(struct LLVMBuilder *ctx, struct Inser
 static LLVMValueRef llvm_emit_unary(struct LLVMBuilder *ctx, struct UnaryInst *inst)
 {
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
-
     switch (inst->kind) {
     case IR_INST_BNOT:
         return LLVMBuildNot(ctx->builder, value, "");
-
     case IR_INST_FNEG:
         return LLVMBuildFNeg(ctx->builder, value, "");
-
-    case IR_INST_INEG: {
+    case IR_INST_INEG:
         return LLVMBuildNeg(ctx->builder, value, "");
-    }
-
-    case IR_INST_CTLZ:
-    case IR_INST_CTTZ: {
-        const char *name = (inst->kind == IR_INST_CTLZ) ? "llvm.ctlz" : "llvm.cttz";
-        LLVMTypeRef type = LLVMTypeOf(value);
-        LLVMValueRef args[2] = {
-            value,
-            LLVMConstInt(LLVMInt1TypeInContext(ctx->module->context), false, false),
-        };
-        return llvm_build_intrinsic(ctx, name, &type, 1, args, 2);
-    }
-
     default:
         unreachable();
     }
+}
+
+static LLVMValueRef llvm_emit_count_zero(struct LLVMBuilder *ctx, struct CountZeroInst *inst)
+{
+    const char *name = (inst->kind == IR_INST_CTLZ) ? "llvm.ctlz" : "llvm.cttz";
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMTypeRef type = LLVMTypeOf(value);
+    LLVMValueRef args[2] = {
+        value,
+        LLVMConstInt(LLVMInt1TypeInContext(ctx->module->context), inst->zero_undef, false),
+    };
+    return llvm_build_intrinsic(ctx, name, &type, 1, args, 2);
 }
 
 static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst *inst)
@@ -1005,9 +1001,11 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case IR_INST_FNEG:
     case IR_INST_INEG:
     case IR_INST_BNOT:
+        return llvm_emit_unary(ctx, container_of(inst, struct UnaryInst, inst));
+
     case IR_INST_CTLZ:
     case IR_INST_CTTZ:
-        return llvm_emit_unary(ctx, container_of(inst, struct UnaryInst, inst));
+        return llvm_emit_count_zero(ctx, container_of(inst, struct CountZeroInst, inst));
 
     case IR_INST_IREDUCE:
     case IR_INST_SEXTEND:

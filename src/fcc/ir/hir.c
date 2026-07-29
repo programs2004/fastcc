@@ -1309,12 +1309,14 @@ struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value)
 
 struct HirValue hir_emit_clz(struct HirBuilder *ctx, struct HirValue value)
 {
-    return hir_value(mir_emit_ctlz(&ctx->builder, value.value), value.type);
+    bool zero_undef = target_x86_64(ctx->builder.module->target);
+    return hir_value(mir_emit_ctlz(&ctx->builder, value.value, zero_undef), value.type);
 }
 
 struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value)
 {
-    return hir_value(mir_emit_cttz(&ctx->builder, value.value), value.type);
+    bool zero_undef = target_x86_64(ctx->builder.module->target);
+    return hir_value(mir_emit_cttz(&ctx->builder, value.value, zero_undef), value.type);
 }
 
 static inline bool type_signed(struct HirType *type)

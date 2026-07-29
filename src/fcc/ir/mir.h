@@ -669,9 +669,19 @@ struct MirValue *mir_emit_fneg(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_ineg(struct MirBuilder *ctx, struct MirValue *value);
 
-struct MirValue *mir_emit_ctlz(struct MirBuilder *ctx, struct MirValue *value);
+struct CountZeroInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
 
-struct MirValue *mir_emit_cttz(struct MirBuilder *ctx, struct MirValue *value);
+    bool zero_undef;
+    struct MirValue *value;
+};
+
+struct MirValue *mir_emit_ctlz(struct MirBuilder *ctx, struct MirValue *value, bool zero_undef);
+
+struct MirValue *mir_emit_cttz(struct MirBuilder *ctx, struct MirValue *value, bool zero_undef);
 
 struct BinaryInst {
     union {
