@@ -783,23 +783,36 @@ static struct HirValue emit_load(struct HirBuilder *ctx, struct HirValue addr, s
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto ptr_ty = container_of(addr.type, struct HirPointerType, type);
 
+    if (offset != 0) {
+        struct MirValue *index = mir_value_iconst(&module->module, mir_type_i64(), mpi(offset));
+        addr.value = mir_emit_gep(&ctx->builder, mir_type_i8(), addr.value, index);
+    }
+
     size_t alignment = ptr_ty->pointee->alignment;
     if (type_bool(type)) {
-        struct MirValue *inst = mir_emit_load(&ctx->builder, mir_type_i8(), addr.value, offset, alignment);
+        struct MirValue *inst = mir_emit_load(&ctx->builder, mir_type_i8(), addr.value, alignment);
         return hir_value(mir_emit_ireduce(&ctx->builder, inst, mir_type_i1()), type);
     }
 
     struct MirType *mir_type = hir_type_convert(module, type);
-    return hir_value(mir_emit_load(&ctx->builder, mir_type, addr.value, offset, alignment), type);
+    return hir_value(mir_emit_load(&ctx->builder, mir_type, addr.value, alignment), type);
 }
 
 static struct MirInst *emit_store(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value, size_t offset)
 {
     auto type = container_of(addr.type, struct HirPointerType, type);
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+
+    if (offset != 0) {
+        struct MirValue *index = mir_value_iconst(&module->module, mir_type_i64(), mpi(offset));
+        addr.value = mir_emit_gep(&ctx->builder, mir_type_i8(), addr.value, index);
+    }
+
     if (type_bool(type->pointee)) {
         value = hir_emit_bool_to_int(ctx, value, hir_type_i8());
     }
-    return mir_emit_store(&ctx->builder, addr.value, value.value, offset, type->pointee->alignment);
+
+    return mir_emit_store(&ctx->builder, addr.value, value.value, type->pointee->alignment);
 }
 
 static struct HirValue emit_coerced_load(struct HirBuilder *ctx)
@@ -870,7 +883,7 @@ static struct HirValue function_return_value(struct HirBuilder *ctx)
     }
 
     struct MirType *mir_type = hir_type_convert(module, type);
-    return hir_value(mir_emit_load(&ctx->builder, mir_type, alloca.value, 0, type->alignment), type);
+    return hir_value(mir_emit_load(&ctx->builder, mir_type, alloca.value, type->alignment), type);
 }
 
 static void emit_function_epilog(struct HirBuilder *ctx)
@@ -1192,7 +1205,7 @@ struct MirInst *hir_emit_return(struct HirBuilder *ctx, struct HirValue value)
         assert(type_pointer(result.type));
 
         auto type = container_of(result.type, struct HirPointerType, type);
-        mir_emit_store(&ctx->builder, result.value, value.value, 0, type->pointee->alignment);
+        mir_emit_store(&ctx->builder, result.value, value.value, type->pointee->alignment);
     }
 
     return hir_emit_br(ctx, ctx->function->bb_return, nullptr);

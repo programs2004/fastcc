@@ -386,19 +386,6 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *base)
     }
 }
 
-static LLVMValueRef llvm_build_addr(struct LLVMBuilder *ctx, LLVMValueRef ptr, u64 offset)
-{
-    if (offset == 0)
-        return ptr;
-
-    struct LLVMModule *module = ctx->module;
-    LLVMTypeRef ty_i8 = LLVMInt8TypeInContext(module->context);
-    LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(module->context);
-
-    LLVMValueRef step = LLVMConstInt(ty_i64, offset, false);
-    return LLVMBuildInBoundsGEP2(ctx->builder, ty_i8, ptr, &step, 1, "");
-}
-
 static LLVMValueRef llvm_build_intrinsic(struct LLVMBuilder *ctx, const char *name, LLVMTypeRef types[],
                                          size_t num_types, LLVMValueRef args[], size_t num_args)
 {
@@ -544,8 +531,8 @@ static LLVMValueRef llvm_emit_switch(struct LLVMBuilder *ctx, struct SwitchInst 
 
 static LLVMValueRef llvm_emit_store(struct LLVMBuilder *ctx, struct StoreInst *inst)
 {
-    LLVMValueRef addr = llvm_build_addr(ctx, llvm_value(ctx->module, inst->ptr), inst->offset);
-    LLVMValueRef value = LLVMBuildStore(ctx->builder, llvm_value(ctx->module, inst->src), addr);
+    LLVMValueRef value =
+        LLVMBuildStore(ctx->builder, llvm_value(ctx->module, inst->src), llvm_value(ctx->module, inst->ptr));
     LLVMSetAlignment(value, inst->align);
     return value;
 }
@@ -608,8 +595,8 @@ static LLVMValueRef llvm_emit_va_arg(struct LLVMBuilder *ctx, struct VAArgInst *
 
 static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *inst)
 {
-    LLVMValueRef addr = llvm_build_addr(ctx, llvm_value(ctx->module, inst->ptr), inst->offset);
-    LLVMValueRef value = LLVMBuildLoad2(ctx->builder, llvm_type(ctx->module, inst->type), addr, "");
+    LLVMValueRef value =
+        LLVMBuildLoad2(ctx->builder, llvm_type(ctx->module, inst->type), llvm_value(ctx->module, inst->ptr), "");
     LLVMSetAlignment(value, inst->align);
     return value;
 }

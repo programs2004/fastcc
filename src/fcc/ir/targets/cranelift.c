@@ -1029,13 +1029,8 @@ static void cl_emit_store(struct CLBuilder *ctx, struct StoreInst *inst)
     CraneliftValue value = cl_value(ctx, inst->src);
 
     if (!mir_type_is_aggregate(inst->src->type)) {
-        cranelift_store(ctx->builder, addr, value, inst->offset, inst->align);
+        cranelift_store(ctx->builder, addr, value, 0, inst->align);
         return;
-    }
-
-    if (inst->offset != 0) {
-        CraneliftValue offset = cranelift_iconst(ctx->builder, CRANELIFT_TYPE_I64, inst->offset);
-        addr = cranelift_iadd(ctx->builder, addr, offset);
     }
 
     size_t size = mir_type_sizeof(ctx->module->mir_module, inst->src->type);
@@ -1285,12 +1280,7 @@ static CraneliftValue cl_emit_load(struct CLBuilder *ctx, struct LoadInst *inst)
     CraneliftValue addr = cl_value(ctx, inst->ptr);
 
     if (!mir_type_is_aggregate(inst->type))
-        return cranelift_load(ctx->builder, cl_builtin_type(inst->type), addr, inst->offset, inst->align);
-
-    if (inst->offset != 0) {
-        CraneliftValue offset = cranelift_iconst(ctx->builder, CRANELIFT_TYPE_I64, inst->offset);
-        addr = cranelift_iadd(ctx->builder, addr, offset);
-    }
+        return cranelift_load(ctx->builder, cl_builtin_type(inst->type), addr, 0, inst->align);
 
     return addr;
 }

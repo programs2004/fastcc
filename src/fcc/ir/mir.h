@@ -468,13 +468,11 @@ struct StoreInst {
     };
 
     u64 align;
-    u64 offset;
     struct MirValue *ptr;
     struct MirValue *src;
 };
 
-struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 offset,
-                               u64 align);
+struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 align);
 
 struct MemCpyInst {
     union {
@@ -579,13 +577,11 @@ struct LoadInst {
     };
 
     u64 align;
-    u64 offset;
     struct MirValue *ptr;
     struct MirType *type;
 };
 
-struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 offset,
-                               u64 align);
+struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align);
 
 struct GepInst {
     union {

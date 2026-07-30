@@ -1216,8 +1216,7 @@ void mir_switch_add_case(struct MirBuilder *ctx, struct SwitchInst *inst, struct
     list_add_tail(&pred->node, &block->preds);
 }
 
-struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 offset,
-                               u64 align)
+struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 align)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -1225,7 +1224,6 @@ struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *addr, st
     struct StoreInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(ctx, &new->inst, IR_INST_STORE);
     new->align = align;
-    new->offset = offset;
     mir_value_use(&new->ptr, addr);
     mir_value_use(&new->src, value);
     return &new->inst;
@@ -1358,12 +1356,12 @@ struct MirInst *mir_transform_va_arg(struct MirBuilder *ctx, struct VAArgInst *i
     mir_builder_move(ctx, &inst->node);
 
     size_t size = ALIGN(mir_type_sizeof(ctx->module, inst->type), 8);
-    struct MirValue *stack = mir_emit_load(ctx, mir_type_ptr(), inst->ptr, 0, 8);
+    struct MirValue *stack = mir_emit_load(ctx, mir_type_ptr(), inst->ptr, 8);
 
     struct MirValue *ap_next = mir_ptradd_imm(ctx, stack, size);
-    mir_emit_store(ctx, inst->ptr, ap_next, 0, 8);
+    mir_emit_store(ctx, inst->ptr, ap_next, 8);
 
-    struct MirValue *result = mir_emit_load(ctx, inst->type, stack, 0, inst->align);
+    struct MirValue *result = mir_emit_load(ctx, inst->type, stack, inst->align);
     mir_builder_replace_value(ctx, &inst->inst, result);
     mir_block_unlink(ctx->current, &inst->inst);
 
@@ -1383,8 +1381,7 @@ struct MirValue *mir_emit_alloca(struct MirBuilder *ctx, struct MirType *type, u
     return mir_value_new(ctx->module, &new->inst, mir_type_ptr());
 }
 
-struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 offset,
-                               u64 align)
+struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -1393,7 +1390,6 @@ struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, str
     mir_inst_init(ctx, &new->inst, IR_INST_LOAD);
     new->type = type;
     new->align = align;
-    new->offset = offset;
     mir_value_use(&new->ptr, addr);
     return mir_value_new(ctx->module, &new->inst, type);
 }
