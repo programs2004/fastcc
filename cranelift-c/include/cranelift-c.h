@@ -178,6 +178,10 @@ void cranelift_finalize(struct CraneliftBuilder *ctx, struct CraneliftModule *mo
 size_t cranelift_call(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftFunction func,
                       CraneliftValue args[], size_t num_args, CraneliftValue results[]);
 
+size_t cranelift_call_with_signature(struct CraneliftBuilder *ctx, struct CraneliftModule *module,
+                                     struct CraneliftSignature *sig, CraneliftFunction func, CraneliftValue args[],
+                                     size_t num_args, CraneliftValue results[]);
+
 CraneliftValue cranelift_function_addr(struct CraneliftBuilder *ctx, struct CraneliftModule *module,
                                        CraneliftFunction func);
 

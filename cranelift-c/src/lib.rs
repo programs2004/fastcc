@@ -1510,6 +1510,41 @@ pub extern "C" fn cranelift_call(
         let module_obj = module.module.as_mut().unwrap();
         let func_ref =
             module_obj.declare_func_in_func(FuncId::from_u32(func), builder_mut(builder).func);
+        builder_mut(builder).func.dfg.ext_funcs[func_ref].colocated = true;
+        let arg_values: Vec<Value> = arg_slice.iter().map(|&a| Value::from_u32(a)).collect();
+        let call = builder_mut(builder).ins().call(func_ref, &arg_values);
+        let result_values = builder_ref(builder).func.dfg.inst_results(call);
+        let len = result_values.len();
+        for i in 0..len {
+            *results.add(i) = result_values[i].as_u32();
+        }
+        len
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_call_with_signature(
+    builder: *mut CraneliftBuilder,
+    module: *mut CraneliftModule,
+    sig: *mut CraneliftSignature,
+    func: CraneliftFunction,
+    args: *const CraneliftValue,
+    arg_count: usize,
+    results: *mut CraneliftValue,
+) -> usize {
+    unsafe {
+        let module = &mut *module;
+        let arg_slice = std::slice::from_raw_parts(args, arg_count);
+        let signature = *Box::from_raw(sig);
+        let sig_ref = builder_mut(builder).import_signature(signature);
+        let module_obj = module.module.as_mut().unwrap();
+        let func_ref =
+            module_obj.declare_func_in_func(FuncId::from_u32(func), builder_mut(builder).func);
+
+        let ext_func = &mut builder_mut(builder).func.dfg.ext_funcs[func_ref];
+        ext_func.colocated = true;
+        ext_func.signature = sig_ref;
+
         let arg_values: Vec<Value> = arg_slice.iter().map(|&a| Value::from_u32(a)).collect();
         let call = builder_mut(builder).ins().call(func_ref, &arg_values);
         let result_values = builder_ref(builder).func.dfg.inst_results(call);
