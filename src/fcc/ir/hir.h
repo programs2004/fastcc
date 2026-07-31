@@ -249,26 +249,28 @@ struct HirValue {
     struct MirValue *value;
 };
 
-struct HirValue hir_value_zero(struct HirModule *ctx, struct HirType *type);
+struct HirValue hir_emit_zero(struct HirModule *ctx, struct HirType *type);
 
-struct HirValue hir_value_bool(struct HirModule *ctx, bool value);
+struct HirValue hir_emit_bool(struct HirModule *ctx, bool value);
 
-struct HirValue hir_value_fconst(struct HirModule *ctx, struct HirType *type, f64 value);
+struct HirValue hir_emit_fconst(struct HirModule *ctx, struct HirType *type, f64 value);
 
-struct HirValue hir_value_iconst(struct HirModule *ctx, struct HirType *type, struct mpi value);
+struct HirValue hir_emit_iconst(struct HirModule *ctx, struct HirType *type, struct mpi value);
 
-struct HirValue hir_value_string(struct HirModule *ctx, struct sv value);
+struct HirValue hir_emit_string(struct HirModule *ctx, struct sv value);
 
-struct HirValue hir_value_array(struct HirModule *ctx, struct HirType *type, struct HirValue elems[]);
+struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, struct HirValue elems[]);
 
-struct HirValue hir_value_struct(struct HirModule *ctx, struct HirType *type, struct HirValue fields[]);
+struct HirValue hir_emit_union(struct HirModule *ctx, struct HirType *type, struct HirValue value);
+
+struct HirValue hir_emit_struct(struct HirModule *ctx, struct HirType *type, struct HirValue fields[]);
 
 struct HirGlobal {
     struct HirType *type;
     struct MirGlobal *global;
 };
 
-struct HirValue hir_value_global(struct HirModule *ctx, struct HirGlobal *global);
+struct HirValue hir_emit_global(struct HirModule *ctx, struct HirGlobal *global);
 
 struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, struct HirType *type, struct HirValue init,
                                     enum MirLinkageKind linkage, bool constant, bool mangling);
@@ -281,7 +283,7 @@ struct HirFunction {
     struct HirFunctionType *type;
 };
 
-struct HirValue hir_value_function(struct HirModule *ctx, struct HirFunction *function);
+struct HirValue hir_emit_function(struct HirModule *ctx, struct HirFunction *function);
 
 struct HirFunction *hir_module_function(struct HirModule *ctx, struct HirFunctionType *type, const char *name,
                                         enum MirLinkageKind linkage, bool mangling);

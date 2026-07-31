@@ -218,8 +218,8 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
         struct APValue *value = EvalExpr(ctx->ast, var->expr);
 
         if (IsAPZero(value)) {
-            struct HirValue value = hir_value_iconst(ctx->module, hir_type_i8(), mpi(0));
-            struct HirValue len = hir_value_iconst(ctx->module, hir_type_i64(), mpi(size));
+            struct HirValue value = hir_emit_iconst(ctx->module, hir_type_i8(), mpi(0));
+            struct HirValue len = hir_emit_iconst(ctx->module, hir_type_i64(), mpi(size));
             hir_emit_memset(&ctx->builder, dst, value, len);
             return;
         }
@@ -231,8 +231,8 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
             const char *sym = fcc_aprintf(&ctx->arena, "__const.%S.%S", ctx->fn_decl->symbol, var->symbol);
             struct HirGlobal *global = hir_module_global(ctx->module, sym, type, init, IR_LINKAGE_LOCAL, true, false);
 
-            struct HirValue src = hir_value_global(ctx->module, global);
-            struct HirValue len = hir_value_iconst(ctx->module, hir_type_i64(), mpi(size));
+            struct HirValue src = hir_emit_global(ctx->module, global);
+            struct HirValue len = hir_emit_iconst(ctx->module, hir_type_i64(), mpi(size));
             hir_emit_memcpy(&ctx->builder, dst, src, len);
             return;
         }
@@ -260,7 +260,7 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
 
             struct HirValue init;
             if (!var->expr) {
-                init = hir_value_zero(ctx->module, type);
+                init = hir_emit_zero(ctx->module, type);
             } else {
                 init = codegen_constexpr(ctx, var->expr);
             }

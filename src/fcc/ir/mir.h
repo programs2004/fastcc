@@ -181,7 +181,7 @@ struct MirValue {
     struct MirType *type;
 };
 
-struct MirValue *mir_value_zero(struct MirModule *ctx, struct MirType *type);
+struct MirValue *mir_emit_zero(struct MirModule *ctx, struct MirType *type);
 
 struct MirFloatValue {
     union {
@@ -192,7 +192,7 @@ struct MirFloatValue {
     f64 number;
 };
 
-struct MirValue *mir_value_fconst(struct MirModule *ctx, struct MirType *type, f64 value);
+struct MirValue *mir_emit_fconst(struct MirModule *ctx, struct MirType *type, f64 value);
 
 struct MirIntegerValue {
     union {
@@ -203,7 +203,7 @@ struct MirIntegerValue {
     struct mpi number;
 };
 
-struct MirValue *mir_value_iconst(struct MirModule *ctx, struct MirType *type, struct mpi value);
+struct MirValue *mir_emit_iconst(struct MirModule *ctx, struct MirType *type, struct mpi value);
 
 struct MirStringValue {
     union {
@@ -214,7 +214,7 @@ struct MirStringValue {
     struct sv string;
 };
 
-struct MirValue *mir_value_string(struct MirModule *ctx, struct sv value);
+struct MirValue *mir_emit_string(struct MirModule *ctx, struct sv value);
 
 struct MirArrayValue {
     union {
@@ -225,7 +225,7 @@ struct MirArrayValue {
     struct MirValue *elems[];
 };
 
-struct MirValue *mir_value_array(struct MirModule *ctx, struct MirArrayType *type, struct MirValue *elems[]);
+struct MirValue *mir_emit_array(struct MirModule *ctx, struct MirArrayType *type, struct MirValue *elems[]);
 
 struct MirStructValue {
     union {
@@ -236,7 +236,7 @@ struct MirStructValue {
     struct MirValue *fields[];
 };
 
-struct MirValue *mir_value_struct(struct MirModule *ctx, struct MirStructType *type, struct MirValue *fields[]);
+struct MirValue *mir_emit_struct(struct MirModule *ctx, struct MirStructType *type, struct MirValue *fields[]);
 
 struct MirGlobalValue {
     union {
@@ -247,7 +247,7 @@ struct MirGlobalValue {
     struct MirGlobal *global;
 };
 
-struct MirValue *mir_value_global(struct MirModule *ctx, struct MirGlobal *global);
+struct MirValue *mir_emit_global(struct MirModule *ctx, struct MirGlobal *global);
 
 struct MirFunctionValue {
     union {
@@ -258,7 +258,7 @@ struct MirFunctionValue {
     struct MirFunction *function;
 };
 
-struct MirValue *mir_value_function(struct MirModule *ctx, struct MirFunction *function);
+struct MirValue *mir_emit_function(struct MirModule *ctx, struct MirFunction *function);
 
 struct MirInstValue {
     union {
@@ -269,7 +269,7 @@ struct MirInstValue {
     struct MirInst *inst;
 };
 
-struct MirInst *mir_value_inst(struct MirValue *value);
+struct MirInst *mir_emit_inst(struct MirValue *value);
 
 struct MirParamValue {
     union {

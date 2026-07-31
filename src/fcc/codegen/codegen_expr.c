@@ -9,20 +9,20 @@
 
 static inline struct HirValue codegen_zero(struct codegen *ctx, struct Type *type)
 {
-    return hir_value_zero(ctx->module, codegen_type(ctx, type));
+    return hir_emit_zero(ctx->module, codegen_type(ctx, type));
 }
 
 static inline struct HirValue codegen_iconst(struct codegen *ctx, struct Type *type, struct mpi value)
 {
     if (IsBoolType(type))
-        return hir_value_bool(ctx->module, mpi_u64(value));
+        return hir_emit_bool(ctx->module, mpi_u64(value));
 
-    return hir_value_iconst(ctx->module, codegen_type(ctx, type), value);
+    return hir_emit_iconst(ctx->module, codegen_type(ctx, type), value);
 }
 
 static inline struct HirValue codegen_fconst(struct codegen *ctx, struct Type *type, f64 value)
 {
-    return hir_value_fconst(ctx->module, codegen_type(ctx, type), value);
+    return hir_emit_fconst(ctx->module, codegen_type(ctx, type), value);
 }
 
 static bool expr_zero(struct Expr *expr)
@@ -81,77 +81,29 @@ static size_t expr_nonzero(struct codegen *ctx, struct Expr *expr)
 static inline struct HirValue codegen_add_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct HirValue imm = hir_value_iconst(module, lhs.type, mpi(rhs));
+    struct HirValue imm = hir_emit_iconst(module, lhs.type, mpi(rhs));
     return hir_emit_add(ctx, lhs, imm);
 }
 
 static inline struct HirValue codegen_mul_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct HirValue imm = hir_value_iconst(module, lhs.type, mpi(rhs));
+    struct HirValue imm = hir_emit_iconst(module, lhs.type, mpi(rhs));
     return hir_emit_mul(ctx, lhs, imm);
 }
 
 static inline struct HirValue codegen_div_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct HirValue imm = hir_value_iconst(module, lhs.type, mpi(rhs));
+    struct HirValue imm = hir_emit_iconst(module, lhs.type, mpi(rhs));
     return hir_emit_div(ctx, lhs, imm);
 }
 
 static inline struct HirValue codegen_xor_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct HirValue imm = hir_value_iconst(module, lhs.type, mpi(rhs));
+    struct HirValue imm = hir_emit_iconst(module, lhs.type, mpi(rhs));
     return hir_emit_xor(ctx, lhs, imm);
-}
-
-static struct FieldDecl *codegen_union_field(struct codegen *ctx, struct RecordDecl *record)
-{
-    size_t field_size = 0;
-    struct FieldDecl *found = nullptr;
-
-    struct ValueDecl *it = nullptr;
-    while ((it = record_next(it, record))) {
-        if (it->kind != FieldDecl)
-            continue;
-
-        auto field = container_of(it, struct FieldDecl, vdecl);
-        size_t size = type_sizeof(ctx->ast, field->type->base);
-        size_t align = decl_alignof(ctx->ast, it);
-
-        size_t aligned = ALIGN(size, align);
-        if (!found || aligned > field_size) {
-            found = field;
-            field_size = aligned;
-        }
-    }
-
-    return found;
-}
-
-static struct HirValue codegen_union(struct codegen *ctx, struct RecordType *union_ty, struct HirValue value)
-{
-    struct HirValue values[2] = {value};
-
-    size_t union_size = type_sizeof(ctx->ast, CreateRecordType(ctx->ast, union_ty->decl)->base);
-    size_t field_size = ALIGN((value.type->size + 7) / 8, value.type->alignment);
-
-    if (union_size > field_size) {
-        size_t pad = union_size - field_size;
-        struct HirType *ty_i8 = hir_type_i8();
-        struct HirValue *elems = arena_bump(&ctx->arena, pad * sizeof(*elems));
-
-        for (size_t i = 0; i < pad; i++) {
-            elems[i] = hir_value_iconst(ctx->module, ty_i8, mpi(0));
-        }
-
-        struct HirType *array_ty = hir_type_array(ctx->module, hir_type_i8(), pad);
-        values[1] = hir_value_array(ctx->module, array_ty, elems);
-    }
-
-    struct HirType *struct_ty = codegen_type(ctx, &union_ty->type);
-    return hir_value_struct(ctx->module, struct_ty, values);
 }
 
 static struct HirValue codegen_gep_imm(struct codegen *ctx, struct HirValue ptr, size_t index)
@@ -213,14 +165,14 @@ static inline void codegen_zero_padding(struct codegen *ctx, struct AggValueSlot
 
     struct HirValue dst = slot->addr;
     if (lo != 0) {
-        struct HirValue offset = hir_value_iconst(ctx->module, hir_type_i64(), mpi(lo));
+        struct HirValue offset = hir_emit_iconst(ctx->module, hir_type_i64(), mpi(lo));
         struct HirType *ptr_ty = hir_type_pointer(ctx->module, hir_type_i8());
         dst = hir_emit_bitcast(&ctx->builder, dst, ptr_ty);
         dst = hir_emit_ptr_stride(&ctx->builder, dst, offset);
     }
 
-    struct HirValue value = hir_value_iconst(ctx->module, hir_type_i8(), mpi(0));
-    struct HirValue len = hir_value_iconst(ctx->module, hir_type_i64(), mpi(hi - lo));
+    struct HirValue value = hir_emit_iconst(ctx->module, hir_type_i8(), mpi(0));
+    struct HirValue len = hir_emit_iconst(ctx->module, hir_type_i64(), mpi(hi - lo));
     hir_emit_memset(&ctx->builder, dst, value, len);
 }
 
@@ -326,7 +278,7 @@ static void codegen_aggregate_store(struct codegen *ctx, struct AggValueSlot *ds
 
     size_t size = ALIGN((type->size + 7) / 8, type->alignment);
     if (size > 0) {
-        struct HirValue len = hir_value_iconst(ctx->module, hir_type_i64(), mpi(size));
+        struct HirValue len = hir_emit_iconst(ctx->module, hir_type_i64(), mpi(size));
         hir_emit_memcpy(&ctx->builder, dst->addr, value, len);
     }
 }
@@ -576,13 +528,13 @@ static struct HirValue codegen_decl_addr(struct codegen *ctx, struct ValueDecl *
     if (decl->kind == VarDecl) {
         auto var = container_of(decl, struct VarDecl, vdecl);
         struct HirGlobal *global = codegen_get_or_create_global(ctx, var);
-        return hir_value_global(ctx->module, global);
+        return hir_emit_global(ctx->module, global);
     }
 
     if (decl->kind == FunctionDecl) {
         auto func = container_of(decl, struct FunctionDecl, vdecl);
         struct HirFunction *function = codegen_get_or_create_function(ctx, func);
-        return hir_value_function(ctx->module, function);
+        return hir_emit_function(ctx->module, function);
     }
 
     unreachable();
@@ -593,9 +545,9 @@ static struct HirValue codegen_string_literal(struct codegen *ctx, struct sv val
     static size_t num_strings;
     const char *sym = fcc_aprintf(&ctx->arena, ".str.%zu", num_strings++);
 
-    struct HirValue init = hir_value_string(ctx->module, val);
+    struct HirValue init = hir_emit_string(ctx->module, val);
     struct HirGlobal *global = hir_module_global(ctx->module, sym, init.type, init, IR_LINKAGE_LOCAL, true, false);
-    return hir_value_global(ctx->module, global);
+    return hir_emit_global(ctx->module, global);
 }
 
 struct HirValue codegen_lvalue(struct codegen *ctx, struct Expr *base)
@@ -869,7 +821,7 @@ static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
         } else {
             assert(IsPointerType(canon->base));
             struct HirType *ty_i32 = hir_type_i32();
-            struct HirValue idx = hir_value_iconst(ctx->module, ty_i32, mpi(is_inc ? 1 : -1));
+            struct HirValue idx = hir_emit_iconst(ctx->module, ty_i32, mpi(is_inc ? 1 : -1));
 
             next = hir_emit_ptr_stride(&ctx->builder, value, idx);
         }
@@ -1044,7 +996,7 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
 
         hir_builder_append(&ctx->builder, bb_cont);
         struct HirValue result = hir_emit_phi(&ctx->builder, hir_type_bool());
-        struct HirValue lhs = hir_value_bool(ctx->module, expr->opcode == BE_LOr);
+        struct HirValue lhs = hir_emit_bool(ctx->module, expr->opcode == BE_LOr);
 
         struct MirBlockPred *it;
         list_for_each_entry (it, &bb_cont->preds, node) {
@@ -1341,13 +1293,13 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         assert(mps_u64(ival->value) <= 3);
 
         if (mps_u64(ival->value) == 3) {
-            *result = hir_value_iconst(ctx->module, hir_type_i64(), mpi(0));
+            *result = hir_emit_iconst(ctx->module, hir_type_i64(), mpi(0));
             return true;
         }
 
         size_t size = expr_object_size(ctx->ast, ptr);
         if (size > 0) {
-            *result = hir_value_iconst(ctx->module, hir_type_i64(), mpi(size));
+            *result = hir_emit_iconst(ctx->module, hir_type_i64(), mpi(size));
             return true;
         }
 
@@ -1455,7 +1407,7 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
 
     case BoolLiteralExpr: {
         auto expr = container_of(base, struct BoolLiteral, expr);
-        return hir_value_bool(ctx->module, expr->val);
+        return hir_emit_bool(ctx->module, expr->val);
     }
 
     case CharacterLiteral: {
@@ -1469,7 +1421,7 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
     }
 
     case NullptrLiteralExpr:
-        return hir_value_zero(ctx->module, codegen_type(ctx, base->type->base));
+        return hir_emit_zero(ctx->module, codegen_type(ctx, base->type->base));
 
     case CompoundAssignExpr: {
         auto expr = container_of(base, struct CompoundAssignExpr, expr);
@@ -1729,7 +1681,7 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
 
         struct HirType *elem_ty = codegen_type(ctx, elem->base);
         struct HirType *array_ty = hir_type_array(ctx->module, elem_ty, num_elem);
-        struct HirValue new = hir_value_array(ctx->module, array_ty, elems);
+        struct HirValue new = hir_emit_array(ctx->module, array_ty, elems);
 
         if (IsPointerType(canon->base)) {
             static int num_array;
@@ -1737,7 +1689,7 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
 
             struct HirGlobal *global =
                 hir_module_global(ctx->module, sym, new.type, new, IR_LINKAGE_LOCAL, true, false);
-            return hir_value_global(ctx->module, global);
+            return hir_emit_global(ctx->module, global);
         }
 
         return new;
@@ -1745,25 +1697,16 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
 
     case APV_Union: {
         auto value = container_of(base, struct APUnion, base);
+
         struct QualType *canon = type_canonical(ctx->ast, type);
-
         assert(IsRecordType(canon->base));
-        auto record_ty = type_container_of(canon, struct RecordType);
 
-        struct RecordDecl *record = type_record_decl(record_ty);
-        assert(record->is_union);
-
-        struct FieldDecl *field = value->field;
-        if (!field)
+        struct FieldDecl *decl = value->field;
+        if (!decl)
             return codegen_zero(ctx, canon->base);
 
-        struct HirValue field_value = codegen_constexpr_as(ctx, value->value, field->type);
-        if (field == codegen_union_field(ctx, record)) {
-            struct HirType *hir_type = codegen_type(ctx, canon->base);
-            return hir_value_struct(ctx->module, hir_type, &field_value);
-        }
-
-        return codegen_union(ctx, record_ty, field_value);
+        struct HirValue field = codegen_constexpr_as(ctx, value->value, decl->type);
+        return hir_emit_union(ctx->module, codegen_type(ctx, canon->base), field);
     }
 
     case APV_Struct: {
@@ -1788,7 +1731,7 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
         }
 
         struct HirType *hir_type = codegen_type(ctx, type->base);
-        return hir_value_struct(ctx->module, hir_type, fields);
+        return hir_emit_struct(ctx->module, hir_type, fields);
     }
 
     case APV_LValue: {

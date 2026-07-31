@@ -117,7 +117,7 @@ struct HirGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
         if (def->expr) {
             init = codegen_constexpr(ctx, def->expr);
         } else if (!def->is_extern) {
-            init = hir_value_zero(ctx->module, type);
+            init = hir_emit_zero(ctx->module, type);
         }
 
         global = hir_module_global(ctx->module, name, type, init, linkage, false, is_asm_label);
@@ -197,7 +197,7 @@ static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl
     struct HirFunction *function = ctx->builder.function;
 
     if (!sv_strcmp(decl->symbol, sv("main"))) {
-        struct HirValue zero = hir_value_zero(ctx->module, function->type->result);
+        struct HirValue zero = hir_emit_zero(ctx->module, function->type->result);
         hir_emit_store(&ctx->builder, function->result, zero);
     }
 
