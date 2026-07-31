@@ -338,11 +338,13 @@ struct MirInst {
         IR_INST_GETELEMENTPTR,
         IR_INST_ARRAY_GEP,
         IR_INST_STRUCT_GEP,
+        IR_INST_STRUCT_GEP_NUW,
         IR_INST_EXTRACTVALUE,
         IR_INST_INSERTVALUE,
         IR_INST_BNOT,
         IR_INST_FNEG,
         IR_INST_INEG,
+        IR_INST_INEG_NSW,
         IR_INST_CTLZ,
         IR_INST_CTTZ,
         IR_INST_FADD,
@@ -350,9 +352,13 @@ struct MirInst {
         IR_INST_FMUL,
         IR_INST_FDIV,
         IR_INST_ADD,
+        IR_INST_ADD_NSW,
         IR_INST_SUB,
+        IR_INST_SUB_NSW,
         IR_INST_MUL,
+        IR_INST_MUL_NSW,
         IR_INST_SDIV,
+        IR_INST_SDIV_EXACT,
         IR_INST_UDIV,
         IR_INST_SREM,
         IR_INST_UREM,
@@ -625,6 +631,9 @@ struct StructGepInst {
 struct MirValue *mir_emit_struct_gep(struct MirBuilder *ctx, struct MirStructType *type, struct MirValue *addr,
                                      u64 index);
 
+struct MirValue *mir_emit_struct_gep_nuw(struct MirBuilder *ctx, struct MirStructType *type, struct MirValue *addr,
+                                         u64 index);
+
 struct ExtractValueInst {
     union {
         struct MirInst;
@@ -665,6 +674,8 @@ struct MirValue *mir_emit_fneg(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_ineg(struct MirBuilder *ctx, struct MirValue *value);
 
+struct MirValue *mir_emit_ineg_nsw(struct MirBuilder *ctx, struct MirValue *value);
+
 struct CountZeroInst {
     union {
         struct MirInst;
@@ -699,11 +710,19 @@ struct MirValue *mir_emit_fdiv(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 struct MirValue *mir_emit_add(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+struct MirValue *mir_emit_add_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
 struct MirValue *mir_emit_sub(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_sub_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_mul(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+struct MirValue *mir_emit_mul_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
 struct MirValue *mir_emit_sdiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_sdiv_exact(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_udiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 

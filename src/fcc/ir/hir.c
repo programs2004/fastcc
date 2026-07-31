@@ -772,7 +772,7 @@ static struct HirValue function_coerce_struct_addr(struct HirBuilder *ctx, struc
     struct MirType *mir_type = hir_type_convert(module, type);
 
     auto struct_ty = container_of(mir_type, struct MirStructType, type);
-    struct MirValue *gep = mir_emit_struct_gep(&ctx->builder, struct_ty, addr.value, 0);
+    struct MirValue *gep = mir_emit_struct_gep_nuw(&ctx->builder, struct_ty, addr.value, 0);
 
     addr = hir_value(gep, hir_type_pointer(module, field_ty));
     return function_coerce_struct_addr(ctx, addr, size);
@@ -1028,7 +1028,7 @@ static struct HirValue function_param_store(struct HirBuilder *ctx, struct MirPa
         struct HirFieldInfo *it;
         list_for_each_entry (it, &expansion->fields, node) {
             struct HirValue value = hir_value(&param->value, it->type);
-            struct MirValue *field = mir_emit_struct_gep(&ctx->builder, struct_ty, dst.value, index++);
+            struct MirValue *field = mir_emit_struct_gep_nuw(&ctx->builder, struct_ty, dst.value, index++);
             struct HirValue addr = hir_value(field, hir_type_pointer(module, it->type));
             emit_store(ctx, addr, value, abi->offset);
             param = list_next_entry(param, node);
@@ -1301,7 +1301,7 @@ struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr
     auto struct_ty = container_of(mir_type, struct MirStructType, type);
     auto hir_struct_ty = container_of(type, struct HirRecordType, type);
     struct HirFieldInfo *field = type_field_at(hir_struct_ty, index);
-    return hir_value(mir_emit_struct_gep(&ctx->builder, struct_ty, addr.value, index),
+    return hir_value(mir_emit_struct_gep_nuw(&ctx->builder, struct_ty, addr.value, index),
                      hir_type_pointer(module, field->type));
 }
 
@@ -1310,11 +1310,24 @@ struct HirValue hir_emit_not(struct HirBuilder *ctx, struct HirValue value)
     return hir_value(mir_emit_bnot(&ctx->builder, value.value), value.type);
 }
 
+static inline bool type_signed(struct HirType *type)
+{
+    if (type_bool(type))
+        return false;
+
+    if (!type_integer(type))
+        return false;
+
+    return container_of(type, struct HirIntegerType, type)->IsSigned;
+}
+
 struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value)
 {
     struct MirValue *inst;
     if (type_floating(value.type))
         inst = mir_emit_fneg(&ctx->builder, value.value);
+    else if (type_signed(value.type))
+        inst = mir_emit_ineg_nsw(&ctx->builder, value.value);
     else
         inst = mir_emit_ineg(&ctx->builder, value.value);
 
@@ -1331,17 +1344,6 @@ struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value)
 {
     bool zero_undef = target_x86_64(ctx->builder.module->target);
     return hir_value(mir_emit_cttz(&ctx->builder, value.value, zero_undef), value.type);
-}
-
-static inline bool type_signed(struct HirType *type)
-{
-    if (type_bool(type))
-        return false;
-
-    if (!type_integer(type))
-        return false;
-
-    return container_of(type, struct HirIntegerType, type)->IsSigned;
 }
 
 static struct MirValue *build_fmuladd(struct HirBuilder *ctx, struct BinaryInst *mul, struct MirValue *add,
@@ -1412,6 +1414,8 @@ struct HirValue hir_emit_add(struct HirBuilder *ctx, struct HirValue lhs, struct
     if (type_floating(lhs.type)) {
         struct MirValue *fmuladd = try_emit_fmuladd(ctx, lhs.value, rhs.value, false);
         inst = fmuladd ?: mir_emit_fadd(&ctx->builder, lhs.value, rhs.value);
+    } else if (type_signed(lhs.type)) {
+        inst = mir_emit_add_nsw(&ctx->builder, lhs.value, rhs.value);
     } else {
         inst = mir_emit_add(&ctx->builder, lhs.value, rhs.value);
     }
@@ -1425,6 +1429,8 @@ struct HirValue hir_emit_sub(struct HirBuilder *ctx, struct HirValue lhs, struct
     if (type_floating(lhs.type)) {
         struct MirValue *fmuladd = try_emit_fmuladd(ctx, lhs.value, rhs.value, true);
         inst = fmuladd ?: mir_emit_fsub(&ctx->builder, lhs.value, rhs.value);
+    } else if (type_signed(lhs.type)) {
+        inst = mir_emit_sub_nsw(&ctx->builder, lhs.value, rhs.value);
     } else {
         inst = mir_emit_sub(&ctx->builder, lhs.value, rhs.value);
     }
@@ -1437,6 +1443,8 @@ struct HirValue hir_emit_mul(struct HirBuilder *ctx, struct HirValue lhs, struct
     struct MirValue *inst;
     if (type_floating(lhs.type))
         inst = mir_emit_fmul(&ctx->builder, lhs.value, rhs.value);
+    else if (type_signed(lhs.type))
+        inst = mir_emit_mul_nsw(&ctx->builder, lhs.value, rhs.value);
     else
         inst = mir_emit_mul(&ctx->builder, lhs.value, rhs.value);
 
@@ -1774,7 +1782,7 @@ static size_t call_argument(struct HirBuilder *ctx, struct MirValue *result[], s
 
         struct HirFieldInfo *it;
         list_for_each_entry (it, &expansion->fields, node) {
-            struct MirValue *field = mir_emit_struct_gep(&ctx->builder, struct_ty, addr.value, index);
+            struct MirValue *field = mir_emit_struct_gep_nuw(&ctx->builder, struct_ty, addr.value, index);
             struct HirValue addr = hir_value(field, hir_type_pointer(module, it->type));
             result[index++] = emit_load(ctx, addr, it->type, abi->offset).value;
         }
@@ -1852,7 +1860,7 @@ static void call_store_aggregate_coercion(struct HirBuilder *ctx, struct HirValu
     size_t index = 0;
     struct HirFieldInfo *it;
     list_for_each_entry (it, &record_ty->fields, node) {
-        struct MirValue *addr = mir_emit_struct_gep(&ctx->builder, struct_ty, result.value, index);
+        struct MirValue *addr = mir_emit_struct_gep_nuw(&ctx->builder, struct_ty, result.value, index);
         struct HirValue ptr = hir_value(addr, hir_type_pointer(module, it->type));
         struct HirValue inst = hir_value(mir_emit_extractvalue(&ctx->builder, value.value, index++), it->type);
         hir_emit_store(ctx, ptr, inst);

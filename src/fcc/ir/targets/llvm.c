@@ -601,17 +601,31 @@ static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *ins
     return value;
 }
 
+static LLVMGEPNoWrapFlags llvm_gep_flags(enum MirInstKind kind)
+{
+    switch (kind) {
+    case IR_INST_STRUCT_GEP_NUW:
+        return LLVMGEPFlagInBounds | LLVMGEPFlagNUW;
+    case IR_INST_GETELEMENTPTR:
+    case IR_INST_ARRAY_GEP:
+    case IR_INST_STRUCT_GEP:
+        return LLVMGEPFlagInBounds;
+    default:
+        unreachable();
+    }
+}
+
 static LLVMValueRef llvm_build_getelementptr(struct LLVMBuilder *ctx, struct MirType *type, struct MirValue *ptr,
-                                             LLVMValueRef indices[], unsigned num_indices)
+                                             LLVMValueRef indices[], unsigned num_indices, LLVMGEPNoWrapFlags flags)
 {
     return LLVMBuildGEPWithNoWrapFlags(ctx->builder, llvm_type(ctx->module, type), llvm_value(ctx->module, ptr),
-                                       indices, num_indices, "", LLVMGEPFlagInBounds);
+                                       indices, num_indices, "", flags);
 }
 
 static LLVMValueRef llvm_emit_getelementptr(struct LLVMBuilder *ctx, struct GetElementPtrInst *inst)
 {
     LLVMValueRef index = llvm_value(ctx->module, inst->index);
-    return llvm_build_getelementptr(ctx, inst->type, inst->ptr, &index, 1);
+    return llvm_build_getelementptr(ctx, inst->type, inst->ptr, &index, 1, llvm_gep_flags(inst->kind));
 }
 
 static LLVMValueRef llvm_emit_array_gep(struct LLVMBuilder *ctx, struct ArrayGepInst *inst)
@@ -621,7 +635,7 @@ static LLVMValueRef llvm_emit_array_gep(struct LLVMBuilder *ctx, struct ArrayGep
         LLVMConstInt(ty_i64, 0, false),
         llvm_value(ctx->module, inst->index),
     };
-    return llvm_build_getelementptr(ctx, &inst->type->type, inst->ptr, indices, 2);
+    return llvm_build_getelementptr(ctx, &inst->type->type, inst->ptr, indices, 2, llvm_gep_flags(inst->kind));
 }
 
 static LLVMValueRef llvm_emit_struct_gep(struct LLVMBuilder *ctx, struct StructGepInst *inst)
@@ -631,7 +645,7 @@ static LLVMValueRef llvm_emit_struct_gep(struct LLVMBuilder *ctx, struct StructG
         LLVMConstInt(ty_i32, 0, false),
         LLVMConstInt(ty_i32, inst->index, false),
     };
-    return llvm_build_getelementptr(ctx, &inst->type->type, inst->ptr, indices, 2);
+    return llvm_build_getelementptr(ctx, &inst->type->type, inst->ptr, indices, 2, llvm_gep_flags(inst->kind));
 }
 
 static LLVMValueRef llvm_emit_extractvalue(struct LLVMBuilder *ctx, struct ExtractValueInst *inst)
@@ -655,6 +669,8 @@ static LLVMValueRef llvm_emit_unary(struct LLVMBuilder *ctx, struct UnaryInst *i
         return LLVMBuildFNeg(ctx->builder, value, "");
     case IR_INST_INEG:
         return LLVMBuildNeg(ctx->builder, value, "");
+    case IR_INST_INEG_NSW:
+        return LLVMBuildNSWNeg(ctx->builder, value, "");
     default:
         unreachable();
     }
@@ -687,51 +703,40 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
     case IR_INST_FDIV:
         return LLVMBuildBinOp(ctx->builder, LLVMFDiv, lhs, rhs, "");
 
-    case IR_INST_ADD: {
+    case IR_INST_ADD:
         return LLVMBuildBinOp(ctx->builder, LLVMAdd, lhs, rhs, "");
-    }
-
-    case IR_INST_SUB: {
+    case IR_INST_ADD_NSW:
+        return LLVMBuildNSWAdd(ctx->builder, lhs, rhs, "");
+    case IR_INST_SUB:
         return LLVMBuildBinOp(ctx->builder, LLVMSub, lhs, rhs, "");
-    }
-
-    case IR_INST_MUL: {
+    case IR_INST_SUB_NSW:
+        return LLVMBuildNSWSub(ctx->builder, lhs, rhs, "");
+    case IR_INST_MUL:
         return LLVMBuildBinOp(ctx->builder, LLVMMul, lhs, rhs, "");
-    }
-
-    case IR_INST_SDIV: {
+    case IR_INST_MUL_NSW:
+        return LLVMBuildNSWMul(ctx->builder, lhs, rhs, "");
+    case IR_INST_SDIV:
         return LLVMBuildBinOp(ctx->builder, LLVMSDiv, lhs, rhs, "");
-    }
-
-    case IR_INST_UDIV: {
+    case IR_INST_SDIV_EXACT:
+        return LLVMBuildExactSDiv(ctx->builder, lhs, rhs, "");
+    case IR_INST_UDIV:
         return LLVMBuildBinOp(ctx->builder, LLVMUDiv, lhs, rhs, "");
-    }
-
     case IR_INST_SREM:
         return LLVMBuildBinOp(ctx->builder, LLVMSRem, lhs, rhs, "");
     case IR_INST_UREM:
         return LLVMBuildBinOp(ctx->builder, LLVMURem, lhs, rhs, "");
     case IR_INST_AND:
         return LLVMBuildBinOp(ctx->builder, LLVMAnd, lhs, rhs, "");
-
-    case IR_INST_OR: {
+    case IR_INST_OR:
         return LLVMBuildBinOp(ctx->builder, LLVMOr, lhs, rhs, "");
-    }
-
     case IR_INST_XOR:
         return LLVMBuildBinOp(ctx->builder, LLVMXor, lhs, rhs, "");
-
-    case IR_INST_SHL: {
+    case IR_INST_SHL:
         return LLVMBuildBinOp(ctx->builder, LLVMShl, lhs, rhs, "");
-    }
-
-    case IR_INST_LSHR: {
+    case IR_INST_LSHR:
         return LLVMBuildBinOp(ctx->builder, LLVMLShr, lhs, rhs, "");
-    }
-
-    case IR_INST_ASHR: {
+    case IR_INST_ASHR:
         return LLVMBuildBinOp(ctx->builder, LLVMAShr, lhs, rhs, "");
-    }
 
     case IR_INST_FCMP_OEQ:
         return LLVMBuildFCmp(ctx->builder, LLVMRealOEQ, lhs, rhs, "");
@@ -926,6 +931,7 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
         return llvm_emit_array_gep(ctx, container_of(inst, struct ArrayGepInst, inst));
 
     case IR_INST_STRUCT_GEP:
+    case IR_INST_STRUCT_GEP_NUW:
         return llvm_emit_struct_gep(ctx, container_of(inst, struct StructGepInst, inst));
 
     case IR_INST_EXTRACTVALUE:
@@ -948,9 +954,13 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case IR_INST_FMUL:
     case IR_INST_FDIV:
     case IR_INST_ADD:
+    case IR_INST_ADD_NSW:
     case IR_INST_SUB:
+    case IR_INST_SUB_NSW:
     case IR_INST_MUL:
+    case IR_INST_MUL_NSW:
     case IR_INST_SDIV:
+    case IR_INST_SDIV_EXACT:
     case IR_INST_UDIV:
     case IR_INST_SREM:
     case IR_INST_UREM:
@@ -986,6 +996,7 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 
     case IR_INST_FNEG:
     case IR_INST_INEG:
+    case IR_INST_INEG_NSW:
     case IR_INST_BNOT:
         return llvm_emit_unary(ctx, container_of(inst, struct UnaryInst, inst));
 

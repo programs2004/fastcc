@@ -1422,6 +1422,8 @@ static CraneliftValue cl_emit_unary(struct CLBuilder *ctx, struct UnaryInst *ins
         return cranelift_fneg(ctx->builder, value);
     case IR_INST_INEG:
         return cranelift_ineg(ctx->builder, value);
+    case IR_INST_INEG_NSW:
+        return cranelift_ineg(ctx->builder, value);
     default:
         unreachable();
     }
@@ -1448,12 +1450,16 @@ static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *i
     case IR_INST_FDIV:
         return cranelift_fdiv(ctx->builder, lhs, rhs);
     case IR_INST_ADD:
+    case IR_INST_ADD_NSW:
         return cranelift_iadd(ctx->builder, lhs, rhs);
     case IR_INST_SUB:
+    case IR_INST_SUB_NSW:
         return cranelift_isub(ctx->builder, lhs, rhs);
     case IR_INST_MUL:
+    case IR_INST_MUL_NSW:
         return cranelift_imul(ctx->builder, lhs, rhs);
     case IR_INST_SDIV:
+    case IR_INST_SDIV_EXACT:
         return cranelift_sdiv(ctx->builder, lhs, rhs);
     case IR_INST_UDIV:
         return cranelift_udiv(ctx->builder, lhs, rhs);
@@ -1662,9 +1668,13 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case IR_INST_FMUL:
     case IR_INST_FDIV:
     case IR_INST_ADD:
+    case IR_INST_ADD_NSW:
     case IR_INST_SUB:
+    case IR_INST_SUB_NSW:
     case IR_INST_MUL:
+    case IR_INST_MUL_NSW:
     case IR_INST_SDIV:
+    case IR_INST_SDIV_EXACT:
     case IR_INST_UDIV:
     case IR_INST_SREM:
     case IR_INST_UREM:
@@ -1704,6 +1714,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
 
     case IR_INST_FNEG:
     case IR_INST_INEG:
+    case IR_INST_INEG_NSW:
     case IR_INST_BNOT: {
         auto unary = container_of(inst, struct UnaryInst, inst);
         CraneliftValue value = cl_emit_unary(ctx, unary);
@@ -1818,7 +1829,8 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
     }
 
-    case IR_INST_STRUCT_GEP: {
+    case IR_INST_STRUCT_GEP:
+    case IR_INST_STRUCT_GEP_NUW: {
         auto gep = container_of(inst, struct StructGepInst, inst);
         CraneliftValue value = cl_emit_struct_gep(ctx, gep);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
