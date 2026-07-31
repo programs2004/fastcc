@@ -549,7 +549,7 @@ static LLVMValueRef llvm_emit_memset(struct LLVMBuilder *ctx, struct MemSetInst 
                            llvm_value(ctx->module, inst->len), inst->align);
 }
 
-static LLVMValueRef llvm_emit_return(struct LLVMBuilder *ctx, struct ReturnInst *inst)
+static LLVMValueRef llvm_emit_ret(struct LLVMBuilder *ctx, struct RetInst *inst)
 {
     if (inst->result)
         return LLVMBuildRet(ctx->builder, llvm_value(ctx->module, inst->result));
@@ -601,17 +601,17 @@ static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *ins
     return value;
 }
 
-static LLVMValueRef llvm_build_gep(struct LLVMBuilder *ctx, struct MirType *type, struct MirValue *ptr,
-                                   LLVMValueRef indices[], unsigned num_indices)
+static LLVMValueRef llvm_build_getelementptr(struct LLVMBuilder *ctx, struct MirType *type, struct MirValue *ptr,
+                                             LLVMValueRef indices[], unsigned num_indices)
 {
     return LLVMBuildGEPWithNoWrapFlags(ctx->builder, llvm_type(ctx->module, type), llvm_value(ctx->module, ptr),
                                        indices, num_indices, "", LLVMGEPFlagInBounds);
 }
 
-static LLVMValueRef llvm_emit_gep(struct LLVMBuilder *ctx, struct GepInst *inst)
+static LLVMValueRef llvm_emit_getelementptr(struct LLVMBuilder *ctx, struct GetElementPtrInst *inst)
 {
     LLVMValueRef index = llvm_value(ctx->module, inst->index);
-    return llvm_build_gep(ctx, inst->type, inst->ptr, &index, 1);
+    return llvm_build_getelementptr(ctx, inst->type, inst->ptr, &index, 1);
 }
 
 static LLVMValueRef llvm_emit_array_gep(struct LLVMBuilder *ctx, struct ArrayGepInst *inst)
@@ -621,7 +621,7 @@ static LLVMValueRef llvm_emit_array_gep(struct LLVMBuilder *ctx, struct ArrayGep
         LLVMConstInt(ty_i64, 0, false),
         llvm_value(ctx->module, inst->index),
     };
-    return llvm_build_gep(ctx, &inst->type->type, inst->ptr, indices, 2);
+    return llvm_build_getelementptr(ctx, &inst->type->type, inst->ptr, indices, 2);
 }
 
 static LLVMValueRef llvm_emit_struct_gep(struct LLVMBuilder *ctx, struct StructGepInst *inst)
@@ -631,15 +631,15 @@ static LLVMValueRef llvm_emit_struct_gep(struct LLVMBuilder *ctx, struct StructG
         LLVMConstInt(ty_i32, 0, false),
         LLVMConstInt(ty_i32, inst->index, false),
     };
-    return llvm_build_gep(ctx, &inst->type->type, inst->ptr, indices, 2);
+    return llvm_build_getelementptr(ctx, &inst->type->type, inst->ptr, indices, 2);
 }
 
-static LLVMValueRef llvm_emit_extract_value(struct LLVMBuilder *ctx, struct ExtractValueInst *inst)
+static LLVMValueRef llvm_emit_extractvalue(struct LLVMBuilder *ctx, struct ExtractValueInst *inst)
 {
     return LLVMBuildExtractValue(ctx->builder, llvm_value(ctx->module, inst->src), inst->index, "");
 }
 
-static LLVMValueRef llvm_emit_insert_value(struct LLVMBuilder *ctx, struct InsertValueInst *inst)
+static LLVMValueRef llvm_emit_insertvalue(struct LLVMBuilder *ctx, struct InsertValueInst *inst)
 {
     return LLVMBuildInsertValue(ctx->builder, llvm_value(ctx->module, inst->dst), llvm_value(ctx->module, inst->src),
                                 inst->index, "");
@@ -687,15 +687,15 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
     case IR_INST_FDIV:
         return LLVMBuildBinOp(ctx->builder, LLVMFDiv, lhs, rhs, "");
 
-    case IR_INST_IADD: {
+    case IR_INST_ADD: {
         return LLVMBuildBinOp(ctx->builder, LLVMAdd, lhs, rhs, "");
     }
 
-    case IR_INST_ISUB: {
+    case IR_INST_SUB: {
         return LLVMBuildBinOp(ctx->builder, LLVMSub, lhs, rhs, "");
     }
 
-    case IR_INST_IMUL: {
+    case IR_INST_MUL: {
         return LLVMBuildBinOp(ctx->builder, LLVMMul, lhs, rhs, "");
     }
 
@@ -791,30 +791,29 @@ static LLVMValueRef llvm_emit_cast(struct LLVMBuilder *ctx, struct CastInst *ins
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
 
     switch (inst->kind) {
-    case IR_INST_IREDUCE: {
+    case IR_INST_TRUNC:
         return LLVMBuildTrunc(ctx->builder, value, type, "");
-    }
-    case IR_INST_SEXTEND:
+    case IR_INST_SEXT:
         return LLVMBuildSExt(ctx->builder, value, type, "");
-    case IR_INST_UEXTEND:
+    case IR_INST_ZEXT:
         return LLVMBuildZExt(ctx->builder, value, type, "");
-    case IR_INST_FCVT_FROM_SINT:
+    case IR_INST_SITOFP:
         return LLVMBuildSIToFP(ctx->builder, value, type, "");
-    case IR_INST_FCVT_FROM_UINT:
+    case IR_INST_UITOFP:
         return LLVMBuildUIToFP(ctx->builder, value, type, "");
-    case IR_INST_FCVT_TO_SINT:
+    case IR_INST_FPTOSI:
         return LLVMBuildFPToSI(ctx->builder, value, type, "");
-    case IR_INST_FCVT_TO_UINT:
+    case IR_INST_FPTOUI:
         return LLVMBuildFPToUI(ctx->builder, value, type, "");
-    case IR_INST_FPROMOTE:
+    case IR_INST_FPEXT:
         return LLVMBuildFPExt(ctx->builder, value, type, "");
-    case IR_INST_FDEMOTE:
+    case IR_INST_FPTRUNC:
         return LLVMBuildFPTrunc(ctx->builder, value, type, "");
-    case IR_INST_REINTERPRET:
+    case IR_INST_BITCAST:
         return LLVMBuildBitCast(ctx->builder, value, type, "");
-    case IR_INST_PTR_TO_INT:
+    case IR_INST_PTRTOINT:
         return LLVMBuildPtrToInt(ctx->builder, value, type, "");
-    case IR_INST_INT_TO_PTR:
+    case IR_INST_INTTOPTR:
         return LLVMBuildIntToPtr(ctx->builder, value, type, "");
     default:
         unreachable();
@@ -898,8 +897,8 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case IR_INST_SWITCH:
         return llvm_emit_switch(ctx, container_of(inst, struct SwitchInst, inst));
 
-    case IR_INST_RETURN:
-        return llvm_emit_return(ctx, container_of(inst, struct ReturnInst, inst));
+    case IR_INST_RET:
+        return llvm_emit_ret(ctx, container_of(inst, struct RetInst, inst));
 
     case IR_INST_UNREACHABLE:
         return LLVMBuildUnreachable(ctx->builder);
@@ -920,8 +919,8 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case IR_INST_VA_ARG:
         return llvm_emit_va_arg(ctx, container_of(inst, struct VAArgInst, inst));
 
-    case IR_INST_GEP:
-        return llvm_emit_gep(ctx, container_of(inst, struct GepInst, inst));
+    case IR_INST_GETELEMENTPTR:
+        return llvm_emit_getelementptr(ctx, container_of(inst, struct GetElementPtrInst, inst));
 
     case IR_INST_ARRAY_GEP:
         return llvm_emit_array_gep(ctx, container_of(inst, struct ArrayGepInst, inst));
@@ -929,11 +928,11 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case IR_INST_STRUCT_GEP:
         return llvm_emit_struct_gep(ctx, container_of(inst, struct StructGepInst, inst));
 
-    case IR_INST_EXTRACT_VALUE:
-        return llvm_emit_extract_value(ctx, container_of(inst, struct ExtractValueInst, inst));
+    case IR_INST_EXTRACTVALUE:
+        return llvm_emit_extractvalue(ctx, container_of(inst, struct ExtractValueInst, inst));
 
-    case IR_INST_INSERT_VALUE:
-        return llvm_emit_insert_value(ctx, container_of(inst, struct InsertValueInst, inst));
+    case IR_INST_INSERTVALUE:
+        return llvm_emit_insertvalue(ctx, container_of(inst, struct InsertValueInst, inst));
 
     case IR_INST_PTRMASK:
         return llvm_emit_ptrmask(ctx, container_of(inst, struct PtrMaskInst, inst));
@@ -948,9 +947,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case IR_INST_FSUB:
     case IR_INST_FMUL:
     case IR_INST_FDIV:
-    case IR_INST_IADD:
-    case IR_INST_ISUB:
-    case IR_INST_IMUL:
+    case IR_INST_ADD:
+    case IR_INST_SUB:
+    case IR_INST_MUL:
     case IR_INST_SDIV:
     case IR_INST_UDIV:
     case IR_INST_SREM:
@@ -994,18 +993,18 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case IR_INST_CTTZ:
         return llvm_emit_count_zero(ctx, container_of(inst, struct CountZeroInst, inst));
 
-    case IR_INST_IREDUCE:
-    case IR_INST_SEXTEND:
-    case IR_INST_UEXTEND:
-    case IR_INST_FCVT_FROM_SINT:
-    case IR_INST_FCVT_FROM_UINT:
-    case IR_INST_FCVT_TO_SINT:
-    case IR_INST_FCVT_TO_UINT:
-    case IR_INST_FPROMOTE:
-    case IR_INST_FDEMOTE:
-    case IR_INST_REINTERPRET:
-    case IR_INST_PTR_TO_INT:
-    case IR_INST_INT_TO_PTR:
+    case IR_INST_TRUNC:
+    case IR_INST_SEXT:
+    case IR_INST_ZEXT:
+    case IR_INST_SITOFP:
+    case IR_INST_UITOFP:
+    case IR_INST_FPTOSI:
+    case IR_INST_FPTOUI:
+    case IR_INST_FPEXT:
+    case IR_INST_FPTRUNC:
+    case IR_INST_BITCAST:
+    case IR_INST_PTRTOINT:
+    case IR_INST_INTTOPTR:
         return llvm_emit_cast(ctx, container_of(inst, struct CastInst, inst));
 
     case IR_INST_SELECT:

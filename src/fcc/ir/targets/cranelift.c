@@ -1070,7 +1070,7 @@ static void cl_emit_memset(struct CLBuilder *ctx, struct MemSetInst *inst)
     cranelift_call_memset(ctx->builder, ctx->module->module, dst, value, len);
 }
 
-static void cl_emit_return(struct CLBuilder *ctx, struct ReturnInst *inst)
+static void cl_emit_ret(struct CLBuilder *ctx, struct RetInst *inst)
 {
     struct MirSignature *sig = ctx->function->signature;
     if (!sig->return_ty) {
@@ -1303,7 +1303,7 @@ static CraneliftValue cl_scaled_gep(struct CLBuilder *ctx, size_t size, Cranelif
     return cl_ptradd(ctx, ptr, index);
 }
 
-static CraneliftValue cl_emit_gep(struct CLBuilder *ctx, struct GepInst *inst)
+static CraneliftValue cl_emit_getelementptr(struct CLBuilder *ctx, struct GetElementPtrInst *inst)
 {
     size_t size = mir_type_sizeof(ctx->module->mir_module, inst->type);
     return cl_scaled_gep(ctx, size, cl_value(ctx, inst->ptr), cl_value(ctx, inst->index));
@@ -1368,7 +1368,7 @@ static struct MirType *cl_aggregate_element_offset(struct MirModule *module, str
     unreachable();
 }
 
-static CraneliftValue cl_emit_extract_value(struct CLBuilder *ctx, struct ExtractValueInst *inst)
+static CraneliftValue cl_emit_extractvalue(struct CLBuilder *ctx, struct ExtractValueInst *inst)
 {
     struct MirModule *module = ctx->module->mir_module;
 
@@ -1383,7 +1383,7 @@ static CraneliftValue cl_emit_extract_value(struct CLBuilder *ctx, struct Extrac
     return cranelift_load(ctx->builder, cl_builtin_type(element), addr, offset, align);
 }
 
-static CraneliftValue cl_emit_insert_value(struct CLBuilder *ctx, struct InsertValueInst *inst)
+static CraneliftValue cl_emit_insertvalue(struct CLBuilder *ctx, struct InsertValueInst *inst)
 {
     struct MirModule *module = ctx->module->mir_module;
 
@@ -1447,11 +1447,11 @@ static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *i
         return cranelift_fmul(ctx->builder, lhs, rhs);
     case IR_INST_FDIV:
         return cranelift_fdiv(ctx->builder, lhs, rhs);
-    case IR_INST_IADD:
+    case IR_INST_ADD:
         return cranelift_iadd(ctx->builder, lhs, rhs);
-    case IR_INST_ISUB:
+    case IR_INST_SUB:
         return cranelift_isub(ctx->builder, lhs, rhs);
-    case IR_INST_IMUL:
+    case IR_INST_MUL:
         return cranelift_imul(ctx->builder, lhs, rhs);
     case IR_INST_SDIV:
         return cranelift_sdiv(ctx->builder, lhs, rhs);
@@ -1551,29 +1551,29 @@ static CraneliftValue cl_emit_cast(struct CLBuilder *ctx, struct CastInst *inst)
     CraneliftValue value = cl_value(ctx, inst->value);
 
     switch (inst->kind) {
-    case IR_INST_IREDUCE:
+    case IR_INST_TRUNC:
         return cranelift_ireduce(ctx->builder, value, type);
-    case IR_INST_SEXTEND:
+    case IR_INST_SEXT:
         return cranelift_sextend(ctx->builder, value, type);
-    case IR_INST_UEXTEND:
+    case IR_INST_ZEXT:
         return cranelift_uextend(ctx->builder, value, type);
-    case IR_INST_FCVT_FROM_SINT:
+    case IR_INST_SITOFP:
         return cranelift_fcvt_from_sint(ctx->builder, value, type);
-    case IR_INST_FCVT_FROM_UINT:
+    case IR_INST_UITOFP:
         return cranelift_fcvt_from_uint(ctx->builder, value, type);
-    case IR_INST_FCVT_TO_SINT:
+    case IR_INST_FPTOSI:
         return cranelift_fcvt_to_sint(ctx->builder, value, type);
-    case IR_INST_FCVT_TO_UINT:
+    case IR_INST_FPTOUI:
         return cranelift_fcvt_to_uint(ctx->builder, value, type);
-    case IR_INST_FPROMOTE:
+    case IR_INST_FPEXT:
         return cranelift_fpromote(ctx->builder, value, type);
-    case IR_INST_FDEMOTE:
+    case IR_INST_FPTRUNC:
         return cranelift_fdemote(ctx->builder, value, type);
-    case IR_INST_REINTERPRET:
+    case IR_INST_BITCAST:
         return cranelift_bitcast(ctx->builder, value, type);
-    case IR_INST_PTR_TO_INT:
+    case IR_INST_PTRTOINT:
         return cl_emit_ptr_to_int(ctx, value, type);
-    case IR_INST_INT_TO_PTR:
+    case IR_INST_INTTOPTR:
         return cl_emit_int_to_ptr(ctx, value);
     default:
         unreachable();
@@ -1661,9 +1661,9 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case IR_INST_FSUB:
     case IR_INST_FMUL:
     case IR_INST_FDIV:
-    case IR_INST_IADD:
-    case IR_INST_ISUB:
-    case IR_INST_IMUL:
+    case IR_INST_ADD:
+    case IR_INST_SUB:
+    case IR_INST_MUL:
     case IR_INST_SDIV:
     case IR_INST_UDIV:
     case IR_INST_SREM:
@@ -1719,18 +1719,18 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
     }
 
-    case IR_INST_IREDUCE:
-    case IR_INST_SEXTEND:
-    case IR_INST_UEXTEND:
-    case IR_INST_FCVT_FROM_SINT:
-    case IR_INST_FCVT_FROM_UINT:
-    case IR_INST_FCVT_TO_SINT:
-    case IR_INST_FCVT_TO_UINT:
-    case IR_INST_FPROMOTE:
-    case IR_INST_FDEMOTE:
-    case IR_INST_REINTERPRET:
-    case IR_INST_PTR_TO_INT:
-    case IR_INST_INT_TO_PTR: {
+    case IR_INST_TRUNC:
+    case IR_INST_SEXT:
+    case IR_INST_ZEXT:
+    case IR_INST_SITOFP:
+    case IR_INST_UITOFP:
+    case IR_INST_FPTOSI:
+    case IR_INST_FPTOUI:
+    case IR_INST_FPEXT:
+    case IR_INST_FPTRUNC:
+    case IR_INST_BITCAST:
+    case IR_INST_PTRTOINT:
+    case IR_INST_INTTOPTR: {
         auto cast = container_of(inst, struct CastInst, inst);
         CraneliftValue value = cl_emit_cast(ctx, cast);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
@@ -1761,9 +1761,9 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
     }
 
-    case IR_INST_RETURN: {
-        auto ret = container_of(inst, struct ReturnInst, inst);
-        cl_emit_return(ctx, ret);
+    case IR_INST_RET: {
+        auto ret = container_of(inst, struct RetInst, inst);
+        cl_emit_ret(ctx, ret);
         break;
     }
 
@@ -1804,9 +1804,9 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
     }
 
-    case IR_INST_GEP: {
-        auto gep = container_of(inst, struct GepInst, inst);
-        CraneliftValue value = cl_emit_gep(ctx, gep);
+    case IR_INST_GETELEMENTPTR: {
+        auto gep = container_of(inst, struct GetElementPtrInst, inst);
+        CraneliftValue value = cl_emit_getelementptr(ctx, gep);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
@@ -1825,16 +1825,16 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
     }
 
-    case IR_INST_EXTRACT_VALUE: {
+    case IR_INST_EXTRACTVALUE: {
         auto extract = container_of(inst, struct ExtractValueInst, inst);
-        CraneliftValue value = cl_emit_extract_value(ctx, extract);
+        CraneliftValue value = cl_emit_extractvalue(ctx, extract);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
 
-    case IR_INST_INSERT_VALUE: {
+    case IR_INST_INSERTVALUE: {
         auto insert = container_of(inst, struct InsertValueInst, inst);
-        CraneliftValue value = cl_emit_insert_value(ctx, insert);
+        CraneliftValue value = cl_emit_insertvalue(ctx, insert);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
