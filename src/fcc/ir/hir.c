@@ -6,7 +6,6 @@
 #include "x86_64.h"
 
 #include "align.h"
-#include "minmax.h"
 #include "overflow.h"
 
 #include <assert.h>
@@ -634,6 +633,11 @@ struct HirValue hir_value_zero(struct HirModule *ctx, struct HirType *type)
     return hir_value(mir_value_zero(&ctx->module, hir_type_convert(ctx, type)), type);
 }
 
+struct HirValue hir_value_bool(struct HirModule *ctx, bool value)
+{
+    return hir_value(mir_value_iconst(&ctx->module, mir_type_i1(), mpi(value)), hir_type_bool());
+}
+
 struct HirValue hir_value_fconst(struct HirModule *ctx, struct HirType *type, f64 value)
 {
     return hir_value(mir_value_fconst(&ctx->module, hir_type_convert(ctx, type), value), type);
@@ -684,29 +688,29 @@ void hir_builder_init(struct HirBuilder *ctx, struct HirModule *module, struct H
 {
     ctx->function = function;
     mir_builder_init(&ctx->builder, &module->module, function->function);
-    function->bb_return = hir_block_new(ctx, nullptr, 0);
+    function->bb_return = hir_block_new(ctx);
 }
 
 static void emit_return_block(struct HirBuilder *ctx)
 {
-    struct HirBlock *bb_return = ctx->function->bb_return;
-    if (list_empty(&bb_return->block->preds))
+    struct MirBlock *bb_return = ctx->function->bb_return;
+    if (list_empty(&bb_return->preds))
         return;
 
     struct MirBlock *current = ctx->builder.current;
     if (current != nullptr) {
         if (list_empty(&current->insts)) {
-            mir_block_replace(bb_return->block, current);
+            mir_block_replace(bb_return, current);
             return;
         }
 
-        hir_emit_br(ctx, bb_return, nullptr);
+        hir_emit_br(ctx, bb_return);
         hir_builder_append(ctx, bb_return);
         return;
     }
 
-    if (list_is_singular(&bb_return->block->preds)) {
-        auto pred = list_first_entry(&bb_return->block->preds, struct MirBlockPred, node);
+    if (list_is_singular(&bb_return->preds)) {
+        auto pred = list_first_entry(&bb_return->preds, struct MirBlockPred, node);
         mir_builder_switch(&ctx->builder, pred->block);
 
         auto inst = list_last_entry_or_null(&pred->block->insts, struct MirInst, node);
@@ -917,46 +921,18 @@ void hir_builder_dispose(struct HirBuilder *ctx)
     ctx->function = nullptr;
 }
 
-static void hir_block_params(struct HirBlock *block, struct HirType *types[])
+struct MirBlock *hir_block_new(struct HirBuilder *ctx)
 {
-    if (block->block->num_params == 0)
-        return;
-
-    auto it = list_first_entry(&block->block->params, struct MirParamValue, node);
-    for (size_t i = 0; i < block->block->num_params; i++) {
-        block->params[i] = hir_value(&it->value, types[i]);
-        it = list_next_entry(it, node);
-    }
+    return mir_block_new(&ctx->builder);
 }
 
-struct HirBlock *hir_block_new(struct HirBuilder *ctx, struct HirType *params[], size_t num_params)
-{
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct MirType **mir_params = nullptr;
-    if (num_params > 0) {
-        mir_params = arena_bump(&module->arena, num_params * sizeof(*mir_params));
-        for (size_t i = 0; i < num_params; i++) {
-            mir_params[i] = hir_type_convert(module, params[i]);
-        }
-    }
-
-    struct MirFunction *function = ctx->function->function;
-    size_t count = max(num_params, function->signature->num_params);
-
-    struct HirBlock *new = arena_bump(&module->arena, struct_size(new, params, count));
-    new->block = mir_block_new(&ctx->builder, mir_params, num_params);
-
-    hir_block_params(new, params);
-    return new;
-}
-
-static void function_return_init(struct HirBuilder *ctx, struct HirBlock *entry)
+static void function_return_init(struct HirBuilder *ctx)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct ArgInfo *abi = &ctx->function->abi->result.info;
     if (abi->kind == Indirect) {
-        assert(entry->block->num_params > 0);
-        ctx->function->result = entry->params[0];
+        auto param = list_first_entry(&ctx->function->function->params, struct MirParamValue, node);
+        ctx->function->result = hir_value(&param->value, hir_type_pointer(module, ctx->function->result.type));
     } else if (abi->kind == Ignore) {
         ctx->function->result = (struct HirValue){};
     } else {
@@ -964,56 +940,6 @@ static void function_return_init(struct HirBuilder *ctx, struct HirBlock *entry)
         struct MirValue *inst = mir_emit_alloca(&ctx->builder, hir_type_convert(module, type), type->alignment);
         ctx->function->result = hir_value(inst, hir_type_pointer(module, type));
     }
-}
-
-static struct HirType **function_param_types(struct HirBuilder *ctx)
-{
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
-
-    struct HirFunction *function = ctx->function;
-    size_t count = function->function->signature->num_params;
-
-    size_t index = 0;
-    struct HirType **types = arena_bump(&module->arena, count * sizeof(*types));
-
-    struct FunctionInfo *info = function->abi;
-    if (info->result.info.kind == Indirect) {
-        types[index++] = hir_type_pointer(module, info->result.type);
-    }
-
-    for (size_t i = 0; i < info->num_args; i++) {
-        struct ArgEntry *entry = &info->args[i];
-        struct ArgInfo *abi = &entry->info;
-
-        switch (abi->kind) {
-        case Direct: {
-            struct HirRecordType *expansion = argument_expansion(entry);
-            if (expansion == nullptr) {
-                types[index++] = abi->coercion ? abi->coercion : entry->type;
-                break;
-            }
-
-            struct HirFieldInfo *it;
-            list_for_each_entry (it, &expansion->fields, node) {
-                types[index++] = it->type;
-            }
-            break;
-        }
-
-        case Extend:
-            types[index++] = abi->coercion;
-            break;
-
-        case Indirect:
-            types[index++] = hir_type_pointer(module, entry->type);
-            break;
-
-        case Ignore:
-            break;
-        }
-    }
-
-    return types;
 }
 
 static struct HirValue function_param_store(struct HirBuilder *ctx, struct MirParamValue *param, struct ArgEntry *entry)
@@ -1092,9 +1018,9 @@ static inline size_t function_param_count(struct ArgEntry *entry)
 static void function_params_init(struct HirBuilder *ctx, struct HirValue result[], bool coerce)
 {
     struct FunctionInfo *info = ctx->function->abi;
-    auto it = list_first_entry(&ctx->builder.current->params, struct MirParamValue, node);
+    auto it = list_first_entry_or_null(&ctx->function->function->params, struct MirParamValue, node);
 
-    if (info->result.info.kind == Indirect)
+    if (it && info->result.info.kind == Indirect)
         it = list_next_entry(it, node);
 
     for (size_t i = 0; i < info->num_args; i++) {
@@ -1124,18 +1050,17 @@ struct HirValue *hir_function_params(struct HirBuilder *ctx)
     return result;
 }
 
-void hir_builder_append(struct HirBuilder *ctx, struct HirBlock *block)
+void hir_builder_append(struct HirBuilder *ctx, struct MirBlock *block)
 {
     bool entry = list_empty(&ctx->function->function->blocks);
-    mir_builder_append(&ctx->builder, block->block);
-
-    if (entry && block->block->num_params > 0) {
-        struct HirType **types = function_param_types(ctx);
-        hir_block_params(block, types);
+    if (entry) {
+        mir_builder_append(&ctx->builder, block);
+        function_return_init(ctx);
+        return;
     }
 
-    if (entry)
-        function_return_init(ctx, block);
+    if (!list_empty(&block->preds))
+        mir_builder_append(&ctx->builder, block);
 }
 
 static inline bool block_terminated(struct HirBuilder *ctx)
@@ -1148,46 +1073,46 @@ struct MirInst *hir_emit_unreachable(struct HirBuilder *ctx)
     return mir_emit_unreachable(&ctx->builder);
 }
 
-struct MirInst *hir_emit_br(struct HirBuilder *ctx, struct HirBlock *block, struct HirValue args[])
-{
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
-    if (block_terminated(ctx))
-        return nullptr;
-
-    struct MirValue **mir_args = hir_values_convert(module, args, block->block->num_params);
-    return mir_emit_br(&ctx->builder, block->block, mir_args);
-}
-
-struct MirInst *hir_emit_brif(struct HirBuilder *ctx, struct HirValue cond, struct HirBlock *true_block,
-                              struct HirBlock *false_block, struct HirValue true_args[], struct HirValue false_args[])
-{
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
-    if (block_terminated(ctx))
-        return nullptr;
-
-    struct MirValue **mir_true_args = hir_values_convert(module, true_args, true_block->block->num_params);
-    struct MirValue **mir_false_args = hir_values_convert(module, false_args, false_block->block->num_params);
-    return mir_emit_brif(&ctx->builder, cond.value, true_block->block, false_block->block, mir_true_args,
-                         mir_false_args);
-}
-
-struct MirInst *hir_emit_switch(struct HirBuilder *ctx, struct HirValue cond, struct HirBlock *default_block,
-                                struct HirValue default_args[])
+struct MirInst *hir_emit_br(struct HirBuilder *ctx, struct MirBlock *block)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct MirValue **mir_args = hir_values_convert(module, default_args, default_block->block->num_params);
-    return mir_emit_switch(&ctx->builder, cond.value, default_block->block, mir_args);
+    return mir_emit_br(&ctx->builder, block);
 }
 
-void hir_switch_add_case(struct HirBuilder *ctx, struct SwitchInst *inst, struct mpi value, struct HirBlock *block,
-                         struct HirValue args[])
+struct MirInst *hir_emit_brif(struct HirBuilder *ctx, struct HirValue cond, struct MirBlock *true_block,
+                              struct MirBlock *false_block)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_emit_brif(&ctx->builder, cond.value, true_block, false_block);
+}
+
+struct MirInst *hir_emit_switch(struct HirBuilder *ctx, struct HirValue cond, struct MirBlock *default_block)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_emit_switch(&ctx->builder, cond.value, default_block);
+}
+
+void hir_switch_add_case(struct HirBuilder *ctx, struct SwitchInst *inst, struct mpi value, struct MirBlock *block)
+{
+    mir_switch_add_case(&ctx->builder, inst, value, block);
+}
+
+struct HirValue hir_emit_phi(struct HirBuilder *ctx, struct HirType *type)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct MirValue **mir_args = hir_values_convert(module, args, block->block->num_params);
-    mir_switch_add_case(&ctx->builder, inst, value, block->block, mir_args);
+    struct MirValue *inst = mir_emit_phi(&ctx->builder, hir_type_convert(module, type));
+    return hir_value(inst, type);
+}
+
+void hir_phi_add_incoming(struct HirBuilder *ctx, struct HirValue phi, struct MirBlock *block, struct HirValue value)
+{
+    mir_phi_add_incoming(&ctx->builder, phi.value, block, value.value);
 }
 
 struct MirInst *hir_emit_store(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value)
@@ -1219,7 +1144,7 @@ struct MirInst *hir_emit_return(struct HirBuilder *ctx, struct HirValue value)
         mir_emit_store(&ctx->builder, result.value, value.value, type->pointee->alignment);
     }
 
-    return hir_emit_br(ctx, ctx->function->bb_return, nullptr);
+    return hir_emit_br(ctx, ctx->function->bb_return);
 }
 
 struct MirInst *hir_emit_va_start(struct HirBuilder *ctx, struct HirValue addr)

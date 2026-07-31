@@ -158,6 +158,13 @@ static void llvm_builder_init(struct LLVMBuilder *ctx, struct LLVMModule *module
     ctx->builder = LLVMCreateBuilderInContext(module->context);
     ctx->entry = list_first_entry(&function->blocks, struct MirBlock, node);
     ctx->function = ptr_entry_lookup(&module->functions, function);
+
+    size_t index = 0;
+    struct MirParamValue *it;
+    list_for_each_entry (it, &function->params, node) {
+        LLVMValueRef value = LLVMGetParam(ctx->function, index++);
+        ptr_entry_put(&module->arena, &module->values, it, value);
+    }
 }
 
 static void llvm_builder_append(struct LLVMBuilder *ctx, struct MirBlock *block)
@@ -239,43 +246,33 @@ static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type)
     switch (type->kind) {
     case IR_TYPE_I1:
         return LLVMIntTypeInContext(ctx->context, 1);
-        break;
 
     case IR_TYPE_I8:
         return LLVMIntTypeInContext(ctx->context, 8);
-        break;
 
     case IR_TYPE_I16:
         return LLVMIntTypeInContext(ctx->context, 16);
-        break;
 
     case IR_TYPE_I32:
         return LLVMIntTypeInContext(ctx->context, 32);
-        break;
 
     case IR_TYPE_I64:
         return LLVMIntTypeInContext(ctx->context, 64);
-        break;
 
     case IR_TYPE_I128:
         return LLVMIntTypeInContext(ctx->context, 128);
-        break;
 
     case IR_TYPE_F32:
         return LLVMFloatTypeInContext(ctx->context);
-        break;
 
     case IR_TYPE_F64:
         return LLVMDoubleTypeInContext(ctx->context);
-        break;
 
     case IR_TYPE_F80:
         return LLVMX86FP80TypeInContext(ctx->context);
-        break;
 
     case IR_TYPE_F128:
         return LLVMFP128TypeInContext(ctx->context);
-        break;
 
     case IR_TYPE_PTR:
         return LLVMPointerTypeInContext(ctx->context, 0);
@@ -379,7 +376,7 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *base)
         return ptr_entry_lookup(&ctx->values, value->inst);
     }
 
-    case IR_VALUE_BLOCK_PARAM: {
+    case IR_VALUE_PARAM: {
         auto value = container_of(base, struct MirParamValue, value);
         return ptr_entry_lookup(&ctx->values, value);
     }
@@ -527,6 +524,11 @@ static LLVMValueRef llvm_emit_switch(struct LLVMBuilder *ctx, struct SwitchInst 
     }
 
     return value;
+}
+
+static LLVMValueRef llvm_emit_phi(struct LLVMBuilder *ctx, struct PhiInst *inst)
+{
+    return LLVMBuildPhi(ctx->builder, llvm_type(ctx->module, inst->type), "");
 }
 
 static LLVMValueRef llvm_emit_store(struct LLVMBuilder *ctx, struct StoreInst *inst)
@@ -884,6 +886,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case IR_INST_SWITCH:
         return llvm_emit_switch(ctx, container_of(inst, struct SwitchInst, inst));
 
+    case IR_INST_PHI:
+        return llvm_emit_phi(ctx, container_of(inst, struct PhiInst, inst));
+
     case IR_INST_RET:
         return llvm_emit_ret(ctx, container_of(inst, struct RetInst, inst));
 
@@ -1013,44 +1018,18 @@ static LLVMBasicBlockRef llvm_block(struct LLVMBuilder *ctx, struct MirBlock *bl
 
     LLVMBasicBlockRef new = LLVMCreateBasicBlockInContext(ctx->module->context, "");
     ptr_entry_put(&ctx->arena, &ctx->blocks, block, new);
-
-    if (block == ctx->entry) {
-        size_t param_idx = 0;
-        struct MirParamValue *it;
-        list_for_each_entry (it, &block->params, node) {
-            LLVMValueRef param = LLVMGetParam(ctx->function, param_idx++);
-            ptr_entry_put(&ctx->module->arena, &ctx->module->values, it, param);
-        }
-
-        return new;
-    } else {
-        LLVMBasicBlockRef current = LLVMGetInsertBlock(ctx->builder);
-        LLVMPositionBuilderAtEnd(ctx->builder, new);
-
-        struct MirParamValue *it;
-        list_for_each_entry (it, &block->params, node) {
-            LLVMValueRef phi = LLVMBuildPhi(ctx->builder, llvm_type(ctx->module, it->type), "");
-            ptr_entry_put(&ctx->module->arena, &ctx->module->values, it, phi);
-        }
-
-        LLVMPositionBuilderAtEnd(ctx->builder, current);
-        return new;
-    }
+    return new;
 }
 
-static void llvm_block_complete(struct LLVMBuilder *builder, struct MirBlock *block)
+static void llvm_complete_phi(struct LLVMBuilder *builder, struct PhiInst *inst)
 {
-    struct MirBlockPred *pred;
-    list_for_each_entry (pred, &block->preds, node) {
-        size_t index = 0;
-        LLVMBasicBlockRef incoming = llvm_block(builder, pred->block);
+    LLVMValueRef phi = ptr_entry_lookup(&builder->module->values, &inst->inst);
 
-        struct MirParamValue *param;
-        list_for_each_entry (param, &block->params, node) {
-            LLVMValueRef phi = llvm_value(builder->module, &param->value);
-            LLVMValueRef value = llvm_value(builder->module, pred->args[index++]);
-            LLVMAddIncoming(phi, &value, &incoming, 1);
-        }
+    struct MirPhiIncoming *it;
+    list_for_each_entry (it, &inst->incomings, node) {
+        LLVMValueRef value = llvm_value(builder->module, it->value);
+        LLVMBasicBlockRef block = llvm_block(builder, it->block);
+        LLVMAddIncoming(phi, &value, &block, 1);
     }
 }
 
@@ -1085,31 +1064,31 @@ static void llvm_emit_globals(struct LLVMModule *ctx, struct MirModule *module)
 
 static void llvm_declare_functions(struct LLVMModule *ctx, struct MirModule *module)
 {
-    struct MirFunction *fn;
-    list_for_each_entry (fn, &module->functions, node) {
-        const char *name = fn->mangling ? fcc_aprintf(&ctx->arena, "\001%s", fn->name) : fn->name;
+    struct MirFunction *it;
+    list_for_each_entry (it, &module->functions, node) {
+        const char *name = it->mangling ? fcc_aprintf(&ctx->arena, "\001%s", it->name) : it->name;
 
-        LLVMTypeRef type = llvm_signature_type(ctx, fn->signature);
+        LLVMTypeRef type = llvm_signature_type(ctx, it->signature);
         LLVMValueRef func = LLVMAddFunction(ctx->module, name, type);
-        LLVMSetLinkage(func, llvm_linkage(fn->linkage));
+        LLVMSetLinkage(func, llvm_linkage(it->linkage));
 
-        llvm_signature_attrs(ctx, func, fn->signature);
-        ptr_entry_put(&ctx->arena, &ctx->functions, fn, func);
+        llvm_signature_attrs(ctx, func, it->signature);
+        ptr_entry_put(&ctx->arena, &ctx->functions, it, func);
     }
 }
 
 static void llvm_emit_functions(struct LLVMModule *ctx, struct MirModule *module)
 {
-    struct MirFunction *fn;
-    list_for_each_entry (fn, &module->functions, node) {
-        if (list_empty(&fn->blocks))
+    struct MirFunction *it;
+    list_for_each_entry (it, &module->functions, node) {
+        if (list_empty(&it->blocks))
             continue;
 
         struct LLVMBuilder builder;
-        llvm_builder_init(&builder, ctx, fn);
+        llvm_builder_init(&builder, ctx, it);
 
         struct MirBlock *block;
-        list_for_each_entry (block, &fn->blocks, node) {
+        list_for_each_entry (block, &it->blocks, node) {
             llvm_builder_append(&builder, block);
 
             struct MirInst *inst;
@@ -1118,7 +1097,13 @@ static void llvm_emit_functions(struct LLVMModule *ctx, struct MirModule *module
                 ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
             }
 
-            llvm_block_complete(&builder, block);
+            list_for_each_entry (inst, &block->insts, node) {
+                if (inst->kind != IR_INST_PHI)
+                    break;
+
+                auto phi = container_of(inst, struct PhiInst, inst);
+                llvm_complete_phi(&builder, phi);
+            }
         }
 
         llvm_builder_dispose(&builder);

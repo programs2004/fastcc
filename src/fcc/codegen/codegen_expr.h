@@ -16,7 +16,6 @@ struct HirValue codegen_expr_to_bool(struct codegen *ctx, struct Expr *expr);
 
 void codegen_store_expr(struct codegen *ctx, struct Expr *expr, struct HirValue dst);
 
-void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct HirBlock *bb_true, struct HirBlock *bb_false,
-                         struct HirValue true_values[], struct HirValue false_values[]);
+void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct MirBlock *bb_true, struct MirBlock *bb_false);
 
 #endif

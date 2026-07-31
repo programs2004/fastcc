@@ -156,6 +156,7 @@ struct MirFunction {
     enum MirLinkageKind linkage;
     struct MirSignature *signature;
     struct list_head blocks;
+    struct list_head params;
     struct list_head node;
 };
 
@@ -173,7 +174,7 @@ struct MirValue {
         IR_VALUE_GLOBAL,
         IR_VALUE_FUNCTION,
         IR_VALUE_INST,
-        IR_VALUE_BLOCK_PARAM,
+        IR_VALUE_PARAM,
     } kind;
 
     size_t num_uses;
@@ -293,23 +294,17 @@ void mir_builder_move(struct MirBuilder *ctx, struct list_head *insert);
 void mir_builder_dispose(struct MirBuilder *ctx);
 
 struct MirBlock {
-    size_t num_params;
     struct list_head insts;
     struct list_head preds;
-    struct list_head params;
     struct list_head node;
 };
 
 struct MirBlockPred {
     struct MirBlock *block;
-    struct MirValue **args;
     struct list_head node;
 };
 
-struct MirBlock *mir_block_new(struct MirBuilder *ctx, struct MirType *params[], size_t num_params);
-
-struct MirBlock *mir_block_split(struct MirBuilder *ctx, struct MirInst *inst, struct MirType *params[],
-                                 size_t num_params);
+struct MirBlock *mir_block_new(struct MirBuilder *ctx);
 
 void mir_block_unlink(struct MirBlock *block, struct MirInst *inst);
 
@@ -325,6 +320,7 @@ struct MirInst {
         IR_INST_BR,
         IR_INST_BRIF,
         IR_INST_SWITCH,
+        IR_INST_PHI,
         IR_INST_STORE,
         IR_INST_MEMCPY,
         IR_INST_MEMSET,
@@ -418,10 +414,9 @@ struct BrInst {
     };
 
     struct MirBlock *block;
-    struct MirValue *args[];
 };
 
-struct MirInst *mir_emit_br(struct MirBuilder *ctx, struct MirBlock *block, struct MirValue *args[]);
+struct MirInst *mir_emit_br(struct MirBuilder *ctx, struct MirBlock *block);
 
 struct BrIfInst {
     union {
@@ -432,12 +427,10 @@ struct BrIfInst {
     struct MirValue *cond;
     struct MirBlock *true_block;
     struct MirBlock *false_block;
-    struct MirValue *args[];
 };
 
 struct MirInst *mir_emit_brif(struct MirBuilder *ctx, struct MirValue *cond, struct MirBlock *true_block,
-                              struct MirBlock *false_block, struct MirValue *true_args[],
-                              struct MirValue *false_args[]);
+                              struct MirBlock *false_block);
 
 struct SwitchInst {
     union {
@@ -448,22 +441,38 @@ struct SwitchInst {
     struct MirValue *cond;
     struct MirBlock *current;
     struct MirBlock *default_block;
-    struct MirValue **default_args;
     struct list_head cases;
 };
 
-struct MirInst *mir_emit_switch(struct MirBuilder *ctx, struct MirValue *cond, struct MirBlock *default_block,
-                                struct MirValue *default_args[]);
+struct MirInst *mir_emit_switch(struct MirBuilder *ctx, struct MirValue *cond, struct MirBlock *default_block);
 
 struct SwitchCase {
     struct mpi value;
     struct MirBlock *block;
     struct list_head node;
-    struct MirValue *args[];
 };
 
-void mir_switch_add_case(struct MirBuilder *ctx, struct SwitchInst *inst, struct mpi value, struct MirBlock *block,
-                         struct MirValue *args[]);
+void mir_switch_add_case(struct MirBuilder *ctx, struct SwitchInst *inst, struct mpi value, struct MirBlock *block);
+
+struct PhiInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    struct MirType *type;
+    struct list_head incomings;
+};
+
+struct MirValue *mir_emit_phi(struct MirBuilder *ctx, struct MirType *type);
+
+struct MirPhiIncoming {
+    struct MirBlock *block;
+    struct MirValue *value;
+    struct list_head node;
+};
+
+void mir_phi_add_incoming(struct MirBuilder *ctx, struct MirValue *phi, struct MirBlock *block, struct MirValue *value);
 
 struct StoreInst {
     union {

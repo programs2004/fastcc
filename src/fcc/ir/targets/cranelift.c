@@ -815,7 +815,7 @@ static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *base)
         return ptr_entry_get(&fn->values, value->inst);
     }
 
-    case IR_VALUE_BLOCK_PARAM: {
+    case IR_VALUE_PARAM: {
         auto value = container_of(base, struct MirParamValue, value);
         return ptr_entry_get(&fn->values, value);
     }
@@ -867,6 +867,55 @@ static CraneliftValue *cl_expand_values(struct CLBuilder *fn, struct MirValue *a
 
     *num_values = index;
     return new;
+}
+
+static size_t count_block_arguments(struct CLBuilder *ctx, struct MirBlock *block)
+{
+    size_t count = 0;
+
+    struct MirInst *it;
+    list_for_each_entry (it, &block->insts, node) {
+        if (it->kind != IR_INST_PHI)
+            break;
+
+        auto phi = container_of(it, struct PhiInst, inst);
+
+        LIST_HEAD(types);
+        cl_type(ctx->module, &types, phi->type);
+
+        count += list_count_nodes(&types);
+    }
+
+    return count;
+}
+
+static CraneliftValue *cl_block_arguments(struct CLBuilder *ctx, struct MirBlock *block, size_t *count)
+{
+    *count = count_block_arguments(ctx, block);
+    CraneliftValue *args = arena_bump(&ctx->arena, *count * sizeof(*args));
+
+    size_t index = 0;
+    struct MirInst *inst;
+    list_for_each_entry (inst, &block->insts, node) {
+        if (inst->kind != IR_INST_PHI)
+            break;
+
+        auto phi = container_of(inst, struct PhiInst, inst);
+
+        struct MirPhiIncoming *it, *found = nullptr;
+        list_for_each_entry (it, &phi->incomings, node) {
+            if (it->block == ctx->mir_builder.current) {
+                found = it;
+                break;
+            }
+        }
+
+        assert(found != nullptr);
+        index += cl_expand_value(ctx, found->value, &args[index]);
+    }
+
+    assert(index == *count);
+    return args;
 }
 
 static CraneliftValue cl_rebuild_values(struct CLBuilder *fn, struct MirType *type, CraneliftValue values[])
@@ -991,16 +1040,15 @@ static void cl_call_variadic(struct CLBuilder *ctx, struct MirSignature *signatu
 static void cl_emit_br(struct CLBuilder *ctx, struct BrInst *inst)
 {
     size_t num_values;
-    CraneliftValue *values = cl_expand_values(ctx, inst->args, inst->block->num_params, &num_values);
+    CraneliftValue *values = cl_block_arguments(ctx, inst->block, &num_values);
     cranelift_br(ctx->builder, cl_block(ctx, inst->block), values, num_values);
 }
 
 static void cl_emit_brif(struct CLBuilder *ctx, struct BrIfInst *inst)
 {
     size_t num_trues, num_falses;
-    struct MirValue **false_args = &inst->args[inst->true_block->num_params];
-    CraneliftValue *trues = cl_expand_values(ctx, inst->args, inst->true_block->num_params, &num_trues);
-    CraneliftValue *falses = cl_expand_values(ctx, false_args, inst->false_block->num_params, &num_falses);
+    CraneliftValue *trues = cl_block_arguments(ctx, inst->true_block, &num_trues);
+    CraneliftValue *falses = cl_block_arguments(ctx, inst->false_block, &num_falses);
     cranelift_brif(ctx->builder, cl_value(ctx, inst->cond), cl_block(ctx, inst->true_block),
                    cl_block(ctx, inst->false_block), trues, num_trues, falses, num_falses);
 }
@@ -1776,6 +1824,9 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
     }
 
+    case IR_INST_PHI:
+        break;
+
     case IR_INST_RET: {
         auto ret = container_of(inst, struct RetInst, inst);
         cl_emit_ret(ctx, ret);
@@ -1901,7 +1952,7 @@ static void cl_function_params(struct CLBuilder *ctx, struct MirBlock *entry)
     CraneliftBlock block = ptr_entry_get(&ctx->blocks, entry);
 
     size_t index = 0;
-    auto param = list_first_entry(&entry->params, struct MirParamValue, node);
+    auto param = list_first_entry_or_null(&ctx->function->params, struct MirParamValue, node);
 
     struct MirSignatureParam *it;
     list_for_each_entry (it, &sig->params, node) {
@@ -1926,9 +1977,15 @@ static void cl_block_params(struct CLBuilder *ctx, struct MirBlock *block)
     }
 
     size_t index = 0;
-    struct MirParamValue *it;
-    list_for_each_entry (it, &block->params, node) {
-        CraneliftValue value = cl_rebuild_param(ctx, it->type, ptr_entry_get(&ctx->blocks, block), &index);
+    CraneliftBlock cranelift_block = ptr_entry_get(&ctx->blocks, block);
+
+    struct MirInst *it;
+    list_for_each_entry (it, &block->insts, node) {
+        if (it->kind != IR_INST_PHI)
+            break;
+
+        auto phi = container_of(it, struct PhiInst, inst);
+        CraneliftValue value = cl_rebuild_param(ctx, phi->type, cranelift_block, &index);
         ptr_entry_put(&ctx->arena, &ctx->values, it, value);
     }
 }
@@ -1948,14 +2005,19 @@ static CraneliftBlock cl_block(struct CLBuilder *ctx, struct MirBlock *block)
         return new;
     }
 
-    struct MirParamValue *it;
-    list_for_each_entry (it, &block->params, node) {
-        LIST_HEAD(types);
-        cl_type(ctx->module, &types, it->type);
+    struct MirInst *inst;
+    list_for_each_entry (inst, &block->insts, node) {
+        if (inst->kind != IR_INST_PHI)
+            break;
 
-        struct CLType *lowered;
-        list_for_each_entry (lowered, &types, node) {
-            cranelift_append_block_param(ctx->builder, new, lowered->type);
+        auto phi = container_of(inst, struct PhiInst, inst);
+
+        LIST_HEAD(types);
+        cl_type(ctx->module, &types, phi->type);
+
+        struct CLType *it;
+        list_for_each_entry (it, &types, node) {
+            cranelift_append_block_param(ctx->builder, new, it->type);
         }
     }
 

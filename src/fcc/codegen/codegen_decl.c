@@ -191,8 +191,8 @@ static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl
 {
     codegen_enter_function(ctx, decl);
 
-    struct HirBlock *entry = codegen_block_new(ctx);
-    codegen_block(ctx, entry);
+    struct MirBlock *entry = hir_block_new(&ctx->builder);
+    hir_builder_append(&ctx->builder, entry);
 
     struct HirFunction *function = ctx->builder.function;
 

@@ -251,6 +251,8 @@ struct HirValue {
 
 struct HirValue hir_value_zero(struct HirModule *ctx, struct HirType *type);
 
+struct HirValue hir_value_bool(struct HirModule *ctx, bool value);
+
 struct HirValue hir_value_fconst(struct HirModule *ctx, struct HirType *type, f64 value);
 
 struct HirValue hir_value_iconst(struct HirModule *ctx, struct HirType *type, struct mpi value);
@@ -273,7 +275,7 @@ struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, str
 
 struct HirFunction {
     struct HirValue result;
-    struct HirBlock *bb_return;
+    struct MirBlock *bb_return;
     struct MirFunction *function;
     struct FunctionInfo *abi;
     struct HirFunctionType *type;
@@ -295,27 +297,24 @@ void hir_builder_dispose(struct HirBuilder *ctx);
 
 struct HirValue *hir_function_params(struct HirBuilder *ctx);
 
-struct HirBlock {
-    struct MirBlock *block;
-    struct HirValue params[];
-};
+struct MirBlock *hir_block_new(struct HirBuilder *ctx);
 
-struct HirBlock *hir_block_new(struct HirBuilder *ctx, struct HirType *params[], size_t num_params);
-
-void hir_builder_append(struct HirBuilder *ctx, struct HirBlock *block);
+void hir_builder_append(struct HirBuilder *ctx, struct MirBlock *block);
 
 struct MirInst *hir_emit_unreachable(struct HirBuilder *ctx);
 
-struct MirInst *hir_emit_br(struct HirBuilder *ctx, struct HirBlock *block, struct HirValue args[]);
+struct MirInst *hir_emit_br(struct HirBuilder *ctx, struct MirBlock *block);
 
-struct MirInst *hir_emit_brif(struct HirBuilder *ctx, struct HirValue cond, struct HirBlock *true_block,
-                              struct HirBlock *false_block, struct HirValue true_args[], struct HirValue false_args[]);
+struct MirInst *hir_emit_brif(struct HirBuilder *ctx, struct HirValue cond, struct MirBlock *true_block,
+                              struct MirBlock *false_block);
 
-struct MirInst *hir_emit_switch(struct HirBuilder *ctx, struct HirValue cond, struct HirBlock *default_block,
-                                struct HirValue default_args[]);
+struct MirInst *hir_emit_switch(struct HirBuilder *ctx, struct HirValue cond, struct MirBlock *default_block);
 
-void hir_switch_add_case(struct HirBuilder *ctx, struct SwitchInst *inst, struct mpi value, struct HirBlock *block,
-                         struct HirValue args[]);
+void hir_switch_add_case(struct HirBuilder *ctx, struct SwitchInst *inst, struct mpi value, struct MirBlock *block);
+
+struct HirValue hir_emit_phi(struct HirBuilder *ctx, struct HirType *type);
+
+void hir_phi_add_incoming(struct HirBuilder *ctx, struct HirValue phi, struct MirBlock *block, struct HirValue value);
 
 struct MirInst *hir_emit_store(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value);
 

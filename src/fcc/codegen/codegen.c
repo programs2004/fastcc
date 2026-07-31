@@ -168,7 +168,7 @@ void codegen_call_aggregate(struct codegen *ctx, struct CallExpr *expr, struct H
     codegen_call_internal(ctx, expr, dst);
 }
 
-static void break_push(struct codegen *ctx, struct break_ctx *brk, enum break_kind kind, struct HirBlock *bb_break)
+static void break_push(struct codegen *ctx, struct break_ctx *brk, enum break_kind kind, struct MirBlock *bb_break)
 {
     brk->kind = kind;
     brk->prev = ctx->brk;
@@ -176,13 +176,13 @@ static void break_push(struct codegen *ctx, struct break_ctx *brk, enum break_ki
     ctx->brk = brk;
 }
 
-void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct HirBlock *bb_break, struct HirBlock *bb_continue)
+void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct MirBlock *bb_break, struct MirBlock *bb_continue)
 {
     break_push(ctx, &loop->brk, BREAK_LOOP, bb_break);
     loop->bb_continue = bb_continue;
 }
 
-void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct HirBlock *bb_break, struct HirBlock *bb_default,
+void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct MirBlock *bb_break, struct MirBlock *bb_default,
                  struct SwitchInst *inst)
 {
     break_push(ctx, &sw->brk, BREAK_SWITCH, bb_break);
@@ -195,31 +195,6 @@ void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct HirBlock *bb
 void break_pop(struct codegen *ctx)
 {
     ctx->brk = ctx->brk->prev;
-}
-
-struct HirBlock *codegen_block_new(struct codegen *ctx)
-{
-    return hir_block_new(&ctx->builder, nullptr, 0);
-}
-
-void codegen_block(struct codegen *ctx, struct HirBlock *block)
-{
-    struct HirBuilder *builder = &ctx->builder;
-    hir_emit_br(builder, block, nullptr);
-
-    if (list_empty(&builder->function->function->blocks) || !list_empty(&block->block->preds)) {
-        hir_builder_append(builder, block);
-    }
-}
-
-void codegen_branch(struct codegen *ctx, struct HirBlock *block)
-{
-    hir_emit_br(&ctx->builder, block, nullptr);
-}
-
-void codegen_branch_with(struct codegen *ctx, struct HirBlock *block, struct HirValue args[])
-{
-    hir_emit_br(&ctx->builder, block, args);
 }
 
 void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule *module)
@@ -307,13 +282,13 @@ void codegen_put_type(struct codegen *ctx, struct RecordDecl *key, struct HirTyp
     found->value = type;
 }
 
-struct HirBlock *codegen_get_block(struct codegen *ctx, struct Decl *key)
+struct MirBlock *codegen_get_block(struct codegen *ctx, struct Decl *key)
 {
     struct decl_entry *found = decl_get(&ctx->blocks, key);
     return found ? found->value : nullptr;
 }
 
-void codegen_put_block(struct codegen *ctx, struct Decl *key, struct HirBlock *addr)
+void codegen_put_block(struct codegen *ctx, struct Decl *key, struct MirBlock *addr)
 {
     struct decl_entry *found = decl_put(ctx, &ctx->blocks, key);
     found->value = addr;

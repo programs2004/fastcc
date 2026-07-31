@@ -436,17 +436,17 @@ static struct HirValue va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue ad
     if (indirect)
         ty_result = hir_type_pointer(module, ty_result);
 
-    struct HirBlock *bb_step = hir_block_new(ctx, nullptr, 0);
-    struct HirBlock *bb_register = hir_block_new(ctx, nullptr, 0);
-    struct HirBlock *bb_overflow = hir_block_new(ctx, nullptr, 0);
-    struct HirBlock *bb_next = hir_block_new(ctx, &ty_result, 1);
+    struct MirBlock *bb_step = hir_block_new(ctx);
+    struct MirBlock *bb_register = hir_block_new(ctx);
+    struct MirBlock *bb_overflow = hir_block_new(ctx);
+    struct MirBlock *bb_cont = hir_block_new(ctx);
 
     const bool is_fpr = num_fp > 0;
     struct HirValue reg_offs_p = hir_emit_get_member(ctx, addr, is_fpr ? 4 : 3);
     struct HirValue reg_offs = hir_emit_load(ctx, reg_offs_p);
 
     struct HirValue is_overflow = hir_emit_ge(ctx, reg_offs, imm32(ctx, 0));
-    hir_emit_brif(ctx, is_overflow, bb_overflow, bb_step, nullptr, nullptr);
+    hir_emit_brif(ctx, is_overflow, bb_overflow, bb_step);
 
     hir_builder_append(ctx, bb_step);
     size_t alignment = max(type->alignment, zu(8));
@@ -460,7 +460,7 @@ static struct HirValue va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue ad
     hir_emit_store(ctx, reg_offs_p, next);
 
     struct HirValue is_register = hir_emit_le(ctx, next, imm32(ctx, 0));
-    hir_emit_brif(ctx, is_register, bb_register, bb_overflow, nullptr, nullptr);
+    hir_emit_brif(ctx, is_register, bb_register, bb_overflow);
 
     hir_builder_append(ctx, bb_register);
     struct HirValue reg_top_p = hir_emit_get_member(ctx, addr, is_fpr ? 2 : 1);
@@ -479,12 +479,13 @@ static struct HirValue va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue ad
             hir_emit_store(ctx, dst, value);
         }
 
-        result = hir_emit_bitcast(ctx, result, ty_result);
-        hir_emit_br(ctx, bb_next, &result);
+        reg_addr = hir_emit_bitcast(ctx, result, ty_result);
     } else {
         reg_addr = hir_emit_bitcast(ctx, reg_addr, ty_result);
-        hir_emit_br(ctx, bb_next, &reg_addr);
     }
+
+    struct MirBlock *register_pred = ctx->builder.current;
+    hir_emit_br(ctx, bb_cont);
 
     hir_builder_append(ctx, bb_overflow);
     struct HirValue stack_p = hir_emit_get_member(ctx, addr, 0);
@@ -500,10 +501,14 @@ static struct HirValue va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue ad
     hir_emit_store(ctx, stack_p, next_stack);
 
     stack = hir_emit_bitcast(ctx, stack, ty_result);
-    hir_emit_br(ctx, bb_next, &stack);
+    struct MirBlock *overflow_pred = ctx->builder.current;
+    hir_emit_br(ctx, bb_cont);
 
-    hir_builder_append(ctx, bb_next);
-    struct HirValue result = bb_next->params[0];
+    hir_builder_append(ctx, bb_cont);
+
+    struct HirValue result = hir_emit_phi(ctx, ty_result);
+    hir_phi_add_incoming(ctx, result, register_pred, reg_addr);
+    hir_phi_add_incoming(ctx, result, overflow_pred, stack);
 
     if (indirect) {
         result = hir_emit_load(ctx, result);

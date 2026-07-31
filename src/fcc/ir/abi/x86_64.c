@@ -876,9 +876,10 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
         is_inregs = is_inregs.value ? hir_emit_and(ctx, is_inregs, is_infp) : is_infp;
     }
 
-    struct HirBlock *bb_inreg = hir_block_new(ctx, nullptr, 0);
-    struct HirBlock *bb_inmem = hir_block_new(ctx, nullptr, 0);
-    hir_emit_brif(ctx, is_inregs, bb_inreg, bb_inmem, nullptr, nullptr);
+    struct MirBlock *bb_inreg = hir_block_new(ctx);
+    struct MirBlock *bb_inmem = hir_block_new(ctx);
+    struct MirBlock *bb_cont = hir_block_new(ctx);
+    hir_emit_brif(ctx, is_inregs, bb_inreg, bb_inmem);
 
     hir_builder_append(ctx, bb_inreg);
     struct HirValue reg_save_area_p = hir_emit_get_member(ctx, addr, 3);
@@ -939,15 +940,19 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
         hir_emit_store(ctx, fp_offset_p, next);
     }
 
-    struct HirType *ty_result = hir_type_pointer(module, type);
-    struct HirBlock *bb_cont = hir_block_new(ctx, &ty_result, 1);
-    hir_emit_br(ctx, bb_cont, &reg_addr);
+    struct MirBlock *inreg_pred = ctx->builder.current;
+    hir_emit_br(ctx, bb_cont);
 
     hir_builder_append(ctx, bb_inmem);
     struct HirValue overflow_arg_area = va_arg_memory(ctx, addr, type);
-    hir_emit_br(ctx, bb_cont, &overflow_arg_area);
+    struct MirBlock *inmem_pred = ctx->builder.current;
+    hir_emit_br(ctx, bb_cont);
 
     hir_builder_append(ctx, bb_cont);
-    struct HirValue result = bb_cont->params[0];
+
+    struct HirValue result = hir_emit_phi(ctx, hir_type_pointer(module, type));
+    hir_phi_add_incoming(ctx, result, inreg_pred, reg_addr);
+    hir_phi_add_incoming(ctx, result, inmem_pred, overflow_arg_area);
+
     return type_scalar(type) ? hir_emit_load(ctx, result) : result;
 }
