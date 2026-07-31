@@ -604,11 +604,9 @@ static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *ins
 static LLVMGEPNoWrapFlags llvm_gep_flags(enum MirInstKind kind)
 {
     switch (kind) {
-    case IR_INST_STRUCT_GEP_NUW:
+    case IR_INST_GETELEMENTPTR_NUW:
         return LLVMGEPFlagInBounds | LLVMGEPFlagNUW;
     case IR_INST_GETELEMENTPTR:
-    case IR_INST_ARRAY_GEP:
-    case IR_INST_STRUCT_GEP:
         return LLVMGEPFlagInBounds;
     default:
         unreachable();
@@ -624,28 +622,12 @@ static LLVMValueRef llvm_build_getelementptr(struct LLVMBuilder *ctx, struct Mir
 
 static LLVMValueRef llvm_emit_getelementptr(struct LLVMBuilder *ctx, struct GetElementPtrInst *inst)
 {
-    LLVMValueRef index = llvm_value(ctx->module, inst->index);
-    return llvm_build_getelementptr(ctx, inst->type, inst->ptr, &index, 1, llvm_gep_flags(inst->kind));
-}
+    LLVMValueRef *indices = arena_bump(&ctx->arena, inst->num_indices * sizeof(*indices));
+    for (size_t i = 0; i < inst->num_indices; i++) {
+        indices[i] = llvm_value(ctx->module, inst->indices[i]);
+    }
 
-static LLVMValueRef llvm_emit_array_gep(struct LLVMBuilder *ctx, struct ArrayGepInst *inst)
-{
-    LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(ctx->module->context);
-    LLVMValueRef indices[] = {
-        LLVMConstInt(ty_i64, 0, false),
-        llvm_value(ctx->module, inst->index),
-    };
-    return llvm_build_getelementptr(ctx, &inst->type->type, inst->ptr, indices, 2, llvm_gep_flags(inst->kind));
-}
-
-static LLVMValueRef llvm_emit_struct_gep(struct LLVMBuilder *ctx, struct StructGepInst *inst)
-{
-    LLVMTypeRef ty_i32 = LLVMInt32TypeInContext(ctx->module->context);
-    LLVMValueRef indices[] = {
-        LLVMConstInt(ty_i32, 0, false),
-        LLVMConstInt(ty_i32, inst->index, false),
-    };
-    return llvm_build_getelementptr(ctx, &inst->type->type, inst->ptr, indices, 2, llvm_gep_flags(inst->kind));
+    return llvm_build_getelementptr(ctx, inst->type, inst->ptr, indices, inst->num_indices, llvm_gep_flags(inst->kind));
 }
 
 static LLVMValueRef llvm_emit_extractvalue(struct LLVMBuilder *ctx, struct ExtractValueInst *inst)
@@ -925,14 +907,8 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
         return llvm_emit_va_arg(ctx, container_of(inst, struct VAArgInst, inst));
 
     case IR_INST_GETELEMENTPTR:
+    case IR_INST_GETELEMENTPTR_NUW:
         return llvm_emit_getelementptr(ctx, container_of(inst, struct GetElementPtrInst, inst));
-
-    case IR_INST_ARRAY_GEP:
-        return llvm_emit_array_gep(ctx, container_of(inst, struct ArrayGepInst, inst));
-
-    case IR_INST_STRUCT_GEP:
-    case IR_INST_STRUCT_GEP_NUW:
-        return llvm_emit_struct_gep(ctx, container_of(inst, struct StructGepInst, inst));
 
     case IR_INST_EXTRACTVALUE:
         return llvm_emit_extractvalue(ctx, container_of(inst, struct ExtractValueInst, inst));

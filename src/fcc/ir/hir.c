@@ -771,8 +771,13 @@ static struct HirValue function_coerce_struct_addr(struct HirBuilder *ctx, struc
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct MirType *mir_type = hir_type_convert(module, type);
 
+    struct MirValue *indices[] = {
+        mir_value_iconst(&module->module, mir_type_i32(), mpi(0)),
+        mir_value_iconst(&module->module, mir_type_i32(), mpi(0)),
+    };
+
     auto struct_ty = container_of(mir_type, struct MirStructType, type);
-    struct MirValue *gep = mir_emit_struct_gep_nuw(&ctx->builder, struct_ty, addr.value, 0);
+    struct MirValue *gep = mir_emit_getelementptr_nuw(&ctx->builder, &struct_ty->type, addr.value, indices, 2);
 
     addr = hir_value(gep, hir_type_pointer(module, field_ty));
     return function_coerce_struct_addr(ctx, addr, size);
@@ -785,7 +790,7 @@ static struct HirValue emit_load(struct HirBuilder *ctx, struct HirValue addr, s
 
     if (offset != 0) {
         struct MirValue *index = mir_value_iconst(&module->module, mir_type_i64(), mpi(offset));
-        addr.value = mir_emit_getelementptr(&ctx->builder, mir_type_i8(), addr.value, index);
+        addr.value = mir_emit_getelementptr(&ctx->builder, mir_type_i8(), addr.value, &index, 1);
     }
 
     size_t alignment = ptr_ty->pointee->alignment;
@@ -805,7 +810,7 @@ static struct MirInst *emit_store(struct HirBuilder *ctx, struct HirValue addr, 
 
     if (offset != 0) {
         struct MirValue *index = mir_value_iconst(&module->module, mir_type_i64(), mpi(offset));
-        addr.value = mir_emit_getelementptr(&ctx->builder, mir_type_i8(), addr.value, index);
+        addr.value = mir_emit_getelementptr(&ctx->builder, mir_type_i8(), addr.value, &index, 1);
     }
 
     if (type_bool(type->pointee)) {
@@ -1027,8 +1032,14 @@ static struct HirValue function_param_store(struct HirBuilder *ctx, struct MirPa
 
         struct HirFieldInfo *it;
         list_for_each_entry (it, &expansion->fields, node) {
+            struct MirValue *indices[] = {
+                mir_value_iconst(&module->module, mir_type_i32(), mpi(0)),
+                mir_value_iconst(&module->module, mir_type_i32(), mpi(index++)),
+            };
+
             struct HirValue value = hir_value(&param->value, it->type);
-            struct MirValue *field = mir_emit_struct_gep_nuw(&ctx->builder, struct_ty, dst.value, index++);
+            struct MirValue *field = mir_emit_getelementptr_nuw(&ctx->builder, &struct_ty->type, dst.value, indices, 2);
+
             struct HirValue addr = hir_value(field, hir_type_pointer(module, it->type));
             emit_store(ctx, addr, value, abi->offset);
             param = list_next_entry(param, node);
@@ -1267,19 +1278,24 @@ struct HirValue hir_emit_ptr_stride(struct HirBuilder *ctx, struct HirValue addr
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirType *type = container_of(addr.type, struct HirPointerType, type)->pointee;
     struct MirType *mir_type = hir_type_convert(module, type);
-    return hir_value(mir_emit_getelementptr(&ctx->builder, mir_type, addr.value, index.value),
+    return hir_value(mir_emit_getelementptr(&ctx->builder, mir_type, addr.value, &index.value, 1),
                      hir_type_pointer(module, type));
 }
 
 struct HirValue hir_emit_get_element(struct HirBuilder *ctx, struct HirValue addr, struct HirValue index)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct HirType *type = container_of(addr.type, struct HirPointerType, type)->pointee;
-    struct MirType *mir_type = hir_type_convert(module, type);
-    auto array_ty = container_of(mir_type, struct MirArrayType, type);
-    auto hir_array_ty = container_of(type, struct HirArrayType, type);
-    return hir_value(mir_emit_array_gep(&ctx->builder, array_ty, addr.value, index.value),
-                     hir_type_pointer(module, hir_array_ty->elem));
+    struct MirValue *indices[] = {
+        mir_value_iconst(&module->module, mir_type_i64(), mpi(0)),
+        index.value,
+    };
+
+    auto ptr_ty = container_of(addr.type, struct HirPointerType, type);
+    struct MirType *type = hir_type_convert(module, ptr_ty->pointee);
+    struct MirValue *inst = mir_emit_getelementptr(&ctx->builder, type, addr.value, indices, 2);
+
+    auto arr_ty = container_of(ptr_ty->pointee, struct HirArrayType, type);
+    return hir_value(inst, hir_type_pointer(module, arr_ty->elem));
 }
 
 static struct HirFieldInfo *type_field_at(struct HirRecordType *type, size_t index)
@@ -1296,13 +1312,18 @@ static struct HirFieldInfo *type_field_at(struct HirRecordType *type, size_t ind
 struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr, u64 index)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct HirType *type = container_of(addr.type, struct HirPointerType, type)->pointee;
-    struct MirType *mir_type = hir_type_convert(module, type);
-    auto struct_ty = container_of(mir_type, struct MirStructType, type);
-    auto hir_struct_ty = container_of(type, struct HirRecordType, type);
-    struct HirFieldInfo *field = type_field_at(hir_struct_ty, index);
-    return hir_value(mir_emit_struct_gep_nuw(&ctx->builder, struct_ty, addr.value, index),
-                     hir_type_pointer(module, field->type));
+    struct MirValue *indices[] = {
+        mir_value_iconst(&module->module, mir_type_i32(), mpi(0)),
+        mir_value_iconst(&module->module, mir_type_i32(), mpi(index)),
+    };
+
+    auto ptr_ty = container_of(addr.type, struct HirPointerType, type);
+    struct MirType *type = hir_type_convert(module, ptr_ty->pointee);
+    struct MirValue *inst = mir_emit_getelementptr_nuw(&ctx->builder, type, addr.value, indices, 2);
+
+    auto struct_ty = container_of(ptr_ty->pointee, struct HirRecordType, type);
+    struct HirFieldInfo *field = type_field_at(struct_ty, index);
+    return hir_value(inst, hir_type_pointer(module, field->type));
 }
 
 struct HirValue hir_emit_not(struct HirBuilder *ctx, struct HirValue value)
@@ -1782,8 +1803,13 @@ static size_t call_argument(struct HirBuilder *ctx, struct MirValue *result[], s
 
         struct HirFieldInfo *it;
         list_for_each_entry (it, &expansion->fields, node) {
-            struct MirValue *field = mir_emit_struct_gep_nuw(&ctx->builder, struct_ty, addr.value, index);
-            struct HirValue addr = hir_value(field, hir_type_pointer(module, it->type));
+            struct MirValue *indices[] = {
+                mir_value_iconst(&module->module, mir_type_i32(), mpi(0)),
+                mir_value_iconst(&module->module, mir_type_i32(), mpi(index)),
+            };
+            struct MirValue *inst = mir_emit_getelementptr_nuw(&ctx->builder, &struct_ty->type, addr.value, indices, 2);
+
+            struct HirValue addr = hir_value(inst, hir_type_pointer(module, it->type));
             result[index++] = emit_load(ctx, addr, it->type, abi->offset).value;
         }
 
@@ -1860,7 +1886,12 @@ static void call_store_aggregate_coercion(struct HirBuilder *ctx, struct HirValu
     size_t index = 0;
     struct HirFieldInfo *it;
     list_for_each_entry (it, &record_ty->fields, node) {
-        struct MirValue *addr = mir_emit_struct_gep_nuw(&ctx->builder, struct_ty, result.value, index);
+        struct MirValue *indices[] = {
+            mir_value_iconst(&module->module, mir_type_i32(), mpi(0)),
+            mir_value_iconst(&module->module, mir_type_i32(), mpi(index)),
+        };
+        struct MirValue *addr = mir_emit_getelementptr_nuw(&ctx->builder, &struct_ty->type, result.value, indices, 2);
+
         struct HirValue ptr = hir_value(addr, hir_type_pointer(module, it->type));
         struct HirValue inst = hir_value(mir_emit_extractvalue(&ctx->builder, value.value, index++), it->type);
         hir_emit_store(ctx, ptr, inst);

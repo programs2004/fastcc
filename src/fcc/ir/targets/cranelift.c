@@ -1303,42 +1303,6 @@ static CraneliftValue cl_scaled_gep(struct CLBuilder *ctx, size_t size, Cranelif
     return cl_ptradd(ctx, ptr, index);
 }
 
-static CraneliftValue cl_emit_getelementptr(struct CLBuilder *ctx, struct GetElementPtrInst *inst)
-{
-    size_t size = mir_type_sizeof(ctx->module->mir_module, inst->type);
-    return cl_scaled_gep(ctx, size, cl_value(ctx, inst->ptr), cl_value(ctx, inst->index));
-}
-
-static CraneliftValue cl_emit_array_gep(struct CLBuilder *ctx, struct ArrayGepInst *inst)
-{
-    size_t size = mir_type_sizeof(ctx->module->mir_module, inst->type->elem);
-    return cl_scaled_gep(ctx, size, cl_value(ctx, inst->ptr), cl_value(ctx, inst->index));
-}
-
-static CraneliftValue cl_emit_struct_gep(struct CLBuilder *ctx, struct StructGepInst *inst)
-{
-    struct MirStructType *type = inst->type;
-    struct MirModule *module = ctx->module->mir_module;
-
-    size_t offset = 0;
-    for (size_t i = 0; i < inst->index; i++) {
-        struct MirType *field = type->fields[i];
-        size_t align = mir_type_alignof(module, field);
-        offset = ALIGN(offset, align);
-        offset += mir_type_sizeof(module, field);
-    }
-
-    struct MirType *field = type->fields[inst->index];
-    size_t align = mir_type_alignof(module, field);
-    offset = ALIGN(offset, align);
-
-    CraneliftValue ptr = cl_value(ctx, inst->ptr);
-    if (offset == 0)
-        return ptr;
-
-    return cranelift_iadd_imm(ctx->builder, ptr, offset);
-}
-
 static struct MirType *cl_aggregate_element_offset(struct MirModule *module, struct MirType *type, u64 index,
                                                    size_t *offset)
 {
@@ -1366,6 +1330,46 @@ static struct MirType *cl_aggregate_element_offset(struct MirModule *module, str
     }
 
     unreachable();
+}
+
+static CraneliftValue cl_emit_getelementptr(struct CLBuilder *ctx, struct GetElementPtrInst *inst)
+{
+    struct MirModule *module = ctx->module->mir_module;
+
+    struct MirType *type = inst->type;
+    CraneliftValue ptr = cl_value(ctx, inst->ptr);
+
+    for (size_t i = 0; i < inst->num_indices; i++) {
+        struct MirValue *index = inst->indices[i];
+        if (i == 0) {
+            ptr = cl_scaled_gep(ctx, mir_type_sizeof(module, type), ptr, cl_value(ctx, index));
+            continue;
+        }
+
+        if (type->kind == IR_TYPE_ARRAY) {
+            auto array_ty = container_of(type, struct MirArrayType, type);
+            ptr = cl_scaled_gep(ctx, mir_type_sizeof(module, array_ty->elem), ptr, cl_value(ctx, index));
+            type = array_ty->elem;
+            continue;
+        }
+
+        if (type->kind == IR_TYPE_STRUCT) {
+            assert(index->kind == IR_VALUE_ICONST);
+            auto value = container_of(index, struct MirIntegerValue, value);
+
+            size_t offset;
+            type = cl_aggregate_element_offset(module, type, mpi_u64(value->number), &offset);
+
+            if (offset != 0) {
+                ptr = cranelift_iadd_imm(ctx->builder, ptr, offset);
+            }
+            continue;
+        }
+
+        unreachable();
+    }
+
+    return ptr;
 }
 
 static CraneliftValue cl_emit_extractvalue(struct CLBuilder *ctx, struct ExtractValueInst *inst)
@@ -1815,24 +1819,10 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
     }
 
-    case IR_INST_GETELEMENTPTR: {
+    case IR_INST_GETELEMENTPTR:
+    case IR_INST_GETELEMENTPTR_NUW: {
         auto gep = container_of(inst, struct GetElementPtrInst, inst);
         CraneliftValue value = cl_emit_getelementptr(ctx, gep);
-        ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
-        break;
-    }
-
-    case IR_INST_ARRAY_GEP: {
-        auto gep = container_of(inst, struct ArrayGepInst, inst);
-        CraneliftValue value = cl_emit_array_gep(ctx, gep);
-        ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
-        break;
-    }
-
-    case IR_INST_STRUCT_GEP:
-    case IR_INST_STRUCT_GEP_NUW: {
-        auto gep = container_of(inst, struct StructGepInst, inst);
-        CraneliftValue value = cl_emit_struct_gep(ctx, gep);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }

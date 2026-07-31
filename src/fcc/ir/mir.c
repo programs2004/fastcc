@@ -696,24 +696,11 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
         break;
     }
 
-    case IR_INST_GETELEMENTPTR: {
+    case IR_INST_GETELEMENTPTR:
+    case IR_INST_GETELEMENTPTR_NUW: {
         auto inst = container_of(base, struct GetElementPtrInst, inst);
         mir_replace_inst_value(&inst->ptr, from, to);
-        mir_replace_inst_value(&inst->index, from, to);
-        break;
-    }
-
-    case IR_INST_ARRAY_GEP: {
-        auto inst = container_of(base, struct ArrayGepInst, inst);
-        mir_replace_inst_value(&inst->ptr, from, to);
-        mir_replace_inst_value(&inst->index, from, to);
-        break;
-    }
-
-    case IR_INST_STRUCT_GEP:
-    case IR_INST_STRUCT_GEP_NUW: {
-        auto inst = container_of(base, struct StructGepInst, inst);
-        mir_replace_inst_value(&inst->ptr, from, to);
+        mir_replace_inst_values(inst->indices, inst->num_indices, from, to);
         break;
     }
 
@@ -953,24 +940,11 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
         break;
     }
 
-    case IR_INST_GETELEMENTPTR: {
+    case IR_INST_GETELEMENTPTR:
+    case IR_INST_GETELEMENTPTR_NUW: {
         auto inst = container_of(base, struct GetElementPtrInst, inst);
         mir_value_unuse(inst->ptr);
-        mir_value_unuse(inst->index);
-        break;
-    }
-
-    case IR_INST_ARRAY_GEP: {
-        auto inst = container_of(base, struct ArrayGepInst, inst);
-        mir_value_unuse(inst->ptr);
-        mir_value_unuse(inst->index);
-        break;
-    }
-
-    case IR_INST_STRUCT_GEP:
-    case IR_INST_STRUCT_GEP_NUW: {
-        auto inst = container_of(base, struct StructGepInst, inst);
-        mir_value_unuse(inst->ptr);
+        mir_values_unuse(inst->indices, inst->num_indices);
         break;
     }
 
@@ -1349,17 +1323,6 @@ struct MirValue *mir_emit_va_arg(struct MirBuilder *ctx, struct MirValue *addr, 
     return mir_value_new(ctx->module, &new->inst, type);
 }
 
-static inline struct MirValue *mir_ptradd(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *offset)
-{
-    return mir_emit_getelementptr(ctx, mir_type_i8(), addr, offset);
-}
-
-static inline struct MirValue *mir_ptradd_imm(struct MirBuilder *ctx, struct MirValue *addr, u64 offset)
-{
-    struct MirValue *imm = mir_value_iconst(ctx->module, mir_type_i64(), mpi(offset));
-    return mir_ptradd(ctx, addr, imm);
-}
-
 struct MirInst *mir_transform_va_arg(struct MirBuilder *ctx, struct VAArgInst *inst)
 {
     auto prev = list_prev_entry(&inst->inst, node);
@@ -1370,7 +1333,8 @@ struct MirInst *mir_transform_va_arg(struct MirBuilder *ctx, struct VAArgInst *i
     size_t size = ALIGN(mir_type_sizeof(ctx->module, inst->type), 8);
     struct MirValue *stack = mir_emit_load(ctx, mir_type_ptr(), inst->ptr, 8);
 
-    struct MirValue *ap_next = mir_ptradd_imm(ctx, stack, size);
+    struct MirValue *offset = mir_value_iconst(ctx->module, mir_type_i64(), mpi(size));
+    struct MirValue *ap_next = mir_emit_getelementptr(ctx, mir_type_i8(), stack, &offset, 1);
     mir_emit_store(ctx, inst->ptr, ap_next, 8);
 
     struct MirValue *result = mir_emit_load(ctx, inst->type, stack, inst->align);
@@ -1407,69 +1371,30 @@ struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, str
 }
 
 static struct MirValue *mir_getelementptr(struct MirBuilder *ctx, enum MirInstKind kind, struct MirType *type,
-                                          struct MirValue *addr, struct MirValue *index)
+                                          struct MirValue *addr, struct MirValue *indices[], size_t num_indices)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    struct GetElementPtrInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    struct GetElementPtrInst *new = arena_bump(&ctx->module->arena, struct_size(new, indices, num_indices));
     mir_inst_init(ctx, &new->inst, kind);
     new->type = type;
+    new->num_indices = num_indices;
     mir_value_use(&new->ptr, addr);
-    mir_value_use(&new->index, index);
+    mir_values_use(new->indices, indices, num_indices);
     return mir_value_new(ctx->module, &new->inst, mir_type_ptr());
 }
 
 struct MirValue *mir_emit_getelementptr(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,
-                                        struct MirValue *index)
+                                        struct MirValue *indices[], size_t num_indices)
 {
-    return mir_getelementptr(ctx, IR_INST_GETELEMENTPTR, type, addr, index);
+    return mir_getelementptr(ctx, IR_INST_GETELEMENTPTR, type, addr, indices, num_indices);
 }
 
-static struct MirValue *mir_array_gep(struct MirBuilder *ctx, enum MirInstKind kind, struct MirArrayType *type,
-                                      struct MirValue *addr, struct MirValue *index)
+struct MirValue *mir_emit_getelementptr_nuw(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,
+                                            struct MirValue *indices[], size_t num_indices)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
-    struct ArrayGepInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    mir_inst_init(ctx, &new->inst, kind);
-    new->type = type;
-    mir_value_use(&new->ptr, addr);
-    mir_value_use(&new->index, index);
-    return mir_value_new(ctx->module, &new->inst, mir_type_ptr());
-}
-
-struct MirValue *mir_emit_array_gep(struct MirBuilder *ctx, struct MirArrayType *type, struct MirValue *addr,
-                                    struct MirValue *index)
-{
-    return mir_array_gep(ctx, IR_INST_ARRAY_GEP, type, addr, index);
-}
-
-static struct MirValue *mir_struct_gep(struct MirBuilder *ctx, enum MirInstKind kind, struct MirStructType *type,
-                                       struct MirValue *addr, u64 index)
-{
-    if (block_terminated(ctx))
-        return nullptr;
-
-    struct StructGepInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    mir_inst_init(ctx, &new->inst, kind);
-    new->type = type;
-    new->index = index;
-    mir_value_use(&new->ptr, addr);
-    return mir_value_new(ctx->module, &new->inst, mir_type_ptr());
-}
-
-struct MirValue *mir_emit_struct_gep(struct MirBuilder *ctx, struct MirStructType *type, struct MirValue *addr,
-                                     u64 index)
-{
-    return mir_struct_gep(ctx, IR_INST_STRUCT_GEP, type, addr, index);
-}
-
-struct MirValue *mir_emit_struct_gep_nuw(struct MirBuilder *ctx, struct MirStructType *type, struct MirValue *addr,
-                                         u64 index)
-{
-    return mir_struct_gep(ctx, IR_INST_STRUCT_GEP_NUW, type, addr, index);
+    return mir_getelementptr(ctx, IR_INST_GETELEMENTPTR_NUW, type, addr, indices, num_indices);
 }
 
 static struct MirType *mir_element_type(struct MirType *type, u64 index)

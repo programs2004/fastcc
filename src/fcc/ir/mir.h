@@ -336,9 +336,7 @@ struct MirInst {
         IR_INST_ALLOCA,
         IR_INST_LOAD,
         IR_INST_GETELEMENTPTR,
-        IR_INST_ARRAY_GEP,
-        IR_INST_STRUCT_GEP,
-        IR_INST_STRUCT_GEP_NUW,
+        IR_INST_GETELEMENTPTR_NUW,
         IR_INST_EXTRACTVALUE,
         IR_INST_INSERTVALUE,
         IR_INST_BNOT,
@@ -597,42 +595,15 @@ struct GetElementPtrInst {
 
     struct MirType *type;
     struct MirValue *ptr;
-    struct MirValue *index;
+    size_t num_indices;
+    struct MirValue *indices[];
 };
 
 struct MirValue *mir_emit_getelementptr(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,
-                                        struct MirValue *index);
+                                        struct MirValue *indices[], size_t num_indices);
 
-struct ArrayGepInst {
-    union {
-        struct MirInst;
-        struct MirInst inst;
-    };
-
-    struct MirArrayType *type;
-    struct MirValue *ptr;
-    struct MirValue *index;
-};
-
-struct MirValue *mir_emit_array_gep(struct MirBuilder *ctx, struct MirArrayType *type, struct MirValue *addr,
-                                    struct MirValue *index);
-
-struct StructGepInst {
-    union {
-        struct MirInst;
-        struct MirInst inst;
-    };
-
-    u64 index;
-    struct MirStructType *type;
-    struct MirValue *ptr;
-};
-
-struct MirValue *mir_emit_struct_gep(struct MirBuilder *ctx, struct MirStructType *type, struct MirValue *addr,
-                                     u64 index);
-
-struct MirValue *mir_emit_struct_gep_nuw(struct MirBuilder *ctx, struct MirStructType *type, struct MirValue *addr,
-                                         u64 index);
+struct MirValue *mir_emit_getelementptr_nuw(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,
+                                            struct MirValue *indices[], size_t num_indices);
 
 struct ExtractValueInst {
     union {
