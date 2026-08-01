@@ -889,13 +889,25 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     if (needed_int > 0 && needed_sse > 0) {
         assert(abi.kind == Direct);
 
+        auto coercion = container_of(abi.coercion, struct HirRecordType, type);
+        auto field = list_first_entry(&coercion->fields, struct HirFieldInfo, node);
+
         reg_addr = hir_emit_alloca(ctx, type);
+        reg_addr = hir_emit_bitcast(ctx, reg_addr, hir_type_pointer(module, abi.coercion));
+
+        bool fp_first = x86_class_fp(lo);
         struct HirValue gp_addr = emit_ptradd(ctx, reg_save_area, gp_offset);
         struct HirValue fp_addr = emit_ptradd(ctx, reg_save_area, fp_offset);
 
-        bool fp_first = x86_class_fp(lo);
-        va_arg_copy_field(ctx, reg_addr, fp_first ? fp_addr : gp_addr, 0);
-        va_arg_copy_field(ctx, reg_addr, fp_first ? gp_addr : fp_addr, 1);
+        struct HirValue lo_addr = fp_first ? fp_addr : gp_addr;
+        lo_addr = hir_emit_bitcast(ctx, lo_addr, hir_type_pointer(module, field->type));
+
+        struct HirValue hi_addr = fp_first ? gp_addr : fp_addr;
+        hi_addr = hir_emit_bitcast(ctx, hi_addr, hir_type_pointer(module, list_next_entry(field, node)->type));
+
+        va_arg_copy_field(ctx, reg_addr, lo_addr, 0);
+        va_arg_copy_field(ctx, reg_addr, hi_addr, 1);
+        reg_addr = hir_emit_bitcast(ctx, reg_addr, hir_type_pointer(module, type));
     } else if (needed_int > 0 || needed_sse == 1) {
         struct HirValue offset = needed_int ? gp_offset : fp_offset;
 
@@ -905,6 +917,7 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
         if ((abi.kind == Direct) && (abi.offset == 8 || reg_size < size)) {
             reg_addr = hir_emit_alloca(ctx, type);
             struct HirValue src = emit_ptradd(ctx, reg_save_area, offset);
+            src = hir_emit_bitcast(ctx, src, hir_type_pointer(module, abi.coercion));
             struct HirValue value = hir_emit_load(ctx, src);
             struct HirValue dst = abi.offset > 0 ? emit_ptradd(ctx, reg_addr, imm32(ctx, abi.offset)) : reg_addr;
             hir_emit_store(ctx, dst, value);
@@ -922,12 +935,21 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
         assert(needed_sse == 2);
         assert(abi.kind == Direct);
 
+        auto coercion = container_of(abi.coercion, struct HirRecordType, type);
+        auto field = list_first_entry(&coercion->fields, struct HirFieldInfo, node);
+
         reg_addr = hir_emit_alloca(ctx, type);
+        reg_addr = hir_emit_bitcast(ctx, reg_addr, hir_type_pointer(module, abi.coercion));
+
         struct HirValue lo_addr = emit_ptradd(ctx, reg_save_area, fp_offset);
+        lo_addr = hir_emit_bitcast(ctx, lo_addr, hir_type_pointer(module, field->type));
+
         struct HirValue hi_addr = emit_ptradd(ctx, lo_addr, imm64(ctx, 16));
+        hi_addr = hir_emit_bitcast(ctx, hi_addr, hir_type_pointer(module, list_next_entry(field, node)->type));
 
         va_arg_copy_field(ctx, reg_addr, lo_addr, 0);
         va_arg_copy_field(ctx, reg_addr, hi_addr, 1);
+        reg_addr = hir_emit_bitcast(ctx, reg_addr, hir_type_pointer(module, type));
     }
 
     if (needed_int > 0) {
