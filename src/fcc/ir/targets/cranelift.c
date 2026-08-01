@@ -2,6 +2,8 @@
 #include "cranelift-c.h"
 
 #include "align.h"
+#include "ilog2.h"
+#include "minmax.h"
 
 #include <assert.h>
 #include <string.h>
@@ -1070,19 +1072,59 @@ static void cl_emit_switch(struct CLBuilder *ctx, struct SwitchInst *inst)
                        num_cases);
 }
 
+static inline CraneliftType cl_store_type(size_t size)
+{
+    switch (size) {
+    case 1:
+        return CRANELIFT_TYPE_I8;
+    case 2:
+        return CRANELIFT_TYPE_I8X2;
+    case 4:
+        return CRANELIFT_TYPE_I8X4;
+    case 8:
+        return CRANELIFT_TYPE_I8X8;
+    case 16:
+        return CRANELIFT_TYPE_I8X16;
+    default:
+        unreachable();
+    }
+}
+
+static void cl_emit_small_memcpy(struct CLBuilder *ctx, CraneliftValue dst, CraneliftValue src, size_t size,
+                                 u8 dst_align, u8 src_align)
+{
+    if (size == 0)
+        return;
+
+    if (size > 32) {
+        CraneliftValue len = cranelift_iconst(ctx->builder, CRANELIFT_TYPE_I64, size);
+        cranelift_call_memcpy(ctx->builder, ctx->module->module, dst, src, len);
+        return;
+    }
+
+    size_t lo = min(rounddown_pow_of_two(size), zu(16));
+    CraneliftValue value = cranelift_load(ctx->builder, cl_store_type(lo), src, 0, src_align);
+    cranelift_store(ctx->builder, dst, value, 0, dst_align);
+
+    if (size > 16) {
+        size_t hi = roundup_pow_of_two(size - lo);
+        value = cranelift_load(ctx->builder, cl_store_type(hi), src, size - hi, src_align);
+        cranelift_store(ctx->builder, dst, value, size - hi, dst_align);
+    }
+}
+
 static void cl_emit_store(struct CLBuilder *ctx, struct StoreInst *inst)
 {
     CraneliftValue addr = cl_value(ctx, inst->ptr);
     CraneliftValue value = cl_value(ctx, inst->src);
 
-    if (!mir_type_is_aggregate(inst->src->type)) {
-        cranelift_store(ctx->builder, addr, value, 0, inst->align);
+    if (mir_type_is_aggregate(inst->src->type)) {
+        size_t size = mir_type_sizeof(inst->src->type);
+        cl_emit_small_memcpy(ctx, addr, value, size, inst->align, inst->align);
         return;
     }
 
-    size_t size = mir_type_sizeof(inst->src->type);
-    cranelift_emit_small_memory_copy(ctx->builder, ctx->module->module, addr, value, size, inst->align, inst->align,
-                                     true);
+    cranelift_store(ctx->builder, addr, value, 0, inst->align);
 }
 
 static void cl_emit_memcpy(struct CLBuilder *ctx, struct MemCpyInst *inst)
@@ -1092,8 +1134,7 @@ static void cl_emit_memcpy(struct CLBuilder *ctx, struct MemCpyInst *inst)
 
     if (inst->len->kind == IR_VALUE_ICONST) {
         auto value = container_of(inst->len, struct MirIntegerValue, value);
-        cranelift_emit_small_memory_copy(ctx->builder, ctx->module->module, dst, src, mpi_u64(value->number),
-                                         inst->dest_align, inst->src_align, true);
+        cl_emit_small_memcpy(ctx, dst, src, mpi_u64(value->number), inst->dest_align, inst->src_align);
         return;
     }
 
@@ -1466,7 +1507,7 @@ static CraneliftValue cl_emit_insertvalue(struct CLBuilder *ctx, struct InsertVa
 
     CraneliftValue src = cl_value(ctx, inst->dst);
     CraneliftValue dst = cranelift_stack_addr(ctx->builder, slot, 0);
-    cranelift_emit_small_memory_copy(ctx->builder, ctx->module->module, dst, src, size, align, align, true);
+    cl_emit_small_memcpy(ctx, dst, src, size, align, align);
 
     size_t offset;
     struct MirType *element = cl_aggregate_element_offset(module, inst->dst->type, inst->index, &offset);
@@ -1476,7 +1517,7 @@ static CraneliftValue cl_emit_insertvalue(struct CLBuilder *ctx, struct InsertVa
         CraneliftValue field = offset > 0 ? cranelift_iadd_imm(ctx->builder, dst, offset) : dst;
         size_t size = mir_type_sizeof(element);
         size_t align = mir_type_alignof(element);
-        cranelift_emit_small_memory_copy(ctx->builder, ctx->module->module, field, value, size, align, align, true);
+        cl_emit_small_memcpy(ctx, field, value, size, align, align);
     } else {
         size_t align = mir_type_alignof(element);
         cranelift_store(ctx->builder, dst, value, offset, align);

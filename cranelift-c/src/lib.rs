@@ -1586,33 +1586,6 @@ pub extern "C" fn cranelift_call_indirect(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_emit_small_memory_copy(
-    builder: *mut CraneliftBuilder,
-    module: *mut CraneliftModule,
-    dest: CraneliftValue,
-    src: CraneliftValue,
-    size: u64,
-    dest_align: u8,
-    src_align: u8,
-    non_overlapping: bool,
-) {
-    unsafe {
-        let module = &mut *module;
-        let config = module.module.as_ref().unwrap().target_config();
-        builder_mut(builder).emit_small_memory_copy(
-            config,
-            Value::from_u32(dest),
-            Value::from_u32(src),
-            size,
-            dest_align,
-            src_align,
-            non_overlapping,
-            MemFlagsData::new(),
-        );
-    }
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_call_memcpy(
     builder: *mut CraneliftBuilder,
     module: *mut CraneliftModule,

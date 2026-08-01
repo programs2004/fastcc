@@ -188,9 +188,6 @@ CraneliftValue cranelift_function_addr(struct CraneliftBuilder *ctx, struct Cran
 size_t cranelift_call_indirect(struct CraneliftBuilder *ctx, struct CraneliftSignature *sig, CraneliftValue addr,
                                CraneliftValue args[], size_t num_args, CraneliftValue results[]);
 
-void cranelift_emit_small_memory_copy(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftValue dest,
-                                      CraneliftValue src, u64 size, u8 dest_align, u8 src_align, bool non_overlapping);
-
 void cranelift_call_memcpy(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftValue dest,
                            CraneliftValue src, CraneliftValue size);
 

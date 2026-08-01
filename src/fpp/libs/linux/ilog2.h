@@ -23,4 +23,14 @@
  */
 #define roundup_pow_of_two(n) ((n) == 1) ? 1 : (1UL << (ilog2((n) - 1) + 1))
 
+/**
+ * rounddown_pow_of_two - round the given value down to nearest power of two
+ * @n: parameter
+ *
+ * round the given value down to the nearest power of two
+ * - the result is undefined when n == 0
+ * - this can be used to initialise global variables from constant data
+ */
+#define rounddown_pow_of_two(n) (1UL << ilog2(n))
+
 #endif
