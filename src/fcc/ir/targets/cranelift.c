@@ -942,10 +942,36 @@ static CraneliftValue cl_rebuild_values(struct CLBuilder *fn, struct MirType *ty
     return addr;
 }
 
+static bool signature_has_variadic_params(struct MirSignature *signature)
+{
+    struct MirSignatureParam *it;
+    list_for_each_entry (it, &signature->params, node) {
+        if (it->variadic)
+            return true;
+    }
+
+    return false;
+}
+
 static void cl_call_variadic_apple_aarch64(struct CLBuilder *ctx, struct MirSignature *signature,
                                            struct MirValue *callee, struct MirFunction *function,
                                            struct MirValue *args[], CraneliftValue results[])
 {
+    if (!signature_has_variadic_params(signature)) {
+        size_t num_values;
+        CraneliftValue *values = cl_expand_values(ctx, args, signature->num_params, &num_values);
+
+        if (function) {
+            CraneliftFunction func = ptr_entry_get(&ctx->module->functions, function);
+            cranelift_call(ctx->builder, ctx->module->module, func, values, num_values, results);
+        } else {
+            CraneliftValue func = cl_value(ctx, callee);
+            struct CraneliftSignature *new = signature_create(ctx->module, signature);
+            cranelift_call_indirect(ctx->builder, new, func, values, num_values, results);
+        }
+        return;
+    }
+
     struct CLModule *module = ctx->module;
     struct target *target = module->mir_module->target;
     struct VariadicUsage usage = call_variadic_usage(module, signature);
