@@ -371,7 +371,7 @@ static void cl_type(struct CLModule *ctx, struct list_head *types, struct MirTyp
 
     case IR_TYPE_ARRAY: {
         auto array_ty = container_of(type, struct MirArrayType, type);
-        size_t elem_size = mir_type_sizeof(ctx->mir_module, array_ty->elem);
+        size_t elem_size = mir_type_sizeof(array_ty->elem);
 
         LIST_HEAD(elem);
         cl_type(ctx, &elem, array_ty->elem);
@@ -392,7 +392,7 @@ static void cl_type(struct CLModule *ctx, struct list_head *types, struct MirTyp
         size_t offset = 0;
         for (size_t i = 0; i < struct_ty->num_fields; i++) {
             struct MirType *field = struct_ty->fields[i];
-            size_t align = mir_type_alignof(ctx->mir_module, field);
+            size_t align = mir_type_alignof(field);
             offset = ALIGN(offset, align);
 
             LIST_HEAD(field_types);
@@ -403,7 +403,7 @@ static void cl_type(struct CLModule *ctx, struct list_head *types, struct MirTyp
                 cl_type_add(ctx, types, it->type, offset + it->offset);
             }
 
-            offset += mir_type_sizeof(ctx->mir_module, field);
+            offset += mir_type_sizeof(field);
         }
 
         return;
@@ -472,7 +472,7 @@ static void variadic_usage_add_param(struct CLModule *ctx, struct VariadicUsage 
         break;
 
     case IR_PARAM_BYVAL:
-        size_t size = mir_type_sizeof(ctx->mir_module, param->type);
+        size_t size = mir_type_sizeof(param->type);
         variadic_usage_add_stack(usage, size);
         break;
 
@@ -534,7 +534,7 @@ static inline void cl_signature_add_param(struct CLModule *ctx, struct Cranelift
 {
     switch (param->param) {
     case IR_PARAM_BYVAL:
-        size_t size = mir_type_sizeof(ctx->mir_module, param->type);
+        size_t size = mir_type_sizeof(param->type);
         cranelift_signature_add_param_by_val(new, CRANELIFT_TYPE_I64, size);
         break;
 
@@ -675,7 +675,7 @@ static inline void f64_memcpy(void *dest, f64 src, size_t size)
 static void cl_array_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset, struct MirArrayValue *value)
 {
     auto type = container_of(value->type, struct MirArrayType, type);
-    size_t elem = mir_type_sizeof(ctx->mir_module, type->elem);
+    size_t elem = mir_type_sizeof(type->elem);
     for (size_t i = 0; i < type->num_elems; i++) {
         cl_const(ctx, data, offset + i * elem, value->elems[i]);
     }
@@ -687,11 +687,11 @@ static void cl_struct_const(struct CLModule *ctx, struct CraneliftData *data, si
     auto type = container_of(value->type, struct MirStructType, type);
     for (size_t i = 0; i < type->num_fields; i++) {
         struct MirType *field = type->fields[i];
-        size_t align = mir_type_alignof(ctx->mir_module, field);
+        size_t align = mir_type_alignof(field);
         offset = ALIGN(offset, align);
 
         cl_const(ctx, data, offset, value->fields[i]);
-        offset += mir_type_sizeof(ctx->mir_module, field);
+        offset += mir_type_sizeof(field);
     }
 }
 
@@ -703,7 +703,7 @@ static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t of
 
     case IR_VALUE_ICONST: {
         auto value = container_of(base, struct MirIntegerValue, value);
-        size_t size = mir_type_sizeof(ctx->mir_module, base->type);
+        size_t size = mir_type_sizeof(base->type);
         u8 bytes[16];
         mpi_memcpy(bytes, value->number, size);
         cranelift_data_write(data, offset, bytes, size);
@@ -712,7 +712,7 @@ static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t of
 
     case IR_VALUE_FCONST: {
         auto value = container_of(base, struct MirFloatValue, value);
-        size_t size = mir_type_sizeof(ctx->mir_module, base->type);
+        size_t size = mir_type_sizeof(base->type);
         u8 bytes[16];
         f64_memcpy(bytes, value->number, size);
         cranelift_data_write(data, offset, bytes, size);
@@ -841,7 +841,7 @@ static size_t cl_expand_value(struct CLBuilder *fn, struct MirValue *value, Cran
 
     struct CLType *it;
     list_for_each_entry (it, &types, node) {
-        size_t align = mir_type_alignof(fn->module->mir_module, type);
+        size_t align = mir_type_alignof(type);
         values[index++] = cranelift_load(fn->builder, it->type, addr, it->offset, align);
     }
 
@@ -923,9 +923,8 @@ static CraneliftValue cl_rebuild_values(struct CLBuilder *fn, struct MirType *ty
     if (!mir_type_is_aggregate(type))
         return values[0];
 
-    struct MirModule *module = fn->module->mir_module;
-    size_t size = mir_type_sizeof(module, type);
-    size_t align = mir_type_alignof(module, type);
+    size_t size = mir_type_sizeof(type);
+    size_t align = mir_type_alignof(type);
 
     CraneliftStackSlot slot = cranelift_create_stack_slot(fn->builder, size, align);
     CraneliftValue addr = cranelift_stack_addr(fn->builder, slot, 0);
@@ -1081,7 +1080,7 @@ static void cl_emit_store(struct CLBuilder *ctx, struct StoreInst *inst)
         return;
     }
 
-    size_t size = mir_type_sizeof(ctx->module->mir_module, inst->src->type);
+    size_t size = mir_type_sizeof(inst->src->type);
     cranelift_emit_small_memory_copy(ctx->builder, ctx->module->module, addr, value, size, inst->align, inst->align,
                                      true);
 }
@@ -1318,7 +1317,7 @@ static void cl_emit_va_start(struct CLBuilder *ctx, struct MirValue *ptr)
 
 static CraneliftValue cl_emit_alloca(struct CLBuilder *ctx, struct AllocaInst *inst)
 {
-    size_t size = mir_type_sizeof(ctx->module->mir_module, inst->mem_type);
+    size_t size = mir_type_sizeof(inst->mem_type);
     CraneliftStackSlot slot = cranelift_create_stack_slot(ctx->builder, size, inst->align);
     return cranelift_stack_addr(ctx->builder, slot, 0);
 }
@@ -1339,16 +1338,38 @@ static CraneliftValue cl_ptradd(struct CLBuilder *ctx, CraneliftValue ptr, Crane
     return cranelift_iadd(ctx->builder, ptr, index);
 }
 
-static CraneliftValue cl_scaled_gep(struct CLBuilder *ctx, size_t size, CraneliftValue ptr, CraneliftValue index)
+static bool cl_gep_constant_offset(struct MirValue *index, size_t scale, i64 *offset)
 {
-    if (size == 0)
-        return ptr;
-
-    if (size != 1) {
-        index = cranelift_imul_imm(ctx->builder, index, size);
+    if (index->kind == IR_VALUE_ZERO) {
+        *offset = 0;
+        return true;
     }
 
-    return cl_ptradd(ctx, ptr, index);
+    if (index->kind == IR_VALUE_ICONST) {
+        struct mpi num = container_of(index, struct MirIntegerValue, value)->number;
+        *offset = scale * mpi_u64(num);
+        return true;
+    }
+
+    return false;
+}
+
+static CraneliftValue cl_scaled_gep(struct CLBuilder *ctx, size_t scale, CraneliftValue ptr, struct MirValue *index)
+{
+    if (scale == 0)
+        return ptr;
+
+    i64 offset;
+    if (cl_gep_constant_offset(index, scale, &offset)) {
+        return offset != 0 ? cranelift_iadd_imm(ctx->builder, ptr, offset) : ptr;
+    }
+
+    CraneliftValue value = cl_value(ctx, index);
+    if (scale != 1) {
+        value = cranelift_imul_imm(ctx->builder, value, scale);
+    }
+
+    return cl_ptradd(ctx, ptr, value);
 }
 
 static struct MirType *cl_aggregate_element_offset(struct MirModule *module, struct MirType *type, u64 index,
@@ -1357,7 +1378,7 @@ static struct MirType *cl_aggregate_element_offset(struct MirModule *module, str
     if (type->kind == IR_TYPE_ARRAY) {
         auto array_ty = container_of(type, struct MirArrayType, type);
         assert(index < array_ty->num_elems);
-        *offset = index * mir_type_sizeof(module, array_ty->elem);
+        *offset = index * mir_type_sizeof(array_ty->elem);
         return array_ty->elem;
     }
 
@@ -1368,12 +1389,12 @@ static struct MirType *cl_aggregate_element_offset(struct MirModule *module, str
         *offset = 0;
         for (size_t i = 0; i <= index; i++) {
             struct MirType *field = struct_ty->fields[i];
-            *offset = ALIGN(*offset, mir_type_alignof(module, field));
+            *offset = ALIGN(*offset, mir_type_alignof(field));
 
             if (i == index)
                 return field;
 
-            *offset += mir_type_sizeof(module, field);
+            *offset += mir_type_sizeof(field);
         }
     }
 
@@ -1390,13 +1411,13 @@ static CraneliftValue cl_emit_getelementptr(struct CLBuilder *ctx, struct GetEle
     for (size_t i = 0; i < inst->num_indices; i++) {
         struct MirValue *index = inst->indices[i];
         if (i == 0) {
-            ptr = cl_scaled_gep(ctx, mir_type_sizeof(module, type), ptr, cl_value(ctx, index));
+            ptr = cl_scaled_gep(ctx, mir_type_sizeof(type), ptr, index);
             continue;
         }
 
         if (type->kind == IR_TYPE_ARRAY) {
             auto array_ty = container_of(type, struct MirArrayType, type);
-            ptr = cl_scaled_gep(ctx, mir_type_sizeof(module, array_ty->elem), ptr, cl_value(ctx, index));
+            ptr = cl_scaled_gep(ctx, mir_type_sizeof(array_ty->elem), ptr, index);
             type = array_ty->elem;
             continue;
         }
@@ -1431,7 +1452,7 @@ static CraneliftValue cl_emit_extractvalue(struct CLBuilder *ctx, struct Extract
     if (mir_type_is_aggregate(element))
         return offset > 0 ? cranelift_iadd_imm(ctx->builder, addr, offset) : addr;
 
-    size_t align = mir_type_alignof(module, element);
+    size_t align = mir_type_alignof(element);
     return cranelift_load(ctx->builder, cl_builtin_type(element), addr, offset, align);
 }
 
@@ -1439,8 +1460,8 @@ static CraneliftValue cl_emit_insertvalue(struct CLBuilder *ctx, struct InsertVa
 {
     struct MirModule *module = ctx->module->mir_module;
 
-    size_t size = mir_type_sizeof(module, inst->dst->type);
-    size_t align = mir_type_alignof(module, inst->dst->type);
+    size_t size = mir_type_sizeof(inst->dst->type);
+    size_t align = mir_type_alignof(inst->dst->type);
     CraneliftStackSlot slot = cranelift_create_stack_slot(ctx->builder, size, align);
 
     CraneliftValue src = cl_value(ctx, inst->dst);
@@ -1453,11 +1474,11 @@ static CraneliftValue cl_emit_insertvalue(struct CLBuilder *ctx, struct InsertVa
     CraneliftValue value = cl_value(ctx, inst->src);
     if (mir_type_is_aggregate(element)) {
         CraneliftValue field = offset > 0 ? cranelift_iadd_imm(ctx->builder, dst, offset) : dst;
-        size_t size = mir_type_sizeof(module, element);
-        size_t align = mir_type_alignof(module, element);
+        size_t size = mir_type_sizeof(element);
+        size_t align = mir_type_alignof(element);
         cranelift_emit_small_memory_copy(ctx->builder, ctx->module->module, field, value, size, align, align, true);
     } else {
-        size_t align = mir_type_alignof(module, element);
+        size_t align = mir_type_alignof(element);
         cranelift_store(ctx->builder, dst, value, offset, align);
     }
 
@@ -2054,8 +2075,8 @@ static void cl_emit_globals(struct CLModule *ctx)
     list_for_each_entry (it, &ctx->mir_module->globals, node) {
         if (it->init) {
             CraneliftGlobal global = ptr_entry_get(&ctx->globals, it);
-            size_t size = mir_type_sizeof(ctx->mir_module, it->type);
-            size_t alignment = mir_type_alignof(ctx->mir_module, it->type);
+            size_t size = mir_type_sizeof(it->type);
+            size_t alignment = mir_type_alignof(it->type);
             struct CraneliftData *data = cranelift_data_create(size, alignment);
             cl_const(ctx, data, 0, it->init);
             cranelift_global_init(ctx->module, global, data);

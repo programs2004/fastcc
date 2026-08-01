@@ -50,7 +50,6 @@ struct LLVMModule {
     struct rb_root values;
     struct rb_root globals;
     struct rb_root functions;
-    struct MirModule *mir_module;
 
     LLVMModuleRef module;
     LLVMContextRef context;
@@ -82,13 +81,12 @@ static inline LLVMCodeGenOptLevel llvm_codegen_level(enum opt_level level)
     }
 }
 
-static bool llvm_module_init(struct LLVMModule *ctx, struct MirModule *mir_module, struct driver *driver)
+static bool llvm_module_init(struct LLVMModule *ctx, struct driver *driver)
 {
     ctx->types = RB_ROOT;
     ctx->values = RB_ROOT;
     ctx->globals = RB_ROOT;
     ctx->functions = RB_ROOT;
-    ctx->mir_module = mir_module;
     arena_init(&ctx->arena);
 
     LLVMInitializeAllTargetInfos();
@@ -453,7 +451,7 @@ static void llvm_signature_attrs(struct LLVMModule *ctx, LLVMValueRef value, str
     struct MirSignatureParam *it;
     list_for_each_entry (it, &signature->params, node) {
         LLVMTypeRef type = llvm_type(ctx, it->type);
-        unsigned alignment = mir_type_alignof(ctx->mir_module, it->type);
+        unsigned alignment = mir_type_alignof(it->type);
 
         switch (it->param) {
         case IR_PARAM_NONE:
@@ -1043,7 +1041,7 @@ static void llvm_declare_globals(struct LLVMModule *ctx, struct MirModule *modul
         LLVMValueRef global = LLVMAddGlobal(ctx->module, type, name);
         ptr_entry_put(&ctx->arena, &ctx->globals, it, global);
 
-        size_t alignment = mir_type_alignof(ctx->mir_module, it->type);
+        size_t alignment = mir_type_alignof(it->type);
         LLVMSetAlignment(global, alignment);
 
         LLVMSetLinkage(global, llvm_linkage(it->linkage));
@@ -1176,7 +1174,7 @@ static bool llvm_module_emit(struct LLVMModule *ctx, struct MirModule *module, s
 bool llvm_emit_ir(struct MirModule *ctx, struct driver *driver, const char *path)
 {
     struct LLVMModule llvm;
-    if (!llvm_module_init(&llvm, ctx, driver))
+    if (!llvm_module_init(&llvm, driver))
         goto err;
 
     if (!llvm_module_emit(&llvm, ctx, driver))
@@ -1200,7 +1198,7 @@ err:
 bool llvm_emit_obj(struct MirModule *ctx, struct driver *driver, const char *path)
 {
     struct LLVMModule llvm;
-    if (!llvm_module_init(&llvm, ctx, driver))
+    if (!llvm_module_init(&llvm, driver))
         goto err;
 
     if (!llvm_module_emit(&llvm, ctx, driver))

@@ -56,9 +56,9 @@ struct MirType *mir_type_f128(void);
 
 struct MirType *mir_type_ptr(void);
 
-size_t mir_type_sizeof(struct MirModule *ctx, struct MirType *type);
+size_t mir_type_sizeof(struct MirType *type);
 
-size_t mir_type_alignof(struct MirModule *ctx, struct MirType *type);
+size_t mir_type_alignof(struct MirType *type);
 
 struct MirArrayType {
     union {
