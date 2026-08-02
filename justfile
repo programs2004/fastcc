@@ -14,6 +14,7 @@ build profile="debug": (_validate-profile profile) (cargo)
         -DCMAKE_BUILD_TYPE={{ if profile == "release" { "Release" } else { "Debug" } }} \
         .
     @ninja -C {{build_stage1}}
+    @just compile-commands
 
 bootstrap profile="debug" backend="llvm": (_validate-profile profile) (_validate-backend backend) (build profile)
     @rm -rf {{build_stage2}}
