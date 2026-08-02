@@ -1248,6 +1248,13 @@ static struct HirValue codegen_builtin_bswap(struct codegen *ctx, struct CallExp
     return hir_emit_byte_swap(&ctx->builder, value);
 }
 
+static void codegen_builtin_assume(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_expr_to_bool(ctx, arg);
+    hir_emit_assume(&ctx->builder, value);
+}
+
 static inline enum BuiltinFunctionClass codegen_builtin_function(struct CallExpr *expr)
 {
     struct Expr *callee = expr->callee;
@@ -1271,6 +1278,11 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     switch (codegen_builtin_function(expr)) {
     case BuiltinNone:
         return false;
+
+    case BuiltinAssume:
+        codegen_builtin_assume(ctx, expr);
+        *result = (struct HirValue){};
+        return true;
 
     case BuiltinBswap:
         *result = codegen_builtin_bswap(ctx, expr);

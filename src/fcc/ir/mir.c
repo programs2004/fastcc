@@ -588,6 +588,12 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
         break;
     }
 
+    case IR_INST_ASSUME: {
+        auto inst = container_of(base, struct AssumeInst, inst);
+        mir_replace_inst_value(&inst->cond, from, to);
+        break;
+    }
+
     case IR_INST_MEMCPY:
     case IR_INST_MEMMOVE: {
         auto inst = container_of(base, struct MemCpyInst, inst);
@@ -838,6 +844,12 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
         break;
     }
 
+    case IR_INST_ASSUME: {
+        auto inst = container_of(base, struct AssumeInst, inst);
+        mir_emit_unuse(inst->cond);
+        break;
+    }
+
     case IR_INST_MEMCPY:
     case IR_INST_MEMMOVE: {
         auto inst = container_of(base, struct MemCpyInst, inst);
@@ -1048,6 +1060,17 @@ struct MirInst *mir_emit_unreachable(struct MirBuilder *ctx)
     mir_inst_init(ctx, new, IR_INST_UNREACHABLE);
     mir_builder_clear(ctx);
     return new;
+}
+
+struct MirInst *mir_emit_assume(struct MirBuilder *ctx, struct MirValue *cond)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct AssumeInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(ctx, &new->inst, IR_INST_ASSUME);
+    mir_emit_use(&new->cond, cond);
+    return &new->inst;
 }
 
 struct MirInst *mir_emit_br(struct MirBuilder *ctx, struct MirBlock *block)

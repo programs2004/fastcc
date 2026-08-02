@@ -305,6 +305,8 @@ void hir_builder_append(struct HirBuilder *ctx, struct MirBlock *block);
 
 struct MirInst *hir_emit_unreachable(struct HirBuilder *ctx);
 
+struct MirInst *hir_emit_assume(struct HirBuilder *ctx, struct HirValue cond);
+
 struct MirInst *hir_emit_br(struct HirBuilder *ctx, struct MirBlock *block);
 
 struct MirInst *hir_emit_brif(struct HirBuilder *ctx, struct HirValue cond, struct MirBlock *true_block,

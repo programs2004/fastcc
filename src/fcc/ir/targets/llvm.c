@@ -555,6 +555,12 @@ static LLVMValueRef llvm_emit_memset(struct LLVMBuilder *ctx, struct MemSetInst 
                            llvm_value(ctx->module, inst->len), inst->align);
 }
 
+static LLVMValueRef llvm_emit_assume(struct LLVMBuilder *ctx, struct AssumeInst *inst)
+{
+    LLVMValueRef condition = llvm_value(ctx->module, inst->cond);
+    return llvm_build_intrinsic(ctx, "llvm.assume", nullptr, 0, &condition, 1);
+}
+
 static LLVMValueRef llvm_emit_ret(struct LLVMBuilder *ctx, struct RetInst *inst)
 {
     if (inst->result)
@@ -905,6 +911,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 
     case IR_INST_UNREACHABLE:
         return LLVMBuildUnreachable(ctx->builder);
+
+    case IR_INST_ASSUME:
+        return llvm_emit_assume(ctx, container_of(inst, struct AssumeInst, inst));
 
     case IR_INST_MEMCPY:
         return llvm_emit_memcpy(ctx, container_of(inst, struct MemCpyInst, inst));

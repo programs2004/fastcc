@@ -317,6 +317,7 @@ void mir_builder_switch(struct MirBuilder *ctx, struct MirBlock *block);
 struct MirInst {
     enum MirInstKind {
         IR_INST_UNREACHABLE,
+        IR_INST_ASSUME,
         IR_INST_BR,
         IR_INST_BRIF,
         IR_INST_SWITCH,
@@ -408,6 +409,17 @@ struct MirInst {
 };
 
 struct MirInst *mir_emit_unreachable(struct MirBuilder *ctx);
+
+struct AssumeInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    struct MirValue *cond;
+};
+
+struct MirInst *mir_emit_assume(struct MirBuilder *ctx, struct MirValue *cond);
 
 struct BrInst {
     union {

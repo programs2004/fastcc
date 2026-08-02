@@ -1097,6 +1097,11 @@ struct MirInst *hir_emit_unreachable(struct HirBuilder *ctx)
     return mir_emit_unreachable(&ctx->builder);
 }
 
+struct MirInst *hir_emit_assume(struct HirBuilder *ctx, struct HirValue cond)
+{
+    return mir_emit_assume(&ctx->builder, cond.value);
+}
+
 struct MirInst *hir_emit_br(struct HirBuilder *ctx, struct MirBlock *block)
 {
     if (block_terminated(ctx))

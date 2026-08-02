@@ -1936,6 +1936,9 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         cranelift_trap(ctx->builder);
         break;
 
+    case IR_INST_ASSUME:
+        break;
+
     case IR_INST_MEMCPY: {
         auto memcpy = container_of(inst, struct MemCpyInst, inst);
         cl_emit_memcpy(ctx, memcpy);
