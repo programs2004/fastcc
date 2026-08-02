@@ -33,7 +33,13 @@ static int compile_obj(struct driver *driver, struct source *src, const char *pa
 
         struct pp_parser pp_parser;
         pp_parser_init(&pp_parser, driver, &pp_lexer.stream, src->path);
-        pp_parser_preprocess(&pp_parser);
+
+        if (driver->no_output) {
+            pp_parser_discard(&pp_parser);
+        } else {
+            FILE *output = driver->output ? fopen(driver->output, "w") : stdout;
+            pp_parser_preprocess(&pp_parser, output);
+        }
 
         report_print(report);
         return report->num_error > 0;

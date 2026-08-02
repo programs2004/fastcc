@@ -36,6 +36,7 @@ struct driver {
     bool obj_only;
     bool use_llvm;
     bool ast_dump;
+    bool no_output;
     bool no_builtin;
     bool char_unsigned;
 

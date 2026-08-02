@@ -4,6 +4,8 @@
 #include "driver.h"
 #include "pp_lexer.h"
 
+#include <stdio.h>
+
 enum macro_kind {
     MACRO_BASE_FILE,
     MACRO_COUNTER,
@@ -113,7 +115,9 @@ struct sv sv_string_literal(struct sv s);
 
 void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_stream *stream, const char *base_file);
 
-void pp_parser_preprocess(struct pp_parser *ctx);
+void pp_parser_discard(struct pp_parser *ctx);
+
+void pp_parser_preprocess(struct pp_parser *ctx, FILE *output);
 
 bool pp_parser_lex(struct pp_parser *ctx, struct pp_token *token);
 

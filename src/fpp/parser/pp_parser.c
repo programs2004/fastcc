@@ -559,20 +559,27 @@ bool pp_parser_pop_conditional(struct pp_parser *ctx)
     return false;
 }
 
-void pp_parser_preprocess(struct pp_parser *ctx)
+void pp_parser_discard(struct pp_parser *ctx)
+{
+    struct pp_token item;
+    while (pp_parser_next(ctx, &item))
+        ;
+}
+
+void pp_parser_preprocess(struct pp_parser *ctx, FILE *output)
 {
     struct pp_token item;
     while (pp_parser_next(ctx, &item)) {
         if (item.newline) {
-            fputc('\n', stdout);
+            fputc('\n', output);
         } else if (item.space) {
-            fputc(' ', stdout);
+            fputc(' ', output);
         }
 
-        fcc_printf("%S", item.lexeme);
+        fcc_fprintf(output, "%S", item.lexeme);
     }
 
-    fputc('\n', stdout);
+    fputc('\n', output);
 }
 
 void pp_parser_skip(struct pp_parser *ctx, struct pp_token *token)
