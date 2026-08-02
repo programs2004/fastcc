@@ -543,6 +543,12 @@ static LLVMValueRef llvm_emit_memcpy(struct LLVMBuilder *ctx, struct MemCpyInst 
                            llvm_value(ctx->module, inst->src), inst->src_align, llvm_value(ctx->module, inst->len));
 }
 
+static LLVMValueRef llvm_emit_memmove(struct LLVMBuilder *ctx, struct MemCpyInst *inst)
+{
+    return LLVMBuildMemMove(ctx->builder, llvm_value(ctx->module, inst->dest), inst->dest_align,
+                            llvm_value(ctx->module, inst->src), inst->src_align, llvm_value(ctx->module, inst->len));
+}
+
 static LLVMValueRef llvm_emit_memset(struct LLVMBuilder *ctx, struct MemSetInst *inst)
 {
     return LLVMBuildMemSet(ctx->builder, llvm_value(ctx->module, inst->dest), llvm_value(ctx->module, inst->value),
@@ -902,6 +908,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 
     case IR_INST_MEMCPY:
         return llvm_emit_memcpy(ctx, container_of(inst, struct MemCpyInst, inst));
+
+    case IR_INST_MEMMOVE:
+        return llvm_emit_memmove(ctx, container_of(inst, struct MemCpyInst, inst));
 
     case IR_INST_MEMSET:
         return llvm_emit_memset(ctx, container_of(inst, struct MemSetInst, inst));

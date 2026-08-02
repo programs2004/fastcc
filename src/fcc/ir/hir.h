@@ -322,6 +322,9 @@ struct MirInst *hir_emit_store(struct HirBuilder *ctx, struct HirValue addr, str
 
 struct MirInst *hir_emit_memcpy(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, struct HirValue len);
 
+struct MirInst *hir_emit_memmove(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src,
+                                 struct HirValue len);
+
 struct MirInst *hir_emit_memset(struct HirBuilder *ctx, struct HirValue dst, struct HirValue value,
                                 struct HirValue len);
 

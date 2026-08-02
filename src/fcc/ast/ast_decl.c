@@ -449,6 +449,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin___memcpy_chk")))
         return BuiltinMemcpyChk;
 
+    if (!sv_strcmp(symbol, sv("__builtin___memmove_chk")))
+        return BuiltinMemmoveChk;
+
     if (!sv_strcmp(symbol, sv("__builtin_memset")))
         return BuiltinMemset;
 

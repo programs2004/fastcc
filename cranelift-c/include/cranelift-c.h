@@ -191,6 +191,9 @@ size_t cranelift_call_indirect(struct CraneliftBuilder *ctx, struct CraneliftSig
 void cranelift_call_memcpy(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftValue dest,
                            CraneliftValue src, CraneliftValue size);
 
+void cranelift_call_memmove(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftValue dest,
+                            CraneliftValue src, CraneliftValue size);
+
 void cranelift_emit_small_memset(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftValue buffer,
                                  u8 byte, u64 size, u8 buffer_align);
 

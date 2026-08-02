@@ -1615,6 +1615,26 @@ pub extern "C" fn cranelift_call_memcpy(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_call_memmove(
+    builder: *mut CraneliftBuilder,
+    module: *mut CraneliftModule,
+    dest: CraneliftValue,
+    src: CraneliftValue,
+    size: CraneliftValue,
+) {
+    unsafe {
+        let module = &mut *module;
+        let config = module.module.as_ref().unwrap().target_config();
+        builder_mut(builder).call_memmove(
+            config,
+            Value::from_u32(dest),
+            Value::from_u32(src),
+            Value::from_u32(size),
+        );
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_emit_small_memset(
     builder: *mut CraneliftBuilder,
     module: *mut CraneliftModule,

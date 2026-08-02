@@ -1152,6 +1152,14 @@ struct MirInst *hir_emit_memcpy(struct HirBuilder *ctx, struct HirValue dst, str
                            len.value);
 }
 
+struct MirInst *hir_emit_memmove(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, struct HirValue len)
+{
+    auto to = container_of(dst.type, struct HirPointerType, type);
+    auto from = container_of(src.type, struct HirPointerType, type);
+    return mir_emit_memmove(&ctx->builder, dst.value, to->pointee->alignment, src.value, from->pointee->alignment,
+                            len.value);
+}
+
 struct MirInst *hir_emit_memset(struct HirBuilder *ctx, struct HirValue dst, struct HirValue value, struct HirValue len)
 {
     auto to = container_of(dst.type, struct HirPointerType, type);

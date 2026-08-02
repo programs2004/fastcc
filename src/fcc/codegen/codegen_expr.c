@@ -1161,6 +1161,21 @@ static bool codegen_builtin_memcpy(struct codegen *ctx, struct CallExpr *expr, s
     return true;
 }
 
+static bool codegen_builtin_memmove(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
+{
+    auto dst = list_first_entry(&expr->args, struct Expr, node);
+    auto src = list_next_entry(dst, node);
+    auto len = list_next_entry(src, node);
+
+    *result = codegen_scalar_expr(ctx, dst);
+    struct HirValue src_v = codegen_scalar_expr(ctx, src);
+    struct HirValue size = codegen_scalar_expr(ctx, len);
+    size = codegen_cast(ctx, size, GetSizeType(ctx->ast)->base);
+
+    hir_emit_memmove(&ctx->builder, *result, src_v, size);
+    return true;
+}
+
 static bool codegen_builtin_memcpy_chk(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
 {
     auto dst = list_first_entry(&expr->args, struct Expr, node);
@@ -1172,6 +1187,19 @@ static bool codegen_builtin_memcpy_chk(struct codegen *ctx, struct CallExpr *exp
         return false;
 
     return codegen_builtin_memcpy(ctx, expr, result);
+}
+
+static bool codegen_builtin_memmove_chk(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
+{
+    auto dst = list_first_entry(&expr->args, struct Expr, node);
+    auto src = list_next_entry(dst, node);
+    auto len = list_next_entry(src, node);
+    auto os = list_next_entry(len, node);
+
+    if (!codegen_builtin_chk(ctx, len, os))
+        return false;
+
+    return codegen_builtin_memmove(ctx, expr, result);
 }
 
 static bool codegen_builtin_memset(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
@@ -1319,6 +1347,9 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BuiltinMemcpyChk:
         return codegen_builtin_memcpy_chk(ctx, expr, result);
+
+    case BuiltinMemmoveChk:
+        return codegen_builtin_memmove_chk(ctx, expr, result);
 
     case BuiltinMemsetChk:
         return codegen_builtin_memset_chk(ctx, expr, result);

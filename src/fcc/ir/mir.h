@@ -323,6 +323,7 @@ struct MirInst {
         IR_INST_PHI,
         IR_INST_STORE,
         IR_INST_MEMCPY,
+        IR_INST_MEMMOVE,
         IR_INST_MEMSET,
         IR_INST_RET,
         IR_INST_VA_START,
@@ -503,6 +504,9 @@ struct MemCpyInst {
 
 struct MirInst *mir_emit_memcpy(struct MirBuilder *ctx, struct MirValue *dst, u64 dst_align, struct MirValue *src,
                                 u64 src_align, struct MirValue *len);
+
+struct MirInst *mir_emit_memmove(struct MirBuilder *ctx, struct MirValue *dst, u64 dst_align, struct MirValue *src,
+                                 u64 src_align, struct MirValue *len);
 
 struct MemSetInst {
     union {

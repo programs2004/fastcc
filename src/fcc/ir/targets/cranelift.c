@@ -1168,6 +1168,14 @@ static void cl_emit_memcpy(struct CLBuilder *ctx, struct MemCpyInst *inst)
     cranelift_call_memcpy(ctx->builder, ctx->module->module, dst, src, len);
 }
 
+static void cl_emit_memmove(struct CLBuilder *ctx, struct MemCpyInst *inst)
+{
+    CraneliftValue dst = cl_value(ctx, inst->dest);
+    CraneliftValue src = cl_value(ctx, inst->src);
+    CraneliftValue len = cl_value(ctx, inst->len);
+    cranelift_call_memmove(ctx->builder, ctx->module->module, dst, src, len);
+}
+
 static void cl_emit_memset(struct CLBuilder *ctx, struct MemSetInst *inst)
 {
     CraneliftValue dst = cl_value(ctx, inst->dest);
@@ -1931,6 +1939,12 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case IR_INST_MEMCPY: {
         auto memcpy = container_of(inst, struct MemCpyInst, inst);
         cl_emit_memcpy(ctx, memcpy);
+        break;
+    }
+
+    case IR_INST_MEMMOVE: {
+        auto memmove = container_of(inst, struct MemCpyInst, inst);
+        cl_emit_memmove(ctx, memmove);
         break;
     }
 

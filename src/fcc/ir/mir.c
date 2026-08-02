@@ -588,7 +588,8 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
         break;
     }
 
-    case IR_INST_MEMCPY: {
+    case IR_INST_MEMCPY:
+    case IR_INST_MEMMOVE: {
         auto inst = container_of(base, struct MemCpyInst, inst);
         mir_replace_inst_value(&inst->dest, from, to);
         mir_replace_inst_value(&inst->src, from, to);
@@ -837,7 +838,8 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
         break;
     }
 
-    case IR_INST_MEMCPY: {
+    case IR_INST_MEMCPY:
+    case IR_INST_MEMMOVE: {
         auto inst = container_of(base, struct MemCpyInst, inst);
         mir_emit_unuse(inst->dest);
         mir_emit_unuse(inst->src);
@@ -1161,6 +1163,22 @@ struct MirInst *mir_emit_memcpy(struct MirBuilder *ctx, struct MirValue *dst, u6
 
     struct MemCpyInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(ctx, &new->inst, IR_INST_MEMCPY);
+    new->src_align = src_align;
+    new->dest_align = dst_align;
+    mir_emit_use(&new->src, src);
+    mir_emit_use(&new->dest, dst);
+    mir_emit_use(&new->len, len);
+    return &new->inst;
+}
+
+struct MirInst *mir_emit_memmove(struct MirBuilder *ctx, struct MirValue *dst, u64 dst_align, struct MirValue *src,
+                                 u64 src_align, struct MirValue *len)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct MemCpyInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(ctx, &new->inst, IR_INST_MEMMOVE);
     new->src_align = src_align;
     new->dest_align = dst_align;
     mir_emit_use(&new->src, src);
