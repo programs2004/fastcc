@@ -378,6 +378,12 @@ static inline struct mps pp_parser_has_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin___vsprintf_chk")))
         return pp_mps_new(1);
 
+    if (!sv_strcmp(name, sv("__builtin_bswap32")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_bswap64")))
+        return pp_mps_new(1);
+
     if (!sv_strcmp(name, sv("__builtin_c23_va_start")))
         return pp_mps_new(1);
 

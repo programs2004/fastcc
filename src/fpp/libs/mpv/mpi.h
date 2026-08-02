@@ -42,6 +42,8 @@ struct mpi mpi_inc(struct mpi value);
 
 struct mpi mpi_dec(struct mpi value);
 
+struct mpi mpi_bswap(struct mpi value);
+
 struct mpi mpi_sext(struct mpi value, u8 bits);
 
 struct mpi mpi_zext(struct mpi value, u8 bits);

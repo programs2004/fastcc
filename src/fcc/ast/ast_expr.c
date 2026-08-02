@@ -3038,6 +3038,7 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
 static struct APValue *eval_conditional_expr(struct ASTContext *ctx, struct ConditionalExpr *expr);
 static struct APValue *eval_decl_ref_expr(struct ASTContext *ctx, struct DeclRefExpr *expr);
 static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *expr);
+static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *expr);
 static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetOfExpr *expr);
 
 struct APValue *CreateAPInvalid(struct ASTContext *ctx)
@@ -3151,6 +3152,11 @@ struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *expr)
     case DeclRefExpr: {
         auto expr = container_of(base, struct DeclRefExpr, expr);
         return eval_decl_ref_expr(ctx, expr);
+    }
+
+    case CallExpr: {
+        auto expr = container_of(base, struct CallExpr, expr);
+        return eval_call_expr(ctx, expr);
     }
 
     case UnaryExprOrTypeTraitExpr: {
@@ -3700,6 +3706,30 @@ static struct APValue *eval_decl_ref_expr(struct ASTContext *ctx, struct DeclRef
     if (decl->kind == EnumConstantDecl) {
         auto enum_const = container_of(decl, struct EnumConstantDecl, decl);
         return &enum_const->value->base;
+    }
+
+    return CreateAPInvalid(ctx);
+}
+
+static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (expr->callee->kind != DeclRefExpr)
+        return CreateAPInvalid(ctx);
+
+    auto ref = container_of(expr->callee, struct DeclRefExpr, expr);
+    if (ref->decl->kind != FunctionDecl)
+        return CreateAPInvalid(ctx);
+
+    auto fn = container_of(ref->decl, struct FunctionDecl, decl);
+    if (!sv_strcmp(fn->symbol, sv("__builtin_bswap32")) || !sv_strcmp(fn->symbol, sv("__builtin_bswap64"))) {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+        struct APValue *value = EvalExpr(ctx, arg);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value, struct APInt, base);
+        struct mps result = mps_new(mpi_bswap(ival->value.base), false);
+        return CreateAPInt(ctx, result);
     }
 
     return CreateAPInvalid(ctx);

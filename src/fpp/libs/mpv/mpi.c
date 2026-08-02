@@ -304,6 +304,21 @@ struct mpi mpi_dec(struct mpi value)
     return mpi_new(hi, lo, value.bits);
 }
 
+struct mpi mpi_bswap(struct mpi value)
+{
+    if (value.bits == 32) {
+        u64 lo = __builtin_bswap32(value.lo);
+        return mpi_new(0, lo, 32);
+    }
+
+    if (value.bits == 64) {
+        u64 lo = __builtin_bswap64(value.lo);
+        return mpi_new(0, lo, 64);
+    }
+
+    unreachable();
+}
+
 struct mpi mpi_sext(struct mpi value, u8 bits)
 {
     assert(value.bits <= bits);

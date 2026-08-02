@@ -670,6 +670,13 @@ static LLVMValueRef llvm_emit_count_zero(struct LLVMBuilder *ctx, struct CountZe
     return llvm_build_intrinsic(ctx, name, &type, 1, args, 2);
 }
 
+static LLVMValueRef llvm_emit_bswap(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMTypeRef type = LLVMTypeOf(value);
+    return llvm_build_intrinsic(ctx, "llvm.bswap", &type, 1, &value, 1);
+}
+
 static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst *inst)
 {
     LLVMValueRef lhs = llvm_value(ctx->module, inst->lhs);
@@ -978,6 +985,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case IR_INST_INEG_NSW:
     case IR_INST_BNOT:
         return llvm_emit_unary(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case IR_INST_BSWAP:
+        return llvm_emit_bswap(ctx, container_of(inst, struct UnaryInst, inst));
 
     case IR_INST_CTLZ:
     case IR_INST_CTTZ:

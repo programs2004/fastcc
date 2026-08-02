@@ -429,17 +429,11 @@ static bool function_builtin_memset_type(struct ASTContext *ctx, struct QualType
 
 static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct sv symbol, struct QualType *type)
 {
+    if (!sv_strcmp(symbol, sv("__builtin_bswap32")) || !sv_strcmp(symbol, sv("__builtin_bswap64")))
+        return BuiltinBswap;
+
     if (!sv_strcmp(symbol, sv("__builtin_c23_va_start")))
         return BuiltinC23VaStart;
-
-    if (!sv_strcmp(symbol, sv("__builtin_unreachable")))
-        return BuiltinUnreachable;
-
-    if (!sv_strcmp(symbol, sv("__builtin_va_copy")))
-        return BuiltinVaCopy;
-
-    if (!sv_strcmp(symbol, sv("__builtin_va_end")))
-        return BuiltinVaEnd;
 
     if (!sv_strcmp(symbol, sv("__builtin_clz")) || !sv_strcmp(symbol, sv("__builtin_clzl")) ||
         !sv_strcmp(symbol, sv("__builtin_clzll")) || !sv_strcmp(symbol, sv("__builtin_clzs")))
@@ -449,20 +443,29 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         !sv_strcmp(symbol, sv("__builtin_ctzll")) || !sv_strcmp(symbol, sv("__builtin_ctzs")))
         return BuiltinCtz;
 
-    if (!sv_strcmp(symbol, sv("__builtin_object_size")))
-        return BuiltinObjectSize;
+    if (!sv_strcmp(symbol, sv("__builtin_memcpy")))
+        return BuiltinMemcpy;
 
     if (!sv_strcmp(symbol, sv("__builtin___memcpy_chk")))
         return BuiltinMemcpyChk;
 
+    if (!sv_strcmp(symbol, sv("__builtin_memset")))
+        return BuiltinMemset;
+
     if (!sv_strcmp(symbol, sv("__builtin___memset_chk")))
         return BuiltinMemsetChk;
 
-    if (!sv_strcmp(symbol, sv("__builtin_memcpy")))
-        return BuiltinMemcpy;
+    if (!sv_strcmp(symbol, sv("__builtin_object_size")))
+        return BuiltinObjectSize;
 
-    if (!sv_strcmp(symbol, sv("__builtin_memset")))
-        return BuiltinMemset;
+    if (!sv_strcmp(symbol, sv("__builtin_unreachable")))
+        return BuiltinUnreachable;
+
+    if (!sv_strcmp(symbol, sv("__builtin_va_copy")))
+        return BuiltinVaCopy;
+
+    if (!sv_strcmp(symbol, sv("__builtin_va_end")))
+        return BuiltinVaEnd;
 
     if (!ctx->driver->no_builtin) {
         if (!sv_strcmp(symbol, sv("memcpy")) && function_builtin_memcpy_type(ctx, type))

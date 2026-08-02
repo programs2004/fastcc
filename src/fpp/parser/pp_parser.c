@@ -456,11 +456,20 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
 
     predefine_macro(ctx, sv("__clang__"), sv("1"), true);
     predefine_macro(ctx, sv("__extension__"), sv(""), true);
+    predefine_macro(ctx, sv("__FINITE_MATH_ONLY__"), sv("0"), true);
     predefine_macro(ctx, sv("__GNUC__"), sv("4"), true);
     predefine_macro(ctx, sv("__GNUC_MINOR__"), sv("2"), true);
+    predefine_macro(ctx, sv("__GNUC_STDC_INLINE__"), sv("1"), true);
+    predefine_macro(ctx, sv("__llvm__"), sv("1"), true);
     predefine_macro(ctx, sv("__LP64__"), sv("1"), true);
     predefine_macro(ctx, sv("__PRETTY_FUNCTION__"), sv("__func__"), true);
     predefine_macro(ctx, sv("_LP64"), sv("1"), true);
+
+    // note: all currently supported targets are little-endian
+    predefine_macro(ctx, sv("__BYTE_ORDER__"), sv("__ORDER_LITTLE_ENDIAN__"), true);
+    predefine_macro(ctx, sv("__ORDER_BIG_ENDIAN__"), sv("4321"), true);
+    predefine_macro(ctx, sv("__ORDER_LITTLE_ENDIAN__"), sv("1234"), true);
+    predefine_macro(ctx, sv("__ORDER_PDP_ENDIAN__"), sv("3412"), true);
 
     if (ctx->driver->char_unsigned)
         predefine_macro(ctx, sv("__CHAR_UNSIGNED__"), sv("1"), true);
@@ -489,6 +498,8 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
         predefine_macro(ctx, sv("_DEFAULT_SOURCE"), sv("1"), true);
     } else if (target_darwin(&target)) {
         predefine_macro(ctx, sv("__APPLE__"), sv("1"), true);
+        predefine_macro(ctx, sv("__APPLE_CC__"), sv("6000"), true);
+        predefine_macro(ctx, sv("__MACH__"), sv("1"), true);
         predefine_macro(ctx, sv("__USER_LABEL_PREFIX__"), sv("_"), true);
     } else {
         unreachable();

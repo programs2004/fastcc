@@ -1208,17 +1208,16 @@ static bool codegen_builtin_memset_chk(struct codegen *ctx, struct CallExpr *exp
 static struct HirValue codegen_builtin_count_zero(struct codegen *ctx, struct CallExpr *expr, bool clz)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct APValue *val = EvalExpr(ctx->ast, arg);
-
-    if (IsAPInt(val)) {
-        struct mps ival = container_of(val, struct APInt, base)->value;
-        int count = clz ? mpi_clz(ival.base) : mpi_ctz(ival.base);
-        return codegen_iconst(ctx, expr->type->base, mpi(count));
-    }
-
     struct HirValue value = codegen_scalar_expr(ctx, arg);
-    struct HirValue count = clz ? hir_emit_clz(&ctx->builder, value) : hir_emit_ctz(&ctx->builder, value);
-    return codegen_cast(ctx, count, expr->type->base);
+    struct HirValue result = clz ? hir_emit_clz(&ctx->builder, value) : hir_emit_ctz(&ctx->builder, value);
+    return codegen_cast(ctx, result, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_bswap(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_byte_swap(&ctx->builder, value);
 }
 
 static inline enum BuiltinFunctionClass codegen_builtin_function(struct CallExpr *expr)
@@ -1244,6 +1243,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     switch (codegen_builtin_function(expr)) {
     case BuiltinNone:
         return false;
+
+    case BuiltinBswap:
+        *result = codegen_builtin_bswap(ctx, expr);
+        return true;
 
     case BuiltinC23VaStart: {
         auto ap = list_first_entry(&expr->args, struct Expr, node);

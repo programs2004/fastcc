@@ -341,6 +341,7 @@ struct MirInst {
         IR_INST_INEG_NSW,
         IR_INST_CTLZ,
         IR_INST_CTTZ,
+        IR_INST_BSWAP,
         IR_INST_FADD,
         IR_INST_FSUB,
         IR_INST_FMUL,
@@ -655,6 +656,8 @@ struct MirValue *mir_emit_fneg(struct MirBuilder *ctx, struct MirValue *value);
 struct MirValue *mir_emit_ineg(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_ineg_nsw(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_bswap(struct MirBuilder *ctx, struct MirValue *value);
 
 struct CountZeroInst {
     union {

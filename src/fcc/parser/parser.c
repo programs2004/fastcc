@@ -363,6 +363,8 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin___vsnprintf_chk"), Int, false, 6, CharPtr, Size, Int, Size, ConstCharPtr,
                      VaList);
     builtin_fn_proto(ctx, sv("__builtin___vsprintf_chk"), Int, false, 5, CharPtr, Int, Size, ConstCharPtr, VaList);
+    builtin_fn_proto(ctx, sv("__builtin_bswap32"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("__builtin_bswap64"), ULongLong, false, 1, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_c23_va_start"), Void, true, 1, VaList);
     builtin_fn_proto(ctx, sv("__builtin_clz"), Int, false, 1, UInt);
     builtin_fn_proto(ctx, sv("__builtin_clzl"), Int, false, 1, ULong);

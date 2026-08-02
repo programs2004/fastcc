@@ -717,7 +717,8 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     case IR_INST_FNEG:
     case IR_INST_INEG:
     case IR_INST_INEG_NSW:
-    case IR_INST_BNOT: {
+    case IR_INST_BNOT:
+    case IR_INST_BSWAP: {
         auto inst = container_of(base, struct UnaryInst, inst);
         mir_replace_inst_value(&inst->value, from, to);
         break;
@@ -965,7 +966,8 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case IR_INST_FNEG:
     case IR_INST_INEG:
     case IR_INST_INEG_NSW:
-    case IR_INST_BNOT: {
+    case IR_INST_BNOT:
+    case IR_INST_BSWAP: {
         auto inst = container_of(base, struct UnaryInst, inst);
         mir_emit_unuse(inst->value);
         break;
@@ -1462,6 +1464,11 @@ struct MirValue *mir_emit_ineg_nsw(struct MirBuilder *ctx, struct MirValue *valu
         return mir_emit_iconst(ctx->module, value->type, mpi_neg(num));
 
     return mir_unary(ctx, IR_INST_INEG_NSW, value);
+}
+
+struct MirValue *mir_emit_bswap(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_unary(ctx, IR_INST_BSWAP, value);
 }
 
 static struct MirValue *mir_count_zero(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *value,
