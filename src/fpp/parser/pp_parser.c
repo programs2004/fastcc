@@ -474,33 +474,45 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     if (ctx->driver->char_unsigned)
         predefine_macro(ctx, sv("__CHAR_UNSIGNED__"), sv("1"), true);
 
-    struct target target = ctx->driver->target;
-    if (target_x86_64(&target)) {
+    struct target *target = &ctx->driver->target;
+    if (target_x86_64(target)) {
         predefine_macro(ctx, sv("__amd64__"), sv("1"), true);
         predefine_macro(ctx, sv("__amd64"), sv("1"), true);
+        predefine_macro(ctx, sv("__CHAR16_TYPE__"), sv("unsigned short"), true);
+        predefine_macro(ctx, sv("__CHAR32_TYPE__"), sv("unsigned int"), true);
+        predefine_macro(ctx, sv("__PTRDIFF_TYPE__"), sv("long int"), true);
+        predefine_macro(ctx, sv("__SIZE_TYPE__"), sv("long unsigned int"), true);
+        predefine_macro(ctx, sv("__WCHAR_TYPE__"), sv("int"), true);
         predefine_macro(ctx, sv("__x86_64__"), sv("1"), true);
         predefine_macro(ctx, sv("__x86_64"), sv("1"), true);
-    } else if (target_aarch64(&target)) {
+    } else if (target_aarch64(target)) {
         predefine_macro(ctx, sv("__aarch64__"), sv("1"), true);
         predefine_macro(ctx, sv("__arm64__"), sv("1"), true);
         predefine_macro(ctx, sv("__arm64"), sv("1"), true);
+        predefine_macro(ctx, sv("__CHAR16_TYPE__"), sv("unsigned short"), true);
+        predefine_macro(ctx, sv("__CHAR32_TYPE__"), sv("unsigned int"), true);
+        predefine_macro(ctx, sv("__PTRDIFF_TYPE__"), sv("long int"), true);
+        predefine_macro(ctx, sv("__SIZE_TYPE__"), sv("long unsigned int"), true);
+        predefine_macro(ctx, sv("__WCHAR_TYPE__"), sv("unsigned int"), true);
     } else {
         unreachable();
     }
 
-    if (target_linux(&target)) {
+    if (target_linux(target)) {
         predefine_macro(ctx, sv("__linux__"), sv("1"), true);
         predefine_macro(ctx, sv("__linux"), sv("1"), true);
         predefine_macro(ctx, sv("__STRICT_ANSI__"), sv("1"), true);
         predefine_macro(ctx, sv("__unix__"), sv("1"), true);
         predefine_macro(ctx, sv("__unix"), sv("1"), true);
         predefine_macro(ctx, sv("__USER_LABEL_PREFIX__"), sv(""), true);
+        predefine_macro(ctx, sv("__WINT_TYPE__"), sv("unsigned int"), true);
         predefine_macro(ctx, sv("_DEFAULT_SOURCE"), sv("1"), true);
-    } else if (target_darwin(&target)) {
+    } else if (target_darwin(target)) {
         predefine_macro(ctx, sv("__APPLE__"), sv("1"), true);
         predefine_macro(ctx, sv("__APPLE_CC__"), sv("6000"), true);
         predefine_macro(ctx, sv("__MACH__"), sv("1"), true);
         predefine_macro(ctx, sv("__USER_LABEL_PREFIX__"), sv("_"), true);
+        predefine_macro(ctx, sv("__WINT_TYPE__"), sv("int"), true);
     } else {
         unreachable();
     }
