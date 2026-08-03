@@ -26,7 +26,7 @@ static inline int hexval(int c)
     return -1;
 }
 
-static struct sv sv_unescape(struct arena *arena, struct sv s)
+static struct sv sv_unescape(struct ASTContext *ctx, struct SrcLoc Loc, struct sv s)
 {
     const char *p = s.data;
     const char *end = p + s.size;
@@ -35,44 +35,44 @@ static struct sv sv_unescape(struct arena *arena, struct sv s)
     while (p < end) {
         char c = *p++;
         if (c != '\\') {
-            unescaped = sv_strcat(arena, unescaped, sv_new(p - 1, 1));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv_new(p - 1, 1));
             continue;
         }
 
         char e = *p++;
         switch (e) {
         case '\\':
-            unescaped = sv_strcat(arena, unescaped, sv("\\"));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv("\\"));
             break;
         case '\"':
-            unescaped = sv_strcat(arena, unescaped, sv("\""));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv("\""));
             break;
         case '\'':
-            unescaped = sv_strcat(arena, unescaped, sv("\'"));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv("\'"));
             break;
         case 'a':
-            unescaped = sv_strcat(arena, unescaped, sv("\a"));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv("\a"));
             break;
         case 'b':
-            unescaped = sv_strcat(arena, unescaped, sv("\b"));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv("\b"));
             break;
         case 'f':
-            unescaped = sv_strcat(arena, unescaped, sv("\f"));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv("\f"));
             break;
         case 'n':
-            unescaped = sv_strcat(arena, unescaped, sv("\n"));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv("\n"));
             break;
         case 'r':
-            unescaped = sv_strcat(arena, unescaped, sv("\r"));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv("\r"));
             break;
         case 't':
-            unescaped = sv_strcat(arena, unescaped, sv("\t"));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv("\t"));
             break;
         case 'v':
-            unescaped = sv_strcat(arena, unescaped, sv("\v"));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv("\v"));
             break;
         case '?':
-            unescaped = sv_strcat(arena, unescaped, sv("?"));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv("?"));
             break;
 
         case 'x': {
@@ -85,7 +85,7 @@ static struct sv sv_unescape(struct arena *arena, struct sv s)
             }
 
             char byte = num & 0xFF;
-            unescaped = sv_strcat(arena, unescaped, sv_new(&byte, 1));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv_new(&byte, 1));
             break;
         }
 
@@ -106,12 +106,14 @@ static struct sv sv_unescape(struct arena *arena, struct sv s)
             }
 
             char byte = num & 0xFF;
-            unescaped = sv_strcat(arena, unescaped, sv_new(&byte, 1));
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv_new(&byte, 1));
             break;
         }
 
         default:
-            unreachable();
+            report_warning(ctx->report, Loc, "unknown escape sequence '\\%c'", e);
+            unescaped = sv_strcat(&ctx->arena, unescaped, sv_new(&e, 1));
+            break;
         }
     }
 
@@ -852,7 +854,7 @@ struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, str
 struct Expr *CreateStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct sv value)
 {
     struct StringLiteral *new = arena_bump(&ctx->arena, sizeof *new);
-    new->value = sv_unescape(&ctx->arena, value);
+    new->value = sv_unescape(ctx, Loc, value);
     struct QualType *type = CreateConstantArrayType(ctx, GetCharType(ctx), new->value.size + 1, TQ_NONE);
     expr_init(&new->expr, Loc, type, StringLiteral, true, false, false);
     return &new->expr;

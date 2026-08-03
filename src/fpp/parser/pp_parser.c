@@ -368,6 +368,7 @@ static void predefine_tokens(struct pp_parser *ctx, struct list_head *tokens, st
         .space = false,
         .newline = false,
         .Loc = BuiltinLoc,
+        .report = ctx->report,
         .source = sv_cstr(&ctx->arena, text),
     };
 
@@ -591,14 +592,19 @@ void pp_parser_discard(struct pp_parser *ctx)
 
 void pp_parser_preprocess(struct pp_parser *ctx, FILE *output)
 {
+    bool first = true;
+
     struct pp_token item;
     while (pp_parser_next(ctx, &item)) {
-        if (item.newline) {
-            fputc('\n', output);
-        } else if (item.space) {
-            fputc(' ', output);
+        if (!first) {
+            if (item.newline) {
+                fputc('\n', output);
+            } else if (item.space) {
+                fputc(' ', output);
+            }
         }
 
+        first = false;
         fcc_fprintf(output, "%S", item.lexeme);
     }
 

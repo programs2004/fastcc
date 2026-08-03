@@ -19,7 +19,7 @@ static inline void pp_lexer_token(struct pp_lexer *ctx, struct pp_token *token, 
     pp_token_init(token, kind, mark->Loc, lexeme, ctx->space, ctx->newline);
 }
 
-static inline void stream_match(struct pp_lexer *ctx)
+static inline void pp_lexer_match(struct pp_lexer *ctx)
 {
     if (ctx->source[0] == '\0')
         return;
@@ -34,25 +34,79 @@ static inline void stream_match(struct pp_lexer *ctx)
     ctx->Loc.column++;
 }
 
+static inline const char *pp_lexer_splice(const char *source)
+{
+    if (*source != '\\')
+        return nullptr;
+
+    const char *newline = source + 1;
+    while (*newline == ' ' || *newline == '\t' || *newline == '\v' || *newline == '\f')
+        newline++;
+
+    return *newline == '\n' ? newline : nullptr;
+}
+
+static inline bool pp_lexer_skip_splice(struct pp_lexer *ctx)
+{
+    const char *newline = pp_lexer_splice(ctx->source);
+    if (newline == nullptr)
+        return false;
+
+    if (newline != ctx->source + 1)
+        report_warning(ctx->report, ctx->Loc, "backslash and newline separated by space");
+
+    ctx->source = newline;
+    pp_lexer_match(ctx);
+    return true;
+}
+
+static inline struct sv pp_lexer_literal_lexeme(struct pp_lexer *ctx, struct pp_lexer_mark *mark)
+{
+    const char *src = mark->source;
+    const char *end = ctx->source;
+
+    char *new = arena_bump(&ctx->report->source_map->arena, end - src);
+    char *dst = new;
+
+    while (src < end) {
+        const char *newline = pp_lexer_splice(src);
+        if (newline != nullptr) {
+            src = newline + 1;
+            continue;
+        }
+
+        *dst++ = *src++;
+    }
+
+    return sv_new(new, dst - new);
+}
+
+static inline void pp_lexer_literal(struct pp_lexer *ctx, struct pp_token *token, struct pp_lexer_mark *mark,
+                                    enum pp_token_kind kind)
+{
+    struct sv lexeme = pp_lexer_literal_lexeme(ctx, mark);
+    pp_token_init(token, kind, mark->Loc, lexeme, ctx->space, ctx->newline);
+}
+
 static void pp_lexer_line_comment(struct pp_lexer *ctx)
 {
-    stream_match(ctx);
-    stream_match(ctx);
+    pp_lexer_match(ctx);
+    pp_lexer_match(ctx);
 
     while (ctx->source[0] != '\n' && ctx->source[0] != '\0') {
-        stream_match(ctx);
+        pp_lexer_match(ctx);
     }
 }
 
 static void pp_lexer_block_comment(struct pp_lexer *ctx)
 {
-    stream_match(ctx);
-    stream_match(ctx);
+    pp_lexer_match(ctx);
+    pp_lexer_match(ctx);
 
     while (true) {
         if (ctx->source[0] == '*' && ctx->source[1] == '/') {
-            stream_match(ctx);
-            stream_match(ctx);
+            pp_lexer_match(ctx);
+            pp_lexer_match(ctx);
             break;
         }
 
@@ -61,7 +115,7 @@ static void pp_lexer_block_comment(struct pp_lexer *ctx)
             break;
         }
 
-        stream_match(ctx);
+        pp_lexer_match(ctx);
     }
 }
 
@@ -85,23 +139,23 @@ static void pp_lexer_number(struct pp_lexer *ctx, struct pp_token *token)
     struct pp_lexer_mark mark;
     pp_lexer_mark_init(ctx, &mark);
 
-    stream_match(ctx);
+    pp_lexer_match(ctx);
 
     while (true) {
         if (is_exponent(ctx->source[0]) && (ctx->source[1] == '+' || ctx->source[1] == '-')) {
-            stream_match(ctx);
-            stream_match(ctx);
+            pp_lexer_match(ctx);
+            pp_lexer_match(ctx);
             continue;
         }
 
         if (ctx->source[0] == '\'' && (is_digit(ctx->source[1]) || is_nondigit(ctx->source[1]))) {
-            stream_match(ctx);
-            stream_match(ctx);
+            pp_lexer_match(ctx);
+            pp_lexer_match(ctx);
             continue;
         }
 
         if (ctx->source[0] == '.' || is_digit(ctx->source[0]) || is_nondigit(ctx->source[0])) {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             continue;
         }
 
@@ -137,35 +191,38 @@ static void pp_lexer_character(struct pp_lexer *ctx, struct pp_token *token)
     pp_lexer_mark_init(ctx, &mark);
 
     if (ctx->source[0] == 'u') {
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '8') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
         }
     } else if (ctx->source[0] == 'U' || ctx->source[0] == 'L') {
-        stream_match(ctx);
+        pp_lexer_match(ctx);
     }
 
-    stream_match(ctx);
+    pp_lexer_match(ctx);
     if (ctx->source[0] == '\'') {
         report_error(ctx->report, ctx->Loc, "empty character constant");
     }
 
     while (ctx->source[0] != '\'') {
+        if (ctx->source[0] == '\\' && pp_lexer_skip_splice(ctx))
+            continue;
+
         if (ctx->source[0] == '\0' || ctx->source[0] == '\n') {
             report_error(ctx->report, ctx->Loc, "missing terminating ' character");
             break;
         }
 
         if (ctx->source[0] == '\\') {
-            stream_match(ctx);
-            stream_match(ctx);
+            pp_lexer_match(ctx);
+            pp_lexer_match(ctx);
         } else {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
         }
     }
 
-    stream_match(ctx);
-    pp_lexer_token(ctx, token, &mark, PP_CHAR);
+    pp_lexer_match(ctx);
+    pp_lexer_literal(ctx, token, &mark, PP_CHAR);
 }
 
 static inline bool is_string_literal(struct pp_lexer *ctx)
@@ -194,32 +251,35 @@ static void pp_lexer_string(struct pp_lexer *ctx, struct pp_token *token)
     pp_lexer_mark_init(ctx, &mark);
 
     if (ctx->source[0] == 'u') {
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '8') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
         }
     } else if (ctx->source[0] == 'U' || ctx->source[0] == 'L') {
-        stream_match(ctx);
+        pp_lexer_match(ctx);
     }
 
-    stream_match(ctx);
+    pp_lexer_match(ctx);
 
     while (ctx->source[0] != '"') {
+        if (ctx->source[0] == '\\' && pp_lexer_skip_splice(ctx))
+            continue;
+
         if (ctx->source[0] == '\0' || ctx->source[0] == '\n') {
             report_error(ctx->report, ctx->Loc, "missing terminating \" character");
             break;
         }
 
         if (ctx->source[0] == '\\') {
-            stream_match(ctx);
-            stream_match(ctx);
+            pp_lexer_match(ctx);
+            pp_lexer_match(ctx);
         } else {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
         }
     }
 
-    stream_match(ctx);
-    pp_lexer_token(ctx, token, &mark, PP_STRING);
+    pp_lexer_match(ctx);
+    pp_lexer_literal(ctx, token, &mark, PP_STRING);
 }
 
 static inline enum pp_token_kind pp_lexer_keyword(struct sv lexeme)
@@ -339,9 +399,9 @@ static void pp_lexer_ident(struct pp_lexer *ctx, struct pp_token *token)
     struct pp_lexer_mark mark;
     pp_lexer_mark_init(ctx, &mark);
 
-    stream_match(ctx);
+    pp_lexer_match(ctx);
     while (is_digit(ctx->source[0]) || is_nondigit(ctx->source[0])) {
-        stream_match(ctx);
+        pp_lexer_match(ctx);
     }
 
     struct sv lexeme = sv_new(mark.source, ctx->source - mark.source);
@@ -355,59 +415,59 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
 
     switch (ctx->source[0]) {
     case '[':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         pp_lexer_token(ctx, token, &mark, PP_L_SQUARE);
         break;
 
     case ']':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         pp_lexer_token(ctx, token, &mark, PP_R_SQUARE);
         break;
 
     case '(':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         pp_lexer_token(ctx, token, &mark, PP_L_PAREN);
         break;
 
     case ')':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         pp_lexer_token(ctx, token, &mark, PP_R_PAREN);
         break;
 
     case '{':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         pp_lexer_token(ctx, token, &mark, PP_L_BRACE);
         break;
 
     case '}':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         pp_lexer_token(ctx, token, &mark, PP_R_BRACE);
         break;
 
     case ';':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         pp_lexer_token(ctx, token, &mark, PP_SEMI);
         break;
 
     case ',':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         pp_lexer_token(ctx, token, &mark, PP_COMMA);
         break;
 
     case '~':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         pp_lexer_token(ctx, token, &mark, PP_TILDE);
         break;
 
     case '?':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         pp_lexer_token(ctx, token, &mark, PP_QUESTION);
         break;
 
     case '!':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '=') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_EXCL_EQUAL);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_EXCL);
@@ -415,9 +475,9 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case ':':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == ':') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_COLON_COLON);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_COLON);
@@ -425,9 +485,9 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '/':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '=') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_SLASH_EQUAL);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_SLASH);
@@ -435,9 +495,9 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '*':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '=') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_STAR_EQUAL);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_STAR);
@@ -445,9 +505,9 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '%':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '=') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_PERCENT_EQUAL);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_PERCENT);
@@ -455,9 +515,9 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '=':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '=') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_EQUAL_EQUAL);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_EQUAL);
@@ -465,9 +525,9 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '^':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '=') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_CARET_EQUAL);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_CARET);
@@ -475,12 +535,12 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '|':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '|') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_PIPE_PIPE);
         } else if (ctx->source[0] == '=') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_PIPE_EQUAL);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_PIPE);
@@ -488,12 +548,12 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '+':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '+') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_PLUS_PLUS);
         } else if (ctx->source[0] == '=') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_PLUS_EQUAL);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_PLUS);
@@ -501,12 +561,12 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '&':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '&') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_AMP_AMP);
         } else if (ctx->source[0] == '=') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_AMP_EQUAL);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_AMP);
@@ -514,9 +574,9 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '#':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '#') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_HASH_HASH);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_HASH);
@@ -524,15 +584,15 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '-':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '>') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_ARROW);
         } else if (ctx->source[0] == '-') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_MINUS_MINUS);
         } else if (ctx->source[0] == '=') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_MINUS_EQUAL);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_MINUS);
@@ -540,10 +600,10 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '.':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '.' && ctx->source[1] == '.') {
-            stream_match(ctx);
-            stream_match(ctx);
+            pp_lexer_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_ELLIPSIS);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_PERIOD);
@@ -551,17 +611,17 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '>':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '>') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             if (ctx->source[0] == '=') {
-                stream_match(ctx);
+                pp_lexer_match(ctx);
                 pp_lexer_token(ctx, token, &mark, PP_GREATER_GREATER_EQUAL);
             } else {
                 pp_lexer_token(ctx, token, &mark, PP_GREATER_GREATER);
             }
         } else if (ctx->source[0] == '=') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_GREATER_EQUAL);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_GREATER);
@@ -569,17 +629,17 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '<':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         if (ctx->source[0] == '<') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             if (ctx->source[0] == '=') {
-                stream_match(ctx);
+                pp_lexer_match(ctx);
                 pp_lexer_token(ctx, token, &mark, PP_LESS_LESS_EQUAL);
             } else {
                 pp_lexer_token(ctx, token, &mark, PP_LESS_LESS);
             }
         } else if (ctx->source[0] == '=') {
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_LESS_EQUAL);
         } else {
             pp_lexer_token(ctx, token, &mark, PP_LESS);
@@ -587,12 +647,12 @@ static void pp_lexer_punct(struct pp_lexer *ctx, struct pp_token *token)
         break;
 
     case '`':
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         pp_lexer_token(ctx, token, &mark, PP_QUOTE);
         break;
 
     default:
-        stream_match(ctx);
+        pp_lexer_match(ctx);
         pp_lexer_token(ctx, token, &mark, PP_UNKNOWN);
         break;
     }
@@ -613,7 +673,7 @@ bool pp_lexer_next(struct pp_lexer *ctx, struct pp_token *token)
             ctx->newline = true;
             struct pp_lexer_mark mark;
             pp_lexer_mark_init(ctx, &mark);
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             pp_lexer_token(ctx, token, &mark, PP_EOL);
             return true;
         }
@@ -624,16 +684,12 @@ bool pp_lexer_next(struct pp_lexer *ctx, struct pp_token *token)
         case '\f':
         case '\r':
             ctx->space = true;
-            stream_match(ctx);
+            pp_lexer_match(ctx);
             continue;
 
         case '\\':
-            if (ctx->source[1] == '\n') {
-                ctx->space = true;
-                stream_match(ctx);
-                stream_match(ctx);
+            if (pp_lexer_skip_splice(ctx))
                 continue;
-            }
 
             pp_lexer_punct(ctx, token);
             break;
