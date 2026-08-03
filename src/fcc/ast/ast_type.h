@@ -233,16 +233,25 @@ static inline bool IsBuiltinClass(struct Type *type, enum BuiltinClass bkind)
 
 static inline bool IsVoidType(struct Type *type)
 {
+    type = type_desugar(type);
     return IsBuiltinClass(type, Void);
 }
 
 static inline bool IsBoolType(struct Type *type)
 {
+    type = type_desugar(type);
     return IsBuiltinClass(type, Bool);
+}
+
+static inline bool IsCharType(struct Type *type)
+{
+    type = type_desugar(type);
+    return IsBuiltinClass(type, Char) || IsBuiltinClass(type, SChar) || IsBuiltinClass(type, UChar);
 }
 
 static inline bool IsNullptrType(struct Type *type)
 {
+    type = type_desugar(type);
     return IsBuiltinClass(type, Nullptr);
 }
 
@@ -511,6 +520,16 @@ static inline bool IsVariableArrayType(struct Type *type)
 static inline bool IsArrayType(struct Type *type)
 {
     return IsConstantArrayType(type) || IsVariableArrayType(type) || IsIncompleteArrayType(type);
+}
+
+static inline bool IsCharArrayType(struct ASTContext *ctx, struct QualType *type)
+{
+    struct QualType *canon = type_canonical(ctx, type);
+    if (!IsConstantArrayType(canon->base) && !IsIncompleteArrayType(canon->base))
+        return false;
+
+    struct QualType *elem = GetElementType(ctx, canon);
+    return IsCharType(elem->base);
 }
 
 static inline bool IsAggregateType(struct Type *type)

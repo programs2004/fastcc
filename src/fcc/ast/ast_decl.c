@@ -640,88 +640,107 @@ struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *fn_decl,
     return &new->decl;
 }
 
-void UpdateVarDecl(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *expr)
+static void complete_auto_type(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *expr)
 {
-    struct QualType *type = decl->type;
-    if (IsAutoType(type->base)) {
-        if (!expr) {
-            report_error(ctx->report, decl->Loc,
-                         "declaration of variable '%S' with deduced type 'auto' requires an initializer", decl->symbol);
+    if (!expr) {
+        report_error(ctx->report, decl->Loc,
+                     "declaration of variable '%S' with deduced type 'auto' requires an initializer", decl->symbol);
+        return;
+    }
+
+    decl->type = CreateAutoType(ctx, expr->type);
+}
+
+static void complete_incomplete_array(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *expr)
+{
+    if (!expr) {
+        if (decl->is_extern)
+            return;
+
+        if (decl->is_file_scope) {
+            report_warning(ctx->report, decl->Loc, "tentative array definition assumed to have one element");
             return;
         }
 
-        decl->type = CreateAutoType(ctx, expr->type);
+        report_error(ctx->report, decl->Loc,
+                     "definition of variable with array type needs an explicit size or an initializer");
+        return;
+    }
+
+    struct QualType *canon = type_canonical(ctx, expr->type);
+    if (!IsConstantArrayType(canon->base)) {
+        report_error(ctx->report, expr->Loc, "array initializer must be an initializer list or string literal");
+        return;
+    }
+
+    decl->type = expr->type;
+}
+
+void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *expr)
+{
+    if (!expr) {
+        if (decl->is_constexpr) {
+            report_error(ctx->report, decl->Loc, "constexpr variable '%S' must be initialized by a constant expression",
+                         decl->symbol);
+        }
+        return;
+    }
+
+    struct QualType *canon = type_canonical(ctx, decl->type);
+    if (IsArrayType(canon->base)) {
+        if (expr->kind != StringLiteral && expr->kind != InitListExpr) {
+            report_error(ctx->report, expr->Loc, "array initializer must be an initializer list or string literal");
+            return;
+        }
+    } else {
+        struct QualType *type = type_unqual(ctx, decl->type);
+        if (IsExprDiscardsQualifiers(ctx, type, expr->type)) {
+            report_warning(ctx->report, expr->Loc,
+                           "initializing '%T' with an expression of type '%T' discards qualifiers", decl->type,
+                           expr->type);
+        }
+
+        expr = TryImplicitConversion(ctx, expr, type);
+    }
+
+    decl->expr = expr;
+    decl->is_definition = true;
+
+    if (decl->is_constexpr) {
+        decl->value = EvalExpr(ctx, expr);
+        if (IsPointerType(canon->base)) {
+            if (!IsAPInt(decl->value)) {
+                report_error(ctx->report, decl->Loc, "constexpr pointer initializer is not null");
+                return;
+            }
+
+            auto ival = container_of(decl->value, struct APInt, base);
+            if (mps_sign(ival->value)) {
+                report_error(ctx->report, decl->Loc, "constexpr pointer initializer is not null");
+                return;
+            }
+        }
+
+        if (IsAPLValue(decl->value) || IsAPInvalid(decl->value)) {
+            report_error(ctx->report, expr->Loc, "constexpr variable '%S' must be initialized by a constant expression",
+                         decl->symbol);
+            return;
+        }
+    }
+}
+
+void UpdateVarDecl(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *expr)
+{
+    if (IsAutoType(decl->type->base)) {
+        complete_auto_type(ctx, decl, expr);
     }
 
     struct QualType *canon = type_canonical(ctx, decl->type);
     if (IsIncompleteArrayType(canon->base)) {
-        if (!expr) {
-            if (!decl->is_extern) {
-                report_error(ctx->report, decl->Loc,
-                             "definition of variable with array type needs an explicit size or an initializer");
-                return;
-            }
-        } else {
-            size_t num_elem = 0;
-            if (expr->kind == InitListExpr) {
-                auto init = container_of(expr, struct InitListExpr, expr);
-                num_elem = list_count_nodes(&init->inits);
-            } else if (expr->kind == StringLiteral) {
-                auto str = container_of(expr, struct StringLiteral, expr);
-                num_elem = str->value.size + 1;
-            } else {
-                report_error(ctx->report, expr->Loc, "array initializer must be an initializer list or string literal");
-                return;
-            }
-
-            auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
-            decl->type = CreateConstantArrayType(ctx, arr_ty->elem, num_elem, arr_ty->quals);
-        }
+        complete_incomplete_array(ctx, decl, expr);
     }
 
-    canon = type_canonical(ctx, decl->type);
-    struct QualType *init_ty = type_unqual(ctx, decl->type);
-
-    if (expr != nullptr) {
-        if (IsArrayType(canon->base)) {
-            if (expr->kind != StringLiteral && expr->kind != InitListExpr) {
-                report_error(ctx->report, expr->Loc, "array initializer must be an initializer list or string literal");
-                return;
-            }
-        } else {
-            if (IsExprDiscardsQualifiers(ctx, init_ty, expr->type)) {
-                report_warning(ctx->report, expr->Loc,
-                               "initializing '%T' with an expression of type '%T' discards qualifiers", decl->type,
-                               expr->type);
-            }
-            expr = TryImplicitConversion(ctx, expr, init_ty);
-        }
-
-        if (decl->is_constexpr) {
-            struct APValue *val = EvalExpr(ctx, expr);
-            if (IsPointerType(canon->base)) {
-                if (!IsAPInt(val)) {
-                    report_error(ctx->report, decl->Loc, "constexpr pointer initializer is not null");
-                } else {
-                    auto ival = container_of(val, struct APInt, base);
-                    if (mps_sign(ival->value)) {
-                        report_error(ctx->report, decl->Loc, "constexpr pointer initializer is not null");
-                    }
-                }
-            } else if (IsAPLValue(val) || IsAPInvalid(val)) {
-                report_error(ctx->report, expr->Loc,
-                             "constexpr variable '%S' must be initialized by a constant expression", decl->symbol);
-            }
-
-            decl->value = val;
-        }
-
-        decl->expr = expr;
-        decl->is_definition = true;
-    } else if (decl->is_constexpr) {
-        report_error(ctx->report, decl->Loc, "constexpr variable '%S' must be initialized by a constant expression",
-                     decl->symbol);
-    }
+    complete_initializer(ctx, decl, expr);
 }
 
 struct Decl *CreateParmVarDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,

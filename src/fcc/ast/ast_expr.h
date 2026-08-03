@@ -160,6 +160,11 @@ struct StringLiteral {
     struct sv value;
 };
 
+static inline bool IsStringLiteralExpr(struct Expr *expr)
+{
+    return expr->kind == StringLiteral || expr->kind == PredefinedExpr;
+}
+
 struct Expr *CreateStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct sv value);
 
 struct PredefinedExpr {

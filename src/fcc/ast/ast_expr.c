@@ -2114,10 +2114,48 @@ static struct InitListExpr *NewInitListExpr(struct ASTContext *ctx, struct SrcLo
     return container_of(expr, struct InitListExpr, expr);
 }
 
+static inline bool IsStringLiteralInit(struct ASTContext *ctx, struct Expr *expr, struct QualType *type)
+{
+    return IsStringLiteralExpr(expr) && IsCharArrayType(ctx, type);
+}
+
+static void CheckStringInit(struct ASTContext *ctx, struct Expr *expr, struct QualType **type)
+{
+    auto string = container_of(expr, struct StringLiteral, expr);
+    size_t length = string->value.size + 1;
+
+    struct QualType *canon = type_canonical(ctx, *type);
+    if (IsIncompleteArrayType(canon->base)) {
+        auto array = type_container_of(canon, struct IncompleteArrayType);
+        *type = CreateConstantArrayType(ctx, array->elem, length, array->quals);
+    } else {
+        assert(IsConstantArrayType(canon->base));
+        auto array = type_container_of(canon, struct ConstantArrayType);
+
+        if (array->size < length - 1)
+            report_warning(ctx->report, expr->Loc, "initializer-string for char array is too long");
+    }
+
+    expr->type = *type;
+}
+
 static struct Expr *CompleteInitListSingle(struct ASTContext *ctx, struct Expr *expr, struct QualType *type)
 {
+    if (IsStringLiteralInit(ctx, expr, type)) {
+        CheckStringInit(ctx, expr, &type);
+        return expr;
+    }
+
     if (expr->kind == InitListExpr) {
         auto init = container_of(expr, struct InitListExpr, expr);
+        if (list_is_singular(&init->inits)) {
+            struct Expr *value = list_first_entry(&init->inits, struct Expr, node);
+            if (IsStringLiteralInit(ctx, value, type)) {
+                CheckStringInit(ctx, value, &type);
+                return value;
+            }
+        }
+
         return CompleteInitListExpr(ctx, init, type);
     }
 
@@ -2134,10 +2172,15 @@ static struct Expr *CheckImplicitInitList(struct ASTContext *ctx, struct InitRea
 static struct Expr *CheckSubElementType(struct ASTContext *ctx, struct InitReader *src, struct QualType *type)
 {
     struct Expr *expr = reader_peek(src);
+    if (IsStringLiteralInit(ctx, expr, type)) {
+        reader_next(src);
+        CheckStringInit(ctx, expr, &type);
+        return expr;
+    }
+
     if (expr->kind == InitListExpr) {
         reader_next(src);
-        auto init = container_of(expr, struct InitListExpr, expr);
-        return CompleteInitListExpr(ctx, init, type);
+        return CompleteInitListSingle(ctx, expr, type);
     }
 
     struct QualType *canon = type_canonical(ctx, type);
@@ -2418,6 +2461,15 @@ static void CheckDesignatedInitializer(struct ASTContext *ctx, struct InitReader
 static void CheckArrayType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst, bool top)
 {
     struct InitListExpr *init = dst->init;
+    if (!reader_empty(src)) {
+        struct Expr *next = reader_peek(src);
+        if (IsStringLiteralInit(ctx, next, init->type)) {
+            reader_next(src);
+            CheckStringInit(ctx, next, &init->type);
+            writer_put(dst, ctx, next);
+            return;
+        }
+    }
 
     struct QualType *canon = type_canonical(ctx, init->type);
     struct QualType *elem = GetElementType(ctx, canon);
@@ -3010,12 +3062,18 @@ struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *expr)
 
         if (IsConstantArrayType(canon->base)) {
             struct APValue *new = CreateAPArray(ctx);
-            auto arr = container_of(new, struct APArray, base);
+            auto array = container_of(new, struct APArray, base);
+            struct QualType *elem = GetElementType(ctx, canon);
 
             struct Expr *it;
             list_for_each_entry (it, &expr->inits, node) {
                 struct APValue *value = EvalExpr(ctx, it);
-                list_add_tail(&value->node, &arr->elems);
+                if (IsCharType(elem->base) && IsStringLiteralExpr(it)) {
+                    auto string = container_of(value, struct APArray, base);
+                    list_splice_tail_init(&string->elems, &array->elems);
+                } else {
+                    list_add_tail(&value->node, &array->elems);
+                }
             }
 
             return new;
