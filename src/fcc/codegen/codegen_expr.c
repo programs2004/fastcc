@@ -31,18 +31,18 @@ static bool expr_zero(struct Expr *expr)
     switch (base->kind) {
     case CharacterLiteral: {
         auto expr = container_of(base, struct CharacterLiteral, expr);
-        return expr->val == 0;
+        return expr->value == 0;
     }
 
     case FloatingLiteral: {
         auto expr = container_of(base, struct FloatingLiteral, expr);
-        return expr->val == 0;
+        return expr->value == 0;
     }
 
     case CStyleCastExpr:
     case ImplicitCastExpr: {
         auto expr = container_of(base, struct CastExpr, expr);
-        return expr_zero(expr->Sub);
+        return expr_zero(expr->sub);
     }
 
     case ImplicitValueInitExpr:
@@ -50,7 +50,7 @@ static bool expr_zero(struct Expr *expr)
 
     case IntegerLiteral: {
         auto expr = container_of(base, struct IntegerLiteral, expr);
-        return !mps_sign(expr->val);
+        return !mps_sign(expr->value);
     }
 
     default:
@@ -295,7 +295,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
     case CStyleCastExpr:
     case ImplicitCastExpr: {
         auto expr = container_of(base, struct CastExpr, expr);
-        codegen_aggregate_expr(ctx, expr->Sub, dst);
+        codegen_aggregate_expr(ctx, expr->sub, dst);
         return;
     }
 
@@ -406,7 +406,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
 
     case StmtExpr: {
         auto expr = container_of(base, struct StmtExpr, expr);
-        struct list_head *stmts = &expr->Sub->stmts;
+        struct list_head *stmts = &expr->sub->stmts;
 
         struct Stmt *it;
         list_for_each_entry (it, stmts, node) {
@@ -424,7 +424,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
 
     case VaArgExpr: {
         auto expr = container_of(base, struct VaArgExpr, expr);
-        struct HirValue ptr = codegen_lvalue(ctx, expr->ap);
+        struct HirValue ptr = codegen_lvalue(ctx, expr->sub);
         struct HirType *type = codegen_type(ctx, expr->type->base);
         struct HirValue value = hir_emit_va_arg(&ctx->builder, ptr, type);
         codegen_aggregate_store(ctx, dst, value);
@@ -555,7 +555,7 @@ struct HirValue codegen_lvalue(struct codegen *ctx, struct Expr *base)
     switch (base->kind) {
     case ParenExpr: {
         auto expr = container_of(base, struct ParenExpr, expr);
-        return codegen_lvalue(ctx, expr->Sub);
+        return codegen_lvalue(ctx, expr->sub);
     }
 
     case CompoundLiteralExpr: {
@@ -571,16 +571,16 @@ struct HirValue codegen_lvalue(struct codegen *ctx, struct Expr *base)
     case ImplicitCastExpr:
     case CStyleCastExpr: {
         auto expr = container_of(base, struct CastExpr, expr);
-        if (expr->cast_kind == CE_ArrayToPointerDecay)
+        if (expr->opcode == CE_ArrayToPointerDecay)
             return codegen_scalar_expr(ctx, base);
 
-        return codegen_lvalue(ctx, expr->Sub);
+        return codegen_lvalue(ctx, expr->sub);
     }
 
     case StringLiteral:
     case PredefinedExpr: {
         auto expr = container_of(base, struct StringLiteral, expr);
-        return codegen_string_literal(ctx, expr->val);
+        return codegen_string_literal(ctx, expr->value);
     }
 
     case DeclRefExpr: {
@@ -591,14 +591,14 @@ struct HirValue codegen_lvalue(struct codegen *ctx, struct Expr *base)
     case UnaryExpr: {
         auto expr = container_of(base, struct UnaryExpr, expr);
         assert(expr->opcode == UE_Deref && "not implemented");
-        return codegen_scalar_expr(ctx, expr->Sub);
+        return codegen_scalar_expr(ctx, expr->sub);
     }
 
     case MemberExpr: {
         auto expr = container_of(base, struct MemberExpr, expr);
 
         struct QualType *type = expr->base->type;
-        if (expr->is_arrow) {
+        if (expr->IsArrow) {
             type = GetPointeeType(ctx->ast, type);
         }
 
@@ -609,7 +609,7 @@ struct HirValue codegen_lvalue(struct codegen *ctx, struct Expr *base)
         struct RecordDecl *record = type_record_decl(record_ty);
 
         struct HirValue addr;
-        if (expr->is_arrow) {
+        if (expr->IsArrow) {
             addr = codegen_scalar_expr(ctx, expr->base);
         } else if (IsLValueExpr(expr->base)) {
             addr = codegen_lvalue(ctx, expr->base);
@@ -629,8 +629,8 @@ struct HirValue codegen_lvalue(struct codegen *ctx, struct Expr *base)
 
         if (LHS->kind == ImplicitCastExpr) {
             auto cast = container_of(LHS, struct CastExpr, expr);
-            if (cast->cast_kind == CE_ArrayToPointerDecay) {
-                LHS = cast->Sub;
+            if (cast->opcode == CE_ArrayToPointerDecay) {
+                LHS = cast->sub;
             }
         }
 
@@ -708,7 +708,7 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct MirBlock
     case UnaryExpr: {
         auto expr = container_of(base, struct UnaryExpr, expr);
         if (expr->opcode == UE_LNot) {
-            codegen_branch_expr(ctx, expr->Sub, bb_false, bb_true);
+            codegen_branch_expr(ctx, expr->sub, bb_false, bb_true);
             return;
         }
 
@@ -774,29 +774,29 @@ static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
 {
     switch (expr->opcode) {
     case UE_Plus:
-        return codegen_scalar_expr(ctx, expr->Sub);
+        return codegen_scalar_expr(ctx, expr->sub);
 
     case UE_Minus: {
-        struct HirValue value = codegen_scalar_expr(ctx, expr->Sub);
+        struct HirValue value = codegen_scalar_expr(ctx, expr->sub);
         return hir_emit_minus(&ctx->builder, value);
     }
 
     case UE_Not: {
-        struct HirValue value = codegen_scalar_expr(ctx, expr->Sub);
+        struct HirValue value = codegen_scalar_expr(ctx, expr->sub);
         return hir_emit_not(&ctx->builder, value);
     }
 
     case UE_LNot: {
-        struct HirValue value = codegen_expr_to_bool(ctx, expr->Sub);
+        struct HirValue value = codegen_expr_to_bool(ctx, expr->sub);
         struct HirValue cmp = codegen_xor_imm(&ctx->builder, value, 1);
         return hir_emit_bool_to_int(&ctx->builder, cmp, codegen_type(ctx, expr->type->base));
     }
 
     case UE_AddrOf:
-        return codegen_lvalue(ctx, expr->Sub);
+        return codegen_lvalue(ctx, expr->sub);
 
     case UE_Deref: {
-        struct HirValue addr = codegen_scalar_expr(ctx, expr->Sub);
+        struct HirValue addr = codegen_scalar_expr(ctx, expr->sub);
         return hir_emit_load(&ctx->builder, addr);
     }
 
@@ -807,8 +807,8 @@ static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
         bool is_inc = (expr->opcode == UE_PreInc || expr->opcode == UE_PostInc);
         bool is_pre = (expr->opcode == UE_PreInc || expr->opcode == UE_PreDec);
 
-        struct HirValue addr = codegen_lvalue(ctx, expr->Sub);
-        struct QualType *canon = type_canonical(ctx->ast, expr->Sub->type);
+        struct HirValue addr = codegen_lvalue(ctx, expr->sub);
+        struct QualType *canon = type_canonical(ctx->ast, expr->sub->type);
         struct HirValue value = hir_emit_load(&ctx->builder, addr);
 
         struct HirValue next;
@@ -1113,7 +1113,7 @@ static struct HirValue codegen_compound_assign(struct codegen *ctx, struct Compo
 
 static struct HirValue codegen_stmt_expr(struct codegen *ctx, struct StmtExpr *expr)
 {
-    struct list_head *stmts = &expr->Sub->stmts;
+    struct list_head *stmts = &expr->sub->stmts;
 
     struct Stmt *it;
     list_for_each_entry (it, stmts, node) {
@@ -1423,7 +1423,7 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
     case UnaryExprOrTypeTraitExpr: {
         auto expr = container_of(base, struct UnaryExprOrTypeTraitExpr, expr);
         struct QualType *type = expr->SubType ? expr->SubType : expr->SubExpr->type;
-        size_t value = expr->is_sizeof ? type_sizeof(ctx->ast, type->base) : type_alignof(ctx->ast, type->base);
+        size_t value = expr->IsSizeof ? type_sizeof(ctx->ast, type->base) : type_alignof(ctx->ast, type->base);
         return codegen_iconst(ctx, expr->type->base, mpi(value));
     }
 
@@ -1432,17 +1432,17 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
         auto expr = container_of(base, struct CastExpr, expr);
         struct QualType *canon = type_canonical(ctx->ast, expr->type);
         if (IsVoidType(canon->base)) {
-            codegen_ignored_expr(ctx, expr->Sub);
+            codegen_ignored_expr(ctx, expr->sub);
             return (struct HirValue){};
         }
 
-        if (expr->cast_kind == CE_ArrayToPointerDecay) {
-            struct HirValue value = codegen_lvalue(ctx, expr->Sub);
+        if (expr->opcode == CE_ArrayToPointerDecay) {
+            struct HirValue value = codegen_lvalue(ctx, expr->sub);
             struct HirValue idx = codegen_iconst(ctx, GetIntPtrType(ctx->ast)->base, mpi(0));
             return hir_emit_get_element(&ctx->builder, value, idx);
         }
 
-        struct HirValue value = codegen_scalar_expr(ctx, expr->Sub);
+        struct HirValue value = codegen_scalar_expr(ctx, expr->sub);
         return codegen_cast(ctx, value, expr->type->base);
     }
 
@@ -1453,17 +1453,17 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
 
     case BoolLiteralExpr: {
         auto expr = container_of(base, struct BoolLiteral, expr);
-        return hir_emit_bool(ctx->module, expr->val);
+        return hir_emit_bool(ctx->module, expr->value);
     }
 
     case CharacterLiteral: {
         auto expr = container_of(base, struct CharacterLiteral, expr);
-        return codegen_iconst(ctx, expr->type->base, mpi(expr->val));
+        return codegen_iconst(ctx, expr->type->base, mpi(expr->value));
     }
 
     case FloatingLiteral: {
         auto expr = container_of(base, struct FloatingLiteral, expr);
-        return codegen_fconst(ctx, expr->type->base, expr->val);
+        return codegen_fconst(ctx, expr->type->base, expr->value);
     }
 
     case NullptrLiteralExpr:
@@ -1485,7 +1485,7 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
 
     case IntegerLiteral: {
         auto expr = container_of(base, struct IntegerLiteral, expr);
-        return codegen_iconst(ctx, expr->type->base, expr->val.base);
+        return codegen_iconst(ctx, expr->type->base, expr->value.base);
     }
 
     case ConditionalExpr: {
@@ -1615,7 +1615,7 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
 
     case VaArgExpr: {
         auto expr = container_of(base, struct VaArgExpr, expr);
-        struct HirValue ptr = codegen_lvalue(ctx, expr->ap);
+        struct HirValue ptr = codegen_lvalue(ctx, expr->sub);
         struct HirType *type = codegen_type(ctx, expr->type->base);
         return hir_emit_va_arg(&ctx->builder, ptr, type);
     }
@@ -1693,12 +1693,12 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
 
     case APV_Float: {
         auto value = container_of(base, struct APFloat, base);
-        return codegen_fconst(ctx, type->base, value->val);
+        return codegen_fconst(ctx, type->base, value->value);
     }
 
     case APV_String: {
         auto value = container_of(base, struct APString, base);
-        return codegen_string_literal(ctx, value->val);
+        return codegen_string_literal(ctx, value->value);
     }
 
     case APV_Array: {

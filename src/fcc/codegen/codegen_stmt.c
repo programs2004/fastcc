@@ -23,7 +23,7 @@ static enum const_bool expr_const_bool(struct codegen *ctx, struct Expr *expr)
 
     if (IsAPFloat(value)) {
         auto fval = container_of(value, struct APFloat, base);
-        return fval->val != 0 ? CONST_BOOL_TRUE : CONST_BOOL_FALSE;
+        return fval->value != 0 ? CONST_BOOL_TRUE : CONST_BOOL_FALSE;
     }
 
     return CONST_BOOL_NONE;

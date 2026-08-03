@@ -629,14 +629,14 @@ static void parse_asm_label(struct parser *ctx, struct declarator *decl)
     struct Attr *found = attrs_lookup(&decl->attrs, AsmLabelAttr);
     if (found) {
         auto attr = container_of(found, struct AsmLabelAttr, attr);
-        if (sv_strcmp(attr->label, str->val) != 0) {
+        if (sv_strcmp(attr->label, str->value) != 0) {
             report_error(ctx->report, tt.Loc, "conflicting asm label for '%S'", decl->symbol);
             parser_skip(ctx, StopAtSemi | StopAtBrace);
             return;
         }
     }
 
-    struct Attr *attr = CreateAsmLabelAttr(ctx->ast, tt.Loc, str->val);
+    struct Attr *attr = CreateAsmLabelAttr(ctx->ast, tt.Loc, str->value);
     list_add_tail(&attr->node, &decl->attrs);
 }
 

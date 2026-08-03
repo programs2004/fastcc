@@ -290,7 +290,7 @@ static inline bool apvalue_is_zero(struct APValue *value)
 
     if (IsAPFloat(value)) {
         auto fval = container_of(value, struct APFloat, base);
-        return fval->val == 0;
+        return fval->value == 0;
     }
 
     return false;
@@ -322,7 +322,7 @@ struct Decl *CreateStaticAssertDecl(struct ASTContext *ctx, struct SrcLoc Loc, s
 
         assert(message->kind == StringLiteral);
         auto str = container_of(message, struct StringLiteral, expr);
-        report_error(ctx->report, message->Loc, "static assertion failed: %S", str->val);
+        report_error(ctx->report, message->Loc, "static assertion failed: %S", str->value);
     }
 
     return &new->decl;
@@ -668,7 +668,7 @@ void UpdateVarDecl(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *ex
                 num_elem = list_count_nodes(&init->inits);
             } else if (expr->kind == StringLiteral) {
                 auto str = container_of(expr, struct StringLiteral, expr);
-                num_elem = str->val.size + 1;
+                num_elem = str->value.size + 1;
             } else {
                 report_error(ctx->report, expr->Loc, "array initializer must be an initializer list or string literal");
                 return;

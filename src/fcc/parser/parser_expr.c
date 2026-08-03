@@ -264,13 +264,13 @@ static struct Expr *parse_float_number(struct parser *ctx, struct SrcLoc Loc, co
         return nullptr;
     }
 
-    struct QualType *float_ty = from_float_suffix(ctx, Loc, suffix_ty);
-    if (type_invalid(float_ty)) {
+    struct QualType *type = from_float_suffix(ctx, Loc, suffix_ty);
+    if (type_invalid(type)) {
         report_error(ctx->report, Loc, "invalid suffix '%s' on floating constant", suffix);
         return nullptr;
     }
 
-    return CreateFloatingLiteral(ctx->ast, Loc, value, float_ty);
+    return CreateFloatingLiteral(ctx->ast, Loc, type, value);
 }
 
 static struct QualType *select_integer_type(struct parser *ctx, struct mps value, size_t count, ...)
@@ -724,7 +724,7 @@ struct Expr *parse_primary_expr(struct parser *ctx)
         }
 
         auto vdecl = container_of(decl, struct ValueDecl, decl);
-        return CreateDeclRefExpr(ctx->ast, ctx->fn_scope.fn_decl, tt.Loc, vdecl);
+        return CreateDeclRefExpr(ctx->ast, tt.Loc, ctx->fn_scope.fn_decl, vdecl);
     }
 
     default:
@@ -817,13 +817,13 @@ struct Expr *parse_postfix_expr(struct parser *ctx, struct Expr *LHS)
 
         case IncrementToken: {
             lexer_advance(ctx->lexer);
-            LHS = CreateUnaryExpr(ctx->ast, UE_PostInc, tt.Loc, LHS);
+            LHS = CreateUnaryExpr(ctx->ast, tt.Loc, UE_PostInc, LHS);
             break;
         }
 
         case DecrementToken: {
             lexer_advance(ctx->lexer);
-            LHS = CreateUnaryExpr(ctx->ast, UE_PostDec, tt.Loc, LHS);
+            LHS = CreateUnaryExpr(ctx->ast, tt.Loc, UE_PostDec, LHS);
             break;
         }
 
@@ -977,7 +977,7 @@ struct Expr *parse_unary_expr(struct parser *ctx)
         if (expr_invalid(expr))
             return nullptr;
 
-        return CreateUnaryExpr(ctx->ast, UE_AddrOf, op.Loc, expr);
+        return CreateUnaryExpr(ctx->ast, op.Loc, UE_AddrOf, expr);
 
     case AsteriskToken:
         lexer_advance(ctx->lexer);
@@ -986,7 +986,7 @@ struct Expr *parse_unary_expr(struct parser *ctx)
         if (expr_invalid(expr))
             return nullptr;
 
-        return CreateUnaryExpr(ctx->ast, UE_Deref, op.Loc, expr);
+        return CreateUnaryExpr(ctx->ast, op.Loc, UE_Deref, expr);
 
     case PlusToken:
         lexer_advance(ctx->lexer);
@@ -995,7 +995,7 @@ struct Expr *parse_unary_expr(struct parser *ctx)
         if (expr_invalid(expr))
             return nullptr;
 
-        return CreateUnaryExpr(ctx->ast, UE_Plus, op.Loc, expr);
+        return CreateUnaryExpr(ctx->ast, op.Loc, UE_Plus, expr);
 
     case MinusToken:
         lexer_advance(ctx->lexer);
@@ -1004,7 +1004,7 @@ struct Expr *parse_unary_expr(struct parser *ctx)
         if (expr_invalid(expr))
             return nullptr;
 
-        return CreateUnaryExpr(ctx->ast, UE_Minus, op.Loc, expr);
+        return CreateUnaryExpr(ctx->ast, op.Loc, UE_Minus, expr);
 
     case TildeToken:
         lexer_advance(ctx->lexer);
@@ -1013,7 +1013,7 @@ struct Expr *parse_unary_expr(struct parser *ctx)
         if (expr_invalid(expr))
             return nullptr;
 
-        return CreateUnaryExpr(ctx->ast, UE_Not, op.Loc, expr);
+        return CreateUnaryExpr(ctx->ast, op.Loc, UE_Not, expr);
 
     case ExclamationToken:
         lexer_advance(ctx->lexer);
@@ -1022,7 +1022,7 @@ struct Expr *parse_unary_expr(struct parser *ctx)
         if (expr_invalid(expr))
             return nullptr;
 
-        return CreateUnaryExpr(ctx->ast, UE_LNot, op.Loc, expr);
+        return CreateUnaryExpr(ctx->ast, op.Loc, UE_LNot, expr);
 
     case IncrementToken:
         lexer_advance(ctx->lexer);
@@ -1031,7 +1031,7 @@ struct Expr *parse_unary_expr(struct parser *ctx)
         if (expr_invalid(expr))
             return nullptr;
 
-        return CreateUnaryExpr(ctx->ast, UE_PreInc, op.Loc, expr);
+        return CreateUnaryExpr(ctx->ast, op.Loc, UE_PreInc, expr);
 
     case DecrementToken:
         lexer_advance(ctx->lexer);
@@ -1040,7 +1040,7 @@ struct Expr *parse_unary_expr(struct parser *ctx)
         if (expr_invalid(expr))
             return nullptr;
 
-        return CreateUnaryExpr(ctx->ast, UE_PreDec, op.Loc, expr);
+        return CreateUnaryExpr(ctx->ast, op.Loc, UE_PreDec, expr);
 
     case SizeofToken:
         lexer_advance(ctx->lexer);
@@ -1175,7 +1175,7 @@ static struct Expr *parse_mul_expr(struct parser *ctx)
             if (expr_invalid(RHS))
                 return nullptr;
 
-            LHS = CreateBinaryExpr(ctx->ast, BE_Mul, op.Loc, LHS, RHS);
+            LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_Mul, LHS, RHS);
             break;
 
         case SlashToken:
@@ -1185,7 +1185,7 @@ static struct Expr *parse_mul_expr(struct parser *ctx)
             if (expr_invalid(RHS))
                 return nullptr;
 
-            LHS = CreateBinaryExpr(ctx->ast, BE_Div, op.Loc, LHS, RHS);
+            LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_Div, LHS, RHS);
             break;
 
         case PercentToken:
@@ -1195,7 +1195,7 @@ static struct Expr *parse_mul_expr(struct parser *ctx)
             if (expr_invalid(RHS))
                 return nullptr;
 
-            LHS = CreateBinaryExpr(ctx->ast, BE_Rem, op.Loc, LHS, RHS);
+            LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_Rem, LHS, RHS);
             break;
 
         default:
@@ -1231,7 +1231,7 @@ static struct Expr *parse_add_expr(struct parser *ctx)
             if (expr_invalid(RHS))
                 return nullptr;
 
-            LHS = CreateBinaryExpr(ctx->ast, BE_Add, op.Loc, LHS, RHS);
+            LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_Add, LHS, RHS);
             break;
 
         case MinusToken:
@@ -1241,7 +1241,7 @@ static struct Expr *parse_add_expr(struct parser *ctx)
             if (expr_invalid(RHS))
                 return nullptr;
 
-            LHS = CreateBinaryExpr(ctx->ast, BE_Sub, op.Loc, LHS, RHS);
+            LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_Sub, LHS, RHS);
             break;
 
         default:
@@ -1277,7 +1277,7 @@ static struct Expr *parse_shift_expr(struct parser *ctx)
             if (expr_invalid(RHS))
                 return nullptr;
 
-            LHS = CreateBinaryExpr(ctx->ast, BE_Shl, op.Loc, LHS, RHS);
+            LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_Shl, LHS, RHS);
             break;
 
         case RightShiftToken:
@@ -1287,7 +1287,7 @@ static struct Expr *parse_shift_expr(struct parser *ctx)
             if (expr_invalid(RHS))
                 return nullptr;
 
-            LHS = CreateBinaryExpr(ctx->ast, BE_Shr, op.Loc, LHS, RHS);
+            LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_Shr, LHS, RHS);
             break;
 
         default:
@@ -1325,7 +1325,7 @@ static struct Expr *parse_compare_expr(struct parser *ctx)
             if (expr_invalid(RHS))
                 return nullptr;
 
-            LHS = CreateBinaryExpr(ctx->ast, BE_LT, op.Loc, LHS, RHS);
+            LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_LT, LHS, RHS);
             break;
 
         case GreaterThanToken:
@@ -1335,7 +1335,7 @@ static struct Expr *parse_compare_expr(struct parser *ctx)
             if (expr_invalid(RHS))
                 return nullptr;
 
-            LHS = CreateBinaryExpr(ctx->ast, BE_GT, op.Loc, LHS, RHS);
+            LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_GT, LHS, RHS);
             break;
 
         case LessThanEqualsToken:
@@ -1345,7 +1345,7 @@ static struct Expr *parse_compare_expr(struct parser *ctx)
             if (expr_invalid(RHS))
                 return nullptr;
 
-            LHS = CreateBinaryExpr(ctx->ast, BE_LE, op.Loc, LHS, RHS);
+            LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_LE, LHS, RHS);
             break;
 
         case GreaterThanEqualsToken:
@@ -1355,7 +1355,7 @@ static struct Expr *parse_compare_expr(struct parser *ctx)
             if (expr_invalid(RHS))
                 return nullptr;
 
-            LHS = CreateBinaryExpr(ctx->ast, BE_GE, op.Loc, LHS, RHS);
+            LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_GE, LHS, RHS);
             break;
 
         default:
@@ -1391,7 +1391,7 @@ static struct Expr *parse_equal_expr(struct parser *ctx)
             if (expr_invalid(RHS))
                 return nullptr;
 
-            LHS = CreateBinaryExpr(ctx->ast, BE_EQ, op.Loc, LHS, RHS);
+            LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_EQ, LHS, RHS);
             break;
 
         case NotEqualsToken:
@@ -1401,7 +1401,7 @@ static struct Expr *parse_equal_expr(struct parser *ctx)
             if (expr_invalid(RHS))
                 return nullptr;
 
-            LHS = CreateBinaryExpr(ctx->ast, BE_NE, op.Loc, LHS, RHS);
+            LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_NE, LHS, RHS);
             break;
 
         default:
@@ -1432,7 +1432,7 @@ static struct Expr *parse_band_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        LHS = CreateBinaryExpr(ctx->ast, BE_And, op.Loc, LHS, RHS);
+        LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_And, LHS, RHS);
     }
 
     return LHS;
@@ -1458,7 +1458,7 @@ static struct Expr *parse_xor_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        LHS = CreateBinaryExpr(ctx->ast, BE_Xor, op.Loc, LHS, RHS);
+        LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_Xor, LHS, RHS);
     }
 
     return LHS;
@@ -1484,7 +1484,7 @@ static struct Expr *parse_bor_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        LHS = CreateBinaryExpr(ctx->ast, BE_Or, op.Loc, LHS, RHS);
+        LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_Or, LHS, RHS);
     }
 
     return LHS;
@@ -1510,7 +1510,7 @@ static struct Expr *parse_land_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        LHS = CreateBinaryExpr(ctx->ast, BE_LAnd, op.Loc, LHS, RHS);
+        LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_LAnd, LHS, RHS);
     }
 
     return LHS;
@@ -1536,7 +1536,7 @@ static struct Expr *parse_lor_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        LHS = CreateBinaryExpr(ctx->ast, BE_LOr, op.Loc, LHS, RHS);
+        LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_LOr, LHS, RHS);
     }
 
     return LHS;
@@ -1612,7 +1612,7 @@ struct Expr *parse_assign_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        return CreateBinaryExpr(ctx->ast, BE_Assign, op.Loc, LHS, RHS);
+        return CreateBinaryExpr(ctx->ast, op.Loc, BE_Assign, LHS, RHS);
 
     case MulAssignToken:
         lexer_advance(ctx->lexer);
@@ -1621,7 +1621,7 @@ struct Expr *parse_assign_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        return CreateCompoundAssignExpr(ctx->ast, BE_MulAssign, op.Loc, LHS, RHS);
+        return CreateCompoundAssignExpr(ctx->ast, op.Loc, BE_MulAssign, LHS, RHS);
 
     case DivAssignToken:
         lexer_advance(ctx->lexer);
@@ -1630,7 +1630,7 @@ struct Expr *parse_assign_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        return CreateCompoundAssignExpr(ctx->ast, BE_DivAssign, op.Loc, LHS, RHS);
+        return CreateCompoundAssignExpr(ctx->ast, op.Loc, BE_DivAssign, LHS, RHS);
 
     case RemAssignToken:
         lexer_advance(ctx->lexer);
@@ -1639,7 +1639,7 @@ struct Expr *parse_assign_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        return CreateCompoundAssignExpr(ctx->ast, BE_RemAssign, op.Loc, LHS, RHS);
+        return CreateCompoundAssignExpr(ctx->ast, op.Loc, BE_RemAssign, LHS, RHS);
 
     case AddAssignToken:
         lexer_advance(ctx->lexer);
@@ -1648,7 +1648,7 @@ struct Expr *parse_assign_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        return CreateCompoundAssignExpr(ctx->ast, BE_AddAssign, op.Loc, LHS, RHS);
+        return CreateCompoundAssignExpr(ctx->ast, op.Loc, BE_AddAssign, LHS, RHS);
 
     case SubAssignToken:
         lexer_advance(ctx->lexer);
@@ -1657,7 +1657,7 @@ struct Expr *parse_assign_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        return CreateCompoundAssignExpr(ctx->ast, BE_SubAssign, op.Loc, LHS, RHS);
+        return CreateCompoundAssignExpr(ctx->ast, op.Loc, BE_SubAssign, LHS, RHS);
 
     case ShlAssignToken:
         lexer_advance(ctx->lexer);
@@ -1666,7 +1666,7 @@ struct Expr *parse_assign_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        return CreateCompoundAssignExpr(ctx->ast, BE_ShlAssign, op.Loc, LHS, RHS);
+        return CreateCompoundAssignExpr(ctx->ast, op.Loc, BE_ShlAssign, LHS, RHS);
 
     case ShrAssignToken:
         lexer_advance(ctx->lexer);
@@ -1675,7 +1675,7 @@ struct Expr *parse_assign_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        return CreateCompoundAssignExpr(ctx->ast, BE_ShrAssign, op.Loc, LHS, RHS);
+        return CreateCompoundAssignExpr(ctx->ast, op.Loc, BE_ShrAssign, LHS, RHS);
 
     case AndAssignToken:
         lexer_advance(ctx->lexer);
@@ -1684,7 +1684,7 @@ struct Expr *parse_assign_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        return CreateCompoundAssignExpr(ctx->ast, BE_AndAssign, op.Loc, LHS, RHS);
+        return CreateCompoundAssignExpr(ctx->ast, op.Loc, BE_AndAssign, LHS, RHS);
 
     case XorAssignToken:
         lexer_advance(ctx->lexer);
@@ -1693,7 +1693,7 @@ struct Expr *parse_assign_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        return CreateCompoundAssignExpr(ctx->ast, BE_XorAssign, op.Loc, LHS, RHS);
+        return CreateCompoundAssignExpr(ctx->ast, op.Loc, BE_XorAssign, LHS, RHS);
 
     case OrAssignToken:
         lexer_advance(ctx->lexer);
@@ -1702,7 +1702,7 @@ struct Expr *parse_assign_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        return CreateCompoundAssignExpr(ctx->ast, BE_OrAssign, op.Loc, LHS, RHS);
+        return CreateCompoundAssignExpr(ctx->ast, op.Loc, BE_OrAssign, LHS, RHS);
 
     default:
         return LHS;
@@ -1729,7 +1729,7 @@ struct Expr *parse_expr(struct parser *ctx)
         if (expr_invalid(RHS))
             return nullptr;
 
-        LHS = CreateBinaryExpr(ctx->ast, BE_Comma, op.Loc, LHS, RHS);
+        LHS = CreateBinaryExpr(ctx->ast, op.Loc, BE_Comma, LHS, RHS);
     }
 
     return LHS;

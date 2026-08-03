@@ -99,10 +99,10 @@ static inline struct Expr *expr_lvalue(struct Expr *expr)
         return nullptr;
 
     auto cast = container_of(expr, struct CastExpr, expr);
-    if (cast->cast_kind != CE_LValueToRValue)
+    if (cast->opcode != CE_LValueToRValue)
         return nullptr;
 
-    return cast->Sub;
+    return cast->sub;
 }
 
 static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, bool **lvalue)

@@ -39,28 +39,28 @@ struct Expr {
         VaArgExpr,
     } kind;
 
-    bool is_lvalue;
-    bool is_bitfield;
-    bool is_register;
-    struct QualType *type;
+    bool IsLValue;
+    bool IsBitField;
+    bool IsRegister;
 
     struct SrcLoc Loc;
+    struct QualType *type;
     struct list_head node;
 };
 
 inline static bool IsLValueExpr(struct Expr *expr)
 {
-    return expr->is_lvalue;
+    return expr->IsLValue;
 }
 
 inline static bool IsBitfieldExpr(struct Expr *expr)
 {
-    return expr->is_bitfield;
+    return expr->IsBitField;
 }
 
 inline static bool IsRegisterExpr(struct Expr *expr)
 {
-    return expr->is_register;
+    return expr->IsRegister;
 }
 
 void expr_format(FFILE *ctx, va_list *arg);
@@ -94,11 +94,9 @@ struct RecoveryExpr {
         struct Expr;
         struct Expr expr;
     };
-
-    struct list_head Subs;
 };
 
-struct Expr *CreateRecoveryExpr(struct ASTContext *ctx, struct SrcLoc Loc, size_t count, ...);
+struct Expr *CreateRecoveryExpr(struct ASTContext *ctx, struct SrcLoc Loc);
 
 struct BoolLiteral {
     union {
@@ -106,10 +104,10 @@ struct BoolLiteral {
         struct Expr expr;
     };
 
-    bool val;
+    bool value;
 };
 
-struct Expr *CreateBoolLiteral(struct ASTContext *ctx, struct SrcLoc Loc, bool val);
+struct Expr *CreateBoolLiteral(struct ASTContext *ctx, struct SrcLoc Loc, bool value);
 
 struct CharacterLiteral {
     union {
@@ -117,10 +115,10 @@ struct CharacterLiteral {
         struct Expr expr;
     };
 
-    char val;
+    char value;
 };
 
-struct Expr *CreateCharacterLiteral(struct ASTContext *ctx, struct SrcLoc Loc, char val);
+struct Expr *CreateCharacterLiteral(struct ASTContext *ctx, struct SrcLoc Loc, char value);
 
 struct NullptrLiteral {
     union {
@@ -137,10 +135,10 @@ struct FloatingLiteral {
         struct Expr expr;
     };
 
-    f64 val;
+    f64 value;
 };
 
-struct Expr *CreateFloatingLiteral(struct ASTContext *ctx, struct SrcLoc Loc, f64 val, struct QualType *type);
+struct Expr *CreateFloatingLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, f64 value);
 
 struct IntegerLiteral {
     union {
@@ -148,10 +146,10 @@ struct IntegerLiteral {
         struct Expr expr;
     };
 
-    struct mps val;
+    struct mps value;
 };
 
-struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct mps val);
+struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct mps value);
 
 struct StringLiteral {
     union {
@@ -159,10 +157,10 @@ struct StringLiteral {
         struct Expr expr;
     };
 
-    struct sv val;
+    struct sv value;
 };
 
-struct Expr *CreateStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct sv val);
+struct Expr *CreateStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct sv value);
 
 struct PredefinedExpr {
     union {
@@ -170,10 +168,10 @@ struct PredefinedExpr {
         struct Expr expr;
     };
 
-    struct sv val;
+    struct sv value;
 };
 
-struct Expr *CreatePredefinedExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct sv val);
+struct Expr *CreatePredefinedExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct sv value);
 
 struct DeclRefExpr {
     union {
@@ -184,7 +182,7 @@ struct DeclRefExpr {
     struct ValueDecl *decl;
 };
 
-struct Expr *CreateDeclRefExpr(struct ASTContext *ctx, struct FunctionDecl *fn_decl, struct SrcLoc Loc,
+struct Expr *CreateDeclRefExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct FunctionDecl *func,
                                struct ValueDecl *decl);
 
 struct ConstantExpr {
@@ -193,11 +191,11 @@ struct ConstantExpr {
         struct Expr expr;
     };
 
-    struct Expr *Sub;
+    struct Expr *sub;
     struct APValue *value;
 };
 
-struct Expr *CreateConstantExpr(struct ASTContext *ctx, struct Expr *Sub);
+struct Expr *CreateConstantExpr(struct ASTContext *ctx, struct Expr *sub);
 
 struct ParenExpr {
     union {
@@ -205,10 +203,10 @@ struct ParenExpr {
         struct Expr expr;
     };
 
-    struct Expr *Sub;
+    struct Expr *sub;
 };
 
-struct Expr *CreateParenExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *Sub);
+struct Expr *CreateParenExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *sub);
 
 struct StmtExpr {
     union {
@@ -216,18 +214,16 @@ struct StmtExpr {
         struct Expr expr;
     };
 
-    struct CompoundStmt *Sub;
+    struct CompoundStmt *sub;
 };
 
-struct Expr *CreateStmtExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct CompoundStmt *Sub);
+struct Expr *CreateStmtExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct CompoundStmt *sub);
 
 struct UnaryExpr {
     union {
         struct Expr;
         struct Expr expr;
     };
-
-    struct Expr *Sub;
 
     enum UnaryClass {
         UE_PostInc,
@@ -241,18 +237,17 @@ struct UnaryExpr {
         UE_Not,
         UE_LNot,
     } opcode;
+
+    struct Expr *sub;
 };
 
-struct Expr *CreateUnaryExpr(struct ASTContext *ctx, enum UnaryClass opcode, struct SrcLoc Loc, struct Expr *Sub);
+struct Expr *CreateUnaryExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum UnaryClass opcode, struct Expr *sub);
 
 struct BinaryExpr {
     union {
         struct Expr;
         struct Expr expr;
     };
-
-    struct Expr *LHS;
-    struct Expr *RHS;
 
     enum BinaryClass {
         BE_Mul,
@@ -286,9 +281,12 @@ struct BinaryExpr {
         BE_XorAssign,
         BE_OrAssign,
     } opcode;
+
+    struct Expr *LHS;
+    struct Expr *RHS;
 };
 
-struct Expr *CreateBinaryExpr(struct ASTContext *ctx, enum BinaryClass opcode, struct SrcLoc Loc, struct Expr *LHS,
+struct Expr *CreateBinaryExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum BinaryClass opcode, struct Expr *LHS,
                               struct Expr *RHS);
 
 struct CompoundAssignExpr {
@@ -301,7 +299,7 @@ struct CompoundAssignExpr {
     struct QualType *ComputeResultTy;
 };
 
-struct Expr *CreateCompoundAssignExpr(struct ASTContext *ctx, enum BinaryClass opcode, struct SrcLoc Loc,
+struct Expr *CreateCompoundAssignExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum BinaryClass opcode,
                                       struct Expr *LHS, struct Expr *RHS);
 
 struct ConditionalExpr {
@@ -321,9 +319,9 @@ struct Expr *CreateConditionalExpr(struct ASTContext *ctx, struct SrcLoc Loc, st
 struct Expr *CreateBinaryConditionalExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS, struct Expr *RHS);
 
 struct Assoc {
-    bool is_selected;
-    struct QualType *type;
+    bool IsSelected;
     struct Expr *expr;
+    struct QualType *type;
     struct list_head node;
 };
 
@@ -447,13 +445,13 @@ struct MemberExpr {
         struct Expr expr;
     };
 
-    bool is_arrow;
+    bool IsArrow;
     struct Expr *base;
     struct FieldDecl *member;
 };
 
-struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool is_arrow, struct Expr *base,
-                              struct sv member_name);
+struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool IsArrow, struct Expr *base,
+                              struct sv member);
 
 struct VaArgExpr {
     union {
@@ -461,18 +459,16 @@ struct VaArgExpr {
         struct Expr expr;
     };
 
-    struct Expr *ap;
+    struct Expr *sub;
 };
 
-struct Expr *CreateVaArgExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *ap, struct QualType *result_ty);
+struct Expr *CreateVaArgExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *sub, struct QualType *ResultTy);
 
 struct CastExpr {
     union {
         struct Expr;
         struct Expr expr;
     };
-
-    struct Expr *Sub;
 
     enum CastKind {
         CE_NoOp,
@@ -491,14 +487,16 @@ struct CastExpr {
         CE_BitCast,
         CE_IntegralToPointer,
         CE_PointerToIntegral,
-    } cast_kind;
+    } opcode;
+
+    struct Expr *sub;
 };
 
 struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum CastKind kind, struct QualType *type,
-                            struct Expr *Sub);
+                            struct Expr *sub);
 
 struct Expr *CreateImplicitCastExpr(struct ASTContext *ctx, enum CastKind kind, struct QualType *type,
-                                    struct Expr *Sub);
+                                    struct Expr *sub);
 
 struct ArraySubscriptExpr {
     union {
@@ -532,13 +530,13 @@ struct UnaryExprOrTypeTraitExpr {
         struct Expr expr;
     };
 
-    bool is_sizeof;
+    bool IsSizeof;
     struct Expr *SubExpr;
     struct QualType *SubType;
 };
 
 struct Expr *CreateUnaryExprOrTypeTraitExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *SubExpr,
-                                            struct QualType *SubType, bool is_sizeof);
+                                            struct QualType *SubType, bool IsSizeof);
 
 struct OffsetOfNode {
     struct Expr *index;
@@ -572,8 +570,15 @@ struct APValue {
         APV_Union,
         APV_LValue,
     } kind;
+
     struct list_head node;
 };
+
+bool IsAPZero(struct APValue *value);
+
+bool IsAPConst(struct APValue *value);
+
+struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *expr);
 
 static inline bool IsAPInvalid(struct APValue *value)
 {
@@ -581,12 +586,6 @@ static inline bool IsAPInvalid(struct APValue *value)
 }
 
 struct APValue *CreateAPInvalid(struct ASTContext *ctx);
-
-bool IsAPZero(struct APValue *value);
-
-bool IsAPConst(struct APValue *value);
-
-struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *expr);
 
 struct APInt {
     union {
@@ -614,7 +613,7 @@ struct APFloat {
         struct APValue base;
     };
 
-    f64 val;
+    f64 value;
 };
 
 static inline bool IsAPFloat(struct APValue *value)
@@ -622,7 +621,7 @@ static inline bool IsAPFloat(struct APValue *value)
     return value->kind == APV_Float;
 }
 
-struct APValue *CreateAPFloat(struct ASTContext *ctx, f64 val);
+struct APValue *CreateAPFloat(struct ASTContext *ctx, f64 value);
 
 struct APString {
     union {
@@ -630,7 +629,7 @@ struct APString {
         struct APValue base;
     };
 
-    struct sv val;
+    struct sv value;
 };
 
 static inline bool IsAPString(struct APValue *value)
@@ -638,7 +637,7 @@ static inline bool IsAPString(struct APValue *value)
     return value->kind == APV_String;
 }
 
-struct APValue *CreateAPString(struct ASTContext *ctx, struct sv val);
+struct APValue *CreateAPString(struct ASTContext *ctx, struct sv value);
 
 struct APArray {
     union {

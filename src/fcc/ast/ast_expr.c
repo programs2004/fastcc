@@ -208,38 +208,38 @@ static void expr_put(FFILE *ctx, struct Expr *base)
 
     case ConstantExpr: {
         auto expr = container_of(base, struct ConstantExpr, expr);
-        expr_put(ctx, expr->Sub);
+        expr_put(ctx, expr->sub);
         break;
     }
 
     case ImplicitCastExpr: {
         auto expr = container_of(base, struct CastExpr, expr);
-        expr_put(ctx, expr->Sub);
+        expr_put(ctx, expr->sub);
         break;
     }
 
     case BoolLiteralExpr: {
         auto expr = container_of(base, struct BoolLiteral, expr);
-        fcc_puts(ctx, expr->val ? "true" : "false");
+        fcc_puts(ctx, expr->value ? "true" : "false");
         break;
     }
 
     case IntegerLiteral: {
         auto expr = container_of(base, struct IntegerLiteral, expr);
-        fcc_putf(ctx, "%I", expr->val);
+        fcc_putf(ctx, "%I", expr->value);
         break;
     }
 
     case FloatingLiteral: {
         auto expr = container_of(base, struct FloatingLiteral, expr);
-        fcc_putf(ctx, "%f", expr->val);
+        fcc_putf(ctx, "%f", expr->value);
         break;
     }
 
     case CharacterLiteral: {
         auto expr = container_of(base, struct CharacterLiteral, expr);
         fcc_putc(ctx, '\'');
-        sv_escape_put(ctx, sv_new(&expr->val, 1), true);
+        sv_escape_put(ctx, sv_new(&expr->value, 1), true);
         fcc_putc(ctx, '\'');
         break;
     }
@@ -247,14 +247,14 @@ static void expr_put(FFILE *ctx, struct Expr *base)
     case StringLiteral: {
         auto expr = container_of(base, struct StringLiteral, expr);
         fcc_putc(ctx, '\"');
-        sv_escape_put(ctx, expr->val, false);
+        sv_escape_put(ctx, expr->value, false);
         fcc_putc(ctx, '\"');
         break;
     }
 
     case PredefinedExpr: {
         auto expr = container_of(base, struct PredefinedExpr, expr);
-        fcc_putf(ctx, "%S", expr->val);
+        fcc_putf(ctx, "%S", expr->value);
         break;
     }
 
@@ -264,7 +264,7 @@ static void expr_put(FFILE *ctx, struct Expr *base)
 
     case ParenExpr: {
         auto expr = container_of(base, struct ParenExpr, expr);
-        fcc_putf(ctx, "(%E)", expr->Sub);
+        fcc_putf(ctx, "(%E)", expr->sub);
         break;
     }
 
@@ -287,9 +287,9 @@ static void expr_put(FFILE *ctx, struct Expr *base)
 
         auto expr = container_of(base, struct UnaryExpr, expr);
         if (expr->opcode == UE_PostInc || expr->opcode == UE_PostDec) {
-            fcc_putf(ctx, "%E%s", expr->Sub, str_uniop[expr->opcode]);
+            fcc_putf(ctx, "%E%s", expr->sub, str_uniop[expr->opcode]);
         } else {
-            fcc_putf(ctx, "%s%E", str_uniop[expr->opcode], expr->Sub);
+            fcc_putf(ctx, "%s%E", str_uniop[expr->opcode], expr->sub);
         }
 
         break;
@@ -326,7 +326,7 @@ static void expr_put(FFILE *ctx, struct Expr *base)
 
     case CStyleCastExpr: {
         auto expr = container_of(base, struct CastExpr, expr);
-        fcc_putf(ctx, "(%T)%E", expr->type, expr->Sub);
+        fcc_putf(ctx, "(%T)%E", expr->type, expr->sub);
         break;
     }
 
@@ -346,7 +346,7 @@ static void expr_put(FFILE *ctx, struct Expr *base)
 
     case MemberExpr: {
         auto expr = container_of(base, struct MemberExpr, expr);
-        const char *op = expr->is_arrow ? "->" : ".";
+        const char *op = expr->IsArrow ? "->" : ".";
         fcc_putf(ctx, "%E%s%S", expr->base, op, expr->member->symbol);
         break;
     }
@@ -371,16 +371,16 @@ static void expr_put(FFILE *ctx, struct Expr *base)
 
     case VaArgExpr: {
         auto expr = container_of(base, struct VaArgExpr, expr);
-        fcc_putf(ctx, "__builtin_va_arg(%E, %T)", expr->ap, base->type);
+        fcc_putf(ctx, "__builtin_va_arg(%E, %T)", expr->sub, base->type);
         break;
     }
 
     case UnaryExprOrTypeTraitExpr: {
         auto expr = container_of(base, struct UnaryExprOrTypeTraitExpr, expr);
         if (expr->SubExpr) {
-            fcc_putf(ctx, expr->is_sizeof ? "sizeof %E" : "_Alignof %E", expr->SubExpr);
+            fcc_putf(ctx, expr->IsSizeof ? "sizeof %E" : "_Alignof %E", expr->SubExpr);
         } else {
-            fcc_putf(ctx, expr->is_sizeof ? "sizeof(%T)" : "_Alignof(%T)", expr->SubType);
+            fcc_putf(ctx, expr->IsSizeof ? "sizeof(%T)" : "_Alignof(%T)", expr->SubType);
         }
         break;
     }
@@ -424,13 +424,7 @@ static void expr_put(FFILE *ctx, struct Expr *base)
     }
 
     case RecoveryExpr: {
-        auto expr = container_of(base, struct RecoveryExpr, expr);
         fcc_puts(ctx, "<recovery-expr>");
-        if (!list_empty(&expr->Subs)) {
-            fcc_putc(ctx, '(');
-            exprs_format(ctx, &expr->Subs);
-            fcc_putc(ctx, ')');
-        }
         break;
     }
 
@@ -451,7 +445,7 @@ struct Expr *expr_unsugar(struct Expr *base)
         switch (base->kind) {
         case ConstantExpr: {
             auto expr = container_of(base, struct ConstantExpr, expr);
-            base = expr->Sub;
+            base = expr->sub;
             break;
         }
 
@@ -463,7 +457,7 @@ struct Expr *expr_unsugar(struct Expr *base)
 
         case ParenExpr: {
             auto expr = container_of(base, struct ParenExpr, expr);
-            base = expr->Sub;
+            base = expr->sub;
             break;
         }
 
@@ -554,11 +548,11 @@ size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr)
     case CStyleCastExpr:
     case ImplicitCastExpr: {
         auto expr = container_of(base, struct CastExpr, expr);
-        switch (expr->cast_kind) {
+        switch (expr->opcode) {
         case CE_NoOp:
         case CE_ArrayToPointerDecay:
         case CE_BitCast:
-            return expr_object_size(ctx, expr->Sub);
+            return expr_object_size(ctx, expr->sub);
         default:
             return 0;
         }
@@ -661,7 +655,7 @@ static struct Expr *ImpCastExprToType(struct ASTContext *ctx, struct Expr *expr,
 {
     if (expr->kind == ImplicitCastExpr) {
         auto imp = container_of(expr, struct CastExpr, expr);
-        if (imp->cast_kind == kind) {
+        if (imp->opcode == kind) {
             imp->type = type;
             return &imp->expr;
         }
@@ -791,67 +785,52 @@ static inline struct QualType *E_UsualArithmeticConversions(struct ASTContext *c
     return ResultTy;
 }
 
-static inline void expr_init(struct Expr *expr, struct SrcLoc Loc, enum ExprClass kind, bool is_lvalue,
-                             bool is_bitfield, bool is_register)
+static inline void expr_init(struct Expr *expr, struct SrcLoc Loc, struct QualType *type, enum ExprClass kind,
+                             bool IsLValue, bool IsBitField, bool IsRegister)
 {
     expr->Loc = Loc;
+    expr->type = type;
     expr->kind = kind;
-    expr->is_lvalue = is_lvalue;
-    expr->is_bitfield = is_bitfield;
-    expr->is_register = is_register;
+    expr->IsLValue = IsLValue;
+    expr->IsBitField = IsBitField;
+    expr->IsRegister = IsRegister;
 }
 
-struct Expr *CreateRecoveryExpr(struct ASTContext *ctx, struct SrcLoc Loc, size_t count, ...)
+struct Expr *CreateRecoveryExpr(struct ASTContext *ctx, struct SrcLoc Loc)
 {
     struct RecoveryExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, RecoveryExpr, false, false, false);
-    new->type = CreateErrorType(ctx);
-
-    va_list ap;
-    va_start(ap, count);
-
-    INIT_LIST_HEAD(&new->Subs);
-    for (size_t i = 0; i < count; i++) {
-        struct Expr *expr = va_arg(ap, struct Expr *);
-        list_add_tail(&expr->node, &new->Subs);
-    }
-
-    va_end(ap);
+    expr_init(&new->expr, Loc, CreateErrorType(ctx), RecoveryExpr, false, false, false);
     return &new->expr;
 }
 
-struct Expr *CreateBoolLiteral(struct ASTContext *ctx, struct SrcLoc Loc, bool val)
+struct Expr *CreateBoolLiteral(struct ASTContext *ctx, struct SrcLoc Loc, bool value)
 {
     struct BoolLiteral *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, BoolLiteralExpr, false, false, false);
-    new->val = val;
-    new->type = GetBoolType(ctx);
+    expr_init(&new->expr, Loc, GetBoolType(ctx), BoolLiteralExpr, false, false, false);
+    new->value = value;
     return &new->expr;
 }
 
-struct Expr *CreateCharacterLiteral(struct ASTContext *ctx, struct SrcLoc Loc, char val)
+struct Expr *CreateCharacterLiteral(struct ASTContext *ctx, struct SrcLoc Loc, char value)
 {
     struct CharacterLiteral *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, CharacterLiteral, false, false, false);
-    new->val = val;
-    new->type = GetCharType(ctx);
+    expr_init(&new->expr, Loc, GetCharType(ctx), CharacterLiteral, false, false, false);
+    new->value = value;
     return &new->expr;
 }
 
 struct Expr *CreateNullptrLiteral(struct ASTContext *ctx, struct SrcLoc Loc)
 {
     struct NullptrLiteral *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, NullptrLiteralExpr, false, false, false);
-    new->type = GetNullptrType(ctx);
+    expr_init(&new->expr, Loc, GetNullptrType(ctx), NullptrLiteralExpr, false, false, false);
     return &new->expr;
 }
 
-struct Expr *CreateFloatingLiteral(struct ASTContext *ctx, struct SrcLoc Loc, f64 val, struct QualType *type)
+struct Expr *CreateFloatingLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, f64 value)
 {
     struct FloatingLiteral *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, FloatingLiteral, false, false, false);
-    new->val = val;
-    new->type = type;
+    expr_init(&new->expr, Loc, type, FloatingLiteral, false, false, false);
+    new->value = value;
     return &new->expr;
 }
 
@@ -862,41 +841,37 @@ static inline struct mps apint_cast(struct ASTContext *ctx, struct mps value, st
     return mps_signed(value, IsSignedIntegerOrEnumerationType(ctx, canon));
 }
 
-struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct mps val)
+struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct mps value)
 {
     struct IntegerLiteral *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, IntegerLiteral, false, false, false);
-    new->type = type;
-    new->val = apint_cast(ctx, val, type->base);
+    expr_init(&new->expr, Loc, type, IntegerLiteral, false, false, false);
+    new->value = apint_cast(ctx, value, type->base);
     return &new->expr;
 }
 
-struct Expr *CreateStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct sv val)
+struct Expr *CreateStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct sv value)
 {
     struct StringLiteral *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, StringLiteral, true, false, false);
-    new->val = sv_unescape(&ctx->arena, val);
-    new->type = CreateConstantArrayType(ctx, GetCharType(ctx), new->val.size + 1, TQ_NONE);
+    new->value = sv_unescape(&ctx->arena, value);
+    struct QualType *type = CreateConstantArrayType(ctx, GetCharType(ctx), new->value.size + 1, TQ_NONE);
+    expr_init(&new->expr, Loc, type, StringLiteral, true, false, false);
     return &new->expr;
 }
 
-struct Expr *CreatePredefinedExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct sv val)
+struct Expr *CreatePredefinedExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct sv value)
 {
     struct PredefinedExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, PredefinedExpr, true, false, false);
-    new->val = val;
-
-    struct QualType *ty_char = GetCharType(ctx);
-    struct QualType *elem = CreateQualType(ctx, ty_char->base, TQ_CONST);
-    new->type = CreateConstantArrayType(ctx, elem, new->val.size + 1, TQ_NONE);
-
+    struct QualType *elem = CreateQualType(ctx, GetCharType(ctx)->base, TQ_CONST);
+    struct QualType *type = CreateConstantArrayType(ctx, elem, value.size + 1, TQ_NONE);
+    expr_init(&new->expr, Loc, type, PredefinedExpr, true, false, false);
+    new->value = value;
     return &new->expr;
 }
 
-struct Expr *CreateDeclRefExpr(struct ASTContext *ctx, struct FunctionDecl *fn_decl, struct SrcLoc Loc,
+struct Expr *CreateDeclRefExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct FunctionDecl *func,
                                struct ValueDecl *decl)
 {
-    if (fn_decl && fn_decl->is_inline && !fn_decl->is_static && decl->is_static) {
+    if (func && func->is_inline && !func->is_static && decl->is_static) {
         if (decl->kind == VarDecl) {
             report_warning(ctx->report, Loc,
                            "using static variable '%S' in an inline function with external linkage is a C2y extension",
@@ -908,54 +883,47 @@ struct Expr *CreateDeclRefExpr(struct ASTContext *ctx, struct FunctionDecl *fn_d
         }
     }
 
-    bool is_lvalue = decl->kind == VarDecl || decl->kind == ParmVarDecl;
+    bool IsLValue = decl->kind == VarDecl || decl->kind == ParmVarDecl;
 
     struct DeclRefExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, DeclRefExpr, is_lvalue, false, decl->is_register);
+    expr_init(&new->expr, Loc, decl->type, DeclRefExpr, IsLValue, false, decl->is_register);
 
     new->decl = decl;
-    new->type = decl->type;
     decl->is_referenced = true;
 
     return &new->expr;
 }
 
-static inline struct Expr *NewConstantExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *Sub,
-                                           struct APValue *value, struct QualType *type)
+struct Expr *CreateConstantExpr(struct ASTContext *ctx, struct Expr *sub)
 {
+    if (IsErrorExpr(sub))
+        return CreateRecoveryExpr(ctx, sub->Loc);
+
+    sub = LValueConversion(ctx, sub);
+
     struct ConstantExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, ConstantExpr, Sub->is_lvalue, IsBitfieldExpr(Sub), IsRegisterExpr(Sub));
-    new->Sub = Sub;
-    new->value = value;
-    new->type = type;
+    expr_init(&new->expr, sub->Loc, sub->type, ConstantExpr, sub->IsLValue, IsBitfieldExpr(sub), IsRegisterExpr(sub));
+    new->sub = sub;
+    new->value = EvalExpr(ctx, sub);
     return &new->expr;
 }
 
-struct Expr *CreateConstantExpr(struct ASTContext *ctx, struct Expr *Sub)
+struct Expr *CreateParenExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *sub)
 {
-    if (IsErrorExpr(Sub))
-        return NewConstantExpr(ctx, Sub->Loc, Sub, CreateAPInvalid(ctx), CreateErrorType(ctx));
+    if (IsErrorExpr(sub))
+        return CreateRecoveryExpr(ctx, Loc);
 
-    Sub = LValueConversion(ctx, Sub);
-    struct APValue *val = EvalExpr(ctx, Sub);
-
-    return NewConstantExpr(ctx, Sub->Loc, Sub, val, Sub->type);
-}
-
-struct Expr *CreateParenExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *Sub)
-{
     struct ParenExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, ParenExpr, Sub->is_lvalue, IsBitfieldExpr(Sub), IsRegisterExpr(Sub));
-    new->Sub = Sub;
-    new->type = Sub->type;
+    expr_init(&new->expr, Loc, sub->type, ParenExpr, sub->IsLValue, IsBitfieldExpr(sub), IsRegisterExpr(sub));
+    new->sub = sub;
     return &new->expr;
 }
 
-struct Expr *CreateStmtExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct CompoundStmt *Sub)
+struct Expr *CreateStmtExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct CompoundStmt *sub)
 {
     struct QualType *type = GetVoidType(ctx);
 
-    auto it = list_last_entry_or_null(&Sub->stmts, struct Stmt, node);
+    auto it = list_last_entry_or_null(&sub->stmts, struct Stmt, node);
     if (it && it->kind == ExprStmt) {
         auto stmt = container_of(it, struct ExprStmt, stmt);
         stmt->expr = FunctionArrayLValueConversion(ctx, stmt->expr);
@@ -963,20 +931,8 @@ struct Expr *CreateStmtExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Co
     }
 
     struct StmtExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, StmtExpr, false, false, false);
-    new->Sub = Sub;
-    new->type = type;
-    return &new->expr;
-}
-
-static inline struct Expr *NewUnaryExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum UnaryClass opcode,
-                                        struct Expr *Sub, struct QualType *type, bool is_lvalue)
-{
-    struct UnaryExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, UnaryExpr, is_lvalue, false, false);
-    new->opcode = opcode;
-    new->Sub = Sub;
-    new->type = type;
+    expr_init(&new->expr, Loc, type, StmtExpr, false, false, false);
+    new->sub = sub;
     return &new->expr;
 }
 
@@ -1070,107 +1026,107 @@ static inline bool CheckAssignable(struct ASTContext *ctx, struct SrcLoc Loc, st
     return false;
 }
 
-static inline struct QualType *CheckIncDecExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **Sub)
+static inline struct QualType *CheckIncDecExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
-    struct QualType *T = (*Sub)->type;
-    if (!CheckAssignable(ctx, Loc, *Sub))
+    struct QualType *T = (*sub)->type;
+    if (!CheckAssignable(ctx, Loc, *sub))
         return nullptr;
 
-    if (IsPointerExpr(ctx, *Sub)) {
-        struct QualType *pointee = GetPointeeType(ctx, (*Sub)->type);
+    if (IsPointerExpr(ctx, *sub)) {
+        struct QualType *pointee = GetPointeeType(ctx, (*sub)->type);
         if (!CheckPointerArithmetic(ctx, Loc, pointee))
             return nullptr;
     }
 
-    if (!IsScalarExpr(ctx, *Sub)) {
+    if (!IsScalarExpr(ctx, *sub)) {
         report_error(ctx->report, Loc, "invalid argument type '%T' to unary expression", T);
         return nullptr;
     }
 
-    return (*Sub)->type;
+    return (*sub)->type;
 }
 
-static inline struct QualType *CheckAddrOfExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **Sub)
+static inline struct QualType *CheckAddrOfExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
-    struct QualType *canon = type_canonical(ctx, (*Sub)->type);
+    struct QualType *canon = type_canonical(ctx, (*sub)->type);
     if (!IsFunctionProtoType(canon->base)) {
-        if (!IsLValueExpr(*Sub)) {
-            report_error(ctx->report, Loc, "cannot take the address of an rvalue of type '%T'", (*Sub)->type);
+        if (!IsLValueExpr(*sub)) {
+            report_error(ctx->report, Loc, "cannot take the address of an rvalue of type '%T'", (*sub)->type);
             return nullptr;
         }
 
-        if (IsBitfieldExpr(*Sub)) {
+        if (IsBitfieldExpr(*sub)) {
             report_error(ctx->report, Loc, "address of bit-field requested");
             return nullptr;
         }
 
-        if (IsRegisterExpr(*Sub)) {
+        if (IsRegisterExpr(*sub)) {
             report_error(ctx->report, Loc, "address of register variable requested");
             return nullptr;
         }
     }
 
-    return CreatePointerType(ctx, (*Sub)->type);
+    return CreatePointerType(ctx, (*sub)->type);
 }
 
-static inline struct QualType *CheckDerefExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **Sub)
+static inline struct QualType *CheckDerefExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
-    struct QualType *T = (*Sub)->type;
-    E_UsualUnaryConversions(ctx, Sub);
+    struct QualType *T = (*sub)->type;
+    E_UsualUnaryConversions(ctx, sub);
 
-    if (!IsPointerExpr(ctx, *Sub)) {
+    if (!IsPointerExpr(ctx, *sub)) {
         report_error(ctx->report, Loc, "indirection requires pointer operand ('%T' invalid)", T);
         return nullptr;
     }
 
-    return GetPointeeType(ctx, (*Sub)->type);
+    return GetPointeeType(ctx, (*sub)->type);
 }
 
-static inline struct QualType *CheckPlusExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **Sub)
+static inline struct QualType *CheckPlusExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
-    struct QualType *T = (*Sub)->type;
-    E_UsualUnaryConversions(ctx, Sub);
+    struct QualType *T = (*sub)->type;
+    E_UsualUnaryConversions(ctx, sub);
 
-    if (!IsArithmeticExpr(ctx, *Sub)) {
+    if (!IsArithmeticExpr(ctx, *sub)) {
         report_error(ctx->report, Loc, "invalid argument type '%T' to unary expression", T);
         return nullptr;
     }
 
-    return (*Sub)->type;
+    return (*sub)->type;
 }
 
-static inline struct QualType *CheckMinusExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **Sub)
+static inline struct QualType *CheckMinusExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
-    struct QualType *T = (*Sub)->type;
-    E_UsualUnaryConversions(ctx, Sub);
+    struct QualType *T = (*sub)->type;
+    E_UsualUnaryConversions(ctx, sub);
 
-    if (!IsArithmeticExpr(ctx, *Sub)) {
+    if (!IsArithmeticExpr(ctx, *sub)) {
         report_error(ctx->report, Loc, "invalid argument type '%T' to unary expression", T);
         return nullptr;
     }
 
-    return (*Sub)->type;
+    return (*sub)->type;
 }
 
-static inline struct QualType *CheckNotExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **Sub)
+static inline struct QualType *CheckNotExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
-    struct QualType *T = (*Sub)->type;
-    E_UsualUnaryConversions(ctx, Sub);
+    struct QualType *T = (*sub)->type;
+    E_UsualUnaryConversions(ctx, sub);
 
-    if (!IsIntegerExpr(ctx, *Sub)) {
+    if (!IsIntegerExpr(ctx, *sub)) {
         report_error(ctx->report, Loc, "invalid argument type '%T' to unary expression", T);
         return nullptr;
     }
 
-    return (*Sub)->type;
+    return (*sub)->type;
 }
 
-static inline struct QualType *CheckLNotExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **Sub)
+static inline struct QualType *CheckLNotExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
-    struct QualType *T = (*Sub)->type;
-    E_UsualUnaryConversions(ctx, Sub);
+    struct QualType *T = (*sub)->type;
+    E_UsualUnaryConversions(ctx, sub);
 
-    if (!IsScalarExpr(ctx, *Sub)) {
+    if (!IsScalarExpr(ctx, *sub)) {
         report_error(ctx->report, Loc, "invalid argument type '%T' to unary expression", T);
         return nullptr;
     }
@@ -1179,47 +1135,52 @@ static inline struct QualType *CheckLNotExpr(struct ASTContext *ctx, struct SrcL
 }
 
 static inline struct QualType *CheckUnaryExpr(struct ASTContext *ctx, enum UnaryClass opcode, struct SrcLoc Loc,
-                                              struct Expr **Sub)
+                                              struct Expr **sub)
 {
     switch (opcode) {
     case UE_PostInc:
     case UE_PostDec:
     case UE_PreInc:
     case UE_PreDec:
-        return CheckIncDecExpr(ctx, Loc, Sub);
+        return CheckIncDecExpr(ctx, Loc, sub);
     case UE_AddrOf:
-        return CheckAddrOfExpr(ctx, Loc, Sub);
+        return CheckAddrOfExpr(ctx, Loc, sub);
     case UE_Deref:
-        return CheckDerefExpr(ctx, Loc, Sub);
+        return CheckDerefExpr(ctx, Loc, sub);
     case UE_Plus:
-        return CheckPlusExpr(ctx, Loc, Sub);
+        return CheckPlusExpr(ctx, Loc, sub);
     case UE_Minus:
-        return CheckMinusExpr(ctx, Loc, Sub);
+        return CheckMinusExpr(ctx, Loc, sub);
     case UE_Not:
-        return CheckNotExpr(ctx, Loc, Sub);
+        return CheckNotExpr(ctx, Loc, sub);
     case UE_LNot:
-        return CheckLNotExpr(ctx, Loc, Sub);
+        return CheckLNotExpr(ctx, Loc, sub);
     default:
         unreachable();
     }
 }
 
-struct Expr *CreateUnaryExpr(struct ASTContext *ctx, enum UnaryClass opcode, struct SrcLoc Loc, struct Expr *Sub)
+struct Expr *CreateUnaryExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum UnaryClass opcode, struct Expr *sub)
 {
-    if (IsErrorExpr(Sub))
-        return NewUnaryExpr(ctx, Loc, opcode, Sub, CreateErrorType(ctx), false);
+    if (IsErrorExpr(sub))
+        return CreateRecoveryExpr(ctx, Loc);
 
-    struct QualType *ResultTy = CheckUnaryExpr(ctx, opcode, Loc, &Sub);
+    struct QualType *ResultTy = CheckUnaryExpr(ctx, opcode, Loc, &sub);
     if (!ResultTy)
-        return CreateRecoveryExpr(ctx, Loc, 1, Sub);
+        return CreateRecoveryExpr(ctx, Loc);
 
-    bool is_lvalue = false;
+    bool IsLValue = false;
     if (opcode == UE_Deref) {
         struct QualType *canon = type_canonical(ctx, ResultTy);
-        is_lvalue = !IsFunctionProtoType(canon->base);
+        IsLValue = !IsFunctionProtoType(canon->base);
     }
 
-    return NewUnaryExpr(ctx, Loc, opcode, Sub, ResultTy, is_lvalue);
+    struct UnaryExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, ResultTy, UnaryExpr, IsLValue, false, false);
+    new->opcode = opcode;
+    new->sub = sub;
+
+    return &new->expr;
 }
 
 static inline struct QualType *CheckMulExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
@@ -1609,30 +1570,23 @@ static inline struct QualType *CheckBinaryExpr(struct ASTContext *ctx, enum Bina
     }
 }
 
-static inline struct Expr *NewBinaryExpr(struct ASTContext *ctx, enum BinaryClass opcode, struct SrcLoc Loc,
-                                         struct Expr *LHS, struct Expr *RHS, struct QualType *ResultTy)
-{
-
-    struct BinaryExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, BinaryExpr, false, false, false);
-    new->opcode = opcode;
-    new->LHS = LHS;
-    new->RHS = RHS;
-    new->type = ResultTy;
-    return &new->expr;
-}
-
-struct Expr *CreateBinaryExpr(struct ASTContext *ctx, enum BinaryClass opcode, struct SrcLoc Loc, struct Expr *LHS,
+struct Expr *CreateBinaryExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum BinaryClass opcode, struct Expr *LHS,
                               struct Expr *RHS)
 {
     if (IsErrorExpr(LHS) || IsErrorExpr(RHS))
-        return NewBinaryExpr(ctx, opcode, Loc, LHS, RHS, CreateErrorType(ctx));
+        return CreateRecoveryExpr(ctx, Loc);
 
     struct QualType *ResultTy = CheckBinaryExpr(ctx, opcode, Loc, &LHS, &RHS);
     if (!ResultTy)
-        return CreateRecoveryExpr(ctx, Loc, 2, LHS, RHS);
+        return CreateRecoveryExpr(ctx, Loc);
 
-    return NewBinaryExpr(ctx, opcode, Loc, LHS, RHS, ResultTy);
+    struct BinaryExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, ResultTy, BinaryExpr, false, false, false);
+    new->opcode = opcode;
+    new->LHS = LHS;
+    new->RHS = RHS;
+
+    return &new->expr;
 }
 
 static inline struct QualType *CheckAddAssignExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
@@ -1718,36 +1672,29 @@ static inline struct QualType *CheckCompoundAssignExpr(struct ASTContext *ctx, e
     }
 }
 
-static inline struct Expr *NewCompoundAssignExpr(struct ASTContext *ctx, enum BinaryClass opcode, struct SrcLoc Loc,
-                                                 struct Expr *LHS, struct Expr *RHS, struct QualType *LHSTy,
-                                                 struct QualType *ResultTy)
-{
-    struct CompoundAssignExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, CompoundAssignExpr, false, false, false);
-    new->opcode = opcode;
-    new->LHS = LHS;
-    new->RHS = RHS;
-    new->type = LHS->type;
-    new->ComputeLHSTy = LHSTy;
-    new->ComputeResultTy = ResultTy;
-    return &new->expr;
-}
-
-struct Expr *CreateCompoundAssignExpr(struct ASTContext *ctx, enum BinaryClass opcode, struct SrcLoc Loc,
+struct Expr *CreateCompoundAssignExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum BinaryClass opcode,
                                       struct Expr *LHS, struct Expr *RHS)
 {
     if (IsErrorExpr(LHS) || IsErrorExpr(RHS))
-        return NewCompoundAssignExpr(ctx, opcode, Loc, LHS, RHS, CreateErrorType(ctx), CreateErrorType(ctx));
+        return CreateRecoveryExpr(ctx, Loc);
 
     if (!CheckAssignable(ctx, Loc, LHS))
-        return CreateRecoveryExpr(ctx, Loc, 2, LHS, RHS);
+        return CreateRecoveryExpr(ctx, Loc);
 
     struct Expr *LValue = LHS;
     struct QualType *ResultTy = CheckCompoundAssignExpr(ctx, opcode, Loc, &LHS, &RHS);
     if (!ResultTy)
-        return CreateRecoveryExpr(ctx, Loc, 2, LHS, RHS);
+        return CreateRecoveryExpr(ctx, Loc);
 
-    return NewCompoundAssignExpr(ctx, opcode, Loc, LValue, RHS, LHS->type, ResultTy);
+    struct CompoundAssignExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, LValue->type, CompoundAssignExpr, false, false, false);
+    new->opcode = opcode;
+    new->LHS = LValue;
+    new->RHS = RHS;
+    new->ComputeLHSTy = LHS->type;
+    new->ComputeResultTy = ResultTy;
+
+    return &new->expr;
 }
 
 static struct QualType *CheckConditionalOperands(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **Cond,
@@ -1828,18 +1775,17 @@ struct Expr *CreateConditionalExpr(struct ASTContext *ctx, struct SrcLoc Loc, st
                                    struct Expr *RHS)
 {
     if (IsErrorExpr(Cond) || IsErrorExpr(LHS) || IsErrorExpr(RHS))
-        return CreateRecoveryExpr(ctx, Loc, 3, Cond, LHS, RHS);
+        return CreateRecoveryExpr(ctx, Loc);
 
     struct QualType *ResultTy = CheckConditionalOperands(ctx, Loc, &Cond, &LHS, &RHS);
     if (!ResultTy)
-        return CreateRecoveryExpr(ctx, Loc, 3, Cond, LHS, RHS);
+        return CreateRecoveryExpr(ctx, Loc);
 
     struct ConditionalExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, ConditionalExpr, false, false, false);
+    expr_init(&new->expr, Loc, ResultTy, ConditionalExpr, false, false, false);
     new->LHS = LHS;
     new->RHS = RHS;
     new->Cond = Cond;
-    new->type = ResultTy;
 
     return &new->expr;
 }
@@ -1847,19 +1793,18 @@ struct Expr *CreateConditionalExpr(struct ASTContext *ctx, struct SrcLoc Loc, st
 struct Expr *CreateBinaryConditionalExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS, struct Expr *RHS)
 {
     if (IsErrorExpr(LHS) || IsErrorExpr(RHS))
-        return CreateRecoveryExpr(ctx, Loc, 2, LHS, RHS);
+        return CreateRecoveryExpr(ctx, Loc);
 
     struct Expr *Cond = LHS;
     struct QualType *ResultTy = CheckConditionalOperands(ctx, Loc, &Cond, &LHS, &RHS);
     if (!ResultTy)
-        return CreateRecoveryExpr(ctx, Loc, 3, Cond, LHS, RHS);
+        return CreateRecoveryExpr(ctx, Loc);
 
     struct ConditionalExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, BinaryConditionalExpr, false, false, false);
+    expr_init(&new->expr, Loc, ResultTy, BinaryConditionalExpr, false, false, false);
     new->Cond = Cond;
     new->LHS = LHS;
     new->RHS = RHS;
-    new->type = ResultTy;
 
     return &new->expr;
 }
@@ -1869,7 +1814,7 @@ struct Assoc *CreateAssoc(struct ASTContext *ctx, struct QualType *type, struct 
     struct Assoc *new = arena_bump(&ctx->arena, sizeof *new);
     new->type = type;
     new->expr = expr;
-    new->is_selected = false;
+    new->IsSelected = false;
     return new;
 }
 
@@ -1889,14 +1834,14 @@ static struct Assoc *previous_compatible(struct ASTContext *ctx, struct list_hea
 
 struct Expr *CreateGenericExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct list_head *assocs)
 {
+    if (IsErrorExpr(cond))
+        return CreateRecoveryExpr(ctx, Loc);
+
     struct GenericExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, GenericSelectionExpr, false, false, false);
+    expr_init(&new->expr, Loc, CreateErrorType(ctx), GenericSelectionExpr, false, false, false);
 
-    cond = FunctionArrayLValueConversion(ctx, cond);
-
-    new->cond = cond;
+    new->cond = FunctionArrayLValueConversion(ctx, cond);
     new->selected = nullptr;
-    new->type = CreateErrorType(ctx);
     list_cut_before(&new->assocs, assocs, assocs);
 
     struct Assoc *default_assoc = nullptr;
@@ -1907,7 +1852,7 @@ struct Expr *CreateGenericExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct
         if (!it->type) {
             if (default_assoc != nullptr) {
                 report_error(ctx->report, it->expr->Loc, "duplicate default generic association");
-                return CreateRecoveryExpr(ctx, Loc, 0);
+                return CreateRecoveryExpr(ctx, Loc);
             }
 
             default_assoc = it;
@@ -1942,7 +1887,7 @@ struct Expr *CreateGenericExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct
             return &new->expr;
         }
 
-        if (!type_compatible(ctx, cond->type, it->type))
+        if (!type_compatible(ctx, new->cond->type, it->type))
             continue;
 
         if (selected_assoc != nullptr) {
@@ -1963,14 +1908,14 @@ struct Expr *CreateGenericExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct
         return &new->expr;
     }
 
-    selected_assoc->is_selected = true;
+    selected_assoc->IsSelected = true;
     struct Expr *selected = selected_assoc->expr;
 
     new->selected = selected;
     new->type = selected->type;
-    new->is_lvalue = IsLValueExpr(selected);
-    new->is_bitfield = IsBitfieldExpr(selected);
-    new->is_register = IsRegisterExpr(selected);
+    new->IsLValue = IsLValueExpr(selected);
+    new->IsBitField = IsBitfieldExpr(selected);
+    new->IsRegister = IsRegisterExpr(selected);
 
     return &new->expr;
 }
@@ -1978,8 +1923,7 @@ struct Expr *CreateGenericExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct
 struct Expr *CreateImplicitValueInitExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type)
 {
     struct ImplicitValueInitExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, ImplicitValueInitExpr, false, false, false);
-    new->type = type;
+    expr_init(&new->expr, Loc, type, ImplicitValueInitExpr, false, false, false);
     return &new->expr;
 }
 
@@ -2020,9 +1964,8 @@ struct Expr *CreateDesignatedInitExpr(struct ASTContext *ctx, struct SrcLoc Loc,
                                       struct list_head *designators)
 {
     struct DesignatedInitExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, DesignatedInitExpr, false, false, false);
+    expr_init(&new->expr, Loc, init->type, DesignatedInitExpr, false, false, false);
     new->init = init;
-    new->type = init->type;
     list_cut_before(&new->designators, designators, designators);
     return &new->expr;
 }
@@ -2046,8 +1989,7 @@ static inline struct QualType *init_expr_typeof(struct ASTContext *ast, struct I
 struct Expr *CreateInitListExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct list_head *inits)
 {
     struct InitListExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, InitListExpr, false, false, false);
-    new->type = nullptr;
+    expr_init(&new->expr, Loc, CreateErrorType(ctx), InitListExpr, false, false, false);
     new->field = nullptr;
     list_cut_before(&new->inits, inits, inits);
     return &new->expr;
@@ -2634,22 +2576,11 @@ struct Expr *CompleteInitListExpr(struct ASTContext *ctx, struct InitListExpr *i
     return &new->expr;
 }
 
-static inline struct Expr *NewCompoundLiteralExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type,
-                                                  struct Expr *expr)
-{
-    struct CompoundLiteralExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, CompoundLiteralExpr, true, false, false);
-    new->type = type;
-    assert(expr->kind == InitListExpr);
-    new->init = container_of(expr, struct InitListExpr, expr);
-    return &new->expr;
-}
-
 struct Expr *CreateCompoundLiteralExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type,
                                        struct Expr *expr)
 {
     if (IsErrorExpr(expr))
-        return NewCompoundLiteralExpr(ctx, Loc, CreateErrorType(ctx), expr);
+        return CreateRecoveryExpr(ctx, Loc);
 
     auto init = container_of(expr, struct InitListExpr, expr);
     assert(init->kind == InitListExpr);
@@ -2657,7 +2588,7 @@ struct Expr *CreateCompoundLiteralExpr(struct ASTContext *ctx, struct SrcLoc Loc
     struct QualType *canon = type_canonical(ctx, type);
     if (IsVariableArrayType(canon->base)) {
         report_error(ctx->report, Loc, "compound literal cannot be of variable-length array type");
-        return CreateRecoveryExpr(ctx, Loc, 1, expr);
+        return CreateRecoveryExpr(ctx, Loc);
     }
 
     if (IsIncompleteArrayType(canon->base)) {
@@ -2667,36 +2598,27 @@ struct Expr *CreateCompoundLiteralExpr(struct ASTContext *ctx, struct SrcLoc Loc
 
     if (!IsCompleteType(ctx, type->base)) {
         report_error(ctx->report, Loc, "variable has incomplete type '%T'", type);
-        return CreateRecoveryExpr(ctx, Loc, 1, expr);
+        return CreateRecoveryExpr(ctx, Loc);
     }
 
-    return NewCompoundLiteralExpr(ctx, Loc, type, &init->expr);
-}
+    struct CompoundLiteralExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, type, CompoundLiteralExpr, true, false, false);
+    new->init = init;
 
-static inline struct Expr *NewMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool is_arrow, struct Expr *base,
-                                         struct FieldDecl *member, bool is_bitfield, bool is_lvalue, bool is_register,
-                                         struct QualType *type)
-{
-    struct MemberExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, MemberExpr, is_lvalue, is_bitfield, is_register);
-    new->base = base;
-    new->type = type;
-    new->member = member;
-    new->is_arrow = is_arrow;
     return &new->expr;
 }
 
-struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool is_arrow, struct Expr *base,
-                              struct sv member_name)
+struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool IsArrow, struct Expr *base,
+                              struct sv member)
 {
     if (IsErrorExpr(base))
-        return NewMemberExpr(ctx, Loc, is_arrow, base, nullptr, false, false, false, CreateErrorType(ctx));
+        return CreateRecoveryExpr(ctx, Loc);
 
     struct QualType *canon = type_canonical(ctx, base->type);
-    if (is_arrow) {
+    if (IsArrow) {
         if (!IsPointerType(canon->base)) {
             report_error(ctx->report, Loc, "member reference type '%T' is not a pointer", base->type);
-            return CreateRecoveryExpr(ctx, Loc, 1, base);
+            return CreateRecoveryExpr(ctx, Loc);
         }
 
         struct QualType *pointee = GetPointeeType(ctx, canon);
@@ -2705,7 +2627,7 @@ struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool is
 
     if (!IsRecordType(canon->base)) {
         report_error(ctx->report, Loc, "member reference base type '%T' is not a structure or union", base->type);
-        return CreateRecoveryExpr(ctx, Loc, 1, base);
+        return CreateRecoveryExpr(ctx, Loc);
     }
 
     auto record_ty = type_container_of(canon, struct RecordType);
@@ -2713,98 +2635,89 @@ struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool is
 
     if (!decl) {
         report_error(ctx->report, Loc, "incomplete definition of type '%T'", base->type);
-        return CreateRecoveryExpr(ctx, Loc, 1, base);
+        return CreateRecoveryExpr(ctx, Loc);
     }
 
-    struct ValueDecl *member = record_lookup(decl, member_name);
-    if (!member) {
-        report_error(ctx->report, Loc, "no member named '%S' in '%T'", member_name, base->type);
-        return CreateRecoveryExpr(ctx, Loc, 1, base);
+    struct ValueDecl *found = record_lookup(decl, member);
+    if (!found) {
+        report_error(ctx->report, Loc, "no member named '%S' in '%T'", member, base->type);
+        return CreateRecoveryExpr(ctx, Loc);
     }
 
-    struct FieldDecl *field = field_canonical(member);
-    struct QualType *base_ty = is_arrow ? GetPointeeType(ctx, base->type) : base->type;
+    struct FieldDecl *field = field_canonical(found);
+    struct QualType *base_ty = IsArrow ? GetPointeeType(ctx, base->type) : base->type;
     struct QualType *member_ty = type_mergequal(ctx, field->type, base_ty);
 
-    bool is_lvalue = is_arrow || IsLValueExpr(base);
-    bool is_register = !is_arrow && IsRegisterExpr(base);
-    return NewMemberExpr(ctx, Loc, is_arrow, base, field, field->bits, is_lvalue, is_register, member_ty);
-}
+    bool IsLValue = IsArrow || IsLValueExpr(base);
+    bool IsRegister = !IsArrow && IsRegisterExpr(base);
 
-static inline struct Expr *NewVaArgExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *ap,
-                                        struct QualType *type)
-{
-    struct VaArgExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, VaArgExpr, false, false, false);
-    new->ap = ap;
-    new->type = type;
+    struct MemberExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, member_ty, MemberExpr, IsLValue, field->bits, IsRegister);
+    new->base = base;
+    new->member = field;
+    new->IsArrow = IsArrow;
+
     return &new->expr;
 }
 
-struct Expr *CreateVaArgExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *ap, struct QualType *ResultTy)
+struct Expr *CreateVaArgExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *sub, struct QualType *ResultTy)
 {
-    if (IsErrorExpr(ap))
-        return NewVaArgExpr(ctx, Loc, ap, CreateErrorType(ctx));
+    if (IsErrorExpr(sub))
+        return CreateRecoveryExpr(ctx, Loc);
 
-    ap = FunctionArrayConversion(ctx, ap);
-    return NewVaArgExpr(ctx, Loc, ap, ResultTy);
-}
+    struct VaArgExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, ResultTy, VaArgExpr, false, false, false);
+    new->sub = FunctionArrayConversion(ctx, sub);
 
-static inline struct Expr *NewCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum ExprClass expr_kind,
-                                       enum CastKind kind, struct Expr *Sub, bool is_lvalue, struct QualType *type)
-{
-    struct CastExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, expr_kind, is_lvalue, false, false);
-    new->type = type;
-    new->Sub = Sub;
-    new->cast_kind = kind;
     return &new->expr;
 }
 
 struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum CastKind kind, struct QualType *type,
-                            struct Expr *Sub)
+                            struct Expr *sub)
 {
-    if (IsErrorExpr(Sub))
-        return NewCastExpr(ctx, Loc, CStyleCastExpr, kind, Sub, false, CreateErrorType(ctx));
+    if (IsErrorExpr(sub))
+        return CreateRecoveryExpr(ctx, Loc);
 
-    Sub = FunctionArrayLValueConversion(ctx, Sub);
-    return NewCastExpr(ctx, Loc, CStyleCastExpr, kind, Sub, false, type);
-}
-
-static inline struct Expr *NewImplicitCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum CastKind kind,
-                                               struct QualType *type, struct Expr *Sub, bool is_lvalue)
-{
     struct CastExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, ImplicitCastExpr, is_lvalue, false, false);
-    new->type = type;
-    new->Sub = Sub;
-    new->cast_kind = kind;
+    expr_init(&new->expr, Loc, type, CStyleCastExpr, false, false, false);
+    new->sub = FunctionArrayLValueConversion(ctx, sub);
+    new->opcode = kind;
+
     return &new->expr;
 }
 
-struct Expr *CreateImplicitCastExpr(struct ASTContext *ctx, enum CastKind kind, struct QualType *type, struct Expr *Sub)
+static inline struct Expr *NewImplicitCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum CastKind kind,
+                                               struct QualType *type, struct Expr *sub, bool IsLValue)
 {
-    if (IsErrorExpr(Sub))
-        return NewImplicitCastExpr(ctx, Sub->Loc, kind, CreateErrorType(ctx), Sub, false);
+    struct CastExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, type, ImplicitCastExpr, IsLValue, false, false);
+    new->sub = sub;
+    new->opcode = kind;
+    return &new->expr;
+}
+
+struct Expr *CreateImplicitCastExpr(struct ASTContext *ctx, enum CastKind kind, struct QualType *type, struct Expr *sub)
+{
+    if (IsErrorExpr(sub))
+        return CreateRecoveryExpr(ctx, sub->Loc);
 
     if (kind == CE_LValueToRValue) {
-        assert(IsLValueExpr(Sub));
-        return NewImplicitCastExpr(ctx, Sub->Loc, kind, type, Sub, false);
+        assert(IsLValueExpr(sub));
+        return NewImplicitCastExpr(ctx, sub->Loc, kind, type, sub, false);
     } else if (kind == CE_ArrayToPointerDecay || kind == CE_FunctionToPointerDecay) {
-        return NewImplicitCastExpr(ctx, Sub->Loc, kind, type, Sub, false);
+        return NewImplicitCastExpr(ctx, sub->Loc, kind, type, sub, false);
     } else {
-        return NewImplicitCastExpr(ctx, Sub->Loc, kind, type, Sub, IsLValueExpr(Sub));
+        return NewImplicitCastExpr(ctx, sub->Loc, kind, type, sub, IsLValueExpr(sub));
     }
 }
 
 static inline struct Expr *NewArraySubscriptExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS,
-                                                 struct Expr *RHS, bool is_register, struct QualType *type)
+                                                 struct Expr *RHS, bool IsRegister, struct QualType *type)
 {
     struct ArraySubscriptExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, ArraySubscriptExpr, true, false, is_register);
+    expr_init(&new->expr, Loc, type, ArraySubscriptExpr, true, false, IsRegister);
     new->LHS = LHS;
     new->RHS = RHS;
-    new->type = type;
     return &new->expr;
 }
 
@@ -2832,7 +2745,7 @@ static inline bool CheckSubscriptType(struct ASTContext *ctx, struct SrcLoc Loc,
 struct Expr *CreateArraySubscriptExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS, struct Expr *RHS)
 {
     if (IsErrorExpr(LHS) || IsErrorExpr(RHS))
-        goto panic;
+        return CreateRecoveryExpr(ctx, Loc);
 
     bool is_lhs_register = IsRegisterExpr(LHS) && IsArrayExpr(ctx, LHS);
     bool is_rhs_register = IsRegisterExpr(RHS) && IsArrayExpr(ctx, RHS);
@@ -2862,21 +2775,10 @@ panic:
     return NewArraySubscriptExpr(ctx, Loc, LHS, RHS, false, CreateErrorType(ctx));
 }
 
-static inline struct Expr *NewCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                       struct list_head *args, struct QualType *type)
-{
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, CallExpr, false, false, false);
-    new->type = type;
-    new->callee = callee;
-    list_cut_before(&new->args, args, args);
-    return &new->expr;
-}
-
 struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee, struct list_head *args)
 {
     if (IsErrorExpr(callee))
-        return NewCallExpr(ctx, Loc, callee, args, CreateErrorType(ctx));
+        return CreateRecoveryExpr(ctx, Loc);
 
     struct QualType *canon = type_canonical(ctx, callee->type);
     if (IsPointerType(canon->base)) {
@@ -2888,7 +2790,7 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
     if (proto_ty->kind != FunctionProto) {
         report_error(ctx->report, callee->Loc, "called object type '%T' is not a function or function pointer",
                      callee->type);
-        return CreateRecoveryExpr(ctx, Loc, 1, callee);
+        return CreateRecoveryExpr(ctx, Loc);
     }
 
     size_t num_args = list_count_nodes(args);
@@ -2898,16 +2800,16 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         if (num_args < num_params) {
             report_error(ctx->report, Loc, "too few arguments to function call, expected %zu, have %zu", num_params,
                          num_args);
-            return CreateRecoveryExpr(ctx, Loc, 0);
+            return CreateRecoveryExpr(ctx, Loc);
         } else if (num_args > num_params) {
             report_error(ctx->report, Loc, "too many arguments to function call, expected %zu, have %zu", num_params,
                          num_args);
-            return CreateRecoveryExpr(ctx, Loc, 0);
+            return CreateRecoveryExpr(ctx, Loc);
         }
     } else if (num_args < num_params) {
         report_error(ctx->report, Loc, "Too few arguments to function call, expected at least %zu, have %zu",
                      num_params, num_args);
-        return CreateRecoveryExpr(ctx, Loc, 0);
+        return CreateRecoveryExpr(ctx, Loc);
     }
 
     LIST_HEAD(casted);
@@ -2939,7 +2841,12 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         list_add_tail(&decayed->node, &casted);
     }
 
-    return NewCallExpr(ctx, Loc, callee, &casted, proto_ty->return_ty);
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, proto_ty->return_ty, CallExpr, false, false, false);
+    new->callee = callee;
+    list_cut_before(&new->args, &casted, &casted);
+
+    return &new->expr;
 }
 
 struct FunctionDecl *call_function_definition(struct CallExpr *expr)
@@ -2957,25 +2864,13 @@ struct FunctionDecl *call_function_definition(struct CallExpr *expr)
     return container_of(redecl, struct FunctionDecl, redecl);
 }
 
-static inline struct Expr *NewUnaryExprOrTypeTraitExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *SubExpr,
-                                                       struct QualType *SubType, bool is_sizeof, struct QualType *type)
-{
-    struct UnaryExprOrTypeTraitExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, UnaryExprOrTypeTraitExpr, false, false, false);
-    new->is_sizeof = is_sizeof;
-    new->SubExpr = SubExpr;
-    new->SubType = SubType;
-    new->type = type;
-    return &new->expr;
-}
-
 struct Expr *CreateUnaryExprOrTypeTraitExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *SubExpr,
-                                            struct QualType *SubType, bool is_sizeof)
+                                            struct QualType *SubType, bool IsSizeof)
 {
     if (SubExpr && IsErrorExpr(SubExpr))
-        return NewUnaryExprOrTypeTraitExpr(ctx, Loc, SubExpr, SubType, is_sizeof, CreateErrorType(ctx));
+        return CreateRecoveryExpr(ctx, Loc);
 
-    const char *keyword = is_sizeof ? "sizeof" : "alignof";
+    const char *keyword = IsSizeof ? "sizeof" : "alignof";
     struct QualType *type = SubType ? SubType : SubExpr->type;
 
     struct QualType *canon = type_canonical(ctx, type);
@@ -2983,25 +2878,31 @@ struct Expr *CreateUnaryExprOrTypeTraitExpr(struct ASTContext *ctx, struct SrcLo
         report_warning(ctx->report, Loc, "invalid application of '%s' to a void type", keyword);
     } else if (IsFunctionProtoType(canon->base)) {
         report_warning(ctx->report, Loc, "invalid application of '%s' to a function type", keyword);
-    } else if (!is_sizeof && IsIncompleteArrayType(canon->base)) {
+    } else if (!IsSizeof && IsIncompleteArrayType(canon->base)) {
         report_warning(ctx->report, Loc, "'%s' on an incomplete array type is a C2y extension", keyword);
     } else if (!IsCompleteType(ctx, type->base)) {
         report_error(ctx->report, Loc, "invalid application of '%s' to an incomplete type '%T'", keyword, type);
-        return CreateRecoveryExpr(ctx, Loc, SubExpr ? 1 : 0, SubExpr);
+        return CreateRecoveryExpr(ctx, Loc);
     }
 
     if (SubExpr != nullptr) {
         if (IsBitfieldExpr(SubExpr)) {
             report_error(ctx->report, Loc, "invalid application of '%s' to bit-field", keyword);
-            return CreateRecoveryExpr(ctx, Loc, SubExpr ? 1 : 0, SubExpr);
+            return CreateRecoveryExpr(ctx, Loc);
         }
 
-        if (!is_sizeof) {
+        if (!IsSizeof) {
             report_warning(ctx->report, Loc, "'alignof' applied to an expression is a GNU extension");
         }
     }
 
-    return NewUnaryExprOrTypeTraitExpr(ctx, Loc, SubExpr, SubType, is_sizeof, GetSizeType(ctx));
+    struct UnaryExprOrTypeTraitExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, GetSizeType(ctx), UnaryExprOrTypeTraitExpr, false, false, false);
+    new->IsSizeof = IsSizeof;
+    new->SubExpr = SubExpr;
+    new->SubType = SubType;
+
+    return &new->expr;
 }
 
 struct OffsetOfNode *CreateOffsetOfNode(struct ASTContext *ctx, struct Expr *index, struct FieldDecl *field)
@@ -3017,16 +2918,10 @@ struct Expr *CreateOffsetOfExpr(struct ASTContext *ctx, struct SrcLoc Loc, struc
                                 struct list_head *nodes)
 {
     struct OffsetOfExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, OffsetOfExpr, false, false, false);
+    expr_init(&new->expr, Loc, GetSizeType(ctx), OffsetOfExpr, false, false, false);
     new->base = base;
-    new->type = GetSizeType(ctx);
     list_cut_before(&new->nodes, nodes, nodes);
     return &new->expr;
-}
-
-static inline void InitAPValue(struct APValue *value, enum APValueKind kind)
-{
-    value->kind = kind;
 }
 
 static struct APValue *apint_u64(struct ASTContext *ctx, struct Type *type, u64 value);
@@ -3041,10 +2936,15 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
 static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *expr);
 static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetOfExpr *expr);
 
+static inline void InitAPValue(struct APValue *value, enum APValueKind kind)
+{
+    value->kind = kind;
+}
+
 struct APValue *CreateAPInvalid(struct ASTContext *ctx)
 {
-    struct APValue *new = arena_bump(&ctx->arena, sizeof(struct APValue));
-    new->kind = APV_Invalid;
+    struct APValue *new = arena_bump(&ctx->arena, sizeof *new);
+    InitAPValue(new, APV_Invalid);
     return new;
 }
 
@@ -3057,22 +2957,22 @@ struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *expr)
 
     case IntegerLiteral: {
         auto expr = container_of(base, struct IntegerLiteral, expr);
-        return CreateAPInt(ctx, expr->val);
+        return CreateAPInt(ctx, expr->value);
     }
 
     case BoolLiteralExpr: {
         auto expr = container_of(base, struct BoolLiteral, expr);
-        return apint_u64(ctx, expr->type->base, expr->val);
+        return apint_u64(ctx, expr->type->base, expr->value);
     }
 
     case CharacterLiteral: {
         auto expr = container_of(base, struct CharacterLiteral, expr);
-        return apint_u64(ctx, expr->type->base, expr->val);
+        return apint_u64(ctx, expr->type->base, expr->value);
     }
 
     case FloatingLiteral: {
         auto expr = container_of(base, struct FloatingLiteral, expr);
-        return CreateAPFloat(ctx, expr->val);
+        return CreateAPFloat(ctx, expr->value);
     }
 
     case StringLiteral:
@@ -3082,7 +2982,7 @@ struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *expr)
         struct APValue *result = CreateAPArray(ctx);
         auto arr = container_of(result, struct APArray, base);
 
-        struct sv str = expr->val;
+        struct sv str = expr->value;
         for (size_t i = 0; i < str.size; i++) {
             struct APValue *elem = apint_u64(ctx, GetCharType(ctx)->base, str.data[i]);
             list_add_tail(&elem->node, &arr->elems);
@@ -3184,20 +3084,20 @@ struct APValue *CreateAPInt(struct ASTContext *ctx, struct mps value)
 
 struct APInt *EvalIntegerExpr(struct ASTContext *ctx, struct Expr *expr)
 {
-    struct APValue *val = EvalExpr(ctx, expr);
+    struct APValue *value = EvalExpr(ctx, expr);
 
-    if (IsAPInvalid(val) || IsAPLValue(val)) {
+    if (IsAPInvalid(value) || IsAPLValue(value)) {
         report_error(ctx->report, expr->Loc, "expression is not an integer constant expression");
         return nullptr;
     }
 
-    if (!IsAPInt(val)) {
+    if (!IsAPInt(value)) {
         report_error(ctx->report, expr->Loc, "integer constant expression must have integer type, not '%T'",
                      expr->type);
         return nullptr;
     }
 
-    return container_of(val, struct APInt, base);
+    return container_of(value, struct APInt, base);
 }
 
 bool IntegerValueEquals(struct APInt *a, struct APInt *b)
@@ -3217,19 +3117,19 @@ static inline struct APValue *apint_u64(struct ASTContext *ctx, struct Type *typ
     return CreateAPInt(ctx, mps_new(bits, IsSignedIntegerOrEnumerationType(ctx, canon)));
 }
 
-struct APValue *CreateAPFloat(struct ASTContext *ctx, f64 val)
+struct APValue *CreateAPFloat(struct ASTContext *ctx, f64 value)
 {
     struct APFloat *new = arena_bump(&ctx->arena, sizeof(struct APFloat));
     InitAPValue(&new->base, APV_Float);
-    new->val = val;
+    new->value = value;
     return &new->base;
 }
 
-struct APValue *CreateAPString(struct ASTContext *ctx, struct sv val)
+struct APValue *CreateAPString(struct ASTContext *ctx, struct sv value)
 {
     struct APString *new = arena_bump(&ctx->arena, sizeof *new);
     InitAPValue(&new->base, APV_String);
-    new->val = val;
+    new->value = value;
     return &new->base;
 }
 
@@ -3276,7 +3176,7 @@ bool IsAPZero(struct APValue *base)
 
     case APV_Float: {
         auto value = container_of(base, struct APFloat, base);
-        return value->val == 0;
+        return value->value == 0;
     }
 
     case APV_Array: {
@@ -3371,15 +3271,15 @@ static struct APValue *APValue_Zero(struct ASTContext *ctx, struct Type *type)
     if (IsArrayType(canon)) {
         auto arr_ty = container_of(canon, struct ConstantArrayType, type);
 
-        struct APValue *val = CreateAPArray(ctx);
-        auto arr = container_of(val, struct APArray, base);
+        struct APValue *value = CreateAPArray(ctx);
+        auto arr = container_of(value, struct APArray, base);
 
         for (size_t i = 0; i < arr_ty->size; i++) {
             struct APValue *elem = APValue_Zero(ctx, arr_ty->elem->base);
             list_add_tail(&elem->node, &arr->elems);
         }
 
-        return val;
+        return value;
     }
 
     if (IsRecordType(canon)) {
@@ -3500,14 +3400,14 @@ static struct APValue *eval_init_record(struct ASTContext *ctx, struct InitListE
 static struct APValue *eval_unary_expr_or_type_trait(struct ASTContext *ctx, struct UnaryExprOrTypeTraitExpr *expr)
 {
     struct QualType *type = expr->SubType ? expr->SubType : expr->SubExpr->type;
-    size_t value = expr->is_sizeof ? type_sizeof(ctx, type->base) : type_alignof(ctx, type->base);
+    size_t value = expr->IsSizeof ? type_sizeof(ctx, type->base) : type_alignof(ctx, type->base);
     return apint_u64(ctx, GetSizeType(ctx)->base, value);
 }
 
 static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr *expr)
 {
     if (expr->opcode == UE_AddrOf) {
-        struct Expr *sub = expr_unsugar(expr->Sub);
+        struct Expr *sub = expr_unsugar(expr->sub);
         if (sub->kind != DeclRefExpr)
             return CreateAPInvalid(ctx);
 
@@ -3518,23 +3418,23 @@ static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr 
         return CreateAPLValue(ctx, ref->decl);
     }
 
-    struct APValue *val = EvalExpr(ctx, expr->Sub);
-    if (IsAPFloat(val)) {
-        auto fval = container_of(val, struct APFloat, base);
+    struct APValue *value = EvalExpr(ctx, expr->sub);
+    if (IsAPFloat(value)) {
+        auto fval = container_of(value, struct APFloat, base);
         switch (expr->opcode) {
         case UE_Plus:
-            return CreateAPFloat(ctx, fval->val);
+            return CreateAPFloat(ctx, fval->value);
         case UE_Minus:
-            return CreateAPFloat(ctx, -fval->val);
+            return CreateAPFloat(ctx, -fval->value);
         case UE_LNot:
-            return apint_u64(ctx, expr->type->base, fval->val == 0);
+            return apint_u64(ctx, expr->type->base, fval->value == 0);
         default:
             return CreateAPInvalid(ctx);
         }
     }
 
-    if (IsAPInt(val)) {
-        auto ival = container_of(val, struct APInt, base);
+    if (IsAPInt(value)) {
+        auto ival = container_of(value, struct APInt, base);
         switch (expr->opcode) {
         case UE_Plus:
             return CreateAPInt(ctx, ival->value);
@@ -3571,7 +3471,7 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
         double fLHS, fRHS;
         if (IsAPFloat(LHS)) {
             auto fval = container_of(LHS, struct APFloat, base);
-            fLHS = fval->val;
+            fLHS = fval->value;
         } else {
             auto ival = container_of(LHS, struct APInt, base);
             fLHS = mps_i64(ival->value);
@@ -3579,7 +3479,7 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
 
         if (IsAPFloat(RHS)) {
             auto fval = container_of(RHS, struct APFloat, base);
-            fRHS = fval->val;
+            fRHS = fval->value;
         } else {
             auto ival = container_of(RHS, struct APInt, base);
             fRHS = mps_i64(ival->value);
@@ -3680,7 +3580,7 @@ static struct APValue *eval_conditional_expr(struct ASTContext *ctx, struct Cond
         b_true = mps_sign(ival->value);
     } else {
         auto fval = container_of(cond, struct APFloat, base);
-        b_true = (fval->val != 0);
+        b_true = (fval->value != 0);
     }
 
     if (b_true) {
@@ -3737,15 +3637,15 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
 static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *expr)
 {
-    struct APValue *val = EvalExpr(ctx, expr->Sub);
-    if (IsAPInvalid(val) || IsAPLValue(val))
-        return val;
+    struct APValue *value = EvalExpr(ctx, expr->sub);
+    if (IsAPInvalid(value) || IsAPLValue(value))
+        return value;
 
-    switch (expr->cast_kind) {
+    switch (expr->opcode) {
     case CE_NoOp:
     case CE_LValueToRValue:
     case CE_FunctionToPointerDecay:
-        return val;
+        return value;
 
     case CE_ToVoid:
         return CreateAPInvalid(ctx);
@@ -3755,67 +3655,67 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
     case CE_NullToPointer:
     case CE_IntegralCast:
     case CE_PointerToIntegral: {
-        if (!IsAPInt(val))
+        if (!IsAPInt(value))
             return CreateAPInvalid(ctx);
 
-        auto ival = container_of(val, struct APInt, base);
+        auto ival = container_of(value, struct APInt, base);
         struct mps value = apint_cast(ctx, ival->value, expr->type->base);
         return CreateAPInt(ctx, value);
     }
 
     case CE_IntegralToBoolean: {
-        if (!IsAPInt(val))
+        if (!IsAPInt(value))
             return CreateAPInvalid(ctx);
 
-        auto ival = container_of(val, struct APInt, base);
+        auto ival = container_of(value, struct APInt, base);
         return apint_u64(ctx, expr->type->base, mps_sign(ival->value));
     }
 
     case CE_IntegralToFloating: {
-        if (!IsAPInt(val))
+        if (!IsAPInt(value))
             return CreateAPInvalid(ctx);
 
-        auto ival = container_of(val, struct APInt, base);
+        auto ival = container_of(value, struct APInt, base);
         return CreateAPFloat(ctx, mps_i64(ival->value));
     }
 
     case CE_FloatingCast: {
-        if (!IsAPFloat(val))
+        if (!IsAPFloat(value))
             return CreateAPInvalid(ctx);
 
-        auto fval = container_of(val, struct APFloat, base);
-        return CreateAPFloat(ctx, fval->val);
+        auto fval = container_of(value, struct APFloat, base);
+        return CreateAPFloat(ctx, fval->value);
     }
 
     case CE_FloatingToIntegral: {
-        if (!IsAPFloat(val))
+        if (!IsAPFloat(value))
             return CreateAPInvalid(ctx);
 
-        auto fval = container_of(val, struct APFloat, base);
-        return apint_u64(ctx, expr->type->base, fval->val);
+        auto fval = container_of(value, struct APFloat, base);
+        return apint_u64(ctx, expr->type->base, fval->value);
     }
 
     case CE_FloatingToBoolean: {
-        if (!IsAPFloat(val))
+        if (!IsAPFloat(value))
             return CreateAPInvalid(ctx);
 
-        auto fval = container_of(val, struct APFloat, base);
-        return apint_u64(ctx, expr->type->base, fval->val != 0);
+        auto fval = container_of(value, struct APFloat, base);
+        return apint_u64(ctx, expr->type->base, fval->value != 0);
     }
 
     case CE_PointerToBoolean: {
-        if (!IsAPInt(val))
+        if (!IsAPInt(value))
             return CreateAPInvalid(ctx);
 
-        auto ival = container_of(val, struct APInt, base);
+        auto ival = container_of(value, struct APInt, base);
         return apint_u64(ctx, expr->type->base, mps_sign(ival->value));
     }
 
     case CE_ArrayToPointerDecay: {
-        struct Expr *sub = expr_unsugar(expr->Sub);
+        struct Expr *sub = expr_unsugar(expr->sub);
         if (sub->kind == StringLiteral || sub->kind == PredefinedExpr) {
             auto str = container_of(sub, struct StringLiteral, expr);
-            return CreateAPString(ctx, str->val);
+            return CreateAPString(ctx, str->value);
         }
     }
 
@@ -3847,11 +3747,11 @@ static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetO
             assert(IsArrayType(canon->base));
             auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
 
-            struct APValue *val = EvalExpr(ctx, it->index);
-            if (!IsAPInt(val))
+            struct APValue *value = EvalExpr(ctx, it->index);
+            if (!IsAPInt(value))
                 return CreateAPLValue(ctx, nullptr);
 
-            auto ival = container_of(val, struct APInt, base);
+            auto ival = container_of(value, struct APInt, base);
             offset += mps_u64(ival->value) * type_sizeof(ctx, arr_ty->elem->base);
             type = arr_ty->elem;
             continue;

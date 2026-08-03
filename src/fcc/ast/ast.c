@@ -850,7 +850,7 @@ static void ast_dump_flush_assoc(struct ASTDumper *ctx, struct Assoc *base)
         fcc_printf("case ");
         ast_dump_typename(ctx, base->type);
 
-        if (base->is_selected) {
+        if (base->IsSelected) {
             fcc_printf(" selected");
         }
 
@@ -860,7 +860,7 @@ static void ast_dump_flush_assoc(struct ASTDumper *ctx, struct Assoc *base)
     } else {
         fcc_printf("default");
 
-        if (base->is_selected) {
+        if (base->IsSelected) {
             fcc_printf(" selected");
         }
 
@@ -875,11 +875,9 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
 {
     switch (base->kind) {
     case RecoveryExpr:
-        auto expr = container_of(base, struct RecoveryExpr, expr);
         ast_dump_expr_name(ctx, "RecoveryExpr", base);
         report_printf(AEC_RED_BOLD, " contains-errors");
         fcc_printf("\n");
-        ast_dump_exprs(ctx, &expr->Subs);
         break;
 
     case OffsetOfExpr: {
@@ -904,35 +902,35 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
     case IntegerLiteral: {
         auto expr = container_of(base, struct IntegerLiteral, expr);
         ast_dump_expr_name(ctx, "IntegerLiteral", base);
-        report_printf(AEC_CYAN_BOLD, " %I\n", expr->val);
+        report_printf(AEC_CYAN_BOLD, " %I\n", expr->value);
         break;
     }
 
     case FloatingLiteral: {
         auto expr = container_of(base, struct FloatingLiteral, expr);
         ast_dump_expr_name(ctx, "FloatingLiteral", base);
-        report_printf(AEC_CYAN_BOLD, " %e\n", expr->val);
+        report_printf(AEC_CYAN_BOLD, " %e\n", expr->value);
         break;
     }
 
     case CharacterLiteral: {
         auto expr = container_of(base, struct CharacterLiteral, expr);
         ast_dump_expr_name(ctx, "CharacterLiteral", base);
-        report_printf(AEC_CYAN_BOLD, " %d\n", expr->val);
+        report_printf(AEC_CYAN_BOLD, " %d\n", expr->value);
         break;
     }
 
     case StringLiteral: {
         auto expr = container_of(base, struct StringLiteral, expr);
         ast_dump_expr_name(ctx, "StringLiteral", base);
-        report_printf(AEC_CYAN_BOLD, " \"%S\"\n", sv_escape(&ctx->arena, expr->val, false));
+        report_printf(AEC_CYAN_BOLD, " \"%S\"\n", sv_escape(&ctx->arena, expr->value, false));
         break;
     }
 
     case BoolLiteralExpr: {
         auto expr = container_of(base, struct BoolLiteral, expr);
         ast_dump_expr_name(ctx, "CXXBoolLiteralExpr", base);
-        report_printf(AEC_CYAN_BOLD, " %s", expr->val ? "true" : "false");
+        report_printf(AEC_CYAN_BOLD, " %s", expr->value ? "true" : "false");
         fcc_printf("\n");
         break;
     }
@@ -940,7 +938,7 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
     case PredefinedExpr: {
         auto expr = container_of(base, struct PredefinedExpr, expr);
         ast_dump_expr_name(ctx, "PredefinedExpr", base);
-        report_printf(AEC_CYAN_BOLD, " \"%S\"\n", expr->val);
+        report_printf(AEC_CYAN_BOLD, " \"%S\"\n", expr->value);
         break;
     }
 
@@ -949,7 +947,7 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
         ast_dump_expr_name(ctx, "ConstantExpr", base);
         fcc_printf("\n");
         ast_dump_value(ctx, expr->value);
-        ast_dump_expr(ctx, expr->Sub);
+        ast_dump_expr(ctx, expr->sub);
         break;
     }
 
@@ -957,7 +955,7 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
         auto expr = container_of(base, struct ParenExpr, expr);
         ast_dump_expr_name(ctx, "ParenExpr", base);
         fcc_printf("\n");
-        ast_dump_expr(ctx, expr->Sub);
+        ast_dump_expr(ctx, expr->sub);
         break;
     }
 
@@ -965,7 +963,7 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
         auto expr = container_of(base, struct StmtExpr, expr);
         ast_dump_expr_name(ctx, "StmtExpr", base);
         fcc_printf("\n");
-        ast_dump_stmt(ctx, &expr->Sub->stmt);
+        ast_dump_stmt(ctx, &expr->sub->stmt);
         break;
     }
 
@@ -989,9 +987,9 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
         auto expr = container_of(base, struct CastExpr, expr);
         ast_dump_expr_name(ctx, "ImplicitCastExpr", base);
         fcc_printf(" <");
-        report_printf(AEC_RED, "%s", str_cast[expr->cast_kind]);
+        report_printf(AEC_RED, "%s", str_cast[expr->opcode]);
         fcc_printf(">\n");
-        ast_dump_expr(ctx, expr->Sub);
+        ast_dump_expr(ctx, expr->sub);
         break;
     }
 
@@ -999,9 +997,9 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
         auto expr = container_of(base, struct CastExpr, expr);
         ast_dump_expr_name(ctx, "CStyleCastExpr", base);
         fcc_printf(" <");
-        report_printf(AEC_RED, "%s", str_cast[expr->cast_kind]);
+        report_printf(AEC_RED, "%s", str_cast[expr->opcode]);
         fcc_printf(">\n");
-        ast_dump_expr(ctx, expr->Sub);
+        ast_dump_expr(ctx, expr->sub);
         break;
     }
 
@@ -1016,7 +1014,7 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
         ast_dump_expr_name(ctx, "UnaryOperator", base);
         fcc_printf(opcode == UE_PostInc || opcode == UE_PostDec ? " postfix" : " prefix");
         fcc_printf(" '%s'\n", str_uniop[opcode]);
-        ast_dump_expr(ctx, expr->Sub);
+        ast_dump_expr(ctx, expr->sub);
         break;
     }
 
@@ -1077,7 +1075,7 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
         ast_dump_expr_name(ctx, "MemberExpr", base);
 
         if (!sv_empty(expr->member->symbol)) {
-            fcc_printf(" %s", expr->is_arrow ? "->" : ".");
+            fcc_printf(" %s", expr->IsArrow ? "->" : ".");
             report_printf(AEC_CYAN_BOLD, "%S", expr->member->symbol);
         }
 
@@ -1140,14 +1138,14 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
         auto expr = container_of(base, struct VaArgExpr, expr);
         ast_dump_expr_name(ctx, "VAArgExpr", base);
         fcc_printf("\n");
-        ast_dump_expr(ctx, expr->ap);
+        ast_dump_expr(ctx, expr->sub);
         break;
     }
 
     case UnaryExprOrTypeTraitExpr: {
         auto expr = container_of(base, struct UnaryExprOrTypeTraitExpr, expr);
         ast_dump_expr_name(ctx, "UnaryExprOrTypeTraitExpr", base);
-        fcc_printf(" %s", expr->is_sizeof ? "sizeof" : "alignof");
+        fcc_printf(" %s", expr->IsSizeof ? "sizeof" : "alignof");
         if (expr->SubType) {
             fcc_printf(" ");
             ast_dump_typename(ctx, expr->SubType);
@@ -1510,7 +1508,7 @@ static void ast_dump_apvalue(struct APValue *base)
         case APV_Float: {
             auto value = container_of(base, struct APFloat, base);
             report_printf(AEC_CYAN, "Float ");
-            report_printf(AEC_CYAN_BOLD, "%e", value->val);
+            report_printf(AEC_CYAN_BOLD, "%e", value->value);
             return;
         }
 
