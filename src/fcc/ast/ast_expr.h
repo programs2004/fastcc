@@ -71,6 +71,8 @@ struct Expr *expr_dup(struct ASTContext *ctx, struct Expr *expr);
 
 size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr);
 
+bool IsErrorExpr(struct Expr *expr);
+
 bool IsArrayExpr(struct ASTContext *ctx, struct Expr *expr);
 
 bool IsScalarExpr(struct ASTContext *ctx, struct Expr *expr);

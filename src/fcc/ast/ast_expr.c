@@ -576,6 +576,11 @@ size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr)
     }
 }
 
+bool IsErrorExpr(struct Expr *expr)
+{
+    return IsErrorType(expr->type->base);
+}
+
 bool IsArrayExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
@@ -598,11 +603,6 @@ bool IsPointerExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct QualType *canon = type_canonical(ctx, expr->type);
     return IsPointerType(canon->base);
-}
-
-static inline bool IsErrorExpr(struct Expr *expr)
-{
-    return IsErrorType(expr->type->base);
 }
 
 static inline bool IsArithmeticExpr(struct ASTContext *ctx, struct Expr *expr)

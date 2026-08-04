@@ -57,7 +57,7 @@ struct Stmt *CreateDeclStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct De
 
 struct Stmt *CreateDoStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Stmt *body)
 {
-    if (!IsScalarExpr(ctx, cond)) {
+    if (!IsErrorExpr(cond) && !IsScalarExpr(ctx, cond)) {
         report_error(ctx->report, cond->Loc, "statement requires expression of scalar type ('%T' invalid)", cond->type);
     }
 
@@ -80,7 +80,7 @@ struct Stmt *CreateExprStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
 struct Stmt *CreateForStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Stmt *Init, struct Expr *Cond,
                            struct Expr *Iter, struct Stmt *body)
 {
-    if (Cond && !IsScalarExpr(ctx, Cond)) {
+    if (Cond && !IsErrorExpr(Cond) && !IsScalarExpr(ctx, Cond)) {
         report_error(ctx->report, Cond->Loc, "statement requires expression of scalar type ('%T' invalid)", Cond->type);
     }
 
@@ -105,7 +105,7 @@ struct Stmt *CreateGotoStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct La
 struct Stmt *CreateIfStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Stmt *Then,
                           struct Stmt *Else)
 {
-    if (!IsScalarExpr(ctx, cond)) {
+    if (!IsErrorExpr(cond) && !IsScalarExpr(ctx, cond)) {
         report_error(ctx->report, cond->Loc, "statement requires expression of scalar type ('%T' invalid)", cond->type);
     }
 
@@ -228,11 +228,13 @@ void InitSwitchContext(struct SwitchContext *ctx, struct ASTContext *ast, struct
 struct Stmt *CreateSwitchStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *cond,
                               struct Stmt *body)
 {
-    if (IsIntegerExpr(ctx, cond)) {
-        cond = TryImplicitConversion(ctx, cond, scope->cond);
-    } else {
-        report_error(ctx->report, cond->Loc, "statement requires expression of integer type ('%T' invalid)",
-                     cond->type);
+    if (!IsErrorExpr(cond)) {
+        if (IsIntegerExpr(ctx, cond)) {
+            cond = TryImplicitConversion(ctx, cond, scope->cond);
+        } else {
+            report_error(ctx->report, cond->Loc, "statement requires expression of integer type ('%T' invalid)",
+                         cond->type);
+        }
     }
 
     struct SwitchStmt *new = arena_bump(&ctx->arena, sizeof *new);
@@ -270,7 +272,7 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
 
     if (scope == nullptr) {
         report_error(ctx->report, Loc, "'case' statement not in switch statement");
-    } else {
+    } else if (!IsErrorExpr(LHS)) {
         if (!IsIntegerExpr(ctx, LHS)) {
             report_error(ctx->report, Loc, "integer constant expression must have integer type, not '%T'", LHS->type);
         } else {
@@ -307,7 +309,7 @@ struct Stmt *CreateDefaultStmt(struct ASTContext *ctx, struct SwitchContext *sco
 
 struct Stmt *CreateWhileStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Stmt *body)
 {
-    if (!IsScalarExpr(ctx, cond)) {
+    if (!IsErrorExpr(cond) && !IsScalarExpr(ctx, cond)) {
         report_error(ctx->report, cond->Loc, "statement requires expression of scalar type ('%T' invalid)", cond->type);
     }
 
