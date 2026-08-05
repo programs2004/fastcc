@@ -561,6 +561,11 @@ static LLVMValueRef llvm_emit_assume(struct LLVMBuilder *ctx, struct AssumeInst 
     return llvm_build_intrinsic(ctx, "llvm.assume", nullptr, 0, &condition, 1);
 }
 
+static LLVMValueRef llvm_emit_fence(struct LLVMBuilder *ctx)
+{
+    return LLVMBuildFence(ctx->builder, LLVMAtomicOrderingSequentiallyConsistent, false, "");
+}
+
 static LLVMValueRef llvm_emit_ret(struct LLVMBuilder *ctx, struct RetInst *inst)
 {
     if (inst->result)
@@ -915,6 +920,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 
     case IR_INST_RET:
         return llvm_emit_ret(ctx, container_of(inst, struct RetInst, inst));
+
+    case IR_INST_FENCE:
+        return llvm_emit_fence(ctx);
 
     case IR_INST_UNREACHABLE:
         return LLVMBuildUnreachable(ctx->builder);

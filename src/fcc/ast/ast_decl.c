@@ -487,6 +487,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_va_end")))
         return BuiltinVaEnd;
 
+    if (!sv_strcmp(symbol, sv("__sync_synchronize")))
+        return BuiltinSyncSynchronize;
+
     if (!ctx->driver->no_builtin) {
         if (!sv_strcmp(symbol, sv("memcpy")) && function_builtin_memcpy_type(ctx, type))
             return BuiltinMemcpy;

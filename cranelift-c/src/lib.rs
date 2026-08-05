@@ -577,6 +577,13 @@ pub extern "C" fn cranelift_trap(builder: *mut CraneliftBuilder) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_fence(builder: *mut CraneliftBuilder) {
+    unsafe {
+        builder_mut(builder).ins().fence();
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_create_stack_slot(
     builder: *mut CraneliftBuilder,
     size: usize,

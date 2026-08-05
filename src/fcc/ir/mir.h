@@ -316,6 +316,7 @@ void mir_builder_switch(struct MirBuilder *ctx, struct MirBlock *block);
 
 struct MirInst {
     enum MirInstKind {
+        IR_INST_FENCE,
         IR_INST_UNREACHABLE,
         IR_INST_ASSUME,
         IR_INST_BR,
@@ -408,6 +409,8 @@ struct MirInst {
     } kind;
     struct list_head node;
 };
+
+struct MirInst *mir_emit_fence(struct MirBuilder *ctx);
 
 struct MirInst *mir_emit_unreachable(struct MirBuilder *ctx);
 

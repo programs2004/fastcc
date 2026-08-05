@@ -393,6 +393,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_va_arg"), Void, true, 1, VaList);
     builtin_fn_proto(ctx, sv("__builtin_va_copy"), Void, false, 2, VaList, VaList);
     builtin_fn_proto(ctx, sv("__builtin_va_end"), Void, false, 1, VaList);
+    builtin_fn_proto(ctx, sv("__sync_synchronize"), Void, false, 0);
 }
 
 void parser_skip(struct parser *ctx, enum StopFlags flags)

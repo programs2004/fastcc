@@ -1316,6 +1316,11 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_inf(ctx, expr);
         return true;
 
+    case BuiltinSyncSynchronize:
+        hir_emit_fence(&ctx->builder);
+        *result = (struct HirValue){};
+        return true;
+
     case BuiltinUnreachable:
         hir_emit_unreachable(&ctx->builder);
         *result = (struct HirValue){};

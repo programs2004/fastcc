@@ -453,6 +453,9 @@ static inline struct mps pp_parser_has_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin_va_end")))
         return pp_mps_new(1);
 
+    if (!sv_strcmp(name, sv("__sync_synchronize")))
+        return pp_mps_new(1);
+
     return pp_mps_new(0);
 }
 

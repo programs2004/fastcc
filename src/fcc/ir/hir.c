@@ -1092,6 +1092,11 @@ static inline bool block_terminated(struct HirBuilder *ctx)
     return ctx->builder.current == nullptr;
 }
 
+struct MirInst *hir_emit_fence(struct HirBuilder *ctx)
+{
+    return mir_emit_fence(&ctx->builder);
+}
+
 struct MirInst *hir_emit_unreachable(struct HirBuilder *ctx)
 {
     return mir_emit_unreachable(&ctx->builder);

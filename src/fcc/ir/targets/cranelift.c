@@ -1935,6 +1935,10 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
     }
 
+    case IR_INST_FENCE:
+        cranelift_fence(ctx->builder);
+        break;
+
     case IR_INST_UNREACHABLE:
         cranelift_trap(ctx->builder);
         break;

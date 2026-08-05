@@ -1053,6 +1053,16 @@ static inline void mir_inst_init(struct MirBuilder *ctx, struct MirInst *new, en
     list_add_tail(&new->node, ctx->insert);
 }
 
+struct MirInst *mir_emit_fence(struct MirBuilder *ctx)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct MirInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(ctx, new, IR_INST_FENCE);
+    return new;
+}
+
 struct MirInst *mir_emit_unreachable(struct MirBuilder *ctx)
 {
     if (block_terminated(ctx))
