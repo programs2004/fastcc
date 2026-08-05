@@ -1132,6 +1132,14 @@ static void record_complete(struct ASTContext *ctx, struct RecordDecl *record)
             field->index = record->num_fields++;
             struct QualType *canon = type_canonical(ctx, field->type);
 
+            if (!record->is_union && IsRecordType(canon->base)) {
+                auto record_ty = type_container_of(canon, struct RecordType);
+                if (record_flexible(ctx, record_ty->decl)) {
+                    report_warning(ctx->report, field->Loc,
+                                   "'%S' may not be nested in a struct due to flexible array member", field->symbol);
+                }
+            }
+
             if (IsIncompleteArrayType(canon->base) && field != flexible) {
                 record->is_invalid = true;
                 if (record->is_union) {
@@ -1337,13 +1345,6 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
     if (!IsCompleteType(ctx, type->base) && !IsIncompleteArrayType(canon->base)) {
         new->is_invalid = true;
         report_error(ctx->report, Loc, "field has incomplete type '%T'", type);
-    }
-
-    if (IsRecordType(canon->base)) {
-        auto record_ty = type_container_of(canon, struct RecordType);
-        if (record_flexible(ctx, record_ty->decl)) {
-            report_warning(ctx->report, Loc, "'%S' may not be nested in a struct due to flexible array member", symbol);
-        }
     }
 
     struct AlignedAttr *aligned = attrs_max_aligned(&new->attrs);
