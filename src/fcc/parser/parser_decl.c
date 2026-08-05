@@ -72,7 +72,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
         struct decltail *it;
         struct function_tail *fn = nullptr;
 
-        list_for_each_entry_reverse (it, &decl->tails, node) {
+        list_for_each_entry (it, &decl->tails, node) {
             if (it->kind == FunctionTail) {
                 fn = list_entry(it, struct function_tail, tail);
                 break;
