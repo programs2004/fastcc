@@ -629,6 +629,86 @@ static inline bool IsNullptrExpr(struct ASTContext *ctx, struct Expr *expr)
     return IsNullptrType(canon->base);
 }
 
+bool IsNullPointerConstant(struct ASTContext *ctx, struct Expr *expr)
+{
+    struct QualType *type = type_canonical(ctx, expr->type);
+    if (IsNullptrType(type->base))
+        return true;
+
+    if (IsIntegerType(type->base)) {
+        struct APValue *value = EvalExpr(ctx, expr);
+        return IsAPInt(value) && IsAPZero(value);
+    }
+
+    struct Expr *base = expr_unsugar(expr);
+    if (base->kind == CStyleCastExpr) {
+        auto cast = container_of(base, struct CastExpr, expr);
+
+        struct QualType *canon = type_canonical(ctx, base->type);
+        if (!IsPointerType(canon->base))
+            return false;
+
+        struct QualType *pointee = type_canonical(ctx, GetPointeeType(ctx, canon));
+        if (!IsVoidType(pointee->base))
+            return false;
+
+        return IsNullPointerConstant(ctx, cast->sub);
+    }
+
+    return false;
+}
+
+static bool IsCompatiblePointerTypes(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
+{
+    a = type_canonical(ctx, a);
+    b = type_canonical(ctx, b);
+
+    if (!IsPointerType(a->base) || !IsPointerType(b->base))
+        return false;
+
+    a = type_canonical(ctx, GetPointeeType(ctx, a));
+    b = type_canonical(ctx, GetPointeeType(ctx, b));
+
+    if (IsVoidType(a->base) && IsVoidType(b->base))
+        return true;
+
+    if (IsVoidType(a->base))
+        return IsObjectType(ctx, b->base);
+
+    if (IsVoidType(b->base))
+        return IsObjectType(ctx, a->base);
+
+    return type_unqual_equals(ctx, a->base, b->base);
+}
+
+bool IsAssignmentCompatible(struct ASTContext *ctx, struct Expr *expr, struct QualType *type)
+{
+    expr = FunctionArrayLValueConversion(ctx, expr);
+
+    struct QualType *dst = type_canonical(ctx, type);
+    struct QualType *src = type_canonical(ctx, expr->type);
+
+    if (IsArithmeticType(dst->base) && IsArithmeticType(src->base))
+        return true;
+
+    if (IsRecordType(dst->base) && IsRecordType(src->base))
+        return type_compatible(ctx, type_unqual(ctx, dst), type_unqual(ctx, src));
+
+    if (IsPointerType(dst->base) && IsPointerType(src->base))
+        return true;
+
+    if (IsNullptrType(dst->base) && (IsNullPointerConstant(ctx, expr) || IsNullptrType(src->base)))
+        return true;
+
+    if (IsPointerType(dst->base) && (IsNullPointerConstant(ctx, expr) || IsNullptrType(src->base)))
+        return true;
+
+    if (IsBoolType(dst->base) && (IsPointerType(src->base) || IsNullptrType(src->base)))
+        return true;
+
+    return false;
+}
+
 bool IsExprDiscardsQualifiers(struct ASTContext *ctx, struct QualType *dst, struct QualType *src)
 {
     dst = type_canonical(ctx, dst);
@@ -721,6 +801,9 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
     if (IsVoidType(dst->base))
         return ImpCastExprToType(ctx, expr, type, CE_ToVoid);
 
+    if (IsNullptrType(dst->base) && IsNullPointerConstant(ctx, expr))
+        return ImpCastExprToType(ctx, expr, type, CE_NoOp);
+
     if (IsIntegerType(src->base)) {
         if (IsBoolType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralToBoolean);
@@ -731,7 +814,7 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
         if (IsFloatingType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralToFloating);
 
-        if (IsPointerType(dst->base))
+        if (IsPointerType(dst->base) && IsNullPointerConstant(ctx, expr))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralToPointer);
     }
 
@@ -1456,10 +1539,7 @@ static inline struct QualType *CheckEqExpr(struct ASTContext *ctx, struct SrcLoc
     }
 
     if (IsPointerExpr(ctx, *LHS) && IsPointerExpr(ctx, *RHS)) {
-        if (IsVoidExpr(ctx, *LHS) || IsVoidExpr(ctx, *RHS))
-            return GetIntType(ctx);
-
-        if (!type_unqual_equals(ctx, (*LHS)->type->base, (*RHS)->type->base)) {
+        if (!IsCompatiblePointerTypes(ctx, (*LHS)->type, (*RHS)->type)) {
             report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
             return nullptr;
         }
@@ -1468,20 +1548,26 @@ static inline struct QualType *CheckEqExpr(struct ASTContext *ctx, struct SrcLoc
         return GetIntType(ctx);
     }
 
-    // todo: implement following constraints
-    // one operand has type nullptr_t and the other is a null pointer constant; or,
-    // one operand is a pointer and the other is a null pointer constant or has type nullptr_t.
-
     if (IsNullptrExpr(ctx, *LHS) && IsNullptrExpr(ctx, *RHS))
         return GetIntType(ctx);
 
-    if (IsNullptrExpr(ctx, *LHS) && IsPointerExpr(ctx, *RHS)) {
+    if (IsNullptrExpr(ctx, *LHS) && IsNullPointerConstant(ctx, *RHS)) {
+        *RHS = TryImplicitConversion(ctx, *RHS, (*LHS)->type);
+        return GetIntType(ctx);
+    }
+
+    if (IsNullptrExpr(ctx, *RHS) && IsNullPointerConstant(ctx, *LHS)) {
         *LHS = TryImplicitConversion(ctx, *LHS, (*RHS)->type);
         return GetIntType(ctx);
     }
 
-    if (IsNullptrExpr(ctx, *RHS) && IsPointerExpr(ctx, *LHS)) {
+    if (IsPointerExpr(ctx, *LHS) && (IsNullptrExpr(ctx, *RHS) || IsNullPointerConstant(ctx, *RHS))) {
         *RHS = TryImplicitConversion(ctx, *RHS, (*LHS)->type);
+        return GetIntType(ctx);
+    }
+
+    if (IsPointerExpr(ctx, *RHS) && (IsNullptrExpr(ctx, *LHS) || IsNullPointerConstant(ctx, *LHS))) {
+        *LHS = TryImplicitConversion(ctx, *LHS, (*RHS)->type);
         return GetIntType(ctx);
     }
 
@@ -1522,6 +1608,21 @@ static inline struct QualType *CheckAssignExpr(struct ASTContext *ctx, struct Sr
     E_UsualUnaryConversions(ctx, RHS);
     if (IsExprDiscardsQualifiers(ctx, LHS->type, (*RHS)->type)) {
         report_warning(ctx->report, Loc, "assigning to '%T' from '%T' discards qualifiers", LHS->type, (*RHS)->type);
+    }
+
+    if (!IsAssignmentCompatible(ctx, *RHS, LHS->type)) {
+        struct QualType *dst = type_canonical(ctx, LHS->type);
+        struct QualType *src = type_canonical(ctx, (*RHS)->type);
+        if (IsPointerType(src->base) && IsIntegerType(dst->base)) {
+            report_error(ctx->report, Loc, "incompatible pointer to integer conversion assigning to '%T' from '%T'",
+                         LHS->type, (*RHS)->type);
+        } else if (IsIntegerType(src->base) && IsPointerType(dst->base)) {
+            report_error(ctx->report, Loc, "incompatible integer to pointer conversion assigning to '%T' from '%T'",
+                         LHS->type, (*RHS)->type);
+        } else {
+            report_error(ctx->report, Loc, "incompatible types in assignment ('%T' and '%T')", LHS->type, (*RHS)->type);
+        }
+        return nullptr;
     }
 
     *RHS = TryImplicitConversion(ctx, *RHS, LHS->type);
@@ -1729,15 +1830,17 @@ static struct QualType *CheckConditionalOperands(struct ASTContext *ctx, struct 
     if (IsVoidExpr(ctx, *LHS) && IsVoidExpr(ctx, *RHS))
         return GetVoidType(ctx);
 
-    if (IsNullptrExpr(ctx, *LHS) && IsNullptrExpr(ctx, *RHS))
-        return GetNullptrType(ctx);
-
     if (IsPointerExpr(ctx, *LHS) && IsPointerExpr(ctx, *RHS)) {
         struct QualType *pLT = GetPointeeType(ctx, (*LHS)->type);
         struct QualType *pRT = GetPointeeType(ctx, (*RHS)->type);
 
         pLT = type_canonical(ctx, pLT);
         pRT = type_canonical(ctx, pRT);
+
+        if (!IsCompatiblePointerTypes(ctx, (*LHS)->type, (*RHS)->type)) {
+            report_error(ctx->report, Loc, "pointer type mismatch ('%T' and '%T')", LT, RT);
+            return nullptr;
+        }
 
         if (IsVoidType(pLT->base)) {
             *RHS = TryImplicitConversion(ctx, *RHS, (*LHS)->type);
@@ -1749,24 +1852,30 @@ static struct QualType *CheckConditionalOperands(struct ASTContext *ctx, struct 
             return (*RHS)->type;
         }
 
-        if (type_unqual_equals(ctx, pLT->base, pRT->base))
-            return (*LHS)->type;
-
-        report_error(ctx->report, Loc, "pointer type mismatch ('%T' and '%T')", LT, RT);
-        return nullptr;
+        return (*LHS)->type;
     }
 
-    // todo: implement following constraints
-    // one operand is a pointer and the other is a null pointer constant or has type nullptr_t; or
+    if (IsNullptrExpr(ctx, *LHS) && IsNullptrExpr(ctx, *RHS))
+        return GetNullptrType(ctx);
 
-    if (IsNullptrExpr(ctx, *LHS) && IsPointerExpr(ctx, *RHS)) {
+    if (IsPointerExpr(ctx, *LHS) && (IsNullptrExpr(ctx, *RHS) || IsNullPointerConstant(ctx, *RHS))) {
+        *RHS = TryImplicitConversion(ctx, *RHS, (*LHS)->type);
+        return (*LHS)->type;
+    }
+
+    if (IsPointerExpr(ctx, *RHS) && (IsNullptrExpr(ctx, *LHS) || IsNullPointerConstant(ctx, *LHS))) {
         *LHS = TryImplicitConversion(ctx, *LHS, (*RHS)->type);
         return (*RHS)->type;
     }
 
-    if (IsNullptrExpr(ctx, *RHS) && IsPointerExpr(ctx, *LHS)) {
-        *RHS = TryImplicitConversion(ctx, *RHS, (*LHS)->type);
-        return (*LHS)->type;
+    if (IsNullptrExpr(ctx, *LHS) && !IsPointerExpr(ctx, *RHS)) {
+        report_error(ctx->report, Loc, "non-pointer operand type '%T' incompatible with nullptr", (*RHS)->type);
+        return nullptr;
+    }
+
+    if (!IsPointerExpr(ctx, *LHS) && IsNullptrExpr(ctx, *RHS)) {
+        report_error(ctx->report, Loc, "non-pointer operand type '%T' incompatible with nullptr", (*LHS)->type);
+        return nullptr;
     }
 
     report_error(ctx->report, Loc, "incompatible operands to conditional operator ('%T' and '%T')", LT, RT);
@@ -2159,6 +2268,28 @@ static struct Expr *CompleteInitListSingle(struct ASTContext *ctx, struct Expr *
         return CompleteInitListExpr(ctx, init, type);
     }
 
+    if (!IsAssignmentCompatible(ctx, expr, type)) {
+        struct QualType *dst = type_canonical(ctx, type);
+        struct QualType *src = type_canonical(ctx, expr->type);
+        if (IsNullptrType(dst->base)) {
+            report_error(ctx->report, expr->Loc,
+                         "initializing '%T' (aka 'nullptr_t') with an expression of incompatible type '%T'", type,
+                         expr->type);
+        } else if (IsPointerType(src->base) && IsIntegerType(dst->base)) {
+            report_error(ctx->report, expr->Loc,
+                         "incompatible pointer to integer conversion initializing '%T' with an expression of type '%T'",
+                         type, expr->type);
+        } else if (IsIntegerType(src->base) && IsPointerType(dst->base)) {
+            report_error(ctx->report, expr->Loc,
+                         "incompatible integer to pointer conversion initializing '%T' with an expression of type '%T'",
+                         type, expr->type);
+        } else {
+            report_error(ctx->report, expr->Loc, "incompatible types in initialization ('%T' and '%T')", type,
+                         expr->type);
+        }
+        return CreateRecoveryExpr(ctx, expr->Loc);
+    }
+
     expr = FunctionArrayLValueConversion(ctx, expr);
     return TryImplicitConversion(ctx, expr, type);
 }
@@ -2183,14 +2314,7 @@ static struct Expr *CheckSubElementType(struct ASTContext *ctx, struct InitReade
         return CompleteInitListSingle(ctx, expr, type);
     }
 
-    struct QualType *canon = type_canonical(ctx, type);
-    if (IsScalarType(canon->base)) {
-        reader_next(src);
-        return CompleteInitListSingle(ctx, expr, type);
-    }
-
-    // todo: implement CheckSingleAssignmentConstraints
-    if (type_unqual_equals(ctx, expr->type->base, canon->base)) {
+    if (IsAssignmentCompatible(ctx, expr, type)) {
         reader_next(src);
         return CompleteInitListSingle(ctx, expr, type);
     }
@@ -2726,18 +2850,107 @@ struct Expr *CreateVaArgExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct E
     return &new->expr;
 }
 
-struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum CastKind kind, struct QualType *type,
-                            struct Expr *sub)
+static struct Expr *NewCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum CastKind kind, struct QualType *type,
+                                struct Expr *expr)
 {
-    if (IsErrorExpr(sub))
-        return CreateRecoveryExpr(ctx, Loc);
-
     struct CastExpr *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, type, CStyleCastExpr, false, false, false);
-    new->sub = FunctionArrayLValueConversion(ctx, sub);
+    new->sub = expr;
     new->opcode = kind;
-
     return &new->expr;
+}
+
+struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct Expr *expr)
+{
+    if (IsErrorExpr(expr))
+        return CreateRecoveryExpr(ctx, Loc);
+
+    expr = FunctionArrayLValueConversion(ctx, expr);
+    struct QualType *dst = type_canonical(ctx, type);
+    struct QualType *src = type_canonical(ctx, expr->type);
+
+    if (IsErrorType(dst->base) || IsErrorType(src->base))
+        return CreateRecoveryExpr(ctx, Loc);
+
+    if (type_unqual_equals(ctx, src->base, dst->base))
+        return NewCastExpr(ctx, Loc, CE_NoOp, type, expr);
+
+    if (IsNullptrType(dst->base)) {
+        if (!IsNullPointerConstant(ctx, expr)) {
+            report_error(ctx->report, Loc, "cannot cast an object of type '%T' to 'nullptr_t'", expr->type);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        return NewCastExpr(ctx, Loc, CE_NoOp, type, expr);
+    }
+
+    if (IsVoidType(dst->base))
+        return NewCastExpr(ctx, Loc, CE_ToVoid, type, expr);
+
+    if (IsIntegerType(src->base)) {
+        if (IsBoolType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_IntegralToBoolean, type, expr);
+
+        if (IsIntegerType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_IntegralCast, type, expr);
+
+        if (IsFloatingType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_IntegralToFloating, type, expr);
+
+        if (IsPointerType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_IntegralToPointer, type, expr);
+    }
+
+    if (IsFloatingType(src->base)) {
+        if (IsBoolType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_FloatingToBoolean, type, expr);
+
+        if (IsFloatingType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_FloatingCast, type, expr);
+
+        if (IsIntegerType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_FloatingToIntegral, type, expr);
+
+        if (IsPointerType(dst->base)) {
+            report_error(ctx->report, Loc, "operand of type '%T' cannot be cast to a pointer type", expr->type);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+    }
+
+    if (IsPointerType(src->base)) {
+        if (IsPointerType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_BitCast, type, expr);
+
+        if (IsBoolType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_PointerToBoolean, type, expr);
+
+        if (IsIntegerType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_PointerToIntegral, type, expr);
+
+        if (IsFloatingType(dst->base)) {
+            report_error(ctx->report, Loc, "pointer cannot be cast to type '%T'", type);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+    }
+
+    if (IsNullptrType(src->base)) {
+        if (IsPointerType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_NullToPointer, type, expr);
+
+        if (IsBoolType(dst->base)) {
+            struct QualType *ty_vptr = CreatePointerType(ctx, GetVoidType(ctx));
+            expr = NewCastExpr(ctx, Loc, CE_NullToPointer, ty_vptr, expr);
+            return NewCastExpr(ctx, Loc, CE_PointerToBoolean, type, expr);
+        }
+
+        if (IsArithmeticType(dst->base)) {
+            report_error(ctx->report, Loc, "invalid cast from 'nullptr_t' to '%T'", type);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+    }
+
+    report_error(ctx->report, Loc, "operand of type '%T' where arithmetic or pointer type is required", expr->type);
+    return CreateRecoveryExpr(ctx, Loc);
 }
 
 static inline struct Expr *NewImplicitCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum CastKind kind,
@@ -2881,6 +3094,24 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
             if (IsExprDiscardsQualifiers(ctx, param, decayed->type)) {
                 report_warning(ctx->report, decayed->Loc, "passing '%T' to parameter of type '%T' discards qualifiers",
                                decayed->type, param);
+            }
+
+            if (!IsAssignmentCompatible(ctx, decayed, param)) {
+                struct QualType *dst = type_canonical(ctx, param);
+                struct QualType *src = type_canonical(ctx, decayed->type);
+                if (IsPointerType(src->base) && IsIntegerType(dst->base)) {
+                    report_error(ctx->report, decayed->Loc,
+                                 "incompatible pointer to integer conversion passing '%T' to parameter of type '%T'",
+                                 decayed->type, param);
+                } else if (IsIntegerType(src->base) && IsPointerType(dst->base)) {
+                    report_error(ctx->report, decayed->Loc,
+                                 "incompatible integer to pointer conversion passing '%T' to parameter of type '%T'",
+                                 decayed->type, param);
+                } else {
+                    report_error(ctx->report, decayed->Loc,
+                                 "incompatible argument type '%T' for parameter of type '%T'", decayed->type, param);
+                }
+                return CreateRecoveryExpr(ctx, Loc);
             }
 
             decayed = TryImplicitConversion(ctx, decayed, param);
@@ -3144,16 +3375,16 @@ struct APValue *CreateAPInt(struct ASTContext *ctx, struct mps value)
 
 struct APInt *EvalIntegerExpr(struct ASTContext *ctx, struct Expr *expr)
 {
-    struct APValue *value = EvalExpr(ctx, expr);
-
-    if (IsAPInvalid(value) || IsAPLValue(value)) {
-        report_error(ctx->report, expr->Loc, "expression is not an integer constant expression");
+    struct QualType *canon = type_canonical(ctx, expr->type);
+    if (!IsIntegerType(canon->base)) {
+        report_error(ctx->report, expr->Loc, "integer constant expression must have integer type, not '%T'",
+                     expr->type);
         return nullptr;
     }
 
+    struct APValue *value = EvalExpr(ctx, expr);
     if (!IsAPInt(value)) {
-        report_error(ctx->report, expr->Loc, "integer constant expression must have integer type, not '%T'",
-                     expr->type);
+        report_error(ctx->report, expr->Loc, "expression is not an integer constant expression");
         return nullptr;
     }
 

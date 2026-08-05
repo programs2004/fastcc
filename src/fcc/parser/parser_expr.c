@@ -163,8 +163,33 @@ struct Expr *parse_initializer(struct parser *ctx, struct QualType *type)
         return nullptr;
 
     struct QualType *canon = type_canonical(ctx->ast, type);
-    if (IsScalarType(canon->base)) {
+    if (!IsErrorExpr(expr) && IsScalarType(canon->base)) {
         struct QualType *unqual = type_unqual(ctx->ast, type);
+        if (!IsAssignmentCompatible(ctx->ast, expr, unqual)) {
+            struct QualType *dst = type_canonical(ctx->ast, unqual);
+            struct QualType *src = type_canonical(ctx->ast, expr->type);
+            if (IsNullptrType(dst->base)) {
+                report_error(ctx->report, expr->Loc,
+                             "initializing '%T' (aka 'nullptr_t') with an expression of incompatible type '%T'", unqual,
+                             expr->type);
+            } else if (IsPointerType(dst->base) && IsIntegerType(src->base)) {
+                report_error(
+                    ctx->report, expr->Loc,
+                    "incompatible integer to pointer conversion initializing '%T' with an expression of type '%T'",
+                    unqual, expr->type);
+            } else if (IsIntegerType(dst->base) && IsPointerType(src->base)) {
+                report_error(
+                    ctx->report, expr->Loc,
+                    "incompatible pointer to integer conversion initializing '%T' with an expression of type '%T'",
+                    unqual, expr->type);
+            } else {
+                report_error(ctx->report, expr->Loc, "incompatible types in initialization ('%T' and '%T')", unqual,
+                             expr->type);
+            }
+            return CreateRecoveryExpr(ctx->ast, expr->Loc);
+        }
+
+        expr = FunctionArrayLValueConversion(ctx->ast, expr);
         expr = TryImplicitConversion(ctx->ast, expr, unqual);
     }
 
@@ -1108,9 +1133,7 @@ struct Expr *parse_cast_expr(struct parser *ctx)
         if (expr_invalid(Sub))
             return nullptr;
 
-        struct QualType *canon = type_canonical(ctx->ast, type);
-        enum CastKind kind = IsVoidType(canon->base) ? CE_ToVoid : CE_NoOp;
-        return CreateCastExpr(ctx->ast, lparen.Loc, kind, type, Sub);
+        return CreateCastExpr(ctx->ast, lparen.Loc, type, Sub);
     } else if (is_storage_specifier(ctx)) {
         parse_storage_specifiers(ctx);
 

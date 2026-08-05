@@ -315,6 +315,12 @@ struct Decl *CreateStaticAssertDecl(struct ASTContext *ctx, struct SrcLoc Loc, s
     }
 
     if (apvalue_is_zero(val)) {
+        struct QualType *type = type_canonical(ctx, cond->type);
+        if (IsNullptrType(type->base)) {
+            report_error(ctx->report, cond->Loc, "static assertion failed due to requirement 'nullptr'");
+            return &new->decl;
+        }
+
         if (!message) {
             report_error(ctx->report, cond->Loc, "static assertion failed");
             return &new->decl;
@@ -692,8 +698,34 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
             report_error(ctx->report, expr->Loc, "array initializer must be an initializer list or string literal");
             return;
         }
-    } else {
+    } else if (!IsErrorExpr(expr)) {
         struct QualType *type = type_unqual(ctx, decl->type);
+        struct Expr *conv = FunctionArrayLValueConversion(ctx, expr);
+
+        if (!IsAssignmentCompatible(ctx, conv, type)) {
+            struct QualType *dst = type_canonical(ctx, type);
+            struct QualType *src = type_canonical(ctx, conv->type);
+            if (IsNullptrType(dst->base)) {
+                report_error(ctx->report, expr->Loc,
+                             "initializing '%T' (aka 'nullptr_t') with an expression of incompatible type '%T'", type,
+                             expr->type);
+            } else if (IsPointerType(src->base) && IsIntegerType(dst->base)) {
+                report_error(
+                    ctx->report, expr->Loc,
+                    "incompatible pointer to integer conversion initializing '%T' with an expression of type '%T'",
+                    type, expr->type);
+            } else if (IsIntegerType(src->base) && IsPointerType(dst->base)) {
+                report_error(
+                    ctx->report, expr->Loc,
+                    "incompatible integer to pointer conversion initializing '%T' with an expression of type '%T'",
+                    type, expr->type);
+            } else {
+                report_error(ctx->report, expr->Loc, "incompatible types in initialization ('%T' and '%T')", type,
+                             expr->type);
+            }
+            return;
+        }
+
         if (IsExprDiscardsQualifiers(ctx, type, expr->type)) {
             report_warning(ctx->report, expr->Loc,
                            "initializing '%T' with an expression of type '%T' discards qualifiers", decl->type,

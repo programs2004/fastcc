@@ -81,6 +81,10 @@ bool IsIntegerExpr(struct ASTContext *ctx, struct Expr *expr);
 
 bool IsPointerExpr(struct ASTContext *ctx, struct Expr *expr);
 
+bool IsNullPointerConstant(struct ASTContext *ctx, struct Expr *expr);
+
+bool IsAssignmentCompatible(struct ASTContext *ctx, struct Expr *expr, struct QualType *type);
+
 bool IsExprDiscardsQualifiers(struct ASTContext *ctx, struct QualType *dst, struct QualType *src);
 
 struct Expr *FunctionArrayConversion(struct ASTContext *ctx, struct Expr *expr);
@@ -499,8 +503,7 @@ struct CastExpr {
     struct Expr *sub;
 };
 
-struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum CastKind kind, struct QualType *type,
-                            struct Expr *sub);
+struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct Expr *sub);
 
 struct Expr *CreateImplicitCastExpr(struct ASTContext *ctx, enum CastKind kind, struct QualType *type,
                                     struct Expr *sub);

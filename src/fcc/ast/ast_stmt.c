@@ -200,11 +200,22 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_de
             return &new->stmt;
         }
 
-        if (IsPointerType(result_ty->base) && IsIntegerType(canon->base) && !IsBoolType(canon->base)) {
-            report_error(
-                ctx->report, Loc,
-                "incompatible pointer to integer conversion returning '%T' from a function with result type '%T'",
-                result->type, return_ty);
+        if (!IsAssignmentCompatible(ctx, new->result, return_ty)) {
+            struct QualType *canon = type_canonical(ctx, return_ty);
+            if (IsPointerType(canon->base) && IsIntegerType(result_ty->base)) {
+                report_error(
+                    ctx->report, Loc,
+                    "incompatible integer to pointer conversion returning '%T' from a function with result type '%T'",
+                    result->type, return_ty);
+            } else if (IsIntegerType(canon->base) && IsPointerType(result_ty->base)) {
+                report_error(
+                    ctx->report, Loc,
+                    "incompatible pointer to integer conversion returning '%T' from a function with result type '%T'",
+                    result->type, return_ty);
+            } else {
+                report_error(ctx->report, Loc, "incompatible return type '%T' for function result type '%T'",
+                             result->type, return_ty);
+            }
             return &new->stmt;
         }
     }
