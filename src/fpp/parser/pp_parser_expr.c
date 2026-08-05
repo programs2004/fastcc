@@ -423,6 +423,18 @@ static inline struct mps pp_parser_has_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin_fabsl")))
         return pp_mps_new(1);
 
+    if (!sv_strcmp(name, sv("__builtin_huge_valf")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_inf")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_inff")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_infl")))
+        return pp_mps_new(1);
+
     if (!sv_strcmp(name, sv("__builtin_object_size")))
         return pp_mps_new(1);
 

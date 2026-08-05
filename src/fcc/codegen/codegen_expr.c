@@ -1255,6 +1255,11 @@ static struct HirValue codegen_builtin_fabs(struct codegen *ctx, struct CallExpr
     return hir_emit_fabs(&ctx->builder, value);
 }
 
+static struct HirValue codegen_builtin_inf(struct codegen *ctx, struct CallExpr *expr)
+{
+    return codegen_fconst(ctx, expr->type->base, __builtin_inf());
+}
+
 static void codegen_builtin_assume(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -1305,6 +1310,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BuiltinFabs:
         *result = codegen_builtin_fabs(ctx, expr);
+        return true;
+
+    case BuiltinInf:
+        *result = codegen_builtin_inf(ctx, expr);
         return true;
 
     case BuiltinUnreachable:

@@ -3936,6 +3936,10 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return CreateAPFloat(ctx, __builtin_fabs(fval->value));
     }
 
+    if (!sv_strcmp(fn->symbol, sv("__builtin_huge_valf")) || !sv_strcmp(fn->symbol, sv("__builtin_inf")) ||
+        !sv_strcmp(fn->symbol, sv("__builtin_inff")) || !sv_strcmp(fn->symbol, sv("__builtin_infl")))
+        return CreateAPFloat(ctx, __builtin_inf());
+
     return CreateAPInvalid(ctx);
 }
 

@@ -382,6 +382,10 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_fabs"), Double, false, 1, Double);
     builtin_fn_proto(ctx, sv("__builtin_fabsf"), Float, false, 1, Float);
     builtin_fn_proto(ctx, sv("__builtin_fabsl"), LongDouble, false, 1, LongDouble);
+    builtin_fn_proto(ctx, sv("__builtin_huge_valf"), Float, false, 0);
+    builtin_fn_proto(ctx, sv("__builtin_inf"), Double, false, 0);
+    builtin_fn_proto(ctx, sv("__builtin_inff"), Float, false, 0);
+    builtin_fn_proto(ctx, sv("__builtin_infl"), LongDouble, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_memcpy"), VoidPtr, false, 3, VoidPtr, ConstVoidPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_memset"), VoidPtr, false, 3, VoidPtr, Int, Size);
     builtin_fn_proto(ctx, sv("__builtin_object_size"), Size, false, 2, ConstVoidPtr, Int);
