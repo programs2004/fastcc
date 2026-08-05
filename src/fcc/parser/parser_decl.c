@@ -137,7 +137,7 @@ struct DeclGroup *parse_decl_impl(struct parser *ctx, struct list_head *attrs)
     LIST_HEAD(decls);
 
     if (lexer_match(ctx->lexer, SemicolonToken)) {
-        lexer_error(ctx->lexer, "extra ';' outside of a function");
+        lexer_warning(ctx->lexer, "extra ';' outside of a function");
         return nullptr;
     }
 
