@@ -324,8 +324,7 @@ struct MirInst *hir_emit_store(struct HirBuilder *ctx, struct HirValue addr, str
 
 struct MirInst *hir_emit_memcpy(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, struct HirValue len);
 
-struct MirInst *hir_emit_memmove(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src,
-                                 struct HirValue len);
+struct MirInst *hir_emit_memmove(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, struct HirValue len);
 
 struct MirInst *hir_emit_memset(struct HirBuilder *ctx, struct HirValue dst, struct HirValue value,
                                 struct HirValue len);
@@ -349,6 +348,8 @@ struct HirValue hir_emit_ptr_stride(struct HirBuilder *ctx, struct HirValue addr
 struct HirValue hir_emit_get_element(struct HirBuilder *ctx, struct HirValue addr, struct HirValue index);
 
 struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr, u64 index);
+
+struct HirValue hir_emit_fabs(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_not(struct HirBuilder *ctx, struct HirValue value);
 

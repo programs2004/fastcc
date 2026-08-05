@@ -1288,6 +1288,11 @@ struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr
     return hir_value(inst, hir_type_pointer(module, field->type));
 }
 
+struct HirValue hir_emit_fabs(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_fabs(&ctx->builder, value.value), value.type);
+}
+
 struct HirValue hir_emit_not(struct HirBuilder *ctx, struct HirValue value)
 {
     return hir_value(mir_emit_bnot(&ctx->builder, value.value), value.type);

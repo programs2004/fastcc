@@ -1009,6 +1009,32 @@ pub extern "C" fn cranelift_sshr(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_fabs(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .fabs(Value::from_u32(val))
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_fneg(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .fneg(Value::from_u32(val))
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_fadd(
     builder: *mut CraneliftBuilder,
     lhs: CraneliftValue,
@@ -1024,19 +1050,6 @@ pub extern "C" fn cranelift_fsub(
     rhs: CraneliftValue,
 ) -> CraneliftValue {
     unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().fsub(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fneg(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .fneg(Value::from_u32(val))
-            .as_u32()
-    }
 }
 
 #[unsafe(no_mangle)]

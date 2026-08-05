@@ -34,6 +34,7 @@ struct BuiltinAttr {
         BuiltinC23VaStart,
         BuiltinClz,
         BuiltinCtz,
+        BuiltinFabs,
         BuiltinMemcpy,
         BuiltinMemcpyChk,
         BuiltinMemmoveChk,

@@ -336,6 +336,9 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     struct QualType *UInt = GetUIntType(ctx->ast);
     struct QualType *ULong = GetULongType(ctx->ast);
     struct QualType *ULongLong = GetULongLongType(ctx->ast);
+    struct QualType *Float = GetFloatType(ctx->ast);
+    struct QualType *Double = GetDoubleType(ctx->ast);
+    struct QualType *LongDouble = GetLongDoubleType(ctx->ast);
     struct QualType *Size = GetSizeType(ctx->ast);
     struct QualType *Void = GetVoidType(ctx->ast);
     struct QualType *VaList = GetVaListType(ctx->ast);
@@ -376,6 +379,9 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_ctzl"), Int, false, 1, ULong);
     builtin_fn_proto(ctx, sv("__builtin_ctzll"), Int, false, 1, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_ctzs"), Int, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("__builtin_fabs"), Double, false, 1, Double);
+    builtin_fn_proto(ctx, sv("__builtin_fabsf"), Float, false, 1, Float);
+    builtin_fn_proto(ctx, sv("__builtin_fabsl"), LongDouble, false, 1, LongDouble);
     builtin_fn_proto(ctx, sv("__builtin_memcpy"), VoidPtr, false, 3, VoidPtr, ConstVoidPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_memset"), VoidPtr, false, 3, VoidPtr, Int, Size);
     builtin_fn_proto(ctx, sv("__builtin_object_size"), Size, false, 2, ConstVoidPtr, Int);

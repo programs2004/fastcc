@@ -670,6 +670,13 @@ static LLVMValueRef llvm_emit_unary(struct LLVMBuilder *ctx, struct UnaryInst *i
     }
 }
 
+static LLVMValueRef llvm_emit_fabs(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMTypeRef type = LLVMTypeOf(value);
+    return llvm_build_intrinsic(ctx, "llvm.fabs", &type, 1, &value, 1);
+}
+
 static LLVMValueRef llvm_emit_count_zero(struct LLVMBuilder *ctx, struct CountZeroInst *inst)
 {
     const char *name = (inst->kind == IR_INST_CTLZ) ? "llvm.ctlz" : "llvm.cttz";
@@ -1003,6 +1010,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case IR_INST_INEG_NSW:
     case IR_INST_BNOT:
         return llvm_emit_unary(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case IR_INST_FABS:
+        return llvm_emit_fabs(ctx, container_of(inst, struct UnaryInst, inst));
 
     case IR_INST_BSWAP:
         return llvm_emit_bswap(ctx, container_of(inst, struct UnaryInst, inst));

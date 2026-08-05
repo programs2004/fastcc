@@ -200,11 +200,13 @@ void cranelift_emit_small_memset(struct CraneliftBuilder *ctx, struct CraneliftM
 void cranelift_call_memset(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftValue buffer,
                            CraneliftValue byte, CraneliftValue size);
 
+CraneliftValue cranelift_fabs(struct CraneliftBuilder *ctx, CraneliftValue val);
+
+CraneliftValue cranelift_fneg(struct CraneliftBuilder *ctx, CraneliftValue val);
+
 CraneliftValue cranelift_fadd(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
 CraneliftValue cranelift_fsub(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
-
-CraneliftValue cranelift_fneg(struct CraneliftBuilder *ctx, CraneliftValue val);
 
 CraneliftValue cranelift_fmul(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 

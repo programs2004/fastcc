@@ -3914,6 +3914,7 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
     auto fn = container_of(ref->decl, struct FunctionDecl, decl);
     if (!sv_strcmp(fn->symbol, sv("__builtin_bswap32")) || !sv_strcmp(fn->symbol, sv("__builtin_bswap64"))) {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
+
         struct APValue *value = EvalExpr(ctx, arg);
         if (!IsAPInt(value))
             return CreateAPInvalid(ctx);
@@ -3921,6 +3922,18 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         auto ival = container_of(value, struct APInt, base);
         struct mps result = mps_new(mpi_bswap(ival->value.base), false);
         return CreateAPInt(ctx, result);
+    }
+
+    if (!sv_strcmp(fn->symbol, sv("__builtin_fabs")) || !sv_strcmp(fn->symbol, sv("__builtin_fabsf")) ||
+        !sv_strcmp(fn->symbol, sv("__builtin_fabsl"))) {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = EvalExpr(ctx, arg);
+        if (!IsAPFloat(value))
+            return CreateAPInvalid(ctx);
+
+        auto fval = container_of(value, struct APFloat, base);
+        return CreateAPFloat(ctx, __builtin_fabs(fval->value));
     }
 
     return CreateAPInvalid(ctx);

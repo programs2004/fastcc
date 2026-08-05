@@ -721,6 +721,7 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
         break;
     }
 
+    case IR_INST_FABS:
     case IR_INST_FNEG:
     case IR_INST_INEG:
     case IR_INST_INEG_NSW:
@@ -977,6 +978,7 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
         break;
     }
 
+    case IR_INST_FABS:
     case IR_INST_FNEG:
     case IR_INST_INEG:
     case IR_INST_INEG_NSW:
@@ -1482,6 +1484,11 @@ struct MirValue *mir_emit_bnot(struct MirBuilder *ctx, struct MirValue *value)
         return mir_emit_iconst(ctx->module, value->type, mpi_not(num));
 
     return mir_unary(ctx, IR_INST_BNOT, value);
+}
+
+struct MirValue *mir_emit_fabs(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_unary(ctx, IR_INST_FABS, value);
 }
 
 struct MirValue *mir_emit_fneg(struct MirBuilder *ctx, struct MirValue *value)

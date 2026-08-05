@@ -1248,6 +1248,13 @@ static struct HirValue codegen_builtin_bswap(struct codegen *ctx, struct CallExp
     return hir_emit_byte_swap(&ctx->builder, value);
 }
 
+static struct HirValue codegen_builtin_fabs(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_fabs(&ctx->builder, value);
+}
+
 static void codegen_builtin_assume(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -1295,6 +1302,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = (struct HirValue){};
         return true;
     }
+
+    case BuiltinFabs:
+        *result = codegen_builtin_fabs(ctx, expr);
+        return true;
 
     case BuiltinUnreachable:
         hir_emit_unreachable(&ctx->builder);
