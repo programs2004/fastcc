@@ -468,6 +468,8 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
 
     // note: all currently supported targets are little-endian
     predefine_macro(ctx, sv("__BYTE_ORDER__"), sv("__ORDER_LITTLE_ENDIAN__"), true);
+    predefine_macro(ctx, sv("__DBL_MIN__"), sv("2.2250738585072014e-308"), true);
+    predefine_macro(ctx, sv("__FLT_MIN__"), sv("1.17549435e-38F"), true);
     predefine_macro(ctx, sv("__ORDER_BIG_ENDIAN__"), sv("4321"), true);
     predefine_macro(ctx, sv("__ORDER_LITTLE_ENDIAN__"), sv("1234"), true);
     predefine_macro(ctx, sv("__ORDER_PDP_ENDIAN__"), sv("3412"), true);
@@ -516,6 +518,18 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
         predefine_macro(ctx, sv("__WINT_TYPE__"), sv("int"), true);
     } else {
         unreachable();
+    }
+
+    if (target_x86_64(target)) {
+        if (target_linux(target))
+            predefine_macro(ctx, sv("__LDBL_MIN__"), sv("3.36210314311209350626e-4932L"), true);
+        else
+            predefine_macro(ctx, sv("__LDBL_MIN__"), sv("3.36210314311209350626267781732175260e-4932L"), true);
+    } else {
+        if (target_linux(target))
+            predefine_macro(ctx, sv("__LDBL_MIN__"), sv("3.36210314311209350626267781732175260e-4932L"), true);
+        else
+            predefine_macro(ctx, sv("__LDBL_MIN__"), sv("2.2250738585072014e-308L"), true);
     }
 
     predefine_fn_macro(ctx, sv("__builtin_expect"), sv("0"));
