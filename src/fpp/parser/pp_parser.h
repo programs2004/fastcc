@@ -81,22 +81,16 @@ struct pp_macro *pp_macro_new(struct arena *arena, struct driver *driver, struct
 
 bool pp_macro_next(struct pp_macro *ctx, struct pp_token *token);
 
-struct pp_cond {
-    bool cond_taken;
-    bool elif_exist;
-    bool else_exist;
-    struct SrcLoc Loc;
-    struct pp_cond *prev;
-};
-
-void pp_cond_init(struct pp_cond *info, struct pp_cond *parent, struct SrcLoc Loc);
-
 struct pp_parser {
     struct arena arena;
     struct report *report;
     struct driver *driver;
     struct pp_stream *stream;
     struct source_map *source_map;
+
+    size_t alignment;
+    struct pp_cond *cond;
+    struct pp_pack *pack;
 
     int include_level;
     struct pp_include_frame *include_stack;
@@ -105,7 +99,6 @@ struct pp_parser {
     struct sv date;
     struct sv time;
     const char *base_file;
-    struct pp_cond *cond;
     struct rb_root macros;
 };
 
@@ -118,6 +111,10 @@ void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_stre
 void pp_parser_discard(struct pp_parser *ctx);
 
 void pp_parser_preprocess(struct pp_parser *ctx, FILE *output);
+
+size_t pp_parser_alignment(struct pp_parser *ctx);
+
+void pp_parser_set_alignment(struct pp_parser *ctx, size_t alignment);
 
 bool pp_parser_lex(struct pp_parser *ctx, struct pp_token *token);
 
@@ -135,8 +132,27 @@ void pp_parser_push_stream(struct pp_parser *ctx, struct pp_stream *new);
 
 void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_stream *new);
 
+struct pp_cond {
+    bool cond_taken;
+    bool elif_exist;
+    bool else_exist;
+    struct SrcLoc Loc;
+    struct pp_cond *prev;
+};
+
 bool pp_parser_pop_conditional(struct pp_parser *ctx);
 
 struct pp_cond *pp_parser_push_conditional(struct pp_parser *ctx, struct SrcLoc Loc);
+
+struct pp_pack {
+    struct sv name;
+    size_t alignment;
+    struct SrcLoc Loc;
+    struct pp_pack *prev;
+};
+
+void pp_parser_push_alignment(struct pp_parser *ctx, struct SrcLoc Loc, struct sv name, size_t alignment);
+
+void pp_parser_pop_alignment(struct pp_parser *ctx, struct SrcLoc Loc, struct sv name);
 
 #endif

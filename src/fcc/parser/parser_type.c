@@ -1048,7 +1048,15 @@ struct QualType *parse_record_specifier(struct parser *ctx, struct declspec *spe
     struct Decl *tag = nullptr;
 
     bool has_body = false;
-    if (lexer_match(ctx->lexer, LeftBraceToken)) {
+    if (lexer_is(ctx->lexer, LeftBraceToken)) {
+        size_t alignment = pp_parser_alignment(&ctx->lexer->pp_parser);
+        if (alignment > 0) {
+            struct Attr *new = CreateMaxFieldAlignmentAttr(ctx->ast, BuiltinLoc, alignment * 8);
+            list_add_tail(&new->node, &attrs);
+        }
+
+        lexer_advance(ctx->lexer);
+
         if (has_ident) {
             tag = parser_get(ctx, ident.lexeme, NS_TAG);
             if (!tag) {

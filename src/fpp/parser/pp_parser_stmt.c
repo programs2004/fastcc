@@ -1,6 +1,8 @@
 #include "pp_parser_stmt.h"
 #include "pp_parser_expr.h"
 
+#include "ilog2.h"
+
 static void pp_skip_excluded(struct pp_parser *ctx)
 {
     int depth = 0;
@@ -991,9 +993,249 @@ void pp_parser_null(struct pp_parser *ctx, struct pp_token *directive)
     }
 }
 
+static bool pp_parser_pack_alignment(struct pp_token *token, size_t *alignment)
+{
+    struct sv suffix;
+    struct mps value = svtomps(token->lexeme, &suffix, 0);
+
+    u64 number = mps_u64(value);
+    if (number > 16 || !is_power_of_2(number))
+        return false;
+
+    *alignment = number;
+    return true;
+}
+
+static void pp_parser_pragma_pack_end(struct pp_parser *ctx, struct pp_token *token)
+{
+    if (pp_parser_expand(ctx, token) && !pp_token_is(token, PP_EOL)) {
+        report_warning(ctx->report, token->Loc, "extra tokens at end of '#pragma pack' - ignored");
+        pp_parser_skip(ctx, token);
+    }
+}
+
+static void pp_parser_pragma_pack_set(struct pp_parser *ctx, struct pp_token *token)
+{
+    if (pp_token_is(token, PP_R_PAREN)) {
+        pp_parser_set_alignment(ctx, 0);
+        pp_parser_pragma_pack_end(ctx, token);
+        return;
+    }
+
+    struct pp_token number = *token;
+    if (!pp_parser_expand(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
+        report_warning(ctx->report, token->Loc, "missing ')' after '#pragma pack' - ignoring");
+        pp_parser_skip(ctx, token);
+        return;
+    }
+
+    size_t alignment;
+    if (!pp_parser_pack_alignment(&number, &alignment)) {
+        report_warning(ctx->report, number.Loc, "expected #pragma pack parameter to be '1', '2', '4', '8', or '16'");
+        pp_parser_skip(ctx, token);
+        return;
+    }
+
+    pp_parser_set_alignment(ctx, alignment);
+    pp_parser_pragma_pack_end(ctx, token);
+}
+
+static void pp_parser_pragma_pack_show(struct pp_parser *ctx)
+{
+    struct pp_token token;
+    if (!pp_parser_expand(ctx, &token) || !pp_token_is(&token, PP_R_PAREN)) {
+        report_warning(ctx->report, token.Loc, "missing ')' after '#pragma pack' - ignoring");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    size_t alignment = pp_parser_alignment(ctx);
+    report_warning(ctx->report, token.Loc, "value of #pragma pack(show) == %zu", alignment ? alignment : 8);
+    pp_parser_pragma_pack_end(ctx, &token);
+}
+
+static void pp_parser_pragma_pack_push(struct pp_parser *ctx, struct SrcLoc Loc)
+{
+    struct pp_token token;
+    if (!pp_parser_expand(ctx, &token) || !(pp_token_is(&token, PP_COMMA) || pp_token_is(&token, PP_R_PAREN))) {
+        report_warning(ctx->report, token.Loc, "missing ')' after '#pragma pack' - ignoring");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    size_t alignment = pp_parser_alignment(ctx);
+    if (pp_token_is(&token, PP_R_PAREN)) {
+        pp_parser_push_alignment(ctx, Loc, sv(""), alignment);
+        pp_parser_pragma_pack_end(ctx, &token);
+        return;
+    }
+
+    if (!pp_parser_expand(ctx, &token) || !(pp_token_is(&token, PP_IDENT) || pp_token_is(&token, PP_NUMBER))) {
+        report_warning(ctx->report, token.Loc, "expected integer or identifier in '#pragma pack' - ignored");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    struct sv name = sv("");
+    if (pp_token_is(&token, PP_IDENT)) {
+        name = token.lexeme;
+        if (!pp_parser_expand(ctx, &token) || !(pp_token_is(&token, PP_COMMA) || pp_token_is(&token, PP_R_PAREN))) {
+            report_warning(ctx->report, token.Loc, "missing ')' after '#pragma pack' - ignoring");
+            pp_parser_skip(ctx, &token);
+            return;
+        }
+
+        if (pp_token_is(&token, PP_R_PAREN)) {
+            pp_parser_push_alignment(ctx, Loc, name, alignment);
+            pp_parser_pragma_pack_end(ctx, &token);
+            return;
+        }
+
+        if (!pp_parser_expand(ctx, &token) || !pp_token_is(&token, PP_NUMBER)) {
+            report_warning(ctx->report, token.Loc, "expected integer or identifier in '#pragma pack' - ignored");
+            pp_parser_skip(ctx, &token);
+            return;
+        }
+    }
+
+    struct pp_token number = token;
+    if (!pp_parser_expand(ctx, &token) || !pp_token_is(&token, PP_R_PAREN)) {
+        report_warning(ctx->report, token.Loc, "missing ')' after '#pragma pack' - ignoring");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    if (!pp_parser_pack_alignment(&number, &alignment)) {
+        report_warning(ctx->report, number.Loc, "expected #pragma pack parameter to be '1', '2', '4', '8', or '16'");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    pp_parser_push_alignment(ctx, Loc, name, alignment);
+    pp_parser_pragma_pack_end(ctx, &token);
+}
+
+static void pp_parser_pragma_pack_pop(struct pp_parser *ctx)
+{
+    struct pp_token token;
+    if (!pp_parser_expand(ctx, &token) || !(pp_token_is(&token, PP_COMMA) || pp_token_is(&token, PP_R_PAREN))) {
+        report_warning(ctx->report, token.Loc, "missing ')' after '#pragma pack' - ignoring");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    if (pp_token_is(&token, PP_R_PAREN)) {
+        pp_parser_pop_alignment(ctx, token.Loc, sv(""));
+        pp_parser_pragma_pack_end(ctx, &token);
+        return;
+    }
+
+    if (!pp_parser_expand(ctx, &token) || !(pp_token_is(&token, PP_IDENT) || pp_token_is(&token, PP_NUMBER))) {
+        report_warning(ctx->report, token.Loc, "expected integer or identifier in '#pragma pack' - ignored");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    struct sv name = sv("");
+    if (pp_token_is(&token, PP_IDENT)) {
+        name = token.lexeme;
+        if (!pp_parser_expand(ctx, &token) || !(pp_token_is(&token, PP_COMMA) || pp_token_is(&token, PP_R_PAREN))) {
+            report_warning(ctx->report, token.Loc, "missing ')' after '#pragma pack' - ignoring");
+            pp_parser_skip(ctx, &token);
+            return;
+        }
+
+        if (pp_token_is(&token, PP_R_PAREN)) {
+            pp_parser_pop_alignment(ctx, token.Loc, name);
+            pp_parser_pragma_pack_end(ctx, &token);
+            return;
+        }
+
+        if (!pp_parser_expand(ctx, &token) || !pp_token_is(&token, PP_NUMBER)) {
+            report_warning(ctx->report, token.Loc, "expected integer or identifier in '#pragma pack' - ignored");
+            pp_parser_skip(ctx, &token);
+            return;
+        }
+    }
+
+    struct pp_token number = token;
+    if (!pp_parser_expand(ctx, &token) || !pp_token_is(&token, PP_R_PAREN)) {
+        report_warning(ctx->report, token.Loc, "missing ')' after '#pragma pack' - ignoring");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    size_t alignment;
+    if (!pp_parser_pack_alignment(&number, &alignment)) {
+        report_warning(ctx->report, number.Loc, "expected #pragma pack parameter to be '1', '2', '4', '8', or '16'");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    if (!sv_empty(name))
+        report_warning(ctx->report, token.Loc, "specifying both a name and alignment to 'pop' is undefined");
+
+    pp_parser_pop_alignment(ctx, token.Loc, name);
+    pp_parser_set_alignment(ctx, alignment);
+    pp_parser_pragma_pack_end(ctx, &token);
+}
+
+static void pp_parser_pragma_pack(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct pp_token token;
+    if (!pp_parser_expand(ctx, &token) || !pp_token_is(&token, PP_L_PAREN)) {
+        report_warning(ctx->report, token.Loc, "missing '(' after '#pragma pack' - ignoring");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    if (!pp_parser_expand(ctx, &token)) {
+        report_warning(ctx->report, token.Loc, "missing ')' after '#pragma pack' - ignoring");
+        return;
+    }
+
+    if (pp_token_is(&token, PP_R_PAREN) || pp_token_is(&token, PP_NUMBER)) {
+        pp_parser_pragma_pack_set(ctx, &token);
+        return;
+    }
+
+    if (!pp_token_is(&token, PP_IDENT)) {
+        report_warning(ctx->report, token.Loc, "missing ')' after '#pragma pack' - ignoring");
+        pp_parser_skip(ctx, &token);
+        return;
+    }
+
+    if (!sv_strcmp(token.lexeme, sv("show"))) {
+        pp_parser_pragma_pack_show(ctx);
+        return;
+    }
+
+    if (!sv_strcmp(token.lexeme, sv("push"))) {
+        pp_parser_pragma_pack_push(ctx, directive->Loc);
+        return;
+    }
+
+    if (!sv_strcmp(token.lexeme, sv("pop"))) {
+        pp_parser_pragma_pack_pop(ctx);
+        return;
+    }
+
+    report_warning(ctx->report, token.Loc, "unknown action for '#pragma pack' - ignored");
+    pp_parser_skip(ctx, &token);
+}
+
 void pp_parser_pragma(struct pp_parser *ctx, struct pp_token *directive)
 {
-    pp_parser_skip(ctx, directive);
+    struct pp_token token;
+    if (!pp_parser_lex(ctx, &token))
+        return;
+
+    if (pp_token_is(&token, PP_IDENT) && !sv_strcmp(token.lexeme, sv("pack"))) {
+        pp_parser_pragma_pack(ctx, &token);
+        return;
+    }
+
+    pp_parser_skip(ctx, &token);
 }
 
 void pp_parser_directive(struct pp_parser *ctx)

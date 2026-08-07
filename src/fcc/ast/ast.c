@@ -524,31 +524,40 @@ static void ast_dump_flush_null(struct ASTDumper *ctx)
 static void ast_dump_flush_attr(struct ASTDumper *ctx, struct Attr *attr)
 {
     static const char *str_attr[] = {
-        [BuiltinAttr] = "BuiltinAttr",         [DeprecatedAttr] = "DeprecatedAttr",
-        [FallthroughAttr] = "FallthroughAttr", [MaybeUnusedAttr] = "MaybeUnusedAttr",
-        [NodiscardAttr] = "NodiscardAttr",     [NoreturnAttr] = "NoreturnAttr",
-        [UnsequencedAttr] = "UnsequencedAttr", [ReproducibleAttr] = "ReproducibleAttr",
         [AlignedAttr] = "AlignedAttr",
+        [BuiltinAttr] = "BuiltinAttr",
+        [DeprecatedAttr] = "DeprecatedAttr",
+        [FallthroughAttr] = "FallthroughAttr",
+        [MaxFieldAlignmentAttr] = "MaxFieldAlignmentAttr",
+        [MaybeUnusedAttr] = "MaybeUnusedAttr",
+        [NodiscardAttr] = "NodiscardAttr",
+        [NoreturnAttr] = "NoreturnAttr",
+        [ReproducibleAttr] = "ReproducibleAttr",
+        [UnsequencedAttr] = "UnsequencedAttr",
     };
 
     if (attr->kind == BuiltinAttr) {
-        auto builtin = container_of(attr, struct BuiltinAttr, attr);
+        auto base = container_of(attr, struct BuiltinAttr, attr);
         ast_dump_name(ctx, AEC_BLUE, str_attr[attr->kind], attr, attr->Loc);
-        fcc_printf(" Implicit %u\n", builtin->builtin);
+        fcc_printf(" Implicit %u\n", base->builtin);
     } else if (attr->kind == AlignedAttr) {
-        auto aligned = container_of(attr, struct AlignedAttr, attr);
+        auto base = container_of(attr, struct AlignedAttr, attr);
         ast_dump_name(ctx, AEC_BLUE, str_attr[attr->kind], attr, attr->Loc);
-        fcc_printf(aligned->gnu ? " aligned" : " alignas");
+        fcc_printf(base->gnu ? " aligned" : " alignas");
 
-        if (aligned->type) {
+        if (base->type) {
             fcc_printf(" ");
-            ast_dump_typename(ctx, aligned->type);
+            ast_dump_typename(ctx, base->type);
             fcc_printf("\n");
         } else {
-            assert(aligned->expr);
+            assert(base->expr);
             fcc_printf("\n");
-            ast_dump_expr(ctx, aligned->expr);
+            ast_dump_expr(ctx, base->expr);
         }
+    } else if (attr->kind == MaxFieldAlignmentAttr) {
+        auto base = container_of(attr, struct MaxFieldAlignmentAttr, attr);
+        ast_dump_name(ctx, AEC_BLUE, str_attr[attr->kind], attr, attr->Loc);
+        fcc_printf(" Implicit %zu\n", base->alignment);
     } else {
         ast_dump_name(ctx, AEC_BLUE, str_attr[attr->kind], attr, attr->Loc);
         fcc_printf(" ");

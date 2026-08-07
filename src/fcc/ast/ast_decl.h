@@ -5,16 +5,17 @@
 
 struct Attr {
     enum AttrClass {
+        AlignedAttr,
+        AsmLabelAttr,
         BuiltinAttr,
         DeprecatedAttr,
         FallthroughAttr,
+        MaxFieldAlignmentAttr,
         MaybeUnusedAttr,
         NodiscardAttr,
         NoreturnAttr,
-        UnsequencedAttr,
         ReproducibleAttr,
-        AlignedAttr,
-        AsmLabelAttr,
+        UnsequencedAttr,
     } kind;
 
     struct SrcLoc Loc;
@@ -76,6 +77,17 @@ struct AlignedAttr *attrs_max_aligned(struct list_head *attrs);
 struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *expr, bool gnu);
 
 struct Attr *CreateAlignedTypeAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type);
+
+struct MaxFieldAlignmentAttr {
+    union {
+        struct Attr;
+        struct Attr attr;
+    };
+
+    size_t alignment;
+};
+
+struct Attr *CreateMaxFieldAlignmentAttr(struct ASTContext *ctx, struct SrcLoc Loc, size_t alignment);
 
 struct AsmLabelAttr {
     union {

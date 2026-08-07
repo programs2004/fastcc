@@ -30,12 +30,6 @@ static inline bool is_char_pointer_pointer(struct ASTContext *ctx, struct Type *
 
 struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr)
 {
-    if (attr->kind == BuiltinAttr) {
-        struct BuiltinAttr *new = arena_bump(&ctx->arena, sizeof *new);
-        memcpy(new, attr, sizeof *new);
-        return &new->attr;
-    }
-
     if (attr->kind == AlignedAttr) {
         struct AlignedAttr *new = arena_bump(&ctx->arena, sizeof *new);
         memcpy(new, attr, sizeof *new);
@@ -44,6 +38,18 @@ struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr)
 
     if (attr->kind == AsmLabelAttr) {
         struct AsmLabelAttr *new = arena_bump(&ctx->arena, sizeof *new);
+        memcpy(new, attr, sizeof *new);
+        return &new->attr;
+    }
+
+    if (attr->kind == BuiltinAttr) {
+        struct BuiltinAttr *new = arena_bump(&ctx->arena, sizeof *new);
+        memcpy(new, attr, sizeof *new);
+        return &new->attr;
+    }
+
+    if (attr->kind == MaxFieldAlignmentAttr) {
+        struct MaxFieldAlignmentAttr *new = arena_bump(&ctx->arena, sizeof *new);
         memcpy(new, attr, sizeof *new);
         return &new->attr;
     }
@@ -160,6 +166,16 @@ struct Attr *CreateAsmLabelAttr(struct ASTContext *ctx, struct SrcLoc Loc, struc
     new->kind = AsmLabelAttr;
     new->Loc = Loc;
     new->label = label;
+    INIT_LIST_HEAD(&new->node);
+    return &new->attr;
+}
+
+struct Attr *CreateMaxFieldAlignmentAttr(struct ASTContext *ctx, struct SrcLoc Loc, size_t alignment)
+{
+    struct MaxFieldAlignmentAttr *new = arena_bump(&ctx->arena, sizeof *new);
+    new->kind = MaxFieldAlignmentAttr;
+    new->Loc = Loc;
+    new->alignment = alignment;
     INIT_LIST_HEAD(&new->node);
     return &new->attr;
 }
@@ -1049,6 +1065,7 @@ static struct FieldDecl *record_flexible(struct ASTContext *ctx, struct RecordDe
 
 static void record_layout(struct ASTContext *ctx, struct RecordDecl *record)
 {
+    struct Attr *max_alignment = attrs_lookup(&record->attrs, MaxFieldAlignmentAttr);
     struct ASTRecordLayout *new = arena_bump(&ctx->arena, struct_size(new, field_offsets, record->num_fields));
 
     size_t size = 0;
@@ -1066,6 +1083,11 @@ static void record_layout(struct ASTContext *ctx, struct RecordDecl *record)
         bool is_bitfield = field->bits;
         size_t field_size = type_sizeof(ctx, field->type->base) * 8;
         size_t field_alignment = decl_alignof(ctx, it);
+
+        if (max_alignment) {
+            auto attr = container_of(max_alignment, struct MaxFieldAlignmentAttr, attr);
+            field_alignment = min(field_alignment, attr->alignment / 8);
+        }
 
         size_t offset;
         if (record->is_union) {

@@ -545,7 +545,9 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
 void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_stream *stream, const char *base_file)
 {
     ctx->counter = 0;
+    ctx->alignment = 0;
     ctx->cond = nullptr;
+    ctx->pack = nullptr;
     ctx->include_level = 0;
     ctx->include_stack = nullptr;
     ctx->base_file = base_file;
@@ -569,21 +571,64 @@ static void pp_parser_from(struct pp_parser *new, struct pp_parser *old, struct 
     arena_init(&new->arena);
 }
 
-void pp_cond_init(struct pp_cond *info, struct pp_cond *parent, struct SrcLoc Loc)
-{
-    info->Loc = Loc;
-    info->prev = parent;
-    info->cond_taken = false;
-    info->elif_exist = false;
-    info->else_exist = false;
-}
-
 struct pp_cond *pp_parser_push_conditional(struct pp_parser *ctx, struct SrcLoc Loc)
 {
     struct pp_cond *new = arena_bump(&ctx->arena, sizeof *new);
-    pp_cond_init(new, ctx->cond, Loc);
+    new->Loc = Loc;
+    new->prev = ctx->cond;
+    new->cond_taken = false;
+    new->elif_exist = false;
+    new->else_exist = false;
     ctx->cond = new;
     return new;
+}
+
+void pp_parser_push_alignment(struct pp_parser *ctx, struct SrcLoc Loc, struct sv name, size_t alignment)
+{
+    struct pp_pack *new = arena_bump(&ctx->arena, sizeof *new);
+    new->prev = ctx->pack;
+    new->Loc = Loc;
+    new->name = name;
+    new->alignment = alignment;
+    ctx->pack = new;
+}
+
+void pp_parser_pop_alignment(struct pp_parser *ctx, struct SrcLoc Loc, struct sv name)
+{
+    if (!ctx->pack) {
+        report_warning(ctx->report, Loc, "#pragma pack(pop, ...) failed: stack empty");
+        return;
+    }
+
+    if (sv_empty(name)) {
+        ctx->pack = ctx->pack->prev;
+        return;
+    }
+
+    struct pp_pack *pack = ctx->pack;
+    while (pack) {
+        if (!sv_strcmp(pack->name, name)) {
+            ctx->pack = pack->prev;
+            return;
+        }
+
+        pack = pack->prev;
+    }
+}
+
+size_t pp_parser_alignment(struct pp_parser *ctx)
+{
+    return ctx->pack ? ctx->pack->alignment : ctx->alignment;
+}
+
+void pp_parser_set_alignment(struct pp_parser *ctx, size_t alignment)
+{
+    if (!ctx->pack) {
+        ctx->alignment = alignment;
+        return;
+    }
+
+    ctx->pack->alignment = alignment;
 }
 
 bool pp_parser_pop_conditional(struct pp_parser *ctx)
@@ -671,6 +716,12 @@ bool pp_parser_next(struct pp_parser *ctx, struct pp_token *token)
             continue;
 
         return true;
+    }
+
+    while (ctx->pack) {
+        struct pp_pack *top = ctx->pack;
+        report_warning(ctx->report, top->Loc, "unterminated '#pragma pack (push, ...)' at end of file");
+        pp_parser_pop_alignment(ctx, top->Loc, sv(""));
     }
 
     arena_dispose(&ctx->arena);

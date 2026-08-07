@@ -1,6 +1,11 @@
 #ifndef ILOG2_H
 #define ILOG2_H
 
+static inline bool is_power_of_2(unsigned long n)
+{
+    return n - 1 < (n ^ (n - 1));
+}
+
 /**
  * ilog2 - log base 2 of 32-bit or a 64-bit unsigned value
  * @n: parameter
