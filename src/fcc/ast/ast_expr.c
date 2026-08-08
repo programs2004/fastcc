@@ -2792,7 +2792,9 @@ struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool Is
     if (IsErrorExpr(base))
         return CreateRecoveryExpr(ctx, Loc);
 
+    base = FunctionArrayConversion(ctx, base);
     struct QualType *canon = type_canonical(ctx, base->type);
+
     if (IsArrow) {
         if (!IsPointerType(canon->base)) {
             report_error(ctx->report, Loc, "member reference type '%T' is not a pointer", base->type);
