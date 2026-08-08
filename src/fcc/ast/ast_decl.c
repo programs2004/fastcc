@@ -460,6 +460,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_c23_va_start")))
         return BuiltinC23VaStart;
 
+    if (!sv_strcmp(symbol, sv("__builtin_ceil")))
+        return BuiltinCeil;
+
     if (!sv_strcmp(symbol, sv("__builtin_clz")) || !sv_strcmp(symbol, sv("__builtin_clzl")) ||
         !sv_strcmp(symbol, sv("__builtin_clzll")) || !sv_strcmp(symbol, sv("__builtin_clzs")))
         return BuiltinClz;
@@ -471,6 +474,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_fabs")) || !sv_strcmp(symbol, sv("__builtin_fabsf")) ||
         !sv_strcmp(symbol, sv("__builtin_fabsl")))
         return BuiltinFabs;
+
+    if (!sv_strcmp(symbol, sv("__builtin_floor")))
+        return BuiltinFloor;
 
     if (!sv_strcmp(symbol, sv("__builtin_huge_valf")) || !sv_strcmp(symbol, sv("__builtin_inf")) ||
         !sv_strcmp(symbol, sv("__builtin_inff")) || !sv_strcmp(symbol, sv("__builtin_infl")))
@@ -490,6 +496,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
 
     if (!sv_strcmp(symbol, sv("__builtin___memset_chk")))
         return BuiltinMemsetChk;
+
+    if (!sv_strcmp(symbol, sv("__builtin_nanf")))
+        return BuiltinNanf;
 
     if (!sv_strcmp(symbol, sv("__builtin_object_size")))
         return BuiltinObjectSize;

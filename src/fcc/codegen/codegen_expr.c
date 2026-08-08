@@ -1263,9 +1263,28 @@ static struct HirValue codegen_builtin_fabs(struct codegen *ctx, struct CallExpr
     return hir_emit_fabs(&ctx->builder, value);
 }
 
+static struct HirValue codegen_builtin_ceil(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_ceil(&ctx->builder, value);
+}
+
+static struct HirValue codegen_builtin_floor(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_floor(&ctx->builder, value);
+}
+
 static struct HirValue codegen_builtin_inf(struct codegen *ctx, struct CallExpr *expr)
 {
     return codegen_fconst(ctx, expr->type->base, __builtin_inf());
+}
+
+static struct HirValue codegen_builtin_nanf(struct codegen *ctx, struct CallExpr *expr)
+{
+    return codegen_fconst(ctx, expr->type->base, __builtin_nanf(""));
 }
 
 static void codegen_builtin_assume(struct codegen *ctx, struct CallExpr *expr)
@@ -1316,12 +1335,24 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
+    case BuiltinCeil:
+        *result = codegen_builtin_ceil(ctx, expr);
+        return true;
+
     case BuiltinFabs:
         *result = codegen_builtin_fabs(ctx, expr);
         return true;
 
+    case BuiltinFloor:
+        *result = codegen_builtin_floor(ctx, expr);
+        return true;
+
     case BuiltinInf:
         *result = codegen_builtin_inf(ctx, expr);
+        return true;
+
+    case BuiltinNanf:
+        *result = codegen_builtin_nanf(ctx, expr);
         return true;
 
     case BuiltinSyncSynchronize:

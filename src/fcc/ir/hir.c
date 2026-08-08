@@ -1298,6 +1298,16 @@ struct HirValue hir_emit_fabs(struct HirBuilder *ctx, struct HirValue value)
     return hir_value(mir_emit_fabs(&ctx->builder, value.value), value.type);
 }
 
+struct HirValue hir_emit_ceil(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_ceil(&ctx->builder, value.value), value.type);
+}
+
+struct HirValue hir_emit_floor(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_floor(&ctx->builder, value.value), value.type);
+}
+
 struct HirValue hir_emit_not(struct HirBuilder *ctx, struct HirValue value)
 {
     return hir_value(mir_emit_bnot(&ctx->builder, value.value), value.type);

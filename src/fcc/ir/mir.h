@@ -341,6 +341,8 @@ struct MirInst {
         IR_INST_INSERTVALUE,
         IR_INST_BNOT,
         IR_INST_FABS,
+        IR_INST_CEIL,
+        IR_INST_FLOOR,
         IR_INST_FNEG,
         IR_INST_INEG,
         IR_INST_INEG_NSW,
@@ -673,6 +675,10 @@ struct UnaryInst {
 struct MirValue *mir_emit_bnot(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_fabs(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_ceil(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_floor(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_fneg(struct MirBuilder *ctx, struct MirValue *value);
 

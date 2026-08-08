@@ -353,6 +353,10 @@ struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr
 
 struct HirValue hir_emit_fabs(struct HirBuilder *ctx, struct HirValue value);
 
+struct HirValue hir_emit_ceil(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_floor(struct HirBuilder *ctx, struct HirValue value);
+
 struct HirValue hir_emit_not(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value);

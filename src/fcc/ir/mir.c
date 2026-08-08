@@ -723,6 +723,8 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     }
 
     case IR_INST_FABS:
+    case IR_INST_CEIL:
+    case IR_INST_FLOOR:
     case IR_INST_FNEG:
     case IR_INST_INEG:
     case IR_INST_INEG_NSW:
@@ -980,6 +982,8 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     }
 
     case IR_INST_FABS:
+    case IR_INST_CEIL:
+    case IR_INST_FLOOR:
     case IR_INST_FNEG:
     case IR_INST_INEG:
     case IR_INST_INEG_NSW:
@@ -1500,6 +1504,16 @@ struct MirValue *mir_emit_bnot(struct MirBuilder *ctx, struct MirValue *value)
 struct MirValue *mir_emit_fabs(struct MirBuilder *ctx, struct MirValue *value)
 {
     return mir_unary(ctx, IR_INST_FABS, value);
+}
+
+struct MirValue *mir_emit_ceil(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_unary(ctx, IR_INST_CEIL, value);
+}
+
+struct MirValue *mir_emit_floor(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_unary(ctx, IR_INST_FLOOR, value);
 }
 
 struct MirValue *mir_emit_fneg(struct MirBuilder *ctx, struct MirValue *value)

@@ -3903,6 +3903,17 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return CreateAPInt(ctx, result);
     }
 
+    if (!sv_strcmp(fn->symbol, sv("__builtin_ceil"))) {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = EvalExpr(ctx, arg);
+        if (!IsAPFloat(value))
+            return CreateAPInvalid(ctx);
+
+        auto fval = container_of(value, struct APFloat, base);
+        return CreateAPFloat(ctx, __builtin_ceil(fval->value));
+    }
+
     if (!sv_strcmp(fn->symbol, sv("__builtin_fabs")) || !sv_strcmp(fn->symbol, sv("__builtin_fabsf")) ||
         !sv_strcmp(fn->symbol, sv("__builtin_fabsl"))) {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -3915,9 +3926,23 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return CreateAPFloat(ctx, __builtin_fabs(fval->value));
     }
 
+    if (!sv_strcmp(fn->symbol, sv("__builtin_floor"))) {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = EvalExpr(ctx, arg);
+        if (!IsAPFloat(value))
+            return CreateAPInvalid(ctx);
+
+        auto fval = container_of(value, struct APFloat, base);
+        return CreateAPFloat(ctx, __builtin_floor(fval->value));
+    }
+
     if (!sv_strcmp(fn->symbol, sv("__builtin_huge_valf")) || !sv_strcmp(fn->symbol, sv("__builtin_inf")) ||
         !sv_strcmp(fn->symbol, sv("__builtin_inff")) || !sv_strcmp(fn->symbol, sv("__builtin_infl")))
         return CreateAPFloat(ctx, __builtin_inf());
+
+    if (!sv_strcmp(fn->symbol, sv("__builtin_nanf")))
+        return CreateAPFloat(ctx, __builtin_nanf(""));
 
     return CreateAPInvalid(ctx);
 }

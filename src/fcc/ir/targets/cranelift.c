@@ -1569,6 +1569,10 @@ static CraneliftValue cl_emit_unary(struct CLBuilder *ctx, struct UnaryInst *ins
         return cranelift_bnot(ctx->builder, value);
     case IR_INST_FABS:
         return cranelift_fabs(ctx->builder, value);
+    case IR_INST_CEIL:
+        return cranelift_fceil(ctx->builder, value);
+    case IR_INST_FLOOR:
+        return cranelift_ffloor(ctx->builder, value);
     case IR_INST_FNEG:
         return cranelift_fneg(ctx->builder, value);
     case IR_INST_INEG:
@@ -1866,6 +1870,8 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     }
 
     case IR_INST_FABS:
+    case IR_INST_CEIL:
+    case IR_INST_FLOOR:
     case IR_INST_FNEG:
     case IR_INST_INEG:
     case IR_INST_INEG_NSW:

@@ -204,6 +204,10 @@ void cranelift_call_memset(struct CraneliftBuilder *ctx, struct CraneliftModule 
 
 CraneliftValue cranelift_fabs(struct CraneliftBuilder *ctx, CraneliftValue val);
 
+CraneliftValue cranelift_fceil(struct CraneliftBuilder *ctx, CraneliftValue val);
+
+CraneliftValue cranelift_ffloor(struct CraneliftBuilder *ctx, CraneliftValue val);
+
 CraneliftValue cranelift_fneg(struct CraneliftBuilder *ctx, CraneliftValue val);
 
 CraneliftValue cranelift_fadd(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);

@@ -1029,6 +1029,32 @@ pub extern "C" fn cranelift_fabs(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_fceil(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .ceil(Value::from_u32(val))
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_ffloor(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .floor(Value::from_u32(val))
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_fneg(
     builder: *mut CraneliftBuilder,
     val: CraneliftValue,
