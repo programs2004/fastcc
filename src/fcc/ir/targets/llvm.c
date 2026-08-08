@@ -316,7 +316,12 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *base)
 
     case IR_VALUE_GLOBAL: {
         auto value = container_of(base, struct MirGlobalValue, value);
-        return ptr_entry_lookup(&ctx->globals, value->global);
+        LLVMValueRef global = ptr_entry_lookup(&ctx->globals, value->global);
+        if (value->offset == 0)
+            return global;
+
+        LLVMValueRef indices = LLVMConstInt(LLVMInt64TypeInContext(ctx->context), value->offset, false);
+        return LLVMConstGEP2(LLVMInt8TypeInContext(ctx->context), global, &indices, 1);
     }
 
     case IR_VALUE_FUNCTION: {

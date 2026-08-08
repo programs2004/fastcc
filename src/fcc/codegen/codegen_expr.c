@@ -519,19 +519,22 @@ static struct HirValue codegen_cast(struct codegen *ctx, struct HirValue value, 
     return hir_emit_bitcast(&ctx->builder, value, type);
 }
 
-static struct HirValue codegen_decl_addr(struct codegen *ctx, struct ValueDecl *decl)
+static struct HirValue codegen_decl_addr(struct codegen *ctx, struct ValueDecl *decl, size_t offset)
 {
     struct HirValue addr = codegen_get_value(ctx, &decl->decl);
-    if (addr.value)
+    if (addr.value) {
+        assert(offset == 0);
         return addr;
+    }
 
     if (decl->kind == VarDecl) {
         auto var = container_of(decl, struct VarDecl, vdecl);
         struct HirGlobal *global = codegen_get_or_create_global(ctx, var);
-        return hir_emit_global(ctx->module, global);
+        return hir_emit_global(ctx->module, global, offset);
     }
 
     if (decl->kind == FunctionDecl) {
+        assert(offset == 0);
         auto func = container_of(decl, struct FunctionDecl, vdecl);
         struct HirFunction *function = codegen_get_or_create_function(ctx, func);
         return hir_emit_function(ctx->module, function);
@@ -547,7 +550,7 @@ static struct HirValue codegen_string_literal(struct codegen *ctx, struct sv val
 
     struct HirValue init = hir_emit_string(ctx->module, val);
     struct HirGlobal *global = hir_module_global(ctx->module, sym, init.type, init, IR_LINKAGE_LOCAL, true, false);
-    return hir_emit_global(ctx->module, global);
+    return hir_emit_global(ctx->module, global, 0);
 }
 
 struct HirValue codegen_lvalue(struct codegen *ctx, struct Expr *base)
@@ -585,7 +588,7 @@ struct HirValue codegen_lvalue(struct codegen *ctx, struct Expr *base)
 
     case DeclRefExpr: {
         auto expr = container_of(base, struct DeclRefExpr, expr);
-        return codegen_decl_addr(ctx, expr->decl);
+        return codegen_decl_addr(ctx, expr->decl, 0);
     }
 
     case UnaryExpr: {
@@ -797,6 +800,11 @@ static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
 
     case UE_Deref: {
         struct HirValue addr = codegen_scalar_expr(ctx, expr->sub);
+
+        struct QualType *canon = type_canonical(ctx->ast, expr->type);
+        if (IsFunctionProtoType(canon->base))
+            return addr;
+
         return hir_emit_load(&ctx->builder, addr);
     }
 
@@ -1607,17 +1615,17 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
             if (var->is_constexpr)
                 return codegen_constexpr_as(ctx, var->value, var->type);
 
-            struct HirValue addr = codegen_decl_addr(ctx, decl);
+            struct HirValue addr = codegen_decl_addr(ctx, decl, 0);
             return hir_emit_load(&ctx->builder, addr);
         }
 
         if (decl->kind == ParmVarDecl) {
-            struct HirValue addr = codegen_decl_addr(ctx, decl);
+            struct HirValue addr = codegen_decl_addr(ctx, decl, 0);
             return hir_emit_load(&ctx->builder, addr);
         }
 
         if (decl->kind == FunctionDecl)
-            return codegen_decl_addr(ctx, decl);
+            return codegen_decl_addr(ctx, decl, 0);
 
         if (decl->kind == EnumConstantDecl) {
             auto enum_const = container_of(decl, struct EnumConstantDecl, decl);
@@ -1760,7 +1768,7 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
 
             struct HirGlobal *global =
                 hir_module_global(ctx->module, sym, new.type, new, IR_LINKAGE_LOCAL, true, false);
-            return hir_emit_global(ctx->module, global);
+            return hir_emit_global(ctx->module, global, 0);
         }
 
         return new;
@@ -1807,7 +1815,7 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
 
     case APV_LValue: {
         auto value = container_of(base, struct APLValue, base);
-        return codegen_decl_addr(ctx, value->symbol);
+        return codegen_decl_addr(ctx, value->symbol, value->offset);
     }
     }
 }

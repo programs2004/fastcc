@@ -1460,6 +1460,7 @@ pub extern "C" fn cranelift_data_write_global_addr(
     data: *mut CraneliftData,
     offset: usize,
     global: CraneliftGlobal,
+    addend: i64,
 ) {
     unsafe {
         let module = &mut *module;
@@ -1467,7 +1468,7 @@ pub extern "C" fn cranelift_data_write_global_addr(
 
         let module_obj = module.module.as_mut().unwrap();
         let gv = module_obj.declare_data_in_data(DataId::from_u32(global), &mut data.desc);
-        data.desc.write_data_addr(offset as u32, gv, 0);
+        data.desc.write_data_addr(offset as u32, gv, addend);
     }
 }
 

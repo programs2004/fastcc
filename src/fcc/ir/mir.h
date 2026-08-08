@@ -244,10 +244,11 @@ struct MirGlobalValue {
         struct MirValue value;
     };
 
+    size_t offset;
     struct MirGlobal *global;
 };
 
-struct MirValue *mir_emit_global(struct MirModule *ctx, struct MirGlobal *global);
+struct MirValue *mir_emit_global(struct MirModule *ctx, struct MirGlobal *global, size_t offset);
 
 struct MirFunctionValue {
     union {

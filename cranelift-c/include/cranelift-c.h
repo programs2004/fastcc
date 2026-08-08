@@ -121,7 +121,7 @@ struct CraneliftData *cranelift_data_create(size_t num_bytes, size_t alignment);
 void cranelift_data_write(struct CraneliftData *ctx, size_t offset, const u8 bytes[], size_t num_bytes);
 
 void cranelift_data_write_global_addr(struct CraneliftModule *ctx, struct CraneliftData *data, size_t offset,
-                                      CraneliftGlobal global);
+                                      CraneliftGlobal global, i64 addend);
 
 void cranelift_data_write_function_addr(struct CraneliftModule *ctx, struct CraneliftData *data, size_t offset,
                                         CraneliftFunction func);

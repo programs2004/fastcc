@@ -329,11 +329,12 @@ struct MirValue *mir_emit_struct(struct MirModule *ctx, struct MirStructType *ty
     return &new->value;
 }
 
-struct MirValue *mir_emit_global(struct MirModule *ctx, struct MirGlobal *global)
+struct MirValue *mir_emit_global(struct MirModule *ctx, struct MirGlobal *global, size_t offset)
 {
     struct MirGlobalValue *new = arena_bump(&ctx->arena, sizeof *new);
     mir_emit_init(&new->value, IR_VALUE_GLOBAL, mir_type_ptr());
     new->global = global;
+    new->offset = offset;
     return &new->value;
 }
 

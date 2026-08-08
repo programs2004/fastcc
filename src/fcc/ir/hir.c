@@ -698,9 +698,9 @@ struct HirValue hir_emit_struct(struct HirModule *ctx, struct HirType *type, str
     return hir_value(mir_emit_struct(&ctx->module, struct_ty, values), type);
 }
 
-struct HirValue hir_emit_global(struct HirModule *ctx, struct HirGlobal *global)
+struct HirValue hir_emit_global(struct HirModule *ctx, struct HirGlobal *global, size_t offset)
 {
-    return hir_value(mir_emit_global(&ctx->module, global->global), hir_type_pointer(ctx, global->type));
+    return hir_value(mir_emit_global(&ctx->module, global->global, offset), hir_type_pointer(ctx, global->type));
 }
 
 struct HirValue hir_emit_function(struct HirModule *ctx, struct HirFunction *function)

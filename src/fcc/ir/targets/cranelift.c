@@ -743,7 +743,7 @@ static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t of
     case IR_VALUE_GLOBAL: {
         auto value = container_of(base, struct MirGlobalValue, value);
         CraneliftGlobal global = ptr_entry_get(&ctx->globals, value->global);
-        cranelift_data_write_global_addr(ctx->module, data, offset, global);
+        cranelift_data_write_global_addr(ctx->module, data, offset, global, value->offset);
         break;
     }
 
@@ -803,7 +803,8 @@ static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *base)
     case IR_VALUE_GLOBAL: {
         auto value = container_of(base, struct MirGlobalValue, value);
         CraneliftGlobal global = ptr_entry_get(&fn->module->globals, value->global);
-        return cranelift_global_addr(fn->builder, fn->module->module, global);
+        CraneliftValue addr = cranelift_global_addr(fn->builder, fn->module->module, global);
+        return value->offset > 0 ? cranelift_iadd_imm(fn->builder, addr, value->offset) : addr;
     }
 
     case IR_VALUE_FUNCTION: {
@@ -2153,12 +2154,34 @@ static inline enum CraneliftLinkage cl_linkage(enum MirLinkageKind linkage)
     }
 }
 
+static const char *cl_global_name(struct CLModule *ctx, struct MirGlobal *global)
+{
+    size_t count = 0;
+    if (global->linkage != IR_LINKAGE_LOCAL)
+        return global->name;
+
+    struct MirGlobal *it;
+    list_for_each_entry (it, &ctx->mir_module->globals, node) {
+        if (it == global)
+            break;
+
+        if (!strcmp(it->name, global->name))
+            count++;
+    }
+
+    if (count == 0)
+        return global->name;
+
+    return fcc_aprintf(&ctx->arena, "%s.%zu", global->name, count);
+}
+
 static void cl_declare_globals(struct CLModule *ctx)
 {
     struct MirGlobal *it;
     list_for_each_entry (it, &ctx->mir_module->globals, node) {
         CraneliftLinkage linkage = cl_linkage(it->linkage);
-        CraneliftGlobal global = cranelift_declare_global(ctx->module, it->name, linkage, it->constant, !it->mangling);
+        const char *name = cl_global_name(ctx, it);
+        CraneliftGlobal global = cranelift_declare_global(ctx->module, name, linkage, it->constant, !it->mangling);
         ptr_entry_put(&ctx->arena, &ctx->globals, it, global);
     }
 }

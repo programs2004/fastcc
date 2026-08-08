@@ -297,6 +297,8 @@ bool record_compatible(struct ASTContext *ctx, struct list_head *a, struct list_
 
 struct FieldDecl *record_indexof(struct RecordDecl *record, size_t index);
 
+size_t record_offset(struct ASTContext *ctx, struct RecordDecl *record, struct ValueDecl *member);
+
 struct ValueDecl *record_next(struct ValueDecl *field, struct RecordDecl *record);
 
 struct ValueDecl *record_prev(struct ValueDecl *field, struct RecordDecl *record);

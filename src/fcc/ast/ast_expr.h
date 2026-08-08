@@ -704,6 +704,7 @@ struct APLValue {
         struct APValue base;
     };
 
+    size_t offset;
     struct ValueDecl *symbol;
 };
 
@@ -712,6 +713,6 @@ static inline bool IsAPLValue(struct APValue *value)
     return value->kind == APV_LValue;
 }
 
-struct APValue *CreateAPLValue(struct ASTContext *ctx, struct ValueDecl *symbol);
+struct APValue *CreateAPLValue(struct ASTContext *ctx, struct ValueDecl *symbol, size_t offset);
 
 #endif

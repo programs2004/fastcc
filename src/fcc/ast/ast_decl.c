@@ -1251,6 +1251,31 @@ struct FieldDecl *record_indexof(struct RecordDecl *record, size_t index)
     return nullptr;
 }
 
+size_t record_offset(struct ASTContext *ctx, struct RecordDecl *record, struct ValueDecl *member)
+{
+    if (member->kind == FieldDecl) {
+        auto field = container_of(member, struct FieldDecl, vdecl);
+        return record->layout->field_offsets[field->index] / 8;
+    }
+
+    assert(member->kind == IndirectFieldDecl);
+    auto indirect = container_of(member, struct IndirectFieldDecl, vdecl);
+
+    size_t offset = 0;
+    for (size_t i = 0; i < indirect->num_paths; i++) {
+        auto path = indirect->paths[i];
+        offset += record->layout->field_offsets[path->index] / 8;
+
+        if (i < indirect->num_paths - 1) {
+            struct QualType *canon = type_canonical(ctx, path->type);
+            auto record_ty = type_container_of(canon, struct RecordType);
+            record = type_record_decl(record_ty);
+        }
+    }
+
+    return offset;
+}
+
 struct ValueDecl *record_next(struct ValueDecl *field, struct RecordDecl *record)
 {
     struct ValueDecl *it = list_prepare_entry(field, &record->fields, node);
