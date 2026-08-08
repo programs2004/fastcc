@@ -337,6 +337,13 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *base)
     case IR_VALUE_ICONST: {
         auto value = container_of(base, struct MirIntegerValue, value);
         LLVMTypeRef type = llvm_type(ctx, base->type);
+
+        if (base->type->kind == IR_TYPE_PTR) {
+            LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(ctx->context);
+            LLVMValueRef integer = llvm_mpi(ty_i64, value->number);
+            return LLVMConstIntToPtr(integer, type);
+        }
+
         return llvm_mpi(type, value->number);
     }
 
