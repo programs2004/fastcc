@@ -481,6 +481,14 @@ static void lexer_next(struct lexer *ctx, struct token *token)
     }
 }
 
+static void lexer_concat(struct lexer *ctx)
+{
+    while (lexer_is(ctx, StringToken) && lexer_next_is(ctx, StringToken)) {
+        token_concat(&ctx->arena, &ctx->current, &ctx->next);
+        lexer_next(ctx, &ctx->next);
+    }
+}
+
 void lexer_init(struct lexer *ctx, struct driver *driver, struct source *source)
 {
     arena_init(&ctx->arena);
@@ -490,8 +498,14 @@ void lexer_init(struct lexer *ctx, struct driver *driver, struct source *source)
     pp_lexer_init(&ctx->pp_lexer, ctx->report, source);
     pp_parser_init(&ctx->pp_parser, driver, &ctx->pp_lexer.stream, source->path);
 
+    lexer_next(ctx, &ctx->current);
+    if (lexer_eof(ctx)) {
+        ctx->next = ctx->current;
+        return;
+    }
+
     lexer_next(ctx, &ctx->next);
-    lexer_advance(ctx);
+    lexer_concat(ctx);
 }
 
 void lexer_error(struct lexer *ctx, const char *fmt, ...)
@@ -525,11 +539,7 @@ void lexer_advance(struct lexer *ctx)
 
     ctx->current = ctx->next;
     lexer_next(ctx, &ctx->next);
-
-    while (lexer_is(ctx, StringToken) && lexer_next_is(ctx, StringToken)) {
-        token_concat(&ctx->arena, &ctx->current, &ctx->next);
-        lexer_next(ctx, &ctx->next);
-    }
+    lexer_concat(ctx);
 }
 
 bool lexer_eof(struct lexer *ctx)
