@@ -67,6 +67,10 @@ set(FCC_FLAGS_MSVC
     $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-microsoft-anon-tag>
 )
 
+set(FCC_FLAGS_RELEASE
+    $<$<CONFIG:Release>:-Wno-unused-variable>
+)
+
 # Show all compile errors without truncation
 set(FCC_FLAGS_ERROR_LIMIT
     $<$<C_COMPILER_ID:GNU>:-fmax-errors=0>
@@ -77,6 +81,7 @@ set(FCC_COMPILE_FLAGS
     ${FCC_FLAGS_CORE}
     ${FCC_FLAGS_GNU}
     ${FCC_FLAGS_MSVC}
+    ${FCC_FLAGS_RELEASE}
     ${FCC_FLAGS_ERROR_LIMIT}
 )
 
