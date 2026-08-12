@@ -25,6 +25,20 @@ struct codegen {
 
 void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule *module);
 
+struct LValue {
+    struct HirValue addr;
+    struct BitFieldInfo *bitfield;
+};
+
+static inline struct LValue lvalue_new(struct HirValue addr, struct BitFieldInfo *bitfield)
+{
+    return (struct LValue){.addr = addr, .bitfield = bitfield};
+}
+
+struct HirValue lvalue_load(struct codegen *ctx, struct LValue lvalue);
+
+struct HirValue lvalue_store(struct codegen *ctx, struct LValue lvalue, struct HirValue value);
+
 struct AggValueSlot {
     bool zeroed;
     bool potentially_aliased;
@@ -79,7 +93,7 @@ void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct MirBlock *bb
 
 void break_pop(struct codegen *ctx);
 
-struct HirValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, struct HirValue ptr);
+struct LValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, struct HirValue ptr);
 
 struct HirValue codegen_call(struct codegen *ctx, struct CallExpr *expr);
 

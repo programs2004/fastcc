@@ -2382,6 +2382,16 @@ static void CheckIndirectFieldDesignator(struct ASTContext *ctx, struct InitRead
     struct InitWriter sub;
     for (size_t i = 0; i < indirect->num_paths - 1; i++) {
         struct FieldDecl *field = indirect->paths[i];
+
+        struct QualType *canon = type_canonical(ctx, dst->init->type);
+        assert(IsRecordType(canon->base));
+
+        auto record_ty = type_container_of(canon, struct RecordType);
+        struct RecordDecl *record = type_record_decl(record_ty);
+
+        if (record->is_union)
+            dst->init->field = field;
+
         writer_index(dst, ctx, field->index);
         sub = InitListGetSubobject(ctx, dst, field->type);
         dst = &sub;

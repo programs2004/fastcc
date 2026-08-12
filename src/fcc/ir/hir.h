@@ -177,6 +177,15 @@ struct HirFieldInfo {
 struct HirFieldInfo *hir_type_field(struct HirModule *ctx, struct HirType *type, size_t size, size_t offset,
                                     bool IsBitField, bool IsUnnamedBitField);
 
+struct BitFieldInfo {
+    size_t size;
+    size_t offset;
+    struct HirType *type;
+    struct HirType *storage;
+};
+
+struct BitFieldInfo *hir_type_bitfield(struct HirModule *ctx, struct HirType *type, size_t index);
+
 struct HirRecordType {
     union {
         struct HirType;
@@ -323,6 +332,11 @@ struct HirValue hir_emit_phi(struct HirBuilder *ctx, struct HirType *type);
 void hir_phi_add_incoming(struct HirBuilder *ctx, struct HirValue phi, struct MirBlock *block, struct HirValue value);
 
 struct MirInst *hir_emit_store(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value);
+
+struct HirValue hir_emit_get_bitfield(struct HirBuilder *ctx, struct HirValue addr, struct BitFieldInfo *field);
+
+struct HirValue hir_emit_set_bitfield(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                      struct BitFieldInfo *field);
 
 struct MirInst *hir_emit_memcpy(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, struct HirValue len);
 

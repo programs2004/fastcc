@@ -102,11 +102,11 @@ struct HirGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
     if (!global) {
         enum MirLinkageKind linkage;
         if (def->is_static) {
-            linkage = IR_LINKAGE_LOCAL;
+            linkage = MIR_LINKAGE_LOCAL;
         } else if (def->is_extern) {
-            linkage = IR_LINKAGE_IMPORT;
+            linkage = MIR_LINKAGE_IMPORT;
         } else {
-            linkage = IR_LINKAGE_EXPORT;
+            linkage = MIR_LINKAGE_EXPORT;
         }
 
         bool is_asm_label;
@@ -144,15 +144,15 @@ struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct F
     if (!fn) {
         enum MirLinkageKind linkage;
         if (def->body == nullptr) {
-            linkage = IR_LINKAGE_IMPORT;
+            linkage = MIR_LINKAGE_IMPORT;
         } else if (def->is_static) {
-            linkage = IR_LINKAGE_LOCAL;
+            linkage = MIR_LINKAGE_LOCAL;
         } else if (def->is_extern) {
-            linkage = IR_LINKAGE_EXPORT;
+            linkage = MIR_LINKAGE_EXPORT;
         } else if (def->is_inline) {
-            linkage = IR_LINKAGE_IMPORT;
+            linkage = MIR_LINKAGE_IMPORT;
         } else {
-            linkage = IR_LINKAGE_EXPORT;
+            linkage = MIR_LINKAGE_EXPORT;
         }
 
         bool mangling = false;

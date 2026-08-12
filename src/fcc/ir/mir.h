@@ -17,20 +17,15 @@ void mir_module_dispose(struct MirModule *ctx);
 
 struct MirType {
     enum MirTypeKind {
-        IR_TYPE_I1,
-        IR_TYPE_I8,
-        IR_TYPE_I16,
-        IR_TYPE_I32,
-        IR_TYPE_I64,
-        IR_TYPE_I128,
-        IR_TYPE_F32,
-        IR_TYPE_F64,
-        IR_TYPE_F80,
-        IR_TYPE_F128,
-        IR_TYPE_PTR,
-        IR_TYPE_ARRAY,
-        IR_TYPE_STRUCT,
-        IR_TYPE_VECTOR,
+        MIR_TYPE_F32,
+        MIR_TYPE_F64,
+        MIR_TYPE_F80,
+        MIR_TYPE_F128,
+        MIR_TYPE_INTEGER,
+        MIR_TYPE_PTR,
+        MIR_TYPE_ARRAY,
+        MIR_TYPE_STRUCT,
+        MIR_TYPE_VECTOR,
     } kind;
 };
 
@@ -46,6 +41,17 @@ struct MirType *mir_type_i64(void);
 
 struct MirType *mir_type_i128(void);
 
+struct MirIntegerType {
+    union {
+        struct MirType;
+        struct MirType type;
+    };
+
+    size_t bits;
+};
+
+struct MirIntegerType *mir_type_integer(struct MirModule *ctx, size_t bits);
+
 struct MirType *mir_type_f32(void);
 
 struct MirType *mir_type_f64(void);
@@ -59,6 +65,8 @@ struct MirType *mir_type_ptr(void);
 size_t mir_type_sizeof(struct MirType *type);
 
 size_t mir_type_alignof(struct MirType *type);
+
+bool mir_type_equal(struct MirType *a, struct MirType *b);
 
 struct MirArrayType {
     union {
@@ -78,11 +86,12 @@ struct MirStructType {
         struct MirType type;
     };
 
+    bool packed;
     size_t num_fields;
     struct MirType *fields[];
 };
 
-struct MirStructType *mir_type_struct(struct MirModule *ctx, struct MirType *fields[], size_t num_fields);
+struct MirStructType *mir_type_struct(struct MirModule *ctx, struct MirType *fields[], size_t num_fields, bool packed);
 
 struct MirVectorType {
     union {
@@ -97,15 +106,15 @@ struct MirVectorType {
 struct MirVectorType *mir_type_vector(struct MirModule *ctx, struct MirType *elem, size_t num_elems);
 
 enum MirExtendKind {
-    IR_EXT_NONE,
-    IR_EXT_SIGN,
-    IR_EXT_ZERO,
+    MIR_EXTEND_NONE,
+    MIR_EXTEND_SIGN,
+    MIR_EXTEND_ZERO,
 };
 
 enum MirParamKind {
-    IR_PARAM_NONE,
-    IR_PARAM_SRET,
-    IR_PARAM_BYVAL,
+    MIR_PARAM_NONE,
+    MIR_PARAM_SRET,
+    MIR_PARAM_BYVAL,
 };
 
 struct MirSignature {
@@ -132,14 +141,15 @@ void mir_signature_add_param(struct MirModule *ctx, struct MirSignature *signatu
                              enum MirParamKind param, enum MirExtendKind extend, bool variadic);
 
 enum MirLinkageKind {
-    IR_LINKAGE_LOCAL,
-    IR_LINKAGE_EXPORT,
-    IR_LINKAGE_IMPORT,
+    MIR_LINKAGE_LOCAL,
+    MIR_LINKAGE_EXPORT,
+    MIR_LINKAGE_IMPORT,
 };
 
 struct MirGlobal {
     bool constant;
     bool mangling;
+    size_t alignment;
     const char *name;
     struct MirType *type;
     struct MirValue *init;
@@ -147,7 +157,7 @@ struct MirGlobal {
     struct list_head node;
 };
 
-struct MirGlobal *mir_module_global(struct MirModule *ctx, const char *name, struct MirType *type,
+struct MirGlobal *mir_module_global(struct MirModule *ctx, const char *name, struct MirType *type, size_t alignment,
                                     struct MirValue *init, enum MirLinkageKind linkage, bool constant, bool mangling);
 
 struct MirFunction {
@@ -165,16 +175,16 @@ struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirSignatu
 
 struct MirValue {
     enum MirValueKind {
-        IR_VALUE_ZERO,
-        IR_VALUE_FCONST,
-        IR_VALUE_ICONST,
-        IR_VALUE_STRING,
-        IR_VALUE_ARRAY,
-        IR_VALUE_STRUCT,
-        IR_VALUE_GLOBAL,
-        IR_VALUE_FUNCTION,
-        IR_VALUE_INST,
-        IR_VALUE_PARAM,
+        MIR_VALUE_ZERO,
+        MIR_VALUE_FCONST,
+        MIR_VALUE_ICONST,
+        MIR_VALUE_STRING,
+        MIR_VALUE_ARRAY,
+        MIR_VALUE_STRUCT,
+        MIR_VALUE_GLOBAL,
+        MIR_VALUE_FUNCTION,
+        MIR_VALUE_INST,
+        MIR_VALUE_PARAM,
     } kind;
 
     size_t num_uses;
@@ -317,98 +327,98 @@ void mir_builder_switch(struct MirBuilder *ctx, struct MirBlock *block);
 
 struct MirInst {
     enum MirInstKind {
-        IR_INST_FENCE,
-        IR_INST_UNREACHABLE,
-        IR_INST_ASSUME,
-        IR_INST_BR,
-        IR_INST_BRIF,
-        IR_INST_SWITCH,
-        IR_INST_PHI,
-        IR_INST_STORE,
-        IR_INST_MEMCPY,
-        IR_INST_MEMMOVE,
-        IR_INST_MEMSET,
-        IR_INST_RET,
-        IR_INST_VA_START,
-        IR_INST_VA_END,
-        IR_INST_VA_COPY,
-        IR_INST_VA_ARG,
-        IR_INST_ALLOCA,
-        IR_INST_LOAD,
-        IR_INST_GETELEMENTPTR,
-        IR_INST_GETELEMENTPTR_NUW,
-        IR_INST_EXTRACTVALUE,
-        IR_INST_INSERTVALUE,
-        IR_INST_BNOT,
-        IR_INST_FABS,
-        IR_INST_CEIL,
-        IR_INST_FLOOR,
-        IR_INST_FNEG,
-        IR_INST_INEG,
-        IR_INST_INEG_NSW,
-        IR_INST_CTLZ,
-        IR_INST_CTTZ,
-        IR_INST_BSWAP,
-        IR_INST_FADD,
-        IR_INST_FSUB,
-        IR_INST_FMUL,
-        IR_INST_FDIV,
-        IR_INST_ADD,
-        IR_INST_ADD_NSW,
-        IR_INST_SUB,
-        IR_INST_SUB_NSW,
-        IR_INST_MUL,
-        IR_INST_MUL_NSW,
-        IR_INST_SDIV,
-        IR_INST_SDIV_EXACT,
-        IR_INST_UDIV,
-        IR_INST_SREM,
-        IR_INST_UREM,
-        IR_INST_AND,
-        IR_INST_OR,
-        IR_INST_XOR,
-        IR_INST_SHL,
-        IR_INST_LSHR,
-        IR_INST_ASHR,
-        IR_INST_FCMP_OEQ,
-        IR_INST_FCMP_ONE,
-        IR_INST_FCMP_OGT,
-        IR_INST_FCMP_OGE,
-        IR_INST_FCMP_OLT,
-        IR_INST_FCMP_OLE,
-        IR_INST_FCMP_UEQ,
-        IR_INST_FCMP_UNE,
-        IR_INST_FCMP_UGT,
-        IR_INST_FCMP_UGE,
-        IR_INST_FCMP_ULT,
-        IR_INST_FCMP_ULE,
-        IR_INST_ICMP_EQ,
-        IR_INST_ICMP_NE,
-        IR_INST_ICMP_SGT,
-        IR_INST_ICMP_SGE,
-        IR_INST_ICMP_SLT,
-        IR_INST_ICMP_SLE,
-        IR_INST_ICMP_UGT,
-        IR_INST_ICMP_UGE,
-        IR_INST_ICMP_ULT,
-        IR_INST_ICMP_ULE,
-        IR_INST_TRUNC,
-        IR_INST_SEXT,
-        IR_INST_ZEXT,
-        IR_INST_SITOFP,
-        IR_INST_UITOFP,
-        IR_INST_FPTOSI,
-        IR_INST_FPTOUI,
-        IR_INST_FPEXT,
-        IR_INST_FPTRUNC,
-        IR_INST_BITCAST,
-        IR_INST_PTRTOINT,
-        IR_INST_INTTOPTR,
-        IR_INST_CALL,
-        IR_INST_OBJECT_SIZE,
-        IR_INST_SELECT,
-        IR_INST_PTRMASK,
-        IR_INST_FMULADD,
+        MIR_INST_FENCE,
+        MIR_INST_UNREACHABLE,
+        MIR_INST_ASSUME,
+        MIR_INST_BR,
+        MIR_INST_BRIF,
+        MIR_INST_SWITCH,
+        MIR_INST_PHI,
+        MIR_INST_STORE,
+        MIR_INST_MEMCPY,
+        MIR_INST_MEMMOVE,
+        MIR_INST_MEMSET,
+        MIR_INST_RET,
+        MIR_INST_VA_START,
+        MIR_INST_VA_END,
+        MIR_INST_VA_COPY,
+        MIR_INST_VA_ARG,
+        MIR_INST_ALLOCA,
+        MIR_INST_LOAD,
+        MIR_INST_GETELEMENTPTR,
+        MIR_INST_GETELEMENTPTR_NUW,
+        MIR_INST_EXTRACTVALUE,
+        MIR_INST_INSERTVALUE,
+        MIR_INST_BNOT,
+        MIR_INST_FABS,
+        MIR_INST_CEIL,
+        MIR_INST_FLOOR,
+        MIR_INST_FNEG,
+        MIR_INST_INEG,
+        MIR_INST_INEG_NSW,
+        MIR_INST_CTLZ,
+        MIR_INST_CTTZ,
+        MIR_INST_BSWAP,
+        MIR_INST_FADD,
+        MIR_INST_FSUB,
+        MIR_INST_FMUL,
+        MIR_INST_FDIV,
+        MIR_INST_ADD,
+        MIR_INST_ADD_NSW,
+        MIR_INST_SUB,
+        MIR_INST_SUB_NSW,
+        MIR_INST_MUL,
+        MIR_INST_MUL_NSW,
+        MIR_INST_SDIV,
+        MIR_INST_SDIV_EXACT,
+        MIR_INST_UDIV,
+        MIR_INST_SREM,
+        MIR_INST_UREM,
+        MIR_INST_AND,
+        MIR_INST_OR,
+        MIR_INST_XOR,
+        MIR_INST_SHL,
+        MIR_INST_LSHR,
+        MIR_INST_ASHR,
+        MIR_INST_FCMP_OEQ,
+        MIR_INST_FCMP_ONE,
+        MIR_INST_FCMP_OGT,
+        MIR_INST_FCMP_OGE,
+        MIR_INST_FCMP_OLT,
+        MIR_INST_FCMP_OLE,
+        MIR_INST_FCMP_UEQ,
+        MIR_INST_FCMP_UNE,
+        MIR_INST_FCMP_UGT,
+        MIR_INST_FCMP_UGE,
+        MIR_INST_FCMP_ULT,
+        MIR_INST_FCMP_ULE,
+        MIR_INST_ICMP_EQ,
+        MIR_INST_ICMP_NE,
+        MIR_INST_ICMP_SGT,
+        MIR_INST_ICMP_SGE,
+        MIR_INST_ICMP_SLT,
+        MIR_INST_ICMP_SLE,
+        MIR_INST_ICMP_UGT,
+        MIR_INST_ICMP_UGE,
+        MIR_INST_ICMP_ULT,
+        MIR_INST_ICMP_ULE,
+        MIR_INST_TRUNC,
+        MIR_INST_SEXT,
+        MIR_INST_ZEXT,
+        MIR_INST_SITOFP,
+        MIR_INST_UITOFP,
+        MIR_INST_FPTOSI,
+        MIR_INST_FPTOUI,
+        MIR_INST_FPEXT,
+        MIR_INST_FPTRUNC,
+        MIR_INST_BITCAST,
+        MIR_INST_PTRTOINT,
+        MIR_INST_INTTOPTR,
+        MIR_INST_CALL,
+        MIR_INST_OBJECT_SIZE,
+        MIR_INST_SELECT,
+        MIR_INST_PTRMASK,
+        MIR_INST_FMULADD,
     } kind;
     struct list_head node;
 };

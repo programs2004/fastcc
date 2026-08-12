@@ -56,31 +56,45 @@ void codegen_zero_init(struct codegen *ctx, struct AggValueSlot *dst)
     dst->zeroed = true;
 }
 
-static struct HirValue codegen_member_path(struct codegen *ctx, struct HirValue ptr, struct FieldDecl **paths,
-                                           size_t num_paths)
+struct HirValue lvalue_load(struct codegen *ctx, struct LValue lvalue)
 {
+    if (lvalue.bitfield)
+        return hir_emit_get_bitfield(&ctx->builder, lvalue.addr, lvalue.bitfield);
+
+    return hir_emit_load(&ctx->builder, lvalue.addr);
+}
+
+struct HirValue lvalue_store(struct codegen *ctx, struct LValue lvalue, struct HirValue value)
+{
+    if (lvalue.bitfield)
+        return hir_emit_set_bitfield(&ctx->builder, lvalue.addr, value, lvalue.bitfield);
+
+    hir_emit_store(&ctx->builder, lvalue.addr, value);
+    return value;
+}
+
+static struct LValue codegen_member_path(struct codegen *ctx, struct HirValue addr, struct FieldDecl **paths,
+                                         size_t num_paths)
+{
+    struct BitFieldInfo *bitfield = nullptr;
     for (size_t i = 0; i < num_paths; i++) {
         struct FieldDecl *path = paths[i];
-        auto ptr_ty = container_of(ptr.type, struct HirPointerType, type);
-        auto record_ty = container_of(ptr_ty->pointee, struct HirRecordType, type);
 
-        if (!record_ty->IsUnion) {
-            ptr = hir_emit_get_member(&ctx->builder, ptr, path->index);
-        } else {
-            struct HirType *field = codegen_type(ctx, path->type->base);
-            ptr = hir_emit_bitcast(&ctx->builder, ptr, hir_type_pointer(ctx->module, field));
-        }
+        auto ptr_ty = container_of(addr.type, struct HirPointerType, type);
+        addr = hir_emit_get_member(&ctx->builder, addr, path->index);
 
-        if (i + 1 == num_paths)
+        if (i == num_paths - 1) {
+            bitfield = hir_type_bitfield(ctx->module, ptr_ty->pointee, path->index);
             break;
+        }
 
         assert(IsRecordType(path->type->base));
     }
 
-    return ptr;
+    return lvalue_new(addr, bitfield);
 }
 
-struct HirValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, struct HirValue ptr)
+struct LValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, struct HirValue ptr)
 {
     if (decl->kind == FieldDecl) {
         auto field = container_of(decl, struct FieldDecl, decl);
@@ -120,7 +134,7 @@ static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallE
 
         struct HirValue value;
         if (expr && type_aggregate(type)) {
-            value = codegen_lvalue(ctx, expr);
+            value = codegen_lvalue(ctx, expr).addr;
         } else {
             value = codegen_expr(ctx, it);
         }
@@ -153,14 +167,7 @@ static struct HirValue codegen_call_internal(struct codegen *ctx, struct CallExp
 
 struct HirValue codegen_call(struct codegen *ctx, struct CallExpr *expr)
 {
-    struct QualType *canon = type_canonical(ctx->ast, expr->type);
-
-    struct HirValue dst = {};
-    if (IsAggregateType(canon->base)) {
-        dst = hir_emit_alloca(&ctx->builder, codegen_type(ctx, expr->type->base));
-    }
-
-    return codegen_call_internal(ctx, expr, dst);
+    return codegen_call_internal(ctx, expr, (struct HirValue){});
 }
 
 void codegen_call_aggregate(struct codegen *ctx, struct CallExpr *expr, struct HirValue dst)

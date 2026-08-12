@@ -8,7 +8,7 @@ void codegen_ignored_expr(struct codegen *ctx, struct Expr *expr);
 
 struct HirValue codegen_expr(struct codegen *ctx, struct Expr *expr);
 
-struct HirValue codegen_lvalue(struct codegen *ctx, struct Expr *expr);
+struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *expr);
 
 struct HirValue codegen_constexpr(struct codegen *ctx, struct Expr *expr);
 
