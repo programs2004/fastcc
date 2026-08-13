@@ -1203,7 +1203,7 @@ static inline struct QualType *CheckNotExpr(struct ASTContext *ctx, struct SrcLo
 static inline struct QualType *CheckLNotExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
     struct QualType *T = (*sub)->type;
-    E_UsualUnaryConversions(ctx, sub);
+    *sub = FunctionArrayLValueConversion(ctx, *sub);
 
     if (!IsScalarExpr(ctx, *sub)) {
         report_error(ctx->report, Loc, "invalid argument type '%T' to unary expression", T);
