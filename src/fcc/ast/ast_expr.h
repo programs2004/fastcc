@@ -588,7 +588,9 @@ bool IsAPZero(struct APValue *value);
 
 bool IsAPConst(struct APValue *value);
 
-struct APValue *EvalExpr(struct ASTContext *ctx, struct Expr *expr);
+struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr);
+
+bool eval_bool_expr(struct ASTContext *ctx, struct Expr *expr, bool *eval);
 
 static inline bool IsAPInvalid(struct APValue *value)
 {

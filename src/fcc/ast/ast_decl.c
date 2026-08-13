@@ -131,7 +131,7 @@ struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, st
     new->gnu = gnu;
     new->expr = expr;
 
-    struct APValue *val = EvalExpr(ctx, expr);
+    struct APValue *val = eval_expr(ctx, expr);
     if (!IsAPInt(val)) {
         new->is_invalid = true;
         report_error(ctx->report, expr->Loc, "'aligned' attribute requires integer constant");
@@ -320,7 +320,7 @@ struct Decl *CreateStaticAssertDecl(struct ASTContext *ctx, struct SrcLoc Loc, s
     new->message = message;
     new->cond = TryImplicitConversion(ctx, cond, GetBoolType(ctx));
 
-    struct APValue *val = EvalExpr(ctx, cond);
+    struct APValue *val = eval_expr(ctx, cond);
     if (IsAPLValue(val) || IsAPInvalid(val)) {
         report_error(ctx->report, cond->Loc, "static assertion expression is not an integral constant expression");
         return &new->decl;
@@ -775,7 +775,7 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
     decl->is_definition = true;
 
     if (decl->is_constexpr) {
-        decl->value = EvalExpr(ctx, expr);
+        decl->value = eval_expr(ctx, expr);
         if (IsPointerType(canon->base)) {
             if (!IsAPInt(decl->value)) {
                 report_error(ctx->report, decl->Loc, "constexpr pointer initializer is not null");

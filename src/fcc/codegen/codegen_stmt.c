@@ -4,31 +4,6 @@
 
 #include <assert.h>
 
-enum const_bool {
-    CONST_BOOL_NONE,
-    CONST_BOOL_TRUE,
-    CONST_BOOL_FALSE,
-};
-
-static enum const_bool expr_const_bool(struct codegen *ctx, struct Expr *expr)
-{
-    struct APValue *value = EvalExpr(ctx->ast, expr);
-    if (IsAPInvalid(value) || IsAPLValue(value))
-        return CONST_BOOL_NONE;
-
-    if (IsAPInt(value)) {
-        auto ival = container_of(value, struct APInt, base);
-        return mps_sign(ival->value) != 0 ? CONST_BOOL_TRUE : CONST_BOOL_FALSE;
-    }
-
-    if (IsAPFloat(value)) {
-        auto fval = container_of(value, struct APFloat, base);
-        return fval->value != 0 ? CONST_BOOL_TRUE : CONST_BOOL_FALSE;
-    }
-
-    return CONST_BOOL_NONE;
-}
-
 static struct loop_ctx *find_loop(struct codegen *ctx)
 {
     struct break_ctx *it;
@@ -55,14 +30,11 @@ static struct switch_ctx *find_switch(struct codegen *ctx)
 
 static void codegen_if(struct codegen *ctx, struct IfStmt *stmt)
 {
-    enum const_bool cond = expr_const_bool(ctx, stmt->cond);
-    if (cond == CONST_BOOL_TRUE) {
-        codegen_stmt(ctx, stmt->then_stmt);
-        return;
-    }
-
-    if (cond == CONST_BOOL_FALSE) {
-        if (stmt->else_stmt) {
+    bool cond;
+    if (eval_bool_expr(ctx->ast, stmt->cond, &cond)) {
+        if (cond) {
+            codegen_stmt(ctx, stmt->then_stmt);
+        } else if (stmt->else_stmt) {
             codegen_stmt(ctx, stmt->else_stmt);
         }
         return;
@@ -73,11 +45,13 @@ static void codegen_if(struct codegen *ctx, struct IfStmt *stmt)
     struct MirBlock *bb_next = hir_block_new(&ctx->builder);
     codegen_branch_expr(ctx, stmt->cond, bb_then, bb_else ? bb_else : bb_next);
 
-    hir_builder_append(&ctx->builder, bb_then);
-    codegen_stmt(ctx, stmt->then_stmt);
-    hir_emit_br(&ctx->builder, bb_next);
+    if (!list_empty(&bb_then->preds)) {
+        hir_builder_append(&ctx->builder, bb_then);
+        codegen_stmt(ctx, stmt->then_stmt);
+        hir_emit_br(&ctx->builder, bb_next);
+    }
 
-    if (stmt->else_stmt) {
+    if (stmt->else_stmt && !list_empty(&bb_else->preds)) {
         hir_builder_append(&ctx->builder, bb_else);
         codegen_stmt(ctx, stmt->else_stmt);
         hir_emit_br(&ctx->builder, bb_next);
@@ -88,7 +62,8 @@ static void codegen_if(struct codegen *ctx, struct IfStmt *stmt)
 
 static void codegen_while(struct codegen *ctx, struct WhileStmt *stmt)
 {
-    bool is_const_true = (expr_const_bool(ctx, stmt->cond) == CONST_BOOL_TRUE);
+    bool cond;
+    bool is_const_true = eval_bool_expr(ctx->ast, stmt->cond, &cond) && cond;
 
     struct MirBlock *bb_cond = !is_const_true ? hir_block_new(&ctx->builder) : nullptr;
     struct MirBlock *bb_body = hir_block_new(&ctx->builder);
@@ -117,7 +92,8 @@ static void codegen_while(struct codegen *ctx, struct WhileStmt *stmt)
 
 static void codegen_do(struct codegen *ctx, struct DoStmt *stmt)
 {
-    bool is_const_false = (expr_const_bool(ctx, stmt->cond) == CONST_BOOL_FALSE);
+    bool cond;
+    bool is_const_false = eval_bool_expr(ctx->ast, stmt->cond, &cond) && !cond;
 
     struct MirBlock *bb_body = hir_block_new(&ctx->builder);
     struct MirBlock *bb_cond = !is_const_false ? hir_block_new(&ctx->builder) : nullptr;
@@ -215,7 +191,7 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
 
     if (IsAggregateType(canon->base)) {
         size_t size = type_sizeof(ctx->ast, canon->base);
-        struct APValue *value = EvalExpr(ctx->ast, var->expr);
+        struct APValue *value = eval_expr(ctx->ast, var->expr);
 
         if (IsAPZero(value)) {
             struct HirValue value = hir_emit_iconst(ctx->module, hir_type_i8(), mpi(0));
