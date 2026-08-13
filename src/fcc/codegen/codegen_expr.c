@@ -1559,7 +1559,7 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
         struct APValue *LHS = EvalExpr(ctx->ast, expr->LHS);
         struct APValue *RHS = EvalExpr(ctx->ast, expr->RHS);
 
-        if (!IsAPInvalid(LHS) && !IsAPInvalid(RHS)) {
+        if (IsAPConst(LHS) && IsAPConst(RHS)) {
             struct HirValue cond = codegen_expr_to_bool(ctx, expr->Cond);
             (void)hir_emit_bool_to_int(&ctx->builder, cond, hir_type_i64());
 
@@ -1600,7 +1600,7 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
         auto expr = container_of(base, struct ConditionalExpr, expr);
 
         struct APValue *LHS = EvalExpr(ctx->ast, expr->LHS);
-        if (!IsAPInvalid(LHS)) {
+        if (IsAPConst(LHS)) {
             if (!IsAPZero(LHS))
                 return codegen_scalar_expr(ctx, expr->LHS);
             else
