@@ -2051,6 +2051,10 @@ struct HirValue hir_emit_int_to_ptr(struct HirBuilder *ctx, struct HirValue valu
 {
     struct HirType *from = value.type;
     assert(type_integer(from) && type_pointer(type));
+
+    struct HirType *intptr = type_signed(from) ? hir_type_i64() : hir_type_u64();
+    value = hir_emit_integral(ctx, value, intptr);
+
     return hir_value(mir_emit_inttoptr(&ctx->builder, value.value), type);
 }
 
