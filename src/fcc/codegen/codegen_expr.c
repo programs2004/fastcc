@@ -1647,6 +1647,13 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
             if (var->is_constexpr)
                 return codegen_constexpr_as(ctx, var->value, var->type);
 
+            struct QualType *type = type_canonical(ctx->ast, var->type);
+            if ((type->quals & TQ_CONST) && var->expr) {
+                struct APValue *value = EvalExpr(ctx->ast, var->expr);
+                if (IsAPConst(value))
+                    return codegen_constexpr_as(ctx, value, var->type);
+            }
+
             struct HirValue addr = codegen_decl_addr(ctx, decl, 0);
             return hir_emit_load(&ctx->builder, addr);
         }
