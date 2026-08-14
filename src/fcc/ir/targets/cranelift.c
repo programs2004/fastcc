@@ -699,8 +699,10 @@ static void cl_struct_const(struct CLModule *ctx, struct CraneliftData *data, si
     auto type = container_of(value->type, struct MirStructType, type);
     for (size_t i = 0; i < type->num_fields; i++) {
         struct MirType *field = type->fields[i];
-        size_t align = mir_type_alignof(field);
-        offset = ALIGN(offset, align);
+        if (!type->packed) {
+            size_t align = mir_type_alignof(field);
+            offset = ALIGN(offset, align);
+        }
 
         cl_const(ctx, data, offset, value->fields[i]);
         offset += mir_type_sizeof(field);

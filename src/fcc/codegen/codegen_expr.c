@@ -1880,30 +1880,27 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
     case APV_Array: {
         auto value = container_of(base, struct APArray, base);
 
-        size_t num_elem = list_count_nodes(&value->elems);
+        size_t num_elems = list_count_nodes(&value->elems);
         struct QualType *elem = GetElementType(ctx->ast, type);
-
         struct QualType *canon = type_canonical(ctx->ast, type);
+
+        size_t count = num_elems;
         if (IsConstantArrayType(canon->base)) {
             auto arr_ty = type_container_of(canon, struct ConstantArrayType);
-            num_elem = arr_ty->size;
+            count = arr_ty->size;
         }
 
         size_t i = 0;
-        struct HirValue *elems = arena_bump(&ctx->arena, num_elem * sizeof(struct HirValue));
+        struct HirValue *elems = arena_bump(&ctx->arena, num_elems * sizeof(struct HirValue));
 
         struct APValue *it;
         list_for_each_entry (it, &value->elems, node) {
             elems[i++] = codegen_constexpr_as(ctx, it, elem);
         }
 
-        while (i < num_elem) {
-            elems[i++] = codegen_zero(ctx, elem->base);
-        }
-
         struct HirType *elem_ty = codegen_type(ctx, elem->base);
-        struct HirType *array_ty = hir_type_array(ctx->module, elem_ty, num_elem);
-        struct HirValue new = hir_emit_array(ctx->module, array_ty, elems);
+        struct HirType *array_ty = hir_type_array(ctx->module, elem_ty, count);
+        struct HirValue new = hir_emit_array(ctx->module, array_ty, elems, num_elems);
 
         if (IsPointerType(canon->base)) {
             static int num_array;

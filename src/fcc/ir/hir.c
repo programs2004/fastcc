@@ -884,35 +884,89 @@ static void struct_constant_add_padding(struct HirModule *ctx, struct MirType *t
     values[(*index)++] = mir_emit_zero(&ctx->module, type);
 }
 
-struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, struct HirValue elems[])
+struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, struct HirValue elems[], size_t count)
 {
     auto array_ty = container_of(type, struct HirArrayType, type);
-
     size_t num_elems = array_ty->num_elems;
-    struct MirValue **values = hir_values_convert(ctx, elems, num_elems);
 
-    for (size_t i = 0; i < num_elems; i++)
+    struct MirValue **values = hir_values_convert(ctx, elems, count);
+    for (size_t i = 0; i < count; i++)
         values[i] = mir_storage_value(ctx, array_ty->elem, values[i]);
 
-    bool homogeneous = true;
-    for (size_t i = 1; i < num_elems; i++) {
-        if (!mir_type_equal(values[0]->type, values[i]->type)) {
-            homogeneous = false;
+    size_t num_nonzero = count;
+    while (num_nonzero > 0 && mir_value_is_zero(values[num_nonzero - 1]))
+        num_nonzero--;
+
+    if (num_nonzero == 0)
+        return hir_emit_zero(ctx, type);
+
+    struct MirType *common = values[0]->type;
+    for (size_t i = 1; i < count; i++) {
+        if (!mir_type_equal(common, values[i]->type)) {
+            common = nullptr;
             break;
         }
     }
 
-    if (homogeneous) {
-        struct MirArrayType *array_ty = mir_type_array(&ctx->module, values[0]->type, num_elems);
-        return hir_value(mir_emit_array(&ctx->module, array_ty, values), type);
+    size_t num_trailing = num_elems - num_nonzero;
+    if (num_trailing >= 8) {
+        if (common && num_nonzero >= 8) {
+            auto leading = mir_type_array(&ctx->module, common, num_nonzero);
+            auto trailing = mir_type_array(&ctx->module, common, num_trailing);
+
+            struct MirType *types[2] = {
+                &leading->type,
+                &trailing->type,
+            };
+
+            struct MirValue *fields[2] = {
+                mir_emit_array(&ctx->module, leading, values),
+                mir_emit_zero(&ctx->module, &trailing->type),
+            };
+
+            auto struct_ty = mir_type_struct(&ctx->module, types, 2, true);
+            return hir_value(mir_emit_struct(&ctx->module, struct_ty, fields), type);
+        }
+
+        size_t num_fields = num_nonzero + 1;
+        struct MirType **types = arena_bump(&ctx->arena, num_fields * sizeof(*types));
+        struct MirValue **fields = arena_bump(&ctx->arena, num_fields * sizeof(*fields));
+
+        for (size_t i = 0; i < num_nonzero; i++) {
+            types[i] = values[i]->type;
+            fields[i] = values[i];
+        }
+
+        auto trailing = mir_type_array(&ctx->module, type_convert(ctx, array_ty->elem), num_trailing);
+        types[num_fields - 1] = &trailing->type;
+        fields[num_fields - 1] = mir_emit_zero(&ctx->module, &trailing->type);
+
+        auto struct_ty = mir_type_struct(&ctx->module, types, num_fields, true);
+        return hir_value(mir_emit_struct(&ctx->module, struct_ty, fields), type);
+    }
+
+    struct MirValue **new = values;
+    if (count < num_elems) {
+        struct MirValue *filler = mir_emit_zero(&ctx->module, type_convert(ctx, array_ty->elem));
+
+        new = arena_bump(&ctx->arena, num_elems * sizeof(*new));
+        for (size_t i = 0; i < num_elems; i++) {
+            new[i] = i < count ? values[i] : filler;
+        }
+    }
+
+    if (common) {
+        struct MirArrayType *array_ty = mir_type_array(&ctx->module, common, num_elems);
+        return hir_value(mir_emit_array(&ctx->module, array_ty, new), type);
     }
 
     struct MirType **types = arena_bump(&ctx->arena, num_elems * sizeof(*types));
-    for (size_t i = 0; i < num_elems; i++)
-        types[i] = values[i]->type;
+    for (size_t i = 0; i < num_elems; i++) {
+        types[i] = new[i]->type;
+    }
 
     struct MirStructType *struct_ty = mir_type_struct(&ctx->module, types, num_elems, true);
-    return hir_value(mir_emit_struct(&ctx->module, struct_ty, values), type);
+    return hir_value(mir_emit_struct(&ctx->module, struct_ty, new), type);
 }
 
 struct HirValue hir_emit_union(struct HirModule *ctx, struct HirType *type, struct HirValue value)

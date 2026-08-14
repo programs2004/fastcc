@@ -93,6 +93,20 @@ static void codegen_store_params(struct codegen *ctx, struct FunctionDecl *decl)
     }
 }
 
+static inline bool codegen_is_constant_storage(struct codegen *ctx, struct QualType *type)
+{
+    struct QualType *canon = type_canonical(ctx->ast, type);
+    if (canon->quals & TQ_CONST)
+        return true;
+
+    if (IsArrayType(canon->base)) {
+        struct QualType *elem = GetElementType(ctx->ast, canon);
+        return codegen_is_constant_storage(ctx, elem);
+    }
+
+    return false;
+}
+
 struct HirGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDecl *var_decl)
 {
     struct Redecl *redecl = redecl_definition(&var_decl->redecl);
@@ -120,7 +134,8 @@ struct HirGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
             init = hir_emit_zero(ctx->module, type);
         }
 
-        global = hir_module_global(ctx->module, name, type, init, linkage, false, is_asm_label);
+        bool constant = codegen_is_constant_storage(ctx, def->type);
+        global = hir_module_global(ctx->module, name, type, init, linkage, constant, is_asm_label);
         codegen_put_global(ctx, &def->decl, global);
     }
 

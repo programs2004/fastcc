@@ -268,7 +268,7 @@ struct HirValue hir_emit_iconst(struct HirModule *ctx, struct HirType *type, str
 
 struct HirValue hir_emit_string(struct HirModule *ctx, struct sv value);
 
-struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, struct HirValue elems[]);
+struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, struct HirValue elems[], size_t count);
 
 struct HirValue hir_emit_union(struct HirModule *ctx, struct HirType *type, struct HirValue value);
 

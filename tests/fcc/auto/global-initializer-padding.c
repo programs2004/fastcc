@@ -23,6 +23,8 @@ struct TailPadding {
 
 static struct InternalPadding internal = {.kind = 4, .bits = 32};
 static struct TailPadding tail = {.bits = 32, .kind = 4};
+static const unsigned short short_prefix[16] = {1, 2};
+static const unsigned short array_prefix[16] = {1, 2, 3, 4, 5, 6, 7, 8};
 
 struct InternalPadding *internal_padding(void)
 {
@@ -32,4 +34,14 @@ struct InternalPadding *internal_padding(void)
 struct TailPadding *tail_padding(void)
 {
     return &tail;
+}
+
+unsigned short short_prefix_value(unsigned short index)
+{
+    return short_prefix[index];
+}
+
+unsigned short array_prefix_value(unsigned short index)
+{
+    return array_prefix[index];
 }

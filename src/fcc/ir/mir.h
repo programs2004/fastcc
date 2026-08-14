@@ -191,6 +191,8 @@ struct MirValue {
     struct MirType *type;
 };
 
+bool mir_value_is_zero(struct MirValue *value);
+
 struct MirValue *mir_emit_zero(struct MirModule *ctx, struct MirType *type);
 
 struct MirFloatValue {

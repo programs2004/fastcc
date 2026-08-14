@@ -329,6 +329,64 @@ struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirSignatu
     return new;
 }
 
+bool mir_value_is_zero(struct MirValue *value)
+{
+    switch (value->kind) {
+    case MIR_VALUE_ZERO:
+        return true;
+
+    case MIR_VALUE_FCONST: {
+        auto base = container_of(value, struct MirFloatValue, value);
+        return base->number == 0;
+    }
+
+    case MIR_VALUE_ICONST: {
+        auto base = container_of(value, struct MirIntegerValue, value);
+        return mpi_usign(base->number) == 0;
+    }
+
+    case MIR_VALUE_STRING: {
+        auto base = container_of(value, struct MirStringValue, value);
+        for (size_t i = 0; i < base->string.size; i++) {
+            if (base->string.data[i] != 0)
+                return false;
+        }
+
+        return true;
+    }
+
+    case MIR_VALUE_ARRAY: {
+        auto base = container_of(value, struct MirArrayValue, value);
+        auto type = container_of(value->type, struct MirArrayType, type);
+
+        for (size_t i = 0; i < type->num_elems; i++) {
+            if (!mir_value_is_zero(base->elems[i]))
+                return false;
+        }
+
+        return true;
+    }
+
+    case MIR_VALUE_STRUCT: {
+        auto base = container_of(value, struct MirStructValue, value);
+        auto type = container_of(value->type, struct MirStructType, type);
+
+        for (size_t i = 0; i < type->num_fields; i++) {
+            if (!mir_value_is_zero(base->fields[i]))
+                return false;
+        }
+
+        return true;
+    }
+
+    case MIR_VALUE_GLOBAL:
+    case MIR_VALUE_FUNCTION:
+    case MIR_VALUE_INST:
+    case MIR_VALUE_PARAM:
+        return false;
+    }
+}
+
 static inline void mir_emit_init(struct MirValue *new, enum MirValueKind kind, struct MirType *type)
 {
     new->kind = kind;
