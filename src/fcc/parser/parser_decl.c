@@ -31,6 +31,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
     LIST_HEAD(attrs);
     merge_decl_attrs(ctx, &attrs, spec, &decl->attrs);
     bool has_noreturn_attr = attrs_lookup(&attrs, NoreturnAttr);
+    bool has_always_inline_attr = attrs_lookup(&attrs, AlwaysInlineAttr);
 
     if (is_typedef && declspec_empty(spec)) {
         report_error(ctx->report, spec->Loc, "a type specifier is required for all declarations");
@@ -50,6 +51,10 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
 
         if (has_noreturn_attr) {
             report_error(ctx->report, decl->Loc, "'noreturn' only applies to function types; type here is '%T'", type);
+        }
+
+        if (has_always_inline_attr) {
+            report_error(ctx->report, decl->Loc, "'always_inline' attribute only applies to functions");
         }
 
         struct AlignedAttr *aligned = attrs_max_aligned(&attrs);
@@ -112,6 +117,10 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
 
     if (has_noreturn_attr) {
         report_error(ctx->report, decl->Loc, "'noreturn' attribute only applies to functions");
+    }
+
+    if (has_always_inline_attr) {
+        report_error(ctx->report, decl->Loc, "'always_inline' attribute only applies to functions");
     }
 
     if (is_constexpr) {

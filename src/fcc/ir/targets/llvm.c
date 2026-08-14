@@ -1133,6 +1133,10 @@ static void llvm_declare_functions(struct LLVMModule *ctx, struct MirModule *mod
         LLVMValueRef func = LLVMAddFunction(ctx->module, name, type);
         LLVMSetLinkage(func, llvm_linkage(it->linkage));
 
+        if (it->always_inline) {
+            LLVMAddAttributeAtIndex(func, LLVMAttributeFunctionIndex, llvm_enum_attr(ctx->context, "alwaysinline", 0));
+        }
+
         llvm_signature_attrs(ctx, func, it->signature);
         ptr_entry_put(&ctx->arena, &ctx->functions, it, func);
     }

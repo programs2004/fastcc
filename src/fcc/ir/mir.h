@@ -161,6 +161,7 @@ struct MirGlobal *mir_module_global(struct MirModule *ctx, const char *name, str
                                     struct MirValue *init, enum MirLinkageKind linkage, bool constant, bool mangling);
 
 struct MirFunction {
+    bool always_inline;
     bool mangling;
     const char *name;
     enum MirLinkageKind linkage;
@@ -171,7 +172,7 @@ struct MirFunction {
 };
 
 struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirSignature *type, const char *name,
-                                        enum MirLinkageKind linkage, bool mangling);
+                                        enum MirLinkageKind linkage, bool always_inline, bool mangling);
 
 struct MirValue {
     enum MirValueKind {

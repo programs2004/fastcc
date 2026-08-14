@@ -814,7 +814,7 @@ struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, str
 }
 
 struct HirFunction *hir_module_function(struct HirModule *ctx, struct HirFunctionType *type, const char *name,
-                                        enum MirLinkageKind linkage, bool mangling)
+                                        enum MirLinkageKind linkage, bool always_inline, bool mangling)
 {
     struct HirFunction *new = arena_bump(&ctx->arena, sizeof *new);
     new->type = type;
@@ -823,7 +823,7 @@ struct HirFunction *hir_module_function(struct HirModule *ctx, struct HirFunctio
     new->abi = abi_function_info(ctx, type->result, type->params, type->num_params, type->num_params);
 
     struct MirSignature *signature = function_signature(ctx, type, new->abi);
-    new->function = mir_module_function(&ctx->module, signature, name, linkage, mangling);
+    new->function = mir_module_function(&ctx->module, signature, name, linkage, always_inline, mangling);
     return new;
 }
 

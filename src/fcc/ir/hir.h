@@ -295,7 +295,7 @@ struct HirFunction {
 struct HirValue hir_emit_function(struct HirModule *ctx, struct HirFunction *function);
 
 struct HirFunction *hir_module_function(struct HirModule *ctx, struct HirFunctionType *type, const char *name,
-                                        enum MirLinkageKind linkage, bool mangling);
+                                        enum MirLinkageKind linkage, bool always_inline, bool mangling);
 
 struct HirBuilder {
     struct MirBuilder builder;

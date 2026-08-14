@@ -525,6 +525,7 @@ static void ast_dump_flush_attr(struct ASTDumper *ctx, struct Attr *attr)
 {
     static const char *str_attr[] = {
         [AlignedAttr] = "AlignedAttr",
+        [AlwaysInlineAttr] = "AlwaysInlineAttr",
         [BuiltinAttr] = "BuiltinAttr",
         [DeprecatedAttr] = "DeprecatedAttr",
         [FallthroughAttr] = "FallthroughAttr",

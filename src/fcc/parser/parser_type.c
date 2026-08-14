@@ -1420,6 +1420,13 @@ static void parse_attribute(struct parser *ctx, struct token tt, struct list_hea
 
 static void parse_attribute_gnu(struct parser *ctx, struct token tt, struct list_head *attrs)
 {
+    if (!sv_strcmp(tt.lexeme, sv("always_inline")) || !sv_strcmp(tt.lexeme, sv("__always_inline__"))) {
+        struct Attr *new = CreateAttr(ctx->ast, AlwaysInlineAttr, tt.Loc);
+        list_add_tail(&new->node, attrs);
+        parse_balanced_tokens_opt(ctx);
+        return;
+    }
+
     if (!sv_strcmp(tt.lexeme, sv("aligned"))) {
         if (!lexer_match(ctx->lexer, LeftParenToken)) {
             lexer_error(ctx->lexer, "expected '('");

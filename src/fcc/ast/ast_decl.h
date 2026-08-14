@@ -6,6 +6,7 @@
 struct Attr {
     enum AttrClass {
         AlignedAttr,
+        AlwaysInlineAttr,
         AsmLabelAttr,
         BuiltinAttr,
         DeprecatedAttr,

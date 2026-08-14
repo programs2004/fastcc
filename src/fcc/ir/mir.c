@@ -316,13 +316,14 @@ struct MirGlobal *mir_module_global(struct MirModule *ctx, const char *name, str
 }
 
 struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirSignature *type, const char *name,
-                                        enum MirLinkageKind linkage, bool mangling)
+                                        enum MirLinkageKind linkage, bool always_inline, bool mangling)
 {
     struct MirFunction *new = arena_bump(&ctx->arena, sizeof *new);
     new->name = arena_strdup(&ctx->arena, name);
     new->signature = type;
     new->linkage = linkage;
     new->mangling = mangling;
+    new->always_inline = always_inline;
     INIT_LIST_HEAD(&new->blocks);
     INIT_LIST_HEAD(&new->params);
     list_add_tail(&new->node, &ctx->functions);

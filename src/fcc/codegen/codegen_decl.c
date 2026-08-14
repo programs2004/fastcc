@@ -157,6 +157,8 @@ struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct F
 
     struct HirFunction *fn = codegen_get_function(ctx, &def->decl);
     if (!fn) {
+        bool always_inline = def->body && attrs_lookup(&def->attrs, AlwaysInlineAttr);
+
         enum MirLinkageKind linkage;
         if (def->body == nullptr) {
             linkage = MIR_LINKAGE_IMPORT;
@@ -178,7 +180,7 @@ struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct F
         }
 
         struct HirFunctionType *type = codegen_function_type(ctx, proto_ty);
-        fn = hir_module_function(ctx->module, type, name, linkage, mangling);
+        fn = hir_module_function(ctx->module, type, name, linkage, always_inline, mangling);
 
         if (should_defer_function(def))
             codegen_put_deferred(ctx, def);
