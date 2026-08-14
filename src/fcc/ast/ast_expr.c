@@ -848,10 +848,41 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
     unreachable();
 }
 
+static struct QualType *IsPromotableBitField(struct ASTContext *ctx, struct Expr *expr)
+{
+    if (!IsBitfieldExpr(expr))
+        return nullptr;
+
+    struct Expr *base = expr_unsugar(expr);
+    assert(base->kind == MemberExpr);
+
+    auto member = container_of(base, struct MemberExpr, expr);
+    struct FieldDecl *field = member->member;
+    struct QualType *type = type_canonical(ctx, field->type);
+
+    if (IsBitIntType(type->base))
+        return field->type;
+
+    struct APInt *width = EvalIntegerExpr(ctx, field->bits);
+    size_t bit_width = mps_u64(width->value);
+    size_t int_width = type_bitsof(ctx, GetIntType(ctx)->base);
+
+    if (bit_width < int_width)
+        return GetIntType(ctx);
+
+    if (bit_width == int_width)
+        return IsSignedIntegerOrEnumerationType(ctx, type->base) ? GetIntType(ctx) : GetUIntType(ctx);
+
+    return nullptr;
+}
+
 static inline void E_UsualUnaryConversions(struct ASTContext *ctx, struct Expr **expr)
 {
     struct Expr *decay = FunctionArrayLValueConversion(ctx, *expr);
-    struct QualType *ResultTy = UsualUnaryConversions(ctx, decay->type);
+    struct QualType *ResultTy = IsPromotableBitField(ctx, *expr);
+    if (!ResultTy) {
+        ResultTy = UsualUnaryConversions(ctx, decay->type);
+    }
     *expr = TryImplicitConversion(ctx, decay, ResultTy);
 }
 

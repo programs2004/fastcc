@@ -1136,11 +1136,10 @@ static struct HirValue codegen_compound_assign(struct codegen *ctx, struct Compo
     if (IsPointerType(result_ty->base)) {
         assert(expr->opcode == BE_AddAssign || expr->opcode == BE_SubAssign);
 
-        if (expr->opcode == BE_SubAssign) {
-            RHS = hir_emit_minus(&ctx->builder, RHS);
-        }
-
         struct HirValue offset = codegen_int_cast(ctx, RHS, GetIntPtrType(ctx->ast)->base);
+        if (expr->opcode == BE_SubAssign)
+            offset = hir_emit_minus(&ctx->builder, offset);
+
         struct HirValue value = hir_emit_ptr_stride(&ctx->builder, LHS, offset);
 
         struct HirValue stored = codegen_cast(ctx, value, LT->base);
