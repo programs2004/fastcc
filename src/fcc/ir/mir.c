@@ -468,6 +468,8 @@ static inline void mir_builder_clear(struct MirBuilder *ctx)
 
 void mir_builder_init(struct MirBuilder *ctx, struct MirModule *module, struct MirFunction *function)
 {
+    ctx->entry = nullptr;
+    ctx->alloca = nullptr;
     ctx->module = module;
     ctx->function = function;
     mir_builder_clear(ctx);
@@ -480,6 +482,8 @@ void mir_builder_move(struct MirBuilder *ctx, struct list_head *insert)
 
 void mir_builder_dispose(struct MirBuilder *ctx)
 {
+    ctx->entry = nullptr;
+    ctx->alloca = nullptr;
     ctx->module = nullptr;
     ctx->function = nullptr;
     mir_builder_clear(ctx);
@@ -522,6 +526,9 @@ void mir_builder_append(struct MirBuilder *ctx, struct MirBlock *block)
 {
     struct MirFunction *fn = ctx->function;
     if (list_empty(&fn->blocks)) {
+        ctx->entry = block;
+        ctx->alloca = &block->insts;
+
         struct MirSignatureParam *it;
         list_for_each_entry (it, &fn->signature->params, node) {
             struct MirType *type = (it->param == MIR_PARAM_NONE) ? it->type : mir_type_ptr();
@@ -1153,9 +1160,12 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     }
 }
 
-void mir_block_unlink(struct MirBlock *block, struct MirInst *inst)
+void mir_builder_unlink(struct MirBuilder *ctx, struct MirBlock *block, struct MirInst *inst)
 {
     if (!list_empty(&inst->node)) {
+        if (ctx->alloca == &inst->node) {
+            ctx->alloca = inst->node.prev;
+        }
         mir_inst_drop(block, inst);
         list_del_init(&inst->node);
     }
@@ -1413,7 +1423,7 @@ struct MirInst *mir_transform_va_copy(struct MirBuilder *ctx, struct VACopyInst 
     mir_builder_move(ctx, insert);
 
     struct MirBlock *block = ctx->current;
-    mir_block_unlink(block, &inst->inst);
+    mir_builder_unlink(ctx, block, &inst->inst);
     return new;
 }
 
@@ -1449,7 +1459,7 @@ struct MirInst *mir_transform_va_arg(struct MirBuilder *ctx, struct VAArgInst *i
 
     struct MirValue *result = mir_emit_load(ctx, inst->type, stack, inst->align);
     mir_builder_replace_value(ctx, &inst->inst, result);
-    mir_block_unlink(ctx->current, &inst->inst);
+    mir_builder_unlink(ctx, ctx->current, &inst->inst);
 
     mir_builder_move(ctx, insert);
     return list_next_entry(prev, node);
@@ -1457,13 +1467,12 @@ struct MirInst *mir_transform_va_arg(struct MirBuilder *ctx, struct VAArgInst *i
 
 struct MirValue *mir_emit_alloca(struct MirBuilder *ctx, struct MirType *type, u64 align)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
     struct AllocaInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    mir_inst_init(ctx, &new->inst, MIR_INST_ALLOCA);
+    new->kind = MIR_INST_ALLOCA;
     new->align = align;
     new->mem_type = type;
+    list_add(&new->node, ctx->alloca);
+    ctx->alloca = &new->node;
     return mir_emit_new(ctx->module, &new->inst, mir_type_ptr());
 }
 

@@ -296,7 +296,9 @@ struct MirParamValue {
 
 struct MirBuilder {
     struct MirModule *module;
+    struct list_head *alloca;
     struct list_head *insert;
+    struct MirBlock *entry;
     struct MirBlock *current;
     struct MirFunction *function;
 };
@@ -304,6 +306,8 @@ struct MirBuilder {
 void mir_builder_init(struct MirBuilder *ctx, struct MirModule *module, struct MirFunction *function);
 
 void mir_builder_move(struct MirBuilder *ctx, struct list_head *insert);
+
+void mir_builder_unlink(struct MirBuilder *ctx, struct MirBlock *block, struct MirInst *inst);
 
 void mir_builder_dispose(struct MirBuilder *ctx);
 
@@ -319,8 +323,6 @@ struct MirBlockPred {
 };
 
 struct MirBlock *mir_block_new(struct MirBuilder *ctx);
-
-void mir_block_unlink(struct MirBlock *block, struct MirInst *inst);
 
 void mir_block_replace(struct MirBlock *from, struct MirBlock *to);
 

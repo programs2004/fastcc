@@ -1085,7 +1085,7 @@ static void emit_return_block(struct HirBuilder *ctx)
         mir_builder_switch(&ctx->builder, pred->block);
 
         auto inst = list_last_entry_or_null(&pred->block->insts, struct MirInst, node);
-        mir_block_unlink(pred->block, inst);
+        mir_builder_unlink(&ctx->builder, pred->block, inst);
         return;
     }
 
@@ -1252,10 +1252,10 @@ static struct HirValue function_return_value(struct HirBuilder *ctx)
     if (last != nullptr && last->kind == MIR_INST_STORE) {
         auto store = container_of(last, struct StoreInst, inst);
         if (store->ptr == alloca.value) {
-            mir_block_unlink(current, last);
+            mir_builder_unlink(&ctx->builder, current, last);
             if (alloca.value->num_uses == 0) {
                 auto value = container_of(alloca.value, struct MirInstValue, value);
-                mir_block_unlink(current, value->inst);
+                mir_builder_unlink(&ctx->builder, ctx->builder.entry, value->inst);
             }
 
             return hir_value(store->src, type);
@@ -1620,8 +1620,10 @@ struct HirValue hir_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     if (type_scalar(type) && !type_vector(type) && target_apple_aarch64(module->module.target)) {
         struct MirType *mir_type = hir_type_convert(module, type);
-        struct HirType *result = type_scalar(type) ? type : hir_type_pointer(module, type);
-        return hir_value(mir_emit_va_arg(&ctx->builder, addr.value, mir_type, type->alignment), result);
+        struct MirValue *value = mir_emit_va_arg(&ctx->builder, addr.value, mir_type, type->alignment);
+        struct MirValue *alloca = mir_emit_alloca(&ctx->builder, mir_type, type->alignment);
+        mir_emit_store(&ctx->builder, alloca, value, type->alignment);
+        return hir_value(mir_emit_load(&ctx->builder, mir_type, alloca, type->alignment), type);
     }
 
     if (target_x86_64(module->module.target))
@@ -1763,7 +1765,7 @@ static struct MirValue *build_fmuladd(struct HirBuilder *ctx, struct BinaryInst 
         add = mir_emit_fneg(&ctx->builder, add);
 
     struct MirValue *result = mir_emit_fmuladd(&ctx->builder, lhs, mul->rhs, add);
-    mir_block_unlink(ctx->builder.current, &mul->inst);
+    mir_builder_unlink(&ctx->builder, ctx->builder.current, &mul->inst);
 
     return result;
 }
@@ -1796,7 +1798,7 @@ static struct MirValue *try_emit_fmuladd(struct HirBuilder *ctx, struct MirValue
     struct MirInst *LHSBinOp = mir_emit_inst(LHS);
     if (LHSBinOp != nullptr && LHSBinOp->kind == MIR_INST_FMUL && (LHS->num_uses == 0 || NegLHS)) {
         if (NegLHS)
-            mir_block_unlink(ctx->builder.current, LHSUnOp);
+            mir_builder_unlink(&ctx->builder, ctx->builder.current, LHSUnOp);
 
         auto mul = container_of(LHSBinOp, struct BinaryInst, inst);
         return build_fmuladd(ctx, mul, rhs, NegLHS, sub);
@@ -1805,7 +1807,7 @@ static struct MirValue *try_emit_fmuladd(struct HirBuilder *ctx, struct MirValue
     struct MirInst *RHSBinOp = mir_emit_inst(RHS);
     if (RHSBinOp != nullptr && RHSBinOp->kind == MIR_INST_FMUL && (RHS->num_uses == 0 || NegRHS)) {
         if (NegRHS)
-            mir_block_unlink(ctx->builder.current, RHSUnOp);
+            mir_builder_unlink(&ctx->builder, ctx->builder.current, RHSUnOp);
 
         auto mul = container_of(RHSBinOp, struct BinaryInst, inst);
         return build_fmuladd(ctx, mul, lhs, sub != NegRHS, false);
@@ -2135,7 +2137,7 @@ struct HirValue hir_emit_int_to_bool(struct HirBuilder *ctx, struct HirValue val
         auto cast = container_of(inst, struct CastInst, inst);
         if (cast->value->type == mir_type_i1()) {
             if (value.value->num_uses == 0) {
-                mir_block_unlink(ctx->builder.current, inst);
+                mir_builder_unlink(&ctx->builder, ctx->builder.current, inst);
             }
 
             return hir_value(cast->value, hir_type_bool());

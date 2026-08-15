@@ -133,11 +133,8 @@ static void llvm_module_dispose(struct LLVMModule *ctx)
 struct LLVMBuilder {
     struct arena arena;
     struct rb_root blocks;
-
-    struct MirBlock *entry;
     struct LLVMModule *module;
 
-    LLVMValueRef alloca;
     LLVMValueRef function;
     LLVMBuilderRef builder;
 };
@@ -148,13 +145,11 @@ static LLVMBasicBlockRef llvm_block(struct LLVMBuilder *builder, struct MirBlock
 
 static void llvm_builder_init(struct LLVMBuilder *ctx, struct LLVMModule *module, struct MirFunction *function)
 {
-    ctx->alloca = nullptr;
     ctx->blocks = RB_ROOT;
     arena_init(&ctx->arena);
 
     ctx->module = module;
     ctx->builder = LLVMCreateBuilderInContext(module->context);
-    ctx->entry = list_first_entry(&function->blocks, struct MirBlock, node);
     ctx->function = ptr_entry_lookup(&module->functions, function);
 
     size_t index = 0;
@@ -393,29 +388,8 @@ static LLVMValueRef llvm_build_intrinsic(struct LLVMBuilder *ctx, const char *na
 
 static LLVMValueRef llvm_build_alloca(struct LLVMBuilder *ctx, struct MirType *type, u64 align)
 {
-    struct LLVMModule *module = ctx->module;
-    LLVMBasicBlockRef entry = llvm_block(ctx, ctx->entry);
-
-    LLVMValueRef insert;
-    if (ctx->alloca) {
-        insert = LLVMGetNextInstruction(ctx->alloca);
-    } else {
-        insert = LLVMGetFirstInstruction(entry);
-    }
-
-    LLVMBasicBlockRef current = LLVMGetInsertBlock(ctx->builder);
-    if (insert) {
-        LLVMPositionBuilderBefore(ctx->builder, insert);
-    } else {
-        LLVMPositionBuilderAtEnd(ctx->builder, entry);
-    }
-
-    LLVMValueRef value = LLVMBuildAlloca(ctx->builder, llvm_type(module, type), "");
+    LLVMValueRef value = LLVMBuildAlloca(ctx->builder, llvm_type(ctx->module, type), "");
     LLVMSetAlignment(value, align);
-
-    ctx->alloca = value;
-    LLVMPositionBuilderAtEnd(ctx->builder, current);
-
     return value;
 }
 
@@ -596,17 +570,7 @@ static LLVMValueRef llvm_emit_va_arg(struct LLVMBuilder *ctx, struct VAArgInst *
 {
     LLVMTypeRef type = llvm_type(ctx->module, inst->type);
     LLVMValueRef value = llvm_value(ctx->module, inst->ptr);
-
-    LLVMValueRef va_arg = LLVMBuildVAArg(ctx->builder, value, type, "");
-    LLVMValueRef alloca = llvm_build_alloca(ctx, inst->type, inst->align);
-
-    LLVMValueRef store = LLVMBuildStore(ctx->builder, va_arg, alloca);
-    LLVMSetAlignment(store, inst->align);
-
-    LLVMValueRef load = LLVMBuildLoad2(ctx->builder, type, alloca, "");
-    LLVMSetAlignment(load, inst->align);
-
-    return load;
+    return LLVMBuildVAArg(ctx->builder, value, type, "");
 }
 
 static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *inst)
