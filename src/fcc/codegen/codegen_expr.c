@@ -714,12 +714,6 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct MirBlock
 {
     struct Expr *base = expr_unsugar(expr);
 
-    bool cond;
-    if (eval_bool_expr(ctx->ast, base, &cond)) {
-        hir_emit_br(&ctx->builder, cond ? bb_true : bb_false);
-        return;
-    }
-
     switch (base->kind) {
     case UnaryExpr: {
         auto expr = container_of(base, struct UnaryExpr, expr);
@@ -742,24 +736,13 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct MirBlock
 
         case BE_LAnd: {
             bool LHS;
-            if (eval_bool_expr(ctx->ast, expr->LHS, &LHS)) {
-                if (!LHS) {
-                    hir_emit_br(&ctx->builder, bb_false);
-                    return;
-                }
-
+            if (eval_bool_expr(ctx->ast, expr->LHS, &LHS) && LHS) {
                 codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false);
                 return;
             }
 
             bool RHS;
-            if (eval_bool_expr(ctx->ast, expr->RHS, &RHS)) {
-                if (!RHS) {
-                    codegen_ignored_expr(ctx, expr->LHS);
-                    hir_emit_br(&ctx->builder, bb_false);
-                    return;
-                }
-
+            if (eval_bool_expr(ctx->ast, expr->RHS, &RHS) && RHS) {
                 codegen_branch_expr(ctx, expr->LHS, bb_true, bb_false);
                 return;
             }
@@ -773,24 +756,13 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct MirBlock
 
         case BE_LOr: {
             bool LHS;
-            if (eval_bool_expr(ctx->ast, expr->LHS, &LHS)) {
-                if (LHS) {
-                    hir_emit_br(&ctx->builder, bb_true);
-                    return;
-                }
-
+            if (eval_bool_expr(ctx->ast, expr->LHS, &LHS) && !LHS) {
                 codegen_branch_expr(ctx, expr->RHS, bb_true, bb_false);
                 return;
             }
 
             bool RHS;
-            if (eval_bool_expr(ctx->ast, expr->RHS, &RHS)) {
-                if (RHS) {
-                    codegen_ignored_expr(ctx, expr->LHS);
-                    hir_emit_br(&ctx->builder, bb_true);
-                    return;
-                }
-
+            if (eval_bool_expr(ctx->ast, expr->RHS, &RHS) && !RHS) {
                 codegen_branch_expr(ctx, expr->LHS, bb_true, bb_false);
                 return;
             }
@@ -811,12 +783,6 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct MirBlock
 
     case ConditionalExpr: {
         auto expr = container_of(base, struct ConditionalExpr, expr);
-
-        bool cond;
-        if (eval_bool_expr(ctx->ast, expr->Cond, &cond)) {
-            codegen_branch_expr(ctx, cond ? expr->LHS : expr->RHS, bb_true, bb_false);
-            return;
-        }
 
         struct MirBlock *bb_then = hir_block_new(&ctx->builder);
         struct MirBlock *bb_else = hir_block_new(&ctx->builder);
@@ -1065,18 +1031,6 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
             }
 
             struct HirValue result = codegen_expr_to_bool(ctx, expr->RHS);
-            return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, ResultTy->base));
-        }
-
-        bool RHS;
-        if (eval_bool_expr(ctx->ast, expr->RHS, &RHS)) {
-            if ((expr->opcode == BE_LOr) ? RHS : !RHS) {
-                codegen_ignored_expr(ctx, expr->LHS);
-                struct HirValue result = hir_emit_bool(ctx->module, expr->opcode == BE_LOr);
-                return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, ResultTy->base));
-            }
-
-            struct HirValue result = codegen_expr_to_bool(ctx, expr->LHS);
             return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, ResultTy->base));
         }
 
@@ -1642,6 +1596,10 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
 
     case ConditionalExpr: {
         auto expr = container_of(base, struct ConditionalExpr, expr);
+
+        bool cond;
+        if (eval_bool_expr(ctx->ast, expr->Cond, &cond))
+            return codegen_scalar_expr(ctx, cond ? expr->LHS : expr->RHS);
 
         struct APValue *LHS = eval_expr(ctx->ast, expr->LHS);
         struct APValue *RHS = eval_expr(ctx->ast, expr->RHS);
