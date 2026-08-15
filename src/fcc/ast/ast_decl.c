@@ -410,6 +410,16 @@ static void diagnose_main_signature(struct ASTContext *ctx, struct FunctionDecl 
     }
 }
 
+static bool function_builtin_fabs_type(struct ASTContext *ctx, struct QualType *type, struct QualType *value)
+{
+    LIST_HEAD(params);
+    struct QualType *param = type_dup(ctx, value);
+    list_add_tail(&param->node, &params);
+
+    struct QualType *fabs = CreateFunctionProtoType(ctx, value, &params, false);
+    return type_compatible(ctx, fabs, type);
+}
+
 static bool function_builtin_memcpy_type(struct ASTContext *ctx, struct QualType *type)
 {
     struct QualType *Void = GetVoidType(ctx);
@@ -516,6 +526,15 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         return BuiltinSyncSynchronize;
 
     if (!ctx->driver->no_builtin) {
+        if (!sv_strcmp(symbol, sv("fabs")) && function_builtin_fabs_type(ctx, type, GetDoubleType(ctx)))
+            return BuiltinFabs;
+
+        if (!sv_strcmp(symbol, sv("fabsf")) && function_builtin_fabs_type(ctx, type, GetFloatType(ctx)))
+            return BuiltinFabs;
+
+        if (!sv_strcmp(symbol, sv("fabsl")) && function_builtin_fabs_type(ctx, type, GetLongDoubleType(ctx)))
+            return BuiltinFabs;
+
         if (!sv_strcmp(symbol, sv("memcpy")) && function_builtin_memcpy_type(ctx, type))
             return BuiltinMemcpy;
 
