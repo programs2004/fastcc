@@ -200,7 +200,7 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
             return;
         }
 
-        if (IsAPConst(value)) {
+        if (IsAPConst(value) && size < expr_nonzero(ctx->ast, var->expr) * 4) {
             struct HirType *type = codegen_type(ctx, canon->base);
             struct HirValue init = codegen_constexpr(ctx, var->expr);
 

@@ -555,6 +555,32 @@ struct Expr *expr_dup(struct ASTContext *ctx, struct Expr *expr)
     return new;
 }
 
+bool expr_zero(struct ASTContext *ctx, struct Expr *expr)
+{
+    struct APValue *value = eval_expr(ctx, expr);
+    return IsAPZero(value);
+}
+
+size_t expr_nonzero(struct ASTContext *ctx, struct Expr *expr)
+{
+    struct Expr *base = expr_unsugar(expr);
+    if (expr_zero(ctx, base))
+        return 0;
+
+    if (base->kind != InitListExpr)
+        return type_sizeof(ctx, expr->type->base);
+
+    size_t bytes = 0;
+    auto init = container_of(base, struct InitListExpr, expr);
+
+    struct Expr *it;
+    list_for_each_entry (it, &init->inits, node) {
+        bytes += expr_nonzero(ctx, it);
+    }
+
+    return bytes;
+}
+
 size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr)
 {
     struct APValue *value = eval_expr(ctx, expr);

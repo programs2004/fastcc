@@ -70,6 +70,10 @@ struct Expr *expr_unsugar(struct Expr *expr);
 
 struct Expr *expr_dup(struct ASTContext *ctx, struct Expr *expr);
 
+bool expr_zero(struct ASTContext *ctx, struct Expr *expr);
+
+size_t expr_nonzero(struct ASTContext *ctx, struct Expr *expr);
+
 size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr);
 
 bool IsErrorExpr(struct Expr *expr);
