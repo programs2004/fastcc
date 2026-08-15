@@ -502,10 +502,33 @@ static LLVMValueRef llvm_emit_phi(struct LLVMBuilder *ctx, struct PhiInst *inst)
     return LLVMBuildPhi(ctx->builder, llvm_type(ctx->module, inst->type), "");
 }
 
+static LLVMAtomicOrdering llvm_atomic_order(enum MirAtomicKind atomic)
+{
+    switch (atomic) {
+    case MIR_ATOMIC_NONE:
+        return LLVMAtomicOrderingNotAtomic;
+    case MIR_ATOMIC_RELAXED:
+        return LLVMAtomicOrderingMonotonic;
+    case MIR_ATOMIC_CONSUME:
+        return LLVMAtomicOrderingAcquire;
+    case MIR_ATOMIC_ACQUIRE:
+        return LLVMAtomicOrderingAcquire;
+    case MIR_ATOMIC_RELEASE:
+        return LLVMAtomicOrderingRelease;
+    case MIR_ATOMIC_ACQ_REL:
+        return LLVMAtomicOrderingAcquireRelease;
+    case MIR_ATOMIC_SEQ_CST:
+        return LLVMAtomicOrderingSequentiallyConsistent;
+    default:
+        unreachable();
+    }
+}
+
 static LLVMValueRef llvm_emit_store(struct LLVMBuilder *ctx, struct StoreInst *inst)
 {
     LLVMValueRef value =
         LLVMBuildStore(ctx->builder, llvm_value(ctx->module, inst->src), llvm_value(ctx->module, inst->ptr));
+    LLVMSetOrdering(value, llvm_atomic_order(inst->atomic));
     LLVMSetAlignment(value, inst->align);
     return value;
 }
@@ -577,6 +600,7 @@ static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *ins
 {
     LLVMValueRef value =
         LLVMBuildLoad2(ctx->builder, llvm_type(ctx->module, inst->type), llvm_value(ctx->module, inst->ptr), "");
+    LLVMSetOrdering(value, llvm_atomic_order(inst->atomic));
     LLVMSetAlignment(value, inst->align);
     return value;
 }

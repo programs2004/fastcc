@@ -338,6 +338,16 @@ static void expr_put(FFILE *ctx, struct Expr *base)
         break;
     }
 
+    case AtomicExpr: {
+        auto expr = container_of(base, struct AtomicExpr, expr);
+        if (expr->opcode == AtomicLoad) {
+            fcc_putf(ctx, "__atomic_load_n(%E, %E)", expr->ptr, expr->order);
+        } else {
+            fcc_putf(ctx, "__atomic_store_n(%E, %E, %E)", expr->ptr, expr->value, expr->order);
+        }
+        break;
+    }
+
     case CallExpr: {
         auto expr = container_of(base, struct CallExpr, expr);
         fcc_putf(ctx, "%E(", expr->callee);
@@ -474,6 +484,8 @@ static size_t expr_sizeof(struct Expr *expr)
     switch (expr->kind) {
     case ArraySubscriptExpr:
         return sizeof(struct ArraySubscriptExpr);
+    case AtomicExpr:
+        return sizeof(struct AtomicExpr);
     case BinaryConditionalExpr:
         return sizeof(struct ConditionalExpr);
     case BinaryExpr:
@@ -2883,6 +2895,127 @@ struct Expr *CreateVaArgExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct E
     struct VaArgExpr *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, ResultTy, VaArgExpr, false, false, false);
     new->sub = FunctionArrayConversion(ctx, sub);
+
+    return &new->expr;
+}
+
+static void diagnose_atomic_argument(struct ASTContext *ctx, struct Expr *expr, struct QualType *type)
+{
+    struct Expr *decayed = FunctionArrayConversion(ctx, expr);
+
+    struct QualType *dst = type_canonical(ctx, type);
+    struct QualType *src = type_canonical(ctx, decayed->type);
+
+    if (IsPointerType(src->base) && IsIntegerType(dst->base)) {
+        report_error(ctx->report, expr->Loc,
+                     "incompatible pointer to integer conversion passing '%T' to parameter of type '%T'", expr->type,
+                     type);
+        return;
+    }
+
+    if (IsIntegerType(src->base) && IsPointerType(dst->base)) {
+        report_error(ctx->report, expr->Loc,
+                     "incompatible integer to pointer conversion passing '%T' to parameter of type '%T'", expr->type,
+                     type);
+        return;
+    }
+
+    report_error(ctx->report, expr->Loc, "passing '%T' to parameter of incompatible type '%T'", expr->type, type);
+}
+
+struct Expr *CreateAtomicExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum AtomicOpcode opcode,
+                              struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    size_t expected = opcode == AtomicLoad ? 2 : 3;
+
+    if (num_args < expected) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected %zu, have %zu", expected,
+                     num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > expected) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected %zu, have %zu", expected,
+                     num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct Expr *ptr = list_first_entry(args, struct Expr, node);
+    struct Expr *order, *value = nullptr;
+    if (opcode == AtomicLoad) {
+        order = list_next_entry(ptr, node);
+    } else {
+        value = list_next_entry(ptr, node);
+        order = list_next_entry(value, node);
+    }
+
+    if (IsErrorExpr(ptr) || IsErrorExpr(order) || (value && IsErrorExpr(value)))
+        return CreateRecoveryExpr(ctx, Loc);
+
+    ptr = FunctionArrayLValueConversion(ctx, ptr);
+
+    struct QualType *canon = type_canonical(ctx, ptr->type);
+    if (!IsPointerType(canon->base)) {
+        report_error(ctx->report, Loc, "address argument to atomic builtin must be a pointer ('%T' invalid)",
+                     ptr->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct QualType *unqual = type_unqual(ctx, GetPointeeType(ctx, canon));
+    struct QualType *pointee = type_canonical(ctx, unqual);
+    if (!IsCompleteType(ctx, pointee->base)) {
+        report_error(ctx->report, ptr->Loc, "incomplete type '%T' where a complete type is required", unqual);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (IsFunctionProtoType(pointee->base) || type_sizeof(ctx, pointee->base) == 0) {
+        report_error(ctx->report, Loc,
+                     "address argument to atomic builtin must be a pointer to a non-zero-sized object ('%T' invalid)",
+                     ptr->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (!IsIntegerType(pointee->base) && !IsPointerType(pointee->base)) {
+        report_error(ctx->report, Loc,
+                     "address argument to atomic operation must be a pointer to integer or pointer ('%T' invalid)",
+                     ptr->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (!IsAssignmentCompatible(ctx, order, GetIntType(ctx))) {
+        diagnose_atomic_argument(ctx, order, GetIntType(ctx));
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    order = TryImplicitConversion(ctx, order, GetIntType(ctx));
+
+    struct APValue *eval = eval_expr(ctx, order);
+    if (IsAPInt(eval)) {
+        auto ival = container_of(eval, struct APInt, base);
+        u64 value = mps_u64(ival->value);
+
+        bool valid = (opcode == AtomicLoad) ? value == 0 || value == 1 || value == 2 || value == 5
+                                            : value == 0 || value == 3 || value == 5;
+        if (!valid)
+            report_warning(ctx->report, order->Loc, "memory order argument to atomic operation is invalid");
+    }
+
+    if (value) {
+        if (!IsAssignmentCompatible(ctx, value, unqual)) {
+            diagnose_atomic_argument(ctx, value, unqual);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        value = TryImplicitConversion(ctx, value, unqual);
+    }
+
+    struct AtomicExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, opcode == AtomicLoad ? unqual : GetVoidType(ctx), AtomicExpr, false, false, false);
+    new->opcode = opcode;
+    new->ptr = ptr;
+    new->order = order;
+    new->value = value;
 
     return &new->expr;
 }

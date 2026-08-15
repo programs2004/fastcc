@@ -468,6 +468,14 @@ static inline struct mps pp_parser_has_builtin(struct sv name)
     return pp_mps_new(0);
 }
 
+static inline struct mps pp_parser_has_extension(struct sv name)
+{
+    if (!sv_strcmp(name, sv("c_atomic")))
+        return pp_mps_new(1);
+
+    return pp_mps_new(0);
+}
+
 static inline struct mps pp_parser_has_c_attribute(struct sv name)
 {
     if (!sv_strcmp(name, sv("deprecated")) || !sv_strcmp(name, sv("__deprecated__")))
@@ -656,6 +664,30 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
 
         pp_parser_expand(ctx, token);
         return pp_parser_has_builtin(ident.lexeme);
+    }
+
+    case PP_HAS_EXTENSION: {
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
+            report_error(ctx->report, token->Loc, "missing '(' after '__has_extension'");
+            pp_parser_skip(ctx, token);
+            return pp_mps_new(0);
+        }
+
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_IDENT)) {
+            report_error(ctx->report, token->Loc, "extension feature check macro requires a parenthesized identifier");
+            pp_parser_skip(ctx, token);
+            return pp_mps_new(0);
+        }
+
+        struct pp_token ident = *token;
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
+            report_error(ctx->report, token->Loc, "missing ')' after '%S'", token->lexeme);
+            pp_parser_skip(ctx, token);
+            return pp_mps_new(0);
+        }
+
+        pp_parser_expand(ctx, token);
+        return pp_parser_has_extension(ident.lexeme);
     }
 
     case PP_HAS_C_ATTRIBUTE: {

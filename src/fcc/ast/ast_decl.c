@@ -461,6 +461,12 @@ static bool function_builtin_memset_type(struct ASTContext *ctx, struct QualType
 
 static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct sv symbol, struct QualType *type)
 {
+    if (!sv_strcmp(symbol, sv("__atomic_load_n")))
+        return BuiltinAtomicLoad;
+
+    if (!sv_strcmp(symbol, sv("__atomic_store_n")))
+        return BuiltinAtomicStore;
+
     if (!sv_strcmp(symbol, sv("__builtin_assume")))
         return BuiltinAssume;
 

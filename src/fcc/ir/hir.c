@@ -1158,7 +1158,8 @@ static struct HirValue function_coerce_struct_addr(struct HirBuilder *ctx, struc
     return function_coerce_struct_addr(ctx, addr, size);
 }
 
-static struct HirValue emit_load(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type, size_t offset)
+static struct HirValue emit_load_atomic(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type,
+                                        size_t offset, enum MirAtomicKind atomic)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto ptr_ty = container_of(addr.type, struct HirPointerType, type);
@@ -1170,15 +1171,21 @@ static struct HirValue emit_load(struct HirBuilder *ctx, struct HirValue addr, s
 
     size_t alignment = ptr_ty->pointee->alignment;
     if (type_bool(type)) {
-        struct MirValue *inst = mir_emit_load(&ctx->builder, mir_type_i8(), addr.value, alignment);
+        struct MirValue *inst = mir_emit_atomic_load(&ctx->builder, mir_type_i8(), addr.value, alignment, atomic);
         return hir_value(mir_emit_trunc(&ctx->builder, inst, mir_type_i1()), type);
     }
 
     struct MirType *mir_type = hir_type_convert(module, type);
-    return hir_value(mir_emit_load(&ctx->builder, mir_type, addr.value, alignment), type);
+    return hir_value(mir_emit_atomic_load(&ctx->builder, mir_type, addr.value, alignment, atomic), type);
 }
 
-static struct MirInst *emit_store(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value, size_t offset)
+static struct HirValue emit_load(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type, size_t offset)
+{
+    return emit_load_atomic(ctx, addr, type, offset, MIR_ATOMIC_NONE);
+}
+
+static struct MirInst *emit_store_atomic(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                         size_t offset, enum MirAtomicKind atomic)
 {
     auto type = container_of(addr.type, struct HirPointerType, type);
     auto module = container_of(ctx->builder.module, struct HirModule, module);
@@ -1192,7 +1199,12 @@ static struct MirInst *emit_store(struct HirBuilder *ctx, struct HirValue addr, 
         value = hir_emit_bool_to_int(ctx, value, hir_type_i8());
     }
 
-    return mir_emit_store(&ctx->builder, addr.value, value.value, type->pointee->alignment);
+    return mir_emit_atomic_store(&ctx->builder, addr.value, value.value, type->pointee->alignment, atomic);
+}
+
+static struct MirInst *emit_store(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value, size_t offset)
+{
+    return emit_store_atomic(ctx, addr, value, offset, MIR_ATOMIC_NONE);
 }
 
 static struct HirValue emit_coerced_load(struct HirBuilder *ctx)
@@ -1501,6 +1513,12 @@ struct MirInst *hir_emit_store(struct HirBuilder *ctx, struct HirValue addr, str
     return emit_store(ctx, addr, value, 0);
 }
 
+struct MirInst *hir_emit_atomic_store(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                      enum MirAtomicKind atomic)
+{
+    return emit_store_atomic(ctx, addr, value, 0, atomic);
+}
+
 struct HirValue hir_emit_get_bitfield(struct HirBuilder *ctx, struct HirValue addr, struct BitFieldInfo *field)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
@@ -1651,6 +1669,12 @@ struct HirValue hir_emit_load(struct HirBuilder *ctx, struct HirValue addr)
 {
     auto type = container_of(addr.type, struct HirPointerType, type);
     return emit_load(ctx, addr, type->pointee, 0);
+}
+
+struct HirValue hir_emit_atomic_load(struct HirBuilder *ctx, struct HirValue addr, enum MirAtomicKind atomic)
+{
+    auto type = container_of(addr.type, struct HirPointerType, type);
+    return emit_load_atomic(ctx, addr, type->pointee, 0, atomic);
 }
 
 struct HirValue hir_emit_ptr_stride(struct HirBuilder *ctx, struct HirValue addr, struct HirValue index)

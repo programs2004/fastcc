@@ -8,6 +8,7 @@
 struct Expr {
     enum ExprClass {
         ArraySubscriptExpr,
+        AtomicExpr,
         BinaryConditionalExpr,
         BinaryExpr,
         BoolLiteralExpr,
@@ -519,6 +520,25 @@ struct ArraySubscriptExpr {
 };
 
 struct Expr *CreateArraySubscriptExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS, struct Expr *RHS);
+
+struct AtomicExpr {
+    union {
+        struct Expr;
+        struct Expr expr;
+    };
+
+    enum AtomicOpcode {
+        AtomicLoad,
+        AtomicStore,
+    } opcode;
+
+    struct Expr *ptr;
+    struct Expr *order;
+    struct Expr *value;
+};
+
+struct Expr *CreateAtomicExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum AtomicOpcode opcode,
+                              struct list_head *args);
 
 struct CallExpr {
     union {

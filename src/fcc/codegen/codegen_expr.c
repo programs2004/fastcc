@@ -1336,6 +1336,111 @@ static void codegen_builtin_assume(struct codegen *ctx, struct CallExpr *expr)
     hir_emit_assume(&ctx->builder, value);
 }
 
+static bool codegen_atomic_kind(struct codegen *ctx, struct Expr *order, enum MirAtomicKind *atomic)
+{
+    struct APValue *value = eval_expr(ctx->ast, order);
+    if (!IsAPInt(value))
+        return false;
+
+    auto ival = container_of(value, struct APInt, base);
+    switch (mps_u64(ival->value)) {
+    case 0:
+        *atomic = MIR_ATOMIC_RELAXED;
+        return true;
+    case 1:
+        *atomic = MIR_ATOMIC_CONSUME;
+        return true;
+    case 2:
+        *atomic = MIR_ATOMIC_ACQUIRE;
+        return true;
+    case 3:
+        *atomic = MIR_ATOMIC_RELEASE;
+        return true;
+    case 4:
+        *atomic = MIR_ATOMIC_ACQ_REL;
+        return true;
+    case 5:
+        *atomic = MIR_ATOMIC_SEQ_CST;
+        return true;
+    default:
+        unreachable();
+    }
+}
+
+static struct HirValue codegen_atomic_load(struct codegen *ctx, struct AtomicExpr *expr)
+{
+    struct HirValue result = hir_emit_alloca(&ctx->builder, codegen_type(ctx, expr->type->base));
+    struct HirValue addr = codegen_scalar_expr(ctx, expr->ptr);
+    struct HirValue order = codegen_scalar_expr(ctx, expr->order);
+
+    struct MirBlock *bb_default = hir_block_new(&ctx->builder);
+    struct MirBlock *bb_acquire = hir_block_new(&ctx->builder);
+    struct MirBlock *bb_seq_cst = hir_block_new(&ctx->builder);
+    struct MirBlock *bb_next = hir_block_new(&ctx->builder);
+
+    struct MirInst *inst = hir_emit_switch(&ctx->builder, order, bb_default);
+    auto sw_inst = container_of(inst, struct SwitchInst, inst);
+
+    hir_switch_add_case(&ctx->builder, sw_inst, mpi(1), bb_acquire);
+    hir_switch_add_case(&ctx->builder, sw_inst, mpi(2), bb_acquire);
+    hir_switch_add_case(&ctx->builder, sw_inst, mpi(5), bb_seq_cst);
+
+    hir_builder_append(&ctx->builder, bb_default);
+    struct HirValue value = hir_emit_atomic_load(&ctx->builder, addr, MIR_ATOMIC_RELAXED);
+    hir_emit_store(&ctx->builder, result, value);
+    hir_emit_br(&ctx->builder, bb_next);
+
+    hir_builder_append(&ctx->builder, bb_acquire);
+    value = hir_emit_atomic_load(&ctx->builder, addr, MIR_ATOMIC_ACQUIRE);
+    hir_emit_store(&ctx->builder, result, value);
+    hir_emit_br(&ctx->builder, bb_next);
+
+    hir_builder_append(&ctx->builder, bb_seq_cst);
+    value = hir_emit_atomic_load(&ctx->builder, addr, MIR_ATOMIC_SEQ_CST);
+    hir_emit_store(&ctx->builder, result, value);
+    hir_emit_br(&ctx->builder, bb_next);
+
+    hir_builder_append(&ctx->builder, bb_next);
+    return hir_emit_load(&ctx->builder, result);
+}
+
+static void codegen_atomic_store(struct codegen *ctx, struct AtomicExpr *expr)
+{
+    struct HirValue store = hir_emit_alloca(&ctx->builder, codegen_type(ctx, expr->value->type->base));
+    struct HirValue addr = codegen_scalar_expr(ctx, expr->ptr);
+    struct HirValue order = codegen_scalar_expr(ctx, expr->order);
+    struct HirValue value = codegen_scalar_expr(ctx, expr->value);
+    hir_emit_store(&ctx->builder, store, value);
+
+    struct MirBlock *bb_default = hir_block_new(&ctx->builder);
+    struct MirBlock *bb_release = hir_block_new(&ctx->builder);
+    struct MirBlock *bb_seq_cst = hir_block_new(&ctx->builder);
+    struct MirBlock *bb_next = hir_block_new(&ctx->builder);
+
+    struct MirInst *inst = hir_emit_switch(&ctx->builder, order, bb_default);
+    auto sw_inst = container_of(inst, struct SwitchInst, inst);
+
+    hir_switch_add_case(&ctx->builder, sw_inst, mpi(3), bb_release);
+    hir_switch_add_case(&ctx->builder, sw_inst, mpi(5), bb_seq_cst);
+
+    hir_builder_append(&ctx->builder, bb_default);
+    value = hir_emit_load(&ctx->builder, store);
+    hir_emit_atomic_store(&ctx->builder, addr, value, MIR_ATOMIC_RELAXED);
+    hir_emit_br(&ctx->builder, bb_next);
+
+    hir_builder_append(&ctx->builder, bb_release);
+    value = hir_emit_load(&ctx->builder, store);
+    hir_emit_atomic_store(&ctx->builder, addr, value, MIR_ATOMIC_RELEASE);
+    hir_emit_br(&ctx->builder, bb_next);
+
+    hir_builder_append(&ctx->builder, bb_seq_cst);
+    value = hir_emit_load(&ctx->builder, store);
+    hir_emit_atomic_store(&ctx->builder, addr, value, MIR_ATOMIC_SEQ_CST);
+    hir_emit_br(&ctx->builder, bb_next);
+
+    hir_builder_append(&ctx->builder, bb_next);
+}
+
 static inline enum BuiltinFunctionClass codegen_builtin_function(struct CallExpr *expr)
 {
     struct Expr *callee = expr->callee;
@@ -1364,6 +1469,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         codegen_builtin_assume(ctx, expr);
         *result = (struct HirValue){};
         return true;
+
+    case BuiltinAtomicLoad:
+    case BuiltinAtomicStore:
+        unreachable();
 
     case BuiltinBswap:
         *result = codegen_builtin_bswap(ctx, expr);
@@ -1739,6 +1848,43 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
     case ArraySubscriptExpr: {
         struct LValue addr = codegen_lvalue(ctx, base);
         return lvalue_load(ctx, addr);
+    }
+
+    case AtomicExpr: {
+        auto expr = container_of(base, struct AtomicExpr, expr);
+
+        enum MirAtomicKind atomic;
+        if (!codegen_atomic_kind(ctx, expr->order, &atomic)) {
+            if (expr->opcode == AtomicLoad)
+                return codegen_atomic_load(ctx, expr);
+
+            if (expr->opcode == AtomicStore) {
+                codegen_atomic_store(ctx, expr);
+                return (struct HirValue){};
+            }
+
+            unreachable();
+        }
+
+        if (expr->opcode == AtomicLoad) {
+            struct HirValue result = hir_emit_alloca(&ctx->builder, codegen_type(ctx, expr->type->base));
+            struct HirValue addr = codegen_scalar_expr(ctx, expr->ptr);
+            struct HirValue value = hir_emit_atomic_load(&ctx->builder, addr, atomic);
+            hir_emit_store(&ctx->builder, result, value);
+            return hir_emit_load(&ctx->builder, result);
+        }
+
+        if (expr->opcode == AtomicStore) {
+            struct HirValue store = hir_emit_alloca(&ctx->builder, codegen_type(ctx, expr->value->type->base));
+            struct HirValue addr = codegen_scalar_expr(ctx, expr->ptr);
+            struct HirValue value = codegen_scalar_expr(ctx, expr->value);
+            hir_emit_store(&ctx->builder, store, value);
+            value = hir_emit_load(&ctx->builder, store);
+            hir_emit_atomic_store(&ctx->builder, addr, value, atomic);
+            return (struct HirValue){};
+        }
+
+        unreachable();
     }
 
     case UnaryExpr: {

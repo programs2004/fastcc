@@ -439,6 +439,7 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     builtin_keyword_macro(ctx, sv("__has_builtin"));
     builtin_keyword_macro(ctx, sv("__has_c_attribute"));
     builtin_keyword_macro(ctx, sv("__has_embed"));
+    builtin_keyword_macro(ctx, sv("__has_extension"));
     builtin_keyword_macro(ctx, sv("__has_include_next"));
     builtin_keyword_macro(ctx, sv("__has_include"));
 
@@ -455,7 +456,17 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     predefine_macro(ctx, sv("__STDC_UTF_32__"), sv("1"), true);
     predefine_macro(ctx, sv("__STDC_VERSION__"), sv("202311L"), true);
 
+    predefine_macro(ctx, sv("__ATOMIC_RELAXED"), sv("0"), true);
+    predefine_macro(ctx, sv("__ATOMIC_CONSUME"), sv("1"), true);
+    predefine_macro(ctx, sv("__ATOMIC_ACQUIRE"), sv("2"), true);
+    predefine_macro(ctx, sv("__ATOMIC_RELEASE"), sv("3"), true);
+    predefine_macro(ctx, sv("__ATOMIC_ACQ_REL"), sv("4"), true);
+    predefine_macro(ctx, sv("__ATOMIC_SEQ_CST"), sv("5"), true);
+
     predefine_macro(ctx, sv("__clang__"), sv("1"), true);
+    predefine_macro(ctx, sv("__clang_major__"), sv("22"), true);
+    predefine_macro(ctx, sv("__clang_minor__"), sv("1"), true);
+    predefine_macro(ctx, sv("__clang_patchlevel__"), sv("8"), true);
     predefine_macro(ctx, sv("__extension__"), sv(""), true);
     predefine_macro(ctx, sv("__FINITE_MATH_ONLY__"), sv("0"), true);
     predefine_macro(ctx, sv("__GNUC__"), sv("4"), true);
@@ -513,6 +524,10 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     } else if (target_darwin(target)) {
         predefine_macro(ctx, sv("__APPLE__"), sv("1"), true);
         predefine_macro(ctx, sv("__APPLE_CC__"), sv("6000"), true);
+        predefine_macro(ctx, sv("__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__"), sv("260000"), true);
+        predefine_macro(ctx, sv("__ENVIRONMENT_OS_VERSION_MIN_REQUIRED__"), sv("260000"), true);
+        predefine_macro(ctx, sv("__MAC_OS_X_VERSION_MIN_REQUIRED"), sv("__ENVIRONMENT_OS_VERSION_MIN_REQUIRED__"),
+                        true);
         predefine_macro(ctx, sv("__MACH__"), sv("1"), true);
         predefine_macro(ctx, sv("__USER_LABEL_PREFIX__"), sv("_"), true);
         predefine_macro(ctx, sv("__WINT_TYPE__"), sv("int"), true);

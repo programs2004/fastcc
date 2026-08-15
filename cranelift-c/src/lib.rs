@@ -646,6 +646,25 @@ pub extern "C" fn cranelift_load(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_load(
+    builder: *mut CraneliftBuilder,
+    ty: CraneliftType,
+    addr: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .atomic_load(
+                ty.into(),
+                mem_flags_for_align(align, cranelift_type_size(ty)),
+                Value::from_u32(addr),
+            )
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_store(
     builder: *mut CraneliftBuilder,
     addr: CraneliftValue,
@@ -664,6 +683,27 @@ pub extern "C" fn cranelift_store(
             Value::from_u32(value),
             Value::from_u32(addr),
             offset as i32,
+        );
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_store(
+    builder: *mut CraneliftBuilder,
+    addr: CraneliftValue,
+    value: CraneliftValue,
+    align: u8,
+) {
+    unsafe {
+        let ty = builder_ref(builder)
+            .func
+            .dfg
+            .value_type(Value::from_u32(value));
+
+        builder_mut(builder).ins().atomic_store(
+            mem_flags_for_align(align, ty.bytes() as u8),
+            Value::from_u32(value),
+            Value::from_u32(addr),
         );
     }
 }

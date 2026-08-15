@@ -157,8 +157,12 @@ CraneliftStackSlot cranelift_create_stack_slot(struct CraneliftBuilder *ctx, siz
 
 void cranelift_store(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, size_t offset, u8 align);
 
+void cranelift_atomic_store(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, u8 align);
+
 CraneliftValue cranelift_load(struct CraneliftBuilder *ctx, CraneliftType type, CraneliftValue addr, size_t offset,
                               u8 align);
+
+CraneliftValue cranelift_atomic_load(struct CraneliftBuilder *ctx, CraneliftType type, CraneliftValue addr, u8 align);
 
 void cranelift_br(struct CraneliftBuilder *ctx, CraneliftBlock block, CraneliftValue values[], size_t num_values);
 

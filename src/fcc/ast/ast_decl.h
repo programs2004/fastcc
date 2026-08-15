@@ -32,6 +32,8 @@ struct BuiltinAttr {
     enum BuiltinFunctionClass {
         BuiltinNone,
         BuiltinAssume,
+        BuiltinAtomicLoad,
+        BuiltinAtomicStore,
         BuiltinBswap,
         BuiltinC23VaStart,
         BuiltinCeil,

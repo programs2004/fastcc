@@ -1163,7 +1163,10 @@ static void cl_emit_store(struct CLBuilder *ctx, struct StoreInst *inst)
         return;
     }
 
-    cranelift_store(ctx->builder, addr, value, 0, inst->align);
+    if (inst->atomic == MIR_ATOMIC_NONE)
+        cranelift_store(ctx->builder, addr, value, 0, inst->align);
+    else
+        cranelift_atomic_store(ctx->builder, addr, value, inst->align);
 }
 
 static void cl_emit_memcpy(struct CLBuilder *ctx, struct MemCpyInst *inst)
@@ -1414,8 +1417,12 @@ static CraneliftValue cl_emit_load(struct CLBuilder *ctx, struct LoadInst *inst)
 {
     CraneliftValue addr = cl_value(ctx, inst->ptr);
 
-    if (!mir_type_is_aggregate(inst->type))
-        return cranelift_load(ctx->builder, cl_builtin_type(inst->type), addr, 0, inst->align);
+    if (!mir_type_is_aggregate(inst->type)) {
+        if (inst->atomic == MIR_ATOMIC_NONE)
+            return cranelift_load(ctx->builder, cl_builtin_type(inst->type), addr, 0, inst->align);
+        else
+            return cranelift_atomic_load(ctx->builder, cl_builtin_type(inst->type), addr, inst->align);
+    }
 
     return addr;
 }

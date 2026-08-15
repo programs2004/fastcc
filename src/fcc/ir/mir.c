@@ -1306,7 +1306,8 @@ void mir_phi_add_incoming(struct MirBuilder *ctx, struct MirValue *phi, struct M
     list_add_tail(&new->node, &inst->incomings);
 }
 
-struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 align)
+struct MirInst *mir_emit_atomic_store(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 align,
+                                      enum MirAtomicKind atomic)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -1314,9 +1315,15 @@ struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *addr, st
     struct StoreInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(ctx, &new->inst, MIR_INST_STORE);
     new->align = align;
+    new->atomic = atomic;
     mir_emit_use(&new->ptr, addr);
     mir_emit_use(&new->src, value);
     return &new->inst;
+}
+
+struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 align)
+{
+    return mir_emit_atomic_store(ctx, addr, value, align, MIR_ATOMIC_NONE);
 }
 
 struct MirInst *mir_emit_memcpy(struct MirBuilder *ctx, struct MirValue *dst, u64 dst_align, struct MirValue *src,
@@ -1476,7 +1483,8 @@ struct MirValue *mir_emit_alloca(struct MirBuilder *ctx, struct MirType *type, u
     return mir_emit_new(ctx->module, &new->inst, mir_type_ptr());
 }
 
-struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align)
+struct MirValue *mir_emit_atomic_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align,
+                                      enum MirAtomicKind atomic)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -1485,8 +1493,14 @@ struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, str
     mir_inst_init(ctx, &new->inst, MIR_INST_LOAD);
     new->type = type;
     new->align = align;
+    new->atomic = atomic;
     mir_emit_use(&new->ptr, addr);
     return mir_emit_new(ctx->module, &new->inst, type);
+}
+
+struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align)
+{
+    return mir_emit_atomic_load(ctx, type, addr, align, MIR_ATOMIC_NONE);
 }
 
 static struct MirValue *mir_getelementptr(struct MirBuilder *ctx, enum MirInstKind kind, struct MirType *type,

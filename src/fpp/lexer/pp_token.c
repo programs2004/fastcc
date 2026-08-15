@@ -33,6 +33,7 @@ bool pp_token_is(struct pp_token *token, enum pp_token_kind kind)
     case PP_HAS_BUILTIN:
     case PP_HAS_C_ATTRIBUTE:
     case PP_HAS_EMBED:
+    case PP_HAS_EXTENSION:
     case PP_HAS_INCLUDE:
     case PP_HAS_INCLUDE_NEXT:
     case PP_INCLUDE:

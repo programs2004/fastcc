@@ -524,16 +524,11 @@ static void ast_dump_flush_null(struct ASTDumper *ctx)
 static void ast_dump_flush_attr(struct ASTDumper *ctx, struct Attr *attr)
 {
     static const char *str_attr[] = {
-        [AlignedAttr] = "AlignedAttr",
-        [AlwaysInlineAttr] = "AlwaysInlineAttr",
-        [BuiltinAttr] = "BuiltinAttr",
-        [DeprecatedAttr] = "DeprecatedAttr",
-        [FallthroughAttr] = "FallthroughAttr",
-        [MaxFieldAlignmentAttr] = "MaxFieldAlignmentAttr",
-        [MaybeUnusedAttr] = "MaybeUnusedAttr",
-        [NodiscardAttr] = "NodiscardAttr",
-        [NoreturnAttr] = "NoreturnAttr",
-        [ReproducibleAttr] = "ReproducibleAttr",
+        [AlignedAttr] = "AlignedAttr",         [AlwaysInlineAttr] = "AlwaysInlineAttr",
+        [BuiltinAttr] = "BuiltinAttr",         [DeprecatedAttr] = "DeprecatedAttr",
+        [FallthroughAttr] = "FallthroughAttr", [MaxFieldAlignmentAttr] = "MaxFieldAlignmentAttr",
+        [MaybeUnusedAttr] = "MaybeUnusedAttr", [NodiscardAttr] = "NodiscardAttr",
+        [NoreturnAttr] = "NoreturnAttr",       [ReproducibleAttr] = "ReproducibleAttr",
         [UnsequencedAttr] = "UnsequencedAttr",
     };
 
@@ -1102,6 +1097,18 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
         fcc_printf("\n");
         ast_dump_expr(ctx, expr->LHS);
         ast_dump_expr(ctx, expr->RHS);
+        break;
+    }
+
+    case AtomicExpr: {
+        auto expr = container_of(base, struct AtomicExpr, expr);
+        ast_dump_expr_name(ctx, "AtomicExpr", base);
+        fcc_printf(" %s\n", expr->opcode == AtomicLoad ? "__atomic_load_n" : "__atomic_store_n");
+        ast_dump_expr(ctx, expr->ptr);
+        ast_dump_expr(ctx, expr->order);
+        if (expr->value) {
+            ast_dump_expr(ctx, expr->value);
+        }
         break;
     }
 
