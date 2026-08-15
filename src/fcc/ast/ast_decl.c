@@ -441,6 +441,19 @@ static bool function_builtin_memcpy_type(struct ASTContext *ctx, struct QualType
     return type_compatible(ctx, memcpy, type);
 }
 
+static bool function_builtin_strlen_type(struct ASTContext *ctx, struct QualType *type)
+{
+    struct QualType *ConstChar = CreateQualType(ctx, GetCharType(ctx)->base, TQ_CONST);
+    struct QualType *ConstCharPtr = CreatePointerType(ctx, ConstChar);
+
+    LIST_HEAD(params);
+    struct QualType *param = type_dup(ctx, ConstCharPtr);
+    list_add_tail(&param->node, &params);
+
+    struct QualType *strlen = CreateFunctionProtoType(ctx, GetSizeType(ctx), &params, false);
+    return type_compatible(ctx, strlen, type);
+}
+
 static bool function_builtin_memset_type(struct ASTContext *ctx, struct QualType *type)
 {
     struct QualType *VoidPtr = CreatePointerType(ctx, GetVoidType(ctx));
@@ -546,6 +559,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
 
         if (!sv_strcmp(symbol, sv("memset")) && function_builtin_memset_type(ctx, type))
             return BuiltinMemset;
+
+        if (!sv_strcmp(symbol, sv("strlen")) && function_builtin_strlen_type(ctx, type))
+            return BuiltinStrlen;
     }
 
     return BuiltinNone;

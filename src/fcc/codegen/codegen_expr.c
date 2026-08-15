@@ -1329,6 +1329,19 @@ static struct HirValue codegen_builtin_nanf(struct codegen *ctx, struct CallExpr
     return codegen_fconst(ctx, expr->type->base, __builtin_nanf(""));
 }
 
+static bool codegen_builtin_strlen(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx->ast, arg);
+    if (!IsAPString(value))
+        return false;
+
+    auto string = container_of(value, struct APString, base);
+    *result = codegen_iconst(ctx, expr->type->base, mpi(string->value.size));
+    return true;
+}
+
 static void codegen_builtin_assume(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -1505,6 +1518,9 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BuiltinNanf:
         *result = codegen_builtin_nanf(ctx, expr);
         return true;
+
+    case BuiltinStrlen:
+        return codegen_builtin_strlen(ctx, expr, result);
 
     case BuiltinSyncSynchronize:
         hir_emit_fence(&ctx->builder);

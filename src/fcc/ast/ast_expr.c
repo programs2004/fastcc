@@ -4147,6 +4147,17 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
     case BuiltinNanf:
         return CreateAPFloat(ctx, __builtin_nanf(""));
 
+    case BuiltinStrlen: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPString(value))
+            return CreateAPInvalid(ctx);
+
+        auto string = container_of(value, struct APString, base);
+        return apint_u64(ctx, expr->type->base, string->value.size);
+    }
+
     case BuiltinObjectSize: {
         auto ptr = list_first_entry(&expr->args, struct Expr, node);
         auto type = list_next_entry(ptr, node);

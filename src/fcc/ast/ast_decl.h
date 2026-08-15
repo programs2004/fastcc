@@ -49,6 +49,7 @@ struct BuiltinAttr {
         BuiltinMemsetChk,
         BuiltinNanf,
         BuiltinObjectSize,
+        BuiltinStrlen,
         BuiltinSyncSynchronize,
         BuiltinUnreachable,
         BuiltinVaCopy,
