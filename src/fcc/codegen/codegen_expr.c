@@ -20,7 +20,7 @@ static inline struct HirValue codegen_iconst(struct codegen *ctx, struct Type *t
     return hir_emit_iconst(ctx->module, codegen_type(ctx, type), value);
 }
 
-static inline struct HirValue codegen_fconst(struct codegen *ctx, struct Type *type, f64 value)
+static inline struct HirValue codegen_fconst(struct codegen *ctx, struct Type *type, struct mpf value)
 {
     return hir_emit_fconst(ctx->module, codegen_type(ctx, type), value);
 }
@@ -806,7 +806,7 @@ static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
 
         struct HirValue next;
         if (IsFloatingType(canon->base)) {
-            struct HirValue step = codegen_fconst(ctx, canon->base, is_inc ? 1 : -1);
+            struct HirValue step = codegen_fconst(ctx, canon->base, mpf_from(is_inc ? 1 : -1));
             next = hir_emit_add(&ctx->builder, value, step);
         } else if (IsIntegerType(canon->base)) {
             struct HirValue step = codegen_iconst(ctx, canon->base, mpi(is_inc ? 1 : -1));
@@ -1271,12 +1271,12 @@ static struct HirValue codegen_builtin_floor(struct codegen *ctx, struct CallExp
 
 static struct HirValue codegen_builtin_inf(struct codegen *ctx, struct CallExpr *expr)
 {
-    return codegen_fconst(ctx, expr->type->base, __builtin_inf());
+    return codegen_fconst(ctx, expr->type->base, mpf_inf(false, 128, 128));
 }
 
 static struct HirValue codegen_builtin_nanf(struct codegen *ctx, struct CallExpr *expr)
 {
-    return codegen_fconst(ctx, expr->type->base, __builtin_nanf(""));
+    return codegen_fconst(ctx, expr->type->base, mpf_nan(128, 128));
 }
 
 static bool codegen_builtin_strlen(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)

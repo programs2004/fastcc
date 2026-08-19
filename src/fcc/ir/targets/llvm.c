@@ -332,7 +332,7 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *base)
     case MIR_VALUE_FCONST: {
         auto value = container_of(base, struct MirFloatValue, value);
         LLVMTypeRef type = llvm_type(ctx, base->type);
-        return LLVMConstReal(type, value->number);
+        return LLVMConstReal(type, mpf_f64(value->number));
     }
 
     case MIR_VALUE_ARRAY: {

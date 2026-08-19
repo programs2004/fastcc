@@ -37,7 +37,7 @@ set(FCC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/driver
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/lexer
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/libs/linux
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/libs/mpv
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/mpx
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/report
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/parser
 )

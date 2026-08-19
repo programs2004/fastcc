@@ -188,11 +188,11 @@ static struct mps pp_parser_equality(struct pp_parser *ctx, struct pp_token *tok
         if (pp_token_is(token, PP_EQUAL_EQUAL)) {
             struct mps rhs = pp_parser_relational(ctx, token, eval);
             pp_mps_promote(&lhs, &rhs);
-            lhs = pp_mps_new(mps_cmp(lhs, rhs) == 0);
+            lhs = pp_mps_new(mps_eq(lhs, rhs));
         } else if (pp_token_is(token, PP_EXCL_EQUAL)) {
             struct mps rhs = pp_parser_relational(ctx, token, eval);
             pp_mps_promote(&lhs, &rhs);
-            lhs = pp_mps_new(mps_cmp(lhs, rhs) != 0);
+            lhs = pp_mps_new(mps_ne(lhs, rhs));
         } else {
             return lhs;
         }
@@ -206,19 +206,19 @@ static struct mps pp_parser_relational(struct pp_parser *ctx, struct pp_token *t
         if (pp_token_is(token, PP_LESS)) {
             struct mps rhs = pp_parser_shift(ctx, token, eval);
             pp_mps_promote(&lhs, &rhs);
-            lhs = pp_mps_new(mps_cmp(lhs, rhs) < 0);
+            lhs = pp_mps_new(mps_lt(lhs, rhs));
         } else if (pp_token_is(token, PP_GREATER)) {
             struct mps rhs = pp_parser_shift(ctx, token, eval);
             pp_mps_promote(&lhs, &rhs);
-            lhs = pp_mps_new(mps_cmp(lhs, rhs) > 0);
+            lhs = pp_mps_new(mps_gt(lhs, rhs));
         } else if (pp_token_is(token, PP_LESS_EQUAL)) {
             struct mps rhs = pp_parser_shift(ctx, token, eval);
             pp_mps_promote(&lhs, &rhs);
-            lhs = pp_mps_new(mps_cmp(lhs, rhs) <= 0);
+            lhs = pp_mps_new(mps_le(lhs, rhs));
         } else if (pp_token_is(token, PP_GREATER_EQUAL)) {
             struct mps rhs = pp_parser_shift(ctx, token, eval);
             pp_mps_promote(&lhs, &rhs);
-            lhs = pp_mps_new(mps_cmp(lhs, rhs) >= 0);
+            lhs = pp_mps_new(mps_ge(lhs, rhs));
         } else {
             return lhs;
         }

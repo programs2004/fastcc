@@ -281,7 +281,7 @@ static struct QualType *from_float_suffix(struct parser *ctx, struct SrcLoc Loc,
 static struct Expr *parse_float_number(struct parser *ctx, struct SrcLoc Loc, const char *number)
 {
     char *suffix = nullptr;
-    f64 value = strtod(number, &suffix);
+    struct mpf value = mpf_from(strtod(number, &suffix));
 
     enum FloatSuffix suffix_ty = FS_None;
     if (!parse_float_suffix(suffix, &suffix_ty)) {

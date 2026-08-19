@@ -837,7 +837,7 @@ struct HirValue hir_emit_bool(struct HirModule *ctx, bool value)
     return hir_value(mir_emit_iconst(&ctx->module, mir_type_i1(), mpi(value)), hir_type_bool());
 }
 
-struct HirValue hir_emit_fconst(struct HirModule *ctx, struct HirType *type, f64 value)
+struct HirValue hir_emit_fconst(struct HirModule *ctx, struct HirType *type, struct mpf value)
 {
     return hir_value(mir_emit_fconst(&ctx->module, hir_type_convert(ctx, type), value), type);
 }

@@ -728,7 +728,7 @@ static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t of
         auto value = container_of(base, struct MirFloatValue, value);
         size_t size = mir_type_sizeof(base->type);
         u8 bytes[16];
-        f64_memcpy(bytes, value->number, size);
+        f64_memcpy(bytes, mpf_f64(value->number), size);
         cranelift_data_write(data, offset, bytes, size);
         break;
     }
@@ -783,10 +783,10 @@ static CraneliftValue cl_emit_iconst(struct CLBuilder *fn, struct MirType *type,
     return cranelift_iconst(fn->builder, cranelift_type, value.lo);
 }
 
-static CraneliftValue cl_emit_fconst(struct CLBuilder *fn, struct MirType *type, f64 value)
+static CraneliftValue cl_emit_fconst(struct CLBuilder *fn, struct MirType *type, struct mpf value)
 {
     CraneliftType cranelift_type = cl_builtin_type(type);
-    return cranelift_fconst(fn->builder, cranelift_type, value);
+    return cranelift_fconst(fn->builder, cranelift_type, mpf_f64(value));
 }
 
 static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *base)
@@ -794,7 +794,7 @@ static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *base)
     switch (base->kind) {
     case MIR_VALUE_ZERO: {
         if (mir_type_is_float(base->type))
-            return cl_emit_fconst(fn, base->type, 0);
+            return cl_emit_fconst(fn, base->type, mpf_from(0));
 
         if (mir_type_is_integer(base->type) || mir_type_is_pointer(base->type))
             return cl_emit_iconst(fn, base->type, mpi(0));

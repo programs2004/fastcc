@@ -918,7 +918,7 @@ void pp_parser_line(struct pp_parser *ctx, struct pp_token *directive)
     struct mpi bits = mpi_new(0, 2147483647, 128);
     struct mps limit = mps_new(bits, false);
 
-    if (mps_cmp(lineno, limit) > 0) {
+    if (mps_gt(lineno, limit)) {
         report_error(ctx->report, token.Loc,
                      "C requires #line number to be less than 2147483648, allowed as extension");
         pp_parser_skip(ctx, &token);

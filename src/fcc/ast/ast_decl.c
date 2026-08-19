@@ -306,7 +306,7 @@ static inline bool apvalue_is_zero(struct APValue *value)
 
     if (IsAPFloat(value)) {
         auto fval = container_of(value, struct APFloat, base);
-        return fval->value == 0;
+        return !mpf_sign(fval->value);
     }
 
     return false;

@@ -2,6 +2,7 @@
 #define MIR_H
 
 #include "list.h"
+#include "mpf.h"
 #include "mpi.h"
 
 struct MirModule {
@@ -202,10 +203,10 @@ struct MirFloatValue {
         struct MirValue value;
     };
 
-    f64 number;
+    struct mpf number;
 };
 
-struct MirValue *mir_emit_fconst(struct MirModule *ctx, struct MirType *type, f64 value);
+struct MirValue *mir_emit_fconst(struct MirModule *ctx, struct MirType *type, struct mpf value);
 
 struct MirIntegerValue {
     union {

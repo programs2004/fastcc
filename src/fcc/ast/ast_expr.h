@@ -3,6 +3,7 @@
 
 #include "ast_decl.h"
 #include "ast_stmt.h"
+#include "mpf.h"
 #include "mps.h"
 
 struct Expr {
@@ -146,10 +147,10 @@ struct FloatingLiteral {
         struct Expr expr;
     };
 
-    f64 value;
+    struct mpf value;
 };
 
-struct Expr *CreateFloatingLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, f64 value);
+struct Expr *CreateFloatingLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct mpf value);
 
 struct IntegerLiteral {
     union {
@@ -649,7 +650,7 @@ struct APFloat {
         struct APValue base;
     };
 
-    f64 value;
+    struct mpf value;
 };
 
 static inline bool IsAPFloat(struct APValue *value)
@@ -657,7 +658,7 @@ static inline bool IsAPFloat(struct APValue *value)
     return value->kind == APV_Float;
 }
 
-struct APValue *CreateAPFloat(struct ASTContext *ctx, f64 value);
+struct APValue *CreateAPFloat(struct ASTContext *ctx, struct mpf value);
 
 struct APString {
     union {

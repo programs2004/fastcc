@@ -914,7 +914,7 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
     case FloatingLiteral: {
         auto expr = container_of(base, struct FloatingLiteral, expr);
         ast_dump_expr_name(ctx, "FloatingLiteral", base);
-        report_printf(AEC_CYAN_BOLD, " %e\n", expr->value);
+        report_printf(AEC_CYAN_BOLD, " %e\n", mpf_f64(expr->value));
         break;
     }
 
@@ -1525,7 +1525,7 @@ static void ast_dump_apvalue(struct APValue *base)
         case APV_Float: {
             auto value = container_of(base, struct APFloat, base);
             report_printf(AEC_CYAN, "Float ");
-            report_printf(AEC_CYAN_BOLD, "%e", value->value);
+            report_printf(AEC_CYAN_BOLD, "%e", mpf_f64(value->value));
             return;
         }
 

@@ -262,7 +262,7 @@ struct HirValue hir_emit_zero(struct HirModule *ctx, struct HirType *type);
 
 struct HirValue hir_emit_bool(struct HirModule *ctx, bool value);
 
-struct HirValue hir_emit_fconst(struct HirModule *ctx, struct HirType *type, f64 value);
+struct HirValue hir_emit_fconst(struct HirModule *ctx, struct HirType *type, struct mpf value);
 
 struct HirValue hir_emit_iconst(struct HirModule *ctx, struct HirType *type, struct mpi value);
 
