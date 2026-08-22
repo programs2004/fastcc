@@ -438,6 +438,7 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     builtin_keyword_macro(ctx, sv("__attribute"));
     builtin_keyword_macro(ctx, sv("__has_builtin"));
     builtin_keyword_macro(ctx, sv("__has_c_attribute"));
+    builtin_keyword_macro(ctx, sv("__has_constexpr_builtin"));
     builtin_keyword_macro(ctx, sv("__has_embed"));
     builtin_keyword_macro(ctx, sv("__has_extension"));
     builtin_keyword_macro(ctx, sv("__has_include_next"));

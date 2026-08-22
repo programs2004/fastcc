@@ -328,6 +328,25 @@ static inline struct mps pp_parser_number(struct pp_parser *ctx, struct pp_token
     return mps_resize(value, INTMAX_WIDTH);
 }
 
+static inline struct mps pp_parser_has_constexpr_builtin(struct sv name)
+{
+    if (!sv_strcmp(name, sv("__builtin_bswap32")) || !sv_strcmp(name, sv("__builtin_bswap64")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_clz")) || !sv_strcmp(name, sv("__builtin_clzl")) ||
+        !sv_strcmp(name, sv("__builtin_clzll")) || !sv_strcmp(name, sv("__builtin_clzs")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_ctz")) || !sv_strcmp(name, sv("__builtin_ctzl")) ||
+        !sv_strcmp(name, sv("__builtin_ctzll")) || !sv_strcmp(name, sv("__builtin_ctzs")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_inf")))
+        return pp_mps_new(1);
+
+    return pp_mps_new(0);
+}
+
 static inline struct mps pp_parser_has_builtin(struct sv name)
 {
     if (!sv_strcmp(name, sv("__builtin___memccpy_chk")))
@@ -381,40 +400,10 @@ static inline struct mps pp_parser_has_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin_assume")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_bswap32")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_bswap64")))
-        return pp_mps_new(1);
-
     if (!sv_strcmp(name, sv("__builtin_c23_va_start")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_ceil")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_clz")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_clzl")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_clzll")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_clzs")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_ctz")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_ctzl")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_ctzll")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_ctzs")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_fabs")))
@@ -430,9 +419,6 @@ static inline struct mps pp_parser_has_builtin(struct sv name)
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_huge_valf")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_inf")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_inff")))
@@ -465,7 +451,7 @@ static inline struct mps pp_parser_has_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__sync_synchronize")))
         return pp_mps_new(1);
 
-    return pp_mps_new(0);
+    return pp_parser_has_constexpr_builtin(name);
 }
 
 static inline struct mps pp_parser_has_extension(struct sv name)
@@ -642,9 +628,12 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
         return pp_mps_new(__STDC_EMBED_FOUND__);
     }
 
-    case PP_HAS_BUILTIN: {
+    case PP_HAS_BUILTIN:
+    case PP_HAS_CONSTEXPR_BUILTIN: {
+        bool has_builtin = pp_token_is(token, PP_HAS_CONSTEXPR_BUILTIN);
         if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
-            report_error(ctx->report, token->Loc, "missing '(' after '__has_builtin'");
+            report_error(ctx->report, token->Loc, "missing '(' after '%s'",
+                         has_builtin ? "__has_builtin" : "__has_constexpr_builtin");
             pp_parser_skip(ctx, token);
             return pp_mps_new(0);
         }
@@ -663,7 +652,7 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
         }
 
         pp_parser_expand(ctx, token);
-        return pp_parser_has_builtin(ident.lexeme);
+        return has_builtin ? pp_parser_has_builtin(ident.lexeme) : pp_parser_has_constexpr_builtin(ident.lexeme);
     }
 
     case PP_HAS_EXTENSION: {

@@ -1,0 +1,241 @@
+// RUN: %cc -E -P %s
+
+#ifndef __has_constexpr_builtin
+#error __has_constexpr_builtin
+#endif
+
+#if __has_constexpr_builtin(__builtin_addcb)
+#error __builtin_addcb
+#endif
+
+#if __has_constexpr_builtin(__builtin_addcs)
+#error __builtin_addcs
+#endif
+
+#if __has_constexpr_builtin(__builtin_addc)
+#error __builtin_addc
+#endif
+
+#if __has_constexpr_builtin(__builtin_addcl)
+#error __builtin_addcl
+#endif
+
+#if __has_constexpr_builtin(__builtin_addcll)
+#error __builtin_addcll
+#endif
+
+#if __has_constexpr_builtin(__builtin_bitreverse8)
+#error __builtin_bitreverse8
+#endif
+
+#if __has_constexpr_builtin(__builtin_bitreverse16)
+#error __builtin_bitreverse16
+#endif
+
+#if __has_constexpr_builtin(__builtin_bitreverse32)
+#error __builtin_bitreverse32
+#endif
+
+#if __has_constexpr_builtin(__builtin_bitreverse64)
+#error __builtin_bitreverse64
+#endif
+
+#if __has_constexpr_builtin(__builtin_bswap16)
+#error __builtin_bswap16
+#endif
+
+#if !__has_constexpr_builtin(__builtin_bswap32)
+#error __builtin_bswap32
+#endif
+
+#if !__has_constexpr_builtin(__builtin_bswap64)
+#error __builtin_bswap64
+#endif
+
+#if __has_constexpr_builtin(__builtin_clrsb)
+#error __builtin_clrsb
+#endif
+
+#if __has_constexpr_builtin(__builtin_clrsbl)
+#error __builtin_clrsbl
+#endif
+
+#if __has_constexpr_builtin(__builtin_clrsbll)
+#error __builtin_clrsbll
+#endif
+
+#if !__has_constexpr_builtin(__builtin_clz)
+#error __builtin_clz
+#endif
+
+#if !__has_constexpr_builtin(__builtin_clzl)
+#error __builtin_clzl
+#endif
+
+#if !__has_constexpr_builtin(__builtin_clzll)
+#error __builtin_clzll
+#endif
+
+#if !__has_constexpr_builtin(__builtin_clzs)
+#error __builtin_clzs
+#endif
+
+#if __has_constexpr_builtin(__builtin_clzg)
+#error __builtin_clzg
+#endif
+
+#if !__has_constexpr_builtin(__builtin_ctz)
+#error __builtin_ctz
+#endif
+
+#if !__has_constexpr_builtin(__builtin_ctzl)
+#error __builtin_ctzl
+#endif
+
+#if !__has_constexpr_builtin(__builtin_ctzll)
+#error __builtin_ctzll
+#endif
+
+#if !__has_constexpr_builtin(__builtin_ctzs)
+#error __builtin_ctzs
+#endif
+
+#if __has_constexpr_builtin(__builtin_ctzg)
+#error __builtin_ctzg
+#endif
+
+#if __has_constexpr_builtin(__builtin_ffs)
+#error __builtin_ffs
+#endif
+
+#if __has_constexpr_builtin(__builtin_ffsl)
+#error __builtin_ffsl
+#endif
+
+#if __has_constexpr_builtin(__builtin_ffsll)
+#error __builtin_ffsll
+#endif
+
+#if __has_constexpr_builtin(__builtin_fmax)
+#error __builtin_fmax
+#endif
+
+#if __has_constexpr_builtin(__builtin_fmin)
+#error __builtin_fmin
+#endif
+
+#if __has_constexpr_builtin(__builtin_fpclassify)
+#error __builtin_fpclassify
+#endif
+
+#if !__has_constexpr_builtin(__builtin_inf)
+#error __builtin_inf
+#endif
+
+#if __has_constexpr_builtin(__builtin_isinf)
+#error __builtin_isinf
+#endif
+
+#if __has_constexpr_builtin(__builtin_isinf_sign)
+#error __builtin_isinf_sign
+#endif
+
+#if __has_constexpr_builtin(__builtin_isfinite)
+#error __builtin_isfinite
+#endif
+
+#if __has_constexpr_builtin(__builtin_isnan)
+#error __builtin_isnan
+#endif
+
+#if __has_constexpr_builtin(__builtin_isnormal)
+#error __builtin_isnormal
+#endif
+
+#if __has_constexpr_builtin(__builtin_nan)
+#error __builtin_nan
+#endif
+
+#if __has_constexpr_builtin(__builtin_nans)
+#error __builtin_nans
+#endif
+
+#if __has_constexpr_builtin(__builtin_parity)
+#error __builtin_parity
+#endif
+
+#if __has_constexpr_builtin(__builtin_parityl)
+#error __builtin_parityl
+#endif
+
+#if __has_constexpr_builtin(__builtin_parityll)
+#error __builtin_parityll
+#endif
+
+#if __has_constexpr_builtin(__builtin_popcount)
+#error __builtin_popcount
+#endif
+
+#if __has_constexpr_builtin(__builtin_popcountl)
+#error __builtin_popcountl
+#endif
+
+#if __has_constexpr_builtin(__builtin_popcountll)
+#error __builtin_popcountll
+#endif
+
+#if __has_constexpr_builtin(__builtin_popcountg)
+#error __builtin_popcountg
+#endif
+
+#if __has_constexpr_builtin(__builtin_rotateleft8)
+#error __builtin_rotateleft8
+#endif
+
+#if __has_constexpr_builtin(__builtin_rotateleft16)
+#error __builtin_rotateleft16
+#endif
+
+#if __has_constexpr_builtin(__builtin_rotateleft32)
+#error __builtin_rotateleft32
+#endif
+
+#if __has_constexpr_builtin(__builtin_rotateleft64)
+#error __builtin_rotateleft64
+#endif
+
+#if __has_constexpr_builtin(__builtin_rotateright8)
+#error __builtin_rotateright8
+#endif
+
+#if __has_constexpr_builtin(__builtin_rotateright16)
+#error __builtin_rotateright16
+#endif
+
+#if __has_constexpr_builtin(__builtin_rotateright32)
+#error __builtin_rotateright32
+#endif
+
+#if __has_constexpr_builtin(__builtin_rotateright64)
+#error __builtin_rotateright64
+#endif
+
+#if __has_constexpr_builtin(__builtin_subcb)
+#error __builtin_subcb
+#endif
+
+#if __has_constexpr_builtin(__builtin_subcs)
+#error __builtin_subcs
+#endif
+
+#if __has_constexpr_builtin(__builtin_subc)
+#error __builtin_subc
+#endif
+
+#if __has_constexpr_builtin(__builtin_subcl)
+#error __builtin_subcl
+#endif
+
+#if __has_constexpr_builtin(__builtin_subcll)
+#error __builtin_subcll
+#endif

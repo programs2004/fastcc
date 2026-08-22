@@ -20,40 +20,41 @@ bool pp_token_is(struct pp_token *token, enum pp_token_kind kind)
         return token->kind == kind;
 
     switch (token->kind) {
-    case PP_IDENT:
-    case PP_FALSE:
-    case PP_PRAGMA_OP:
+    case PP_DEFINE:
     case PP_DEFINED:
+    case PP_ELIF:
+    case PP_ELIFDEF:
+    case PP_ELIFNDEF:
+    case PP_ELSE:
     case PP_EMBED:
-    case PP_LIMIT:
-    case PP_SUFFIX:
-    case PP_PREFIX:
-    case PP_IF_EMPTY:
+    case PP_ENDIF:
     case PP_ERROR:
+    case PP_FALSE:
     case PP_HAS_BUILTIN:
     case PP_HAS_C_ATTRIBUTE:
+    case PP_HAS_CONSTEXPR_BUILTIN:
     case PP_HAS_EMBED:
     case PP_HAS_EXTENSION:
-    case PP_HAS_INCLUDE:
     case PP_HAS_INCLUDE_NEXT:
-    case PP_INCLUDE:
+    case PP_HAS_INCLUDE:
+    case PP_IDENT:
+    case PP_IF_EMPTY:
+    case PP_IF:
+    case PP_IFDEF:
+    case PP_IFNDEF:
     case PP_INCLUDE_NEXT:
+    case PP_INCLUDE:
+    case PP_LIMIT:
     case PP_LINE:
+    case PP_PRAGMA_OP:
     case PP_PRAGMA:
+    case PP_PREFIX:
+    case PP_SUFFIX:
+    case PP_TRUE:
+    case PP_UNDEF:
     case PP_VA_ARGS:
     case PP_VA_OPT:
     case PP_WARNING:
-    case PP_TRUE:
-    case PP_DEFINE:
-    case PP_UNDEF:
-    case PP_IF:
-    case PP_ELIF:
-    case PP_ENDIF:
-    case PP_ELSE:
-    case PP_IFDEF:
-    case PP_IFNDEF:
-    case PP_ELIFDEF:
-    case PP_ELIFNDEF:
         return true;
 
     default:

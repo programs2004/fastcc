@@ -292,6 +292,8 @@ static inline enum pp_token_kind pp_lexer_keyword(struct sv lexeme)
             return PP_HAS_BUILTIN;
         if (!sv_strcmp(lexeme, sv("__has_c_attribute")))
             return PP_HAS_C_ATTRIBUTE;
+        if (!sv_strcmp(lexeme, sv("__has_constexpr_builtin")))
+            return PP_HAS_CONSTEXPR_BUILTIN;
         if (!sv_strcmp(lexeme, sv("__has_embed")))
             return PP_HAS_EMBED;
         if (!sv_strcmp(lexeme, sv("__has_extension")))
