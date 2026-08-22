@@ -4,23 +4,23 @@
 #error __has_constexpr_builtin
 #endif
 
-#if __has_constexpr_builtin(__builtin_addcb)
+#if !__has_constexpr_builtin(__builtin_addcb)
 #error __builtin_addcb
 #endif
 
-#if __has_constexpr_builtin(__builtin_addcs)
+#if !__has_constexpr_builtin(__builtin_addcs)
 #error __builtin_addcs
 #endif
 
-#if __has_constexpr_builtin(__builtin_addc)
+#if !__has_constexpr_builtin(__builtin_addc)
 #error __builtin_addc
 #endif
 
-#if __has_constexpr_builtin(__builtin_addcl)
+#if !__has_constexpr_builtin(__builtin_addcl)
 #error __builtin_addcl
 #endif
 
-#if __has_constexpr_builtin(__builtin_addcll)
+#if !__has_constexpr_builtin(__builtin_addcll)
 #error __builtin_addcll
 #endif
 

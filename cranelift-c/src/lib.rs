@@ -825,6 +825,28 @@ where
 }
 
 #[inline]
+unsafe fn emit_binop_overflow<F>(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+    overflow: *mut CraneliftValue,
+    emit: F,
+) -> CraneliftValue
+where
+    F: FnOnce(&mut CraneliftBuilder, Value, Value) -> (Value, Value),
+{
+    let (sum, overflow_value) = emit(
+        unsafe { builder_mut(builder) },
+        Value::from_u32(lhs),
+        Value::from_u32(rhs),
+    );
+    unsafe {
+        *overflow = overflow_value.as_u32();
+    }
+    sum.as_u32()
+}
+
+#[inline]
 unsafe fn emit_binop_imm<F>(
     builder: *mut CraneliftBuilder,
     lhs: CraneliftValue,
@@ -871,6 +893,34 @@ pub extern "C" fn cranelift_iadd_imm(
     imm: i64,
 ) -> CraneliftValue {
     unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().iadd_imm_s(l, i)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_sadd_overflow(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+    overflow: *mut CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        emit_binop_overflow(builder, lhs, rhs, overflow, |b, l, r| {
+            b.ins().sadd_overflow(l, r)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_uadd_overflow(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+    overflow: *mut CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        emit_binop_overflow(builder, lhs, rhs, overflow, |b, l, r| {
+            b.ins().uadd_overflow(l, r)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]

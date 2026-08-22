@@ -331,6 +331,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
 
     struct QualType *Bool = GetBoolType(ctx->ast);
     struct QualType *Char = GetCharType(ctx->ast);
+    struct QualType *UChar = GetUCharType(ctx->ast);
     struct QualType *UShort = GetUShortType(ctx->ast);
     struct QualType *Int = GetIntType(ctx->ast);
     struct QualType *UInt = GetUIntType(ctx->ast);
@@ -344,6 +345,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     struct QualType *VaList = GetVaListType(ctx->ast);
 
     struct QualType *CharPtr = CreatePointerType(ctx->ast, Char);
+    struct QualType *UCharPtr = CreatePointerType(ctx->ast, UChar);
     struct QualType *VoidPtr = CreatePointerType(ctx->ast, Void);
     struct QualType *ConstChar = CreateQualType(ctx->ast, Char->base, TQ_CONST);
     struct QualType *ConstVoid = CreateQualType(ctx->ast, Void->base, TQ_CONST);
@@ -369,6 +371,14 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin___vsprintf_chk"), Int, false, 5, CharPtr, Int, Size, ConstCharPtr, VaList);
     builtin_fn_proto(ctx, sv("__atomic_load_n"), VoidPtr, true, 1, ConstVoidPtr);
     builtin_fn_proto(ctx, sv("__atomic_store_n"), Void, true, 1, VoidPtr);
+    builtin_fn_proto(ctx, sv("__builtin_addc"), UInt, false, 4, UInt, UInt, UInt, CreatePointerType(ctx->ast, UInt));
+    builtin_fn_proto(ctx, sv("__builtin_addcb"), UChar, false, 4, UChar, UChar, UChar, UCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_addcl"), ULong, false, 4, ULong, ULong, ULong,
+                     CreatePointerType(ctx->ast, ULong));
+    builtin_fn_proto(ctx, sv("__builtin_addcll"), ULongLong, false, 4, ULongLong, ULongLong, ULongLong,
+                     CreatePointerType(ctx->ast, ULongLong));
+    builtin_fn_proto(ctx, sv("__builtin_addcs"), UShort, false, 4, UShort, UShort, UShort,
+                     CreatePointerType(ctx->ast, UShort));
     builtin_fn_proto(ctx, sv("__builtin_assume"), Void, false, 1, Bool);
     builtin_fn_proto(ctx, sv("__builtin_bswap32"), UInt, false, 1, UInt);
     builtin_fn_proto(ctx, sv("__builtin_bswap64"), ULongLong, false, 1, ULongLong);

@@ -1707,6 +1707,36 @@ static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *i
     }
 }
 
+static CraneliftValue cl_emit_add_overflow(struct CLBuilder *ctx, struct BinaryInst *inst)
+{
+    CraneliftValue lhs = cl_value(ctx, inst->lhs);
+    CraneliftValue rhs = cl_value(ctx, inst->rhs);
+
+    CraneliftValue result, overflow;
+    if (inst->kind == MIR_INST_SADD_OVERFLOW) {
+        result = cranelift_sadd_overflow(ctx->builder, lhs, rhs, &overflow);
+    } else {
+        result = cranelift_uadd_overflow(ctx->builder, lhs, rhs, &overflow);
+    }
+
+    struct MirType *result_type = inst->lhs->type;
+    struct MirType *overflow_type = mir_type_i1();
+
+    size_t result_alignment = mir_type_alignof(result_type);
+    size_t overflow_alignment = mir_type_alignof(overflow_type);
+
+    size_t alignment = max(result_alignment, overflow_alignment);
+    size_t offset = ALIGN(mir_type_sizeof(result_type), overflow_alignment);
+    size_t size = ALIGN(offset + mir_type_sizeof(overflow_type), alignment);
+
+    CraneliftStackSlot slot = cranelift_create_stack_slot(ctx->builder, size, alignment);
+    CraneliftValue dst = cranelift_stack_addr(ctx->builder, slot, 0);
+    cranelift_store(ctx->builder, dst, result, 0, result_alignment);
+    cranelift_store(ctx->builder, dst, overflow, offset, overflow_alignment);
+
+    return dst;
+}
+
 static CraneliftValue cl_emit_ptr_to_int(struct CLBuilder *ctx, CraneliftValue value, CraneliftType type)
 {
     if (type > CRANELIFT_TYPE_I64)
@@ -1887,6 +1917,14 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_ICMP_ULE: {
         auto binary = container_of(inst, struct BinaryInst, inst);
         CraneliftValue value = cl_emit_binary(ctx, binary);
+        ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
+        break;
+    }
+
+    case MIR_INST_SADD_OVERFLOW:
+    case MIR_INST_UADD_OVERFLOW: {
+        auto binary = container_of(inst, struct BinaryInst, inst);
+        CraneliftValue value = cl_emit_add_overflow(ctx, binary);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }

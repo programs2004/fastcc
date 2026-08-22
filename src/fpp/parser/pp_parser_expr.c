@@ -330,6 +330,11 @@ static inline struct mps pp_parser_number(struct pp_parser *ctx, struct pp_token
 
 static inline struct mps pp_parser_has_constexpr_builtin(struct sv name)
 {
+    if (!sv_strcmp(name, sv("__builtin_addc")) || !sv_strcmp(name, sv("__builtin_addcb")) ||
+        !sv_strcmp(name, sv("__builtin_addcl")) || !sv_strcmp(name, sv("__builtin_addcll")) ||
+        !sv_strcmp(name, sv("__builtin_addcs")))
+        return pp_mps_new(1);
+
     if (!sv_strcmp(name, sv("__builtin_bswap32")) || !sv_strcmp(name, sv("__builtin_bswap64")))
         return pp_mps_new(1);
 
