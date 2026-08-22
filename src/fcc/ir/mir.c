@@ -838,7 +838,9 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     case MIR_INST_ICMP_ULT:
     case MIR_INST_ICMP_ULE:
     case MIR_INST_SADD_OVERFLOW:
-    case MIR_INST_UADD_OVERFLOW: {
+    case MIR_INST_UADD_OVERFLOW:
+    case MIR_INST_SSUB_OVERFLOW:
+    case MIR_INST_USUB_OVERFLOW: {
         auto inst = container_of(base, struct BinaryInst, inst);
         mir_replace_inst_value(&inst->lhs, from, to);
         mir_replace_inst_value(&inst->rhs, from, to);
@@ -1099,7 +1101,9 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case MIR_INST_ICMP_ULT:
     case MIR_INST_ICMP_ULE:
     case MIR_INST_SADD_OVERFLOW:
-    case MIR_INST_UADD_OVERFLOW: {
+    case MIR_INST_UADD_OVERFLOW:
+    case MIR_INST_SSUB_OVERFLOW:
+    case MIR_INST_USUB_OVERFLOW: {
         auto inst = container_of(base, struct BinaryInst, inst);
         mir_emit_unuse(inst->lhs);
         mir_emit_unuse(inst->rhs);
@@ -1810,6 +1814,16 @@ struct MirValue *mir_emit_sadd_overflow(struct MirBuilder *ctx, struct MirValue 
 struct MirValue *mir_emit_uadd_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     return mir_emit_overflow(ctx, MIR_INST_UADD_OVERFLOW, lhs, rhs);
+}
+
+struct MirValue *mir_emit_ssub_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    return mir_emit_overflow(ctx, MIR_INST_SSUB_OVERFLOW, lhs, rhs);
+}
+
+struct MirValue *mir_emit_usub_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    return mir_emit_overflow(ctx, MIR_INST_USUB_OVERFLOW, lhs, rhs);
 }
 
 struct MirValue *mir_emit_sdiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)

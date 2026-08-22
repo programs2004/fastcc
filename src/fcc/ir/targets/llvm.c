@@ -803,7 +803,7 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
     }
 }
 
-static LLVMValueRef llvm_emit_add_overflow(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+static LLVMValueRef llvm_emit_overflow(struct LLVMBuilder *ctx, struct BinaryInst *inst)
 {
     LLVMValueRef args[] = {
         llvm_value(ctx->module, inst->lhs),
@@ -811,7 +811,24 @@ static LLVMValueRef llvm_emit_add_overflow(struct LLVMBuilder *ctx, struct Binar
     };
 
     LLVMTypeRef type = LLVMTypeOf(args[0]);
-    const char *name = inst->kind == MIR_INST_SADD_OVERFLOW ? "llvm.sadd.with.overflow" : "llvm.uadd.with.overflow";
+    const char *name;
+    switch (inst->kind) {
+    case MIR_INST_SADD_OVERFLOW:
+        name = "llvm.sadd.with.overflow";
+        break;
+    case MIR_INST_UADD_OVERFLOW:
+        name = "llvm.uadd.with.overflow";
+        break;
+    case MIR_INST_SSUB_OVERFLOW:
+        name = "llvm.ssub.with.overflow";
+        break;
+    case MIR_INST_USUB_OVERFLOW:
+        name = "llvm.usub.with.overflow";
+        break;
+    default:
+        unreachable();
+    }
+
     return llvm_build_intrinsic(ctx, name, &type, 1, args, 2);
 }
 
@@ -1028,7 +1045,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 
     case MIR_INST_SADD_OVERFLOW:
     case MIR_INST_UADD_OVERFLOW:
-        return llvm_emit_add_overflow(ctx, container_of(inst, struct BinaryInst, inst));
+    case MIR_INST_SSUB_OVERFLOW:
+    case MIR_INST_USUB_OVERFLOW:
+        return llvm_emit_overflow(ctx, container_of(inst, struct BinaryInst, inst));
 
     case MIR_INST_FNEG:
     case MIR_INST_INEG:

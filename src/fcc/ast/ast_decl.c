@@ -537,6 +537,14 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_object_size")))
         return BuiltinObjectSize;
 
+    if (!sv_strcmp(symbol, sv("__builtin_subc")) || !sv_strcmp(symbol, sv("__builtin_subcb")) ||
+        !sv_strcmp(symbol, sv("__builtin_subcl")) || !sv_strcmp(symbol, sv("__builtin_subcll")) ||
+        !sv_strcmp(symbol, sv("__builtin_subcs")))
+        return BuiltinSubc;
+
+    if (!sv_strcmp(symbol, sv("__sync_synchronize")))
+        return BuiltinSyncSynchronize;
+
     if (!sv_strcmp(symbol, sv("__builtin_unreachable")))
         return BuiltinUnreachable;
 
@@ -545,9 +553,6 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
 
     if (!sv_strcmp(symbol, sv("__builtin_va_end")))
         return BuiltinVaEnd;
-
-    if (!sv_strcmp(symbol, sv("__sync_synchronize")))
-        return BuiltinSyncSynchronize;
 
     if (!ctx->driver->no_builtin) {
         if (!sv_strcmp(symbol, sv("fabs")) && function_builtin_fabs_type(ctx, type, GetDoubleType(ctx)))

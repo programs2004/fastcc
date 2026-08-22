@@ -1707,16 +1707,27 @@ static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *i
     }
 }
 
-static CraneliftValue cl_emit_add_overflow(struct CLBuilder *ctx, struct BinaryInst *inst)
+static CraneliftValue cl_emit_overflow(struct CLBuilder *ctx, struct BinaryInst *inst)
 {
     CraneliftValue lhs = cl_value(ctx, inst->lhs);
     CraneliftValue rhs = cl_value(ctx, inst->rhs);
 
     CraneliftValue result, overflow;
-    if (inst->kind == MIR_INST_SADD_OVERFLOW) {
+    switch (inst->kind) {
+    case MIR_INST_SADD_OVERFLOW:
         result = cranelift_sadd_overflow(ctx->builder, lhs, rhs, &overflow);
-    } else {
+        break;
+    case MIR_INST_UADD_OVERFLOW:
         result = cranelift_uadd_overflow(ctx->builder, lhs, rhs, &overflow);
+        break;
+    case MIR_INST_SSUB_OVERFLOW:
+        result = cranelift_ssub_overflow(ctx->builder, lhs, rhs, &overflow);
+        break;
+    case MIR_INST_USUB_OVERFLOW:
+        result = cranelift_usub_overflow(ctx->builder, lhs, rhs, &overflow);
+        break;
+    default:
+        unreachable();
     }
 
     struct MirType *result_type = inst->lhs->type;
@@ -1922,9 +1933,11 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     }
 
     case MIR_INST_SADD_OVERFLOW:
-    case MIR_INST_UADD_OVERFLOW: {
+    case MIR_INST_UADD_OVERFLOW:
+    case MIR_INST_SSUB_OVERFLOW:
+    case MIR_INST_USUB_OVERFLOW: {
         auto binary = container_of(inst, struct BinaryInst, inst);
-        CraneliftValue value = cl_emit_add_overflow(ctx, binary);
+        CraneliftValue value = cl_emit_overflow(ctx, binary);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }

@@ -421,6 +421,9 @@ struct HirValue hir_emit_le(struct HirBuilder *ctx, struct HirValue lhs, struct 
 struct HirValue hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs,
                                       struct HirValue *overflow);
 
+struct HirValue hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs,
+                                      struct HirValue *overflow);
+
 struct HirValue hir_emit_integral(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
 
 struct HirValue hir_emit_floating(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);

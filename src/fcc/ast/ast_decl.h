@@ -51,6 +51,7 @@ struct BuiltinAttr {
         BuiltinNanf,
         BuiltinObjectSize,
         BuiltinStrlen,
+        BuiltinSubc,
         BuiltinSyncSynchronize,
         BuiltinUnreachable,
         BuiltinVaCopy,

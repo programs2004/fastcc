@@ -404,6 +404,14 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_memset"), VoidPtr, false, 3, VoidPtr, Int, Size);
     builtin_fn_proto(ctx, sv("__builtin_nanf"), Float, false, 1, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_object_size"), Size, false, 2, ConstVoidPtr, Int);
+    builtin_fn_proto(ctx, sv("__builtin_subc"), UInt, false, 4, UInt, UInt, UInt, CreatePointerType(ctx->ast, UInt));
+    builtin_fn_proto(ctx, sv("__builtin_subcb"), UChar, false, 4, UChar, UChar, UChar, UCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_subcl"), ULong, false, 4, ULong, ULong, ULong,
+                     CreatePointerType(ctx->ast, ULong));
+    builtin_fn_proto(ctx, sv("__builtin_subcll"), ULongLong, false, 4, ULongLong, ULongLong, ULongLong,
+                     CreatePointerType(ctx->ast, ULongLong));
+    builtin_fn_proto(ctx, sv("__builtin_subcs"), UShort, false, 4, UShort, UShort, UShort,
+                     CreatePointerType(ctx->ast, UShort));
     builtin_fn_proto(ctx, sv("__builtin_unreachable"), Void, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_va_arg"), Void, true, 1, VaList);
     builtin_fn_proto(ctx, sv("__builtin_va_copy"), Void, false, 2, VaList, VaList);

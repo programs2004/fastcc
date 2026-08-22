@@ -220,22 +220,22 @@
 #error __builtin_rotateright64
 #endif
 
-#if __has_constexpr_builtin(__builtin_subcb)
+#if !__has_constexpr_builtin(__builtin_subcb)
 #error __builtin_subcb
 #endif
 
-#if __has_constexpr_builtin(__builtin_subcs)
+#if !__has_constexpr_builtin(__builtin_subcs)
 #error __builtin_subcs
 #endif
 
-#if __has_constexpr_builtin(__builtin_subc)
+#if !__has_constexpr_builtin(__builtin_subc)
 #error __builtin_subc
 #endif
 
-#if __has_constexpr_builtin(__builtin_subcl)
+#if !__has_constexpr_builtin(__builtin_subcl)
 #error __builtin_subcl
 #endif
 
-#if __has_constexpr_builtin(__builtin_subcll)
+#if !__has_constexpr_builtin(__builtin_subcll)
 #error __builtin_subcll
 #endif

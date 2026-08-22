@@ -2044,6 +2044,20 @@ struct HirValue hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue lh
     return hir_value(mir_emit_extractvalue(&ctx->builder, inst, 0), lhs.type);
 }
 
+struct HirValue hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs,
+                                      struct HirValue *overflow)
+{
+    struct MirValue *inst;
+    if (type_signed(lhs.type)) {
+        inst = mir_emit_ssub_overflow(&ctx->builder, lhs.value, rhs.value);
+    } else {
+        inst = mir_emit_usub_overflow(&ctx->builder, lhs.value, rhs.value);
+    }
+
+    *overflow = hir_value(mir_emit_extractvalue(&ctx->builder, inst, 1), hir_type_bool());
+    return hir_value(mir_emit_extractvalue(&ctx->builder, inst, 0), lhs.type);
+}
+
 struct HirValue hir_emit_integral(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
