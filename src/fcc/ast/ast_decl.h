@@ -54,6 +54,7 @@ struct BuiltinAttr {
         BuiltinMemsetChk,
         BuiltinNanf,
         BuiltinObjectSize,
+        BuiltinParity,
         BuiltinStrlen,
         BuiltinSubc,
         BuiltinSyncSynchronize,

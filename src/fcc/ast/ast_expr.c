@@ -4294,6 +4294,17 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return apint_u64(ctx, expr->type->base, mpi_ctz(ival->value.base));
     }
 
+    case BuiltinParity: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value, struct APInt, base);
+        return apint_u64(ctx, expr->type->base, mpi_popcount(ival->value.base) & 1);
+    }
+
     case BuiltinClrsb: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
 

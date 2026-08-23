@@ -364,6 +364,7 @@ struct MirInst {
         MIR_INST_INEG_NSW,
         MIR_INST_CTLZ,
         MIR_INST_CTTZ,
+        MIR_INST_CTPOP,
         MIR_INST_BSWAP,
         MIR_INST_BREV,
         MIR_INST_FADD,
@@ -725,6 +726,8 @@ struct MirValue *mir_emit_fneg(struct MirBuilder *ctx, struct MirValue *value);
 struct MirValue *mir_emit_ineg(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_ineg_nsw(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_ctpop(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_bswap(struct MirBuilder *ctx, struct MirValue *value);
 

@@ -160,15 +160,15 @@
 #error __builtin_nans
 #endif
 
-#if __has_constexpr_builtin(__builtin_parity)
+#if !__has_constexpr_builtin(__builtin_parity)
 #error __builtin_parity
 #endif
 
-#if __has_constexpr_builtin(__builtin_parityl)
+#if !__has_constexpr_builtin(__builtin_parityl)
 #error __builtin_parityl
 #endif
 
-#if __has_constexpr_builtin(__builtin_parityll)
+#if !__has_constexpr_builtin(__builtin_parityll)
 #error __builtin_parityll
 #endif
 

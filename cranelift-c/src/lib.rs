@@ -1076,6 +1076,19 @@ pub extern "C" fn cranelift_ctz(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_popcnt(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .popcnt(Value::from_u32(val))
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_bswap(
     builder: *mut CraneliftBuilder,
     val: CraneliftValue,

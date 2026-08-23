@@ -230,6 +230,22 @@ int mpi_clrsb(struct mpi n)
     return mpi_clz(n) - 1;
 }
 
+int mpi_popcount(struct mpi n)
+{
+    int count = 0;
+    while (n.lo > 0) {
+        n.lo &= n.lo - 1;
+        count++;
+    }
+
+    while (n.hi > 0) {
+        n.hi &= n.hi - 1;
+        count++;
+    }
+
+    return count;
+}
+
 int mpi_bits(struct mpi n)
 {
     return n.bits - mpi_clz(n);

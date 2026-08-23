@@ -262,6 +262,8 @@ CraneliftValue cranelift_clz(struct CraneliftBuilder *ctx, CraneliftValue val);
 
 CraneliftValue cranelift_ctz(struct CraneliftBuilder *ctx, CraneliftValue val);
 
+CraneliftValue cranelift_popcnt(struct CraneliftBuilder *ctx, CraneliftValue val);
+
 CraneliftValue cranelift_bswap(struct CraneliftBuilder *ctx, CraneliftValue val);
 
 CraneliftValue cranelift_bitrev(struct CraneliftBuilder *ctx, CraneliftValue val);
