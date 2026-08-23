@@ -80,6 +80,8 @@ struct mpi mpi_bswap(struct mpi n);
 
 struct mpi mpi_bitreverse(struct mpi n);
 
+struct mpi mpi_rotl(struct mpi n, u8 imm);
+
 struct mpi mpi_sext(struct mpi n, u8 bits);
 
 struct mpi mpi_zext(struct mpi n, u8 bits);

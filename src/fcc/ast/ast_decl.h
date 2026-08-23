@@ -57,6 +57,7 @@ struct BuiltinAttr {
         BuiltinParity,
         BuiltinPopcount,
         BuiltinPopcountg,
+        BuiltinRotateLeft,
         BuiltinStrlen,
         BuiltinSubc,
         BuiltinSyncSynchronize,

@@ -368,6 +368,10 @@ static inline struct mps pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_popcountl")) || !sv_strcmp(name, sv("__builtin_popcountll")))
         return pp_mps_new(1);
 
+    if (!sv_strcmp(name, sv("__builtin_rotateleft8")) || !sv_strcmp(name, sv("__builtin_rotateleft16")) ||
+        !sv_strcmp(name, sv("__builtin_rotateleft32")) || !sv_strcmp(name, sv("__builtin_rotateleft64")))
+        return pp_mps_new(1);
+
     if (!sv_strcmp(name, sv("__builtin_subc")) || !sv_strcmp(name, sv("__builtin_subcb")) ||
         !sv_strcmp(name, sv("__builtin_subcl")) || !sv_strcmp(name, sv("__builtin_subcll")) ||
         !sv_strcmp(name, sv("__builtin_subcs")))

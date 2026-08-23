@@ -188,19 +188,19 @@
 #error __builtin_popcountg
 #endif
 
-#if __has_constexpr_builtin(__builtin_rotateleft8)
+#if !__has_constexpr_builtin(__builtin_rotateleft8)
 #error __builtin_rotateleft8
 #endif
 
-#if __has_constexpr_builtin(__builtin_rotateleft16)
+#if !__has_constexpr_builtin(__builtin_rotateleft16)
 #error __builtin_rotateleft16
 #endif
 
-#if __has_constexpr_builtin(__builtin_rotateleft32)
+#if !__has_constexpr_builtin(__builtin_rotateleft32)
 #error __builtin_rotateleft32
 #endif
 
-#if __has_constexpr_builtin(__builtin_rotateleft64)
+#if !__has_constexpr_builtin(__builtin_rotateleft64)
 #error __builtin_rotateleft64
 #endif
 

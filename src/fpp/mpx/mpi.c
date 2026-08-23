@@ -437,6 +437,12 @@ struct mpi mpi_bitreverse(struct mpi n)
     return result;
 }
 
+struct mpi mpi_rotl(struct mpi n, u8 imm)
+{
+    imm %= n.bits;
+    return imm > 0 ? mpi_or(mpi_shl_imm(n, imm), mpi_ushr_imm(n, n.bits - imm)) : n;
+}
+
 struct mpi mpi_sext(struct mpi n, u8 bits)
 {
     assert(n.bits <= bits);

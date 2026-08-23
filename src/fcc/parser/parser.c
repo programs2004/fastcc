@@ -382,10 +382,10 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_addcs"), UShort, false, 4, UShort, UShort, UShort,
                      CreatePointerType(ctx->ast, UShort));
     builtin_fn_proto(ctx, sv("__builtin_assume"), Void, false, 1, Bool);
-    builtin_fn_proto(ctx, sv("__builtin_bitreverse8"), UChar, false, 1, UChar);
     builtin_fn_proto(ctx, sv("__builtin_bitreverse16"), UShort, false, 1, UShort);
     builtin_fn_proto(ctx, sv("__builtin_bitreverse32"), UInt, false, 1, UInt);
     builtin_fn_proto(ctx, sv("__builtin_bitreverse64"), ULongLong, false, 1, ULongLong);
+    builtin_fn_proto(ctx, sv("__builtin_bitreverse8"), UChar, false, 1, UChar);
     builtin_fn_proto(ctx, sv("__builtin_bswap16"), UShort, false, 1, UShort);
     builtin_fn_proto(ctx, sv("__builtin_bswap32"), UInt, false, 1, UInt);
     builtin_fn_proto(ctx, sv("__builtin_bswap64"), ULongLong, false, 1, ULongLong);
@@ -423,6 +423,10 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_popcountg"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_popcountl"), Int, false, 1, ULong);
     builtin_fn_proto(ctx, sv("__builtin_popcountll"), Int, false, 1, ULongLong);
+    builtin_fn_proto(ctx, sv("__builtin_rotateleft16"), UShort, false, 2, UShort, UShort);
+    builtin_fn_proto(ctx, sv("__builtin_rotateleft32"), UInt, false, 2, UInt, UInt);
+    builtin_fn_proto(ctx, sv("__builtin_rotateleft64"), ULongLong, false, 2, ULongLong, ULongLong);
+    builtin_fn_proto(ctx, sv("__builtin_rotateleft8"), UChar, false, 2, UChar, UChar);
     builtin_fn_proto(ctx, sv("__builtin_subc"), UInt, false, 4, UInt, UInt, UInt, CreatePointerType(ctx->ast, UInt));
     builtin_fn_proto(ctx, sv("__builtin_subcb"), UChar, false, 4, UChar, UChar, UChar, UCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_subcl"), ULong, false, 4, ULong, ULong, ULong,
