@@ -270,6 +270,8 @@ CraneliftValue cranelift_bitrev(struct CraneliftBuilder *ctx, CraneliftValue val
 
 CraneliftValue cranelift_rotl(struct CraneliftBuilder *ctx, CraneliftValue val, CraneliftValue amount);
 
+CraneliftValue cranelift_rotr(struct CraneliftBuilder *ctx, CraneliftValue val, CraneliftValue amount);
+
 CraneliftValue cranelift_bor(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
 CraneliftValue cranelift_bxor(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);

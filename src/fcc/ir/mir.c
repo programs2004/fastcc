@@ -817,6 +817,7 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     case MIR_INST_LSHR:
     case MIR_INST_ASHR:
     case MIR_INST_ROTL:
+    case MIR_INST_ROTR:
     case MIR_INST_FCMP_OEQ:
     case MIR_INST_FCMP_ONE:
     case MIR_INST_FCMP_OGT:
@@ -1084,6 +1085,7 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case MIR_INST_LSHR:
     case MIR_INST_ASHR:
     case MIR_INST_ROTL:
+    case MIR_INST_ROTR:
     case MIR_INST_FCMP_OEQ:
     case MIR_INST_FCMP_ONE:
     case MIR_INST_FCMP_OGT:
@@ -1963,6 +1965,15 @@ struct MirValue *mir_emit_rotl(struct MirBuilder *ctx, struct MirValue *value, s
         return mir_emit_iconst(ctx->module, value->type, mpi_rotl(a, mpi_u64(b)));
 
     return mir_binary(ctx, MIR_INST_ROTL, value->type, value, amount);
+}
+
+struct MirValue *mir_emit_rotr(struct MirBuilder *ctx, struct MirValue *value, struct MirValue *amount)
+{
+    struct mpi a, b;
+    if (mir_is_iconst(value, &a) && mir_is_iconst(amount, &b))
+        return mir_emit_iconst(ctx->module, value->type, mpi_rotr(a, mpi_u64(b)));
+
+    return mir_binary(ctx, MIR_INST_ROTR, value->type, value, amount);
 }
 
 struct MirValue *mir_emit_fcmp_eq(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)

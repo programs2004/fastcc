@@ -4302,6 +4302,23 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return CreateAPInt(ctx, result);
     }
 
+    case BuiltinRotateRight: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *value = eval_expr(ctx, arg1);
+        struct APValue *amount = eval_expr(ctx, arg2);
+
+        if (!IsAPInt(value) || !IsAPInt(amount))
+            return CreateAPInvalid(ctx);
+
+        auto ivalue = container_of(value, struct APInt, base);
+        auto iamount = container_of(amount, struct APInt, base);
+
+        struct mps result = mps_new(mpi_rotr(ivalue->value.base, mpi_u64(iamount->value.base)), false);
+        return CreateAPInt(ctx, result);
+    }
+
     case BuiltinClz:
     case BuiltinClzg: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);

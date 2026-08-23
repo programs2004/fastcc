@@ -368,6 +368,7 @@ struct MirInst {
         MIR_INST_BSWAP,
         MIR_INST_BREV,
         MIR_INST_ROTL,
+        MIR_INST_ROTR,
         MIR_INST_FADD,
         MIR_INST_FSUB,
         MIR_INST_FMUL,
@@ -735,6 +736,8 @@ struct MirValue *mir_emit_bswap(struct MirBuilder *ctx, struct MirValue *value);
 struct MirValue *mir_emit_bitreverse(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_rotl(struct MirBuilder *ctx, struct MirValue *value, struct MirValue *amount);
+
+struct MirValue *mir_emit_rotr(struct MirBuilder *ctx, struct MirValue *value, struct MirValue *amount);
 
 struct CountZeroInst {
     union {

@@ -725,6 +725,15 @@ static LLVMValueRef llvm_emit_rotate_left(struct LLVMBuilder *ctx, struct Binary
     return llvm_build_intrinsic(ctx, "llvm.fshl", &type, 1, args, 3);
 }
 
+static LLVMValueRef llvm_emit_rotate_right(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+{
+    LLVMValueRef value = llvm_value(ctx->module, inst->lhs);
+    LLVMValueRef amount = llvm_value(ctx->module, inst->rhs);
+    LLVMTypeRef type = LLVMTypeOf(value);
+    LLVMValueRef args[] = {value, value, amount};
+    return llvm_build_intrinsic(ctx, "llvm.fshr", &type, 1, args, 3);
+}
+
 static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst *inst)
 {
     LLVMValueRef lhs = llvm_value(ctx->module, inst->lhs);
@@ -1101,6 +1110,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 
     case MIR_INST_ROTL:
         return llvm_emit_rotate_left(ctx, container_of(inst, struct BinaryInst, inst));
+
+    case MIR_INST_ROTR:
+        return llvm_emit_rotate_right(ctx, container_of(inst, struct BinaryInst, inst));
 
     case MIR_INST_CTLZ:
     case MIR_INST_CTTZ:

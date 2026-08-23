@@ -427,6 +427,10 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_rotateleft32"), UInt, false, 2, UInt, UInt);
     builtin_fn_proto(ctx, sv("__builtin_rotateleft64"), ULongLong, false, 2, ULongLong, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_rotateleft8"), UChar, false, 2, UChar, UChar);
+    builtin_fn_proto(ctx, sv("__builtin_rotateright16"), UShort, false, 2, UShort, UShort);
+    builtin_fn_proto(ctx, sv("__builtin_rotateright32"), UInt, false, 2, UInt, UInt);
+    builtin_fn_proto(ctx, sv("__builtin_rotateright64"), ULongLong, false, 2, ULongLong, ULongLong);
+    builtin_fn_proto(ctx, sv("__builtin_rotateright8"), UChar, false, 2, UChar, UChar);
     builtin_fn_proto(ctx, sv("__builtin_subc"), UInt, false, 4, UInt, UInt, UInt, CreatePointerType(ctx->ast, UInt));
     builtin_fn_proto(ctx, sv("__builtin_subcb"), UChar, false, 4, UChar, UChar, UChar, UCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_subcl"), ULong, false, 4, ULong, ULong, ULong,

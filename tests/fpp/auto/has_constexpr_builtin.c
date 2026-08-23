@@ -204,19 +204,19 @@
 #error __builtin_rotateleft64
 #endif
 
-#if __has_constexpr_builtin(__builtin_rotateright8)
+#if !__has_constexpr_builtin(__builtin_rotateright8)
 #error __builtin_rotateright8
 #endif
 
-#if __has_constexpr_builtin(__builtin_rotateright16)
+#if !__has_constexpr_builtin(__builtin_rotateright16)
 #error __builtin_rotateright16
 #endif
 
-#if __has_constexpr_builtin(__builtin_rotateright32)
+#if !__has_constexpr_builtin(__builtin_rotateright32)
 #error __builtin_rotateright32
 #endif
 
-#if __has_constexpr_builtin(__builtin_rotateright64)
+#if !__has_constexpr_builtin(__builtin_rotateright64)
 #error __builtin_rotateright64
 #endif
 

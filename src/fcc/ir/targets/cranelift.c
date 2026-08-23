@@ -1665,6 +1665,8 @@ static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *i
         return cranelift_sshr(ctx->builder, lhs, rhs);
     case MIR_INST_ROTL:
         return cranelift_rotl(ctx->builder, lhs, rhs);
+    case MIR_INST_ROTR:
+        return cranelift_rotr(ctx->builder, lhs, rhs);
     case MIR_INST_FCMP_OEQ:
         return cranelift_fcmp_eq(ctx->builder, lhs, rhs);
     case MIR_INST_FCMP_ONE:
@@ -1913,6 +1915,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_LSHR:
     case MIR_INST_ASHR:
     case MIR_INST_ROTL:
+    case MIR_INST_ROTR:
     case MIR_INST_FCMP_OEQ:
     case MIR_INST_FCMP_ONE:
     case MIR_INST_FCMP_OGT:
