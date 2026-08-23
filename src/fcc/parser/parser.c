@@ -407,6 +407,9 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_fabs"), Double, false, 1, Double);
     builtin_fn_proto(ctx, sv("__builtin_fabsf"), Float, false, 1, Float);
     builtin_fn_proto(ctx, sv("__builtin_fabsl"), LongDouble, false, 1, LongDouble);
+    builtin_fn_proto(ctx, sv("__builtin_ffs"), Int, false, 1, Int);
+    builtin_fn_proto(ctx, sv("__builtin_ffsl"), Int, false, 1, Long);
+    builtin_fn_proto(ctx, sv("__builtin_ffsll"), Int, false, 1, LongLong);
     builtin_fn_proto(ctx, sv("__builtin_floor"), Double, false, 1, Double);
     builtin_fn_proto(ctx, sv("__builtin_huge_valf"), Float, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_inf"), Double, false, 0);

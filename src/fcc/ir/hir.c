@@ -1783,6 +1783,24 @@ struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value, bool
     return hir_value(mir_emit_cttz(&ctx->builder, value.value, is_zero_poison), value.type);
 }
 
+struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+
+    if (mir_value_is_zero(value.value))
+        return hir_emit_zero(module, hir_type_i32());
+
+    struct HirValue one = hir_emit_iconst(module, value.type, mpi(1));
+    struct HirValue count = hir_emit_ctz(ctx, value, true);
+    struct HirValue result = hir_emit_add(ctx, count, one);
+
+    struct HirValue zero = hir_emit_zero(module, value.type);
+    struct HirValue is_zero = hir_emit_eq(ctx, value, zero);
+    result = hir_emit_select(ctx, is_zero, zero, result);
+
+    return hir_emit_integral(ctx, result, hir_type_i32());
+}
+
 struct HirValue hir_emit_parity(struct HirBuilder *ctx, struct HirValue value)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);

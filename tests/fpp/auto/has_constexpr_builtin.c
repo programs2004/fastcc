@@ -104,15 +104,15 @@
 #error __builtin_ctzg
 #endif
 
-#if __has_constexpr_builtin(__builtin_ffs)
+#if !__has_constexpr_builtin(__builtin_ffs)
 #error __builtin_ffs
 #endif
 
-#if __has_constexpr_builtin(__builtin_ffsl)
+#if !__has_constexpr_builtin(__builtin_ffsl)
 #error __builtin_ffsl
 #endif
 
-#if __has_constexpr_builtin(__builtin_ffsll)
+#if !__has_constexpr_builtin(__builtin_ffsll)
 #error __builtin_ffsll
 #endif
 

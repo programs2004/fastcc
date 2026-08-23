@@ -45,6 +45,7 @@ struct BuiltinAttr {
         BuiltinCtz,
         BuiltinCtzg,
         BuiltinFabs,
+        BuiltinFfs,
         BuiltinFloor,
         BuiltinInf,
         BuiltinMemcpy,

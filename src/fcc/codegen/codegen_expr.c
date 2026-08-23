@@ -1273,6 +1273,13 @@ static struct HirValue codegen_builtin_count_zero_generic(struct codegen *ctx, s
     return codegen_cast(ctx, result, expr->type->base);
 }
 
+static struct HirValue codegen_builtin_ffs(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_ffs(&ctx->builder, value);
+}
+
 static struct HirValue codegen_builtin_count_signbit(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -1600,6 +1607,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BuiltinFabs:
         *result = codegen_builtin_fabs(ctx, expr);
+        return true;
+
+    case BuiltinFfs:
+        *result = codegen_builtin_ffs(ctx, expr);
         return true;
 
     case BuiltinFloor:
