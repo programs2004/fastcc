@@ -335,6 +335,8 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     struct QualType *UShort = GetUShortType(ctx->ast);
     struct QualType *Int = GetIntType(ctx->ast);
     struct QualType *UInt = GetUIntType(ctx->ast);
+    struct QualType *Long = GetLongType(ctx->ast);
+    struct QualType *LongLong = GetLongLongType(ctx->ast);
     struct QualType *ULong = GetULongType(ctx->ast);
     struct QualType *ULongLong = GetULongLongType(ctx->ast);
     struct QualType *Float = GetFloatType(ctx->ast);
@@ -389,6 +391,9 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_bswap64"), ULongLong, false, 1, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_c23_va_start"), Void, true, 1, VaList);
     builtin_fn_proto(ctx, sv("__builtin_ceil"), Double, false, 1, Double);
+    builtin_fn_proto(ctx, sv("__builtin_clrsb"), Int, false, 1, Int);
+    builtin_fn_proto(ctx, sv("__builtin_clrsbl"), Int, false, 1, Long);
+    builtin_fn_proto(ctx, sv("__builtin_clrsbll"), Int, false, 1, LongLong);
     builtin_fn_proto(ctx, sv("__builtin_clz"), Int, false, 1, UInt);
     builtin_fn_proto(ctx, sv("__builtin_clzl"), Int, false, 1, ULong);
     builtin_fn_proto(ctx, sv("__builtin_clzll"), Int, false, 1, ULongLong);

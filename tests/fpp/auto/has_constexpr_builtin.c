@@ -52,15 +52,15 @@
 #error __builtin_bswap64
 #endif
 
-#if __has_constexpr_builtin(__builtin_clrsb)
+#if !__has_constexpr_builtin(__builtin_clrsb)
 #error __builtin_clrsb
 #endif
 
-#if __has_constexpr_builtin(__builtin_clrsbl)
+#if !__has_constexpr_builtin(__builtin_clrsbl)
 #error __builtin_clrsbl
 #endif
 
-#if __has_constexpr_builtin(__builtin_clrsbll)
+#if !__has_constexpr_builtin(__builtin_clrsbll)
 #error __builtin_clrsbll
 #endif
 

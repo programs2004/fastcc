@@ -382,6 +382,8 @@ struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_clz(struct HirBuilder *ctx, struct HirValue value);
 
+struct HirValue hir_emit_clrsb(struct HirBuilder *ctx, struct HirValue value);
+
 struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_byte_swap(struct HirBuilder *ctx, struct HirValue value);

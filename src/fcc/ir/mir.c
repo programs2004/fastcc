@@ -801,6 +801,7 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
     case MIR_INST_SUB:
+    case MIR_INST_SUB_NUW:
     case MIR_INST_SUB_NSW:
     case MIR_INST_MUL:
     case MIR_INST_MUL_NSW:
@@ -1065,6 +1066,7 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
     case MIR_INST_SUB:
+    case MIR_INST_SUB_NUW:
     case MIR_INST_SUB_NSW:
     case MIR_INST_MUL:
     case MIR_INST_MUL_NSW:
@@ -1776,6 +1778,15 @@ struct MirValue *mir_emit_sub(struct MirBuilder *ctx, struct MirValue *lhs, stru
         return mir_emit_iconst(ctx->module, lhs->type, mpi_sub(a, b));
 
     return mir_binary(ctx, MIR_INST_SUB, lhs->type, lhs, rhs);
+}
+
+struct MirValue *mir_emit_sub_nuw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    struct mpi a, b;
+    if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
+        return mir_emit_iconst(ctx->module, lhs->type, mpi_sub(a, b));
+
+    return mir_binary(ctx, MIR_INST_SUB_NUW, lhs->type, lhs, rhs);
 }
 
 struct MirValue *mir_emit_sub_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)

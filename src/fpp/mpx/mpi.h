@@ -26,6 +26,8 @@ int mpi_clz(struct mpi n);
 
 int mpi_ctz(struct mpi n);
 
+int mpi_clrsb(struct mpi n);
+
 int mpi_bits(struct mpi n);
 
 int mpi_usign(struct mpi n);

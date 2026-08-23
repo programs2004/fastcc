@@ -219,6 +219,17 @@ int mpi_ctz(struct mpi n)
     return 0;
 }
 
+int mpi_clrsb(struct mpi n)
+{
+    if (mpi_ssign(n) < 0)
+        n = mpi_not(n);
+
+    if (!mpi_usign(n))
+        return n.bits - 1;
+
+    return mpi_clz(n) - 1;
+}
+
 int mpi_bits(struct mpi n)
 {
     return n.bits - mpi_clz(n);

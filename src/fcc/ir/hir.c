@@ -1767,6 +1767,18 @@ struct HirValue hir_emit_clz(struct HirBuilder *ctx, struct HirValue value)
     return hir_value(mir_emit_ctlz(&ctx->builder, value.value, zero_undef), value.type);
 }
 
+struct HirValue hir_emit_clrsb(struct HirBuilder *ctx, struct HirValue value)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue zero = hir_emit_zero(module, value.type);
+    struct HirValue negative = hir_emit_lt(ctx, value, zero);
+    struct HirValue inverted = hir_emit_xor(ctx, value, hir_emit_iconst(module, value.type, mpi(-1)));
+    struct HirValue magnitude = hir_emit_select(ctx, negative, inverted, value);
+    struct HirValue count = hir_value(mir_emit_ctlz(&ctx->builder, magnitude.value, false), value.type);
+    struct HirValue one = hir_emit_iconst(module, value.type, mpi(1));
+    return hir_value(mir_emit_sub_nuw(&ctx->builder, count.value, one.value), value.type);
+}
+
 struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value)
 {
     bool zero_undef = target_x86_64(ctx->builder.module->target);

@@ -1241,6 +1241,14 @@ static struct HirValue codegen_builtin_count_zero(struct codegen *ctx, struct Ca
     return codegen_cast(ctx, result, expr->type->base);
 }
 
+static struct HirValue codegen_builtin_count_signbit(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    struct HirValue result = hir_emit_clrsb(&ctx->builder, value);
+    return codegen_cast(ctx, result, expr->type->base);
+}
+
 static struct HirValue codegen_builtin_bswap(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -1568,6 +1576,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BuiltinClz:
         *result = codegen_builtin_count_zero(ctx, expr, true);
+        return true;
+
+    case BuiltinClrsb:
+        *result = codegen_builtin_count_signbit(ctx, expr);
         return true;
 
     case BuiltinCtz:

@@ -730,6 +730,8 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return LLVMBuildNSWAdd(ctx->builder, lhs, rhs, "");
     case MIR_INST_SUB:
         return LLVMBuildBinOp(ctx->builder, LLVMSub, lhs, rhs, "");
+    case MIR_INST_SUB_NUW:
+        return LLVMBuildNUWSub(ctx->builder, lhs, rhs, "");
     case MIR_INST_SUB_NSW:
         return LLVMBuildNSWSub(ctx->builder, lhs, rhs, "");
     case MIR_INST_MUL:
@@ -1012,6 +1014,7 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
     case MIR_INST_SUB:
+    case MIR_INST_SUB_NUW:
     case MIR_INST_SUB_NSW:
     case MIR_INST_MUL:
     case MIR_INST_MUL_NSW:

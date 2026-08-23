@@ -373,6 +373,7 @@ struct MirInst {
         MIR_INST_ADD,
         MIR_INST_ADD_NSW,
         MIR_INST_SUB,
+        MIR_INST_SUB_NUW,
         MIR_INST_SUB_NSW,
         MIR_INST_MUL,
         MIR_INST_MUL_NSW,
@@ -766,6 +767,8 @@ struct MirValue *mir_emit_add(struct MirBuilder *ctx, struct MirValue *lhs, stru
 struct MirValue *mir_emit_add_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_sub(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_sub_nuw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_sub_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
