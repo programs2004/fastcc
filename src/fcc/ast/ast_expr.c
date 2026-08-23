@@ -3336,6 +3336,40 @@ static struct Expr *CreateBuiltinCountZero(struct ASTContext *ctx, struct SrcLoc
     return &new->expr;
 }
 
+static struct Expr *CreateBuiltinPopcount(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                          struct FunctionProtoType *proto, struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args == 0) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+    struct Expr *decayed = FunctionArrayConversion(ctx, arg);
+
+    struct QualType *canon = type_canonical(ctx, decayed->type);
+    if (!IsUnsignedIntegerOrEnumerationType(ctx, canon->base)) {
+        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
+                     arg->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+
+    list_add_tail(&decayed->node, &new->args);
+    return &new->expr;
+}
+
 struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee, struct list_head *args)
 {
     if (IsErrorExpr(callee))
@@ -3347,8 +3381,8 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         canon = type_canonical(ctx, canon);
     }
 
-    auto proto_ty = type_container_of(canon, struct FunctionProtoType);
-    if (proto_ty->kind != FunctionProto) {
+    auto proto = type_container_of(canon, struct FunctionProtoType);
+    if (proto->kind != FunctionProto) {
         report_error(ctx->report, callee->Loc, "called object type '%T' is not a function or function pointer",
                      callee->type);
         return CreateRecoveryExpr(ctx, Loc);
@@ -3357,15 +3391,17 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
     switch (expr_builtin_function(callee)) {
     case BuiltinClzg:
     case BuiltinCtzg:
-        return CreateBuiltinCountZero(ctx, Loc, callee, proto_ty, args);
+        return CreateBuiltinCountZero(ctx, Loc, callee, proto, args);
+    case BuiltinPopcountg:
+        return CreateBuiltinPopcount(ctx, Loc, callee, proto, args);
     default:
         break;
     }
 
     size_t num_args = list_count_nodes(args);
-    size_t num_params = proto_ty->num_params;
+    size_t num_params = proto->num_params;
 
-    if (!proto_ty->is_vararg) {
+    if (!proto->is_vararg) {
         if (num_args < num_params) {
             report_error(ctx->report, Loc, "too few arguments to function call, expected %zu, have %zu", num_params,
                          num_args);
@@ -3392,7 +3428,7 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
 
         bool is_vaarg = (i++ >= num_params);
         if (!is_vaarg) {
-            param = proto_next(ctx, param, proto_ty);
+            param = proto_next(ctx, param, proto);
             if (IsExprDiscardsQualifiers(ctx, param, decayed->type)) {
                 report_warning(ctx->report, decayed->Loc, "passing '%T' to parameter of type '%T' discards qualifiers",
                                decayed->type, param);
@@ -3429,7 +3465,8 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
     }
 
     struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto_ty->return_ty, CallExpr, false, false, false);
+    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+
     new->callee = callee;
     list_cut_before(&new->args, &casted, &casted);
 
@@ -4303,6 +4340,18 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
         auto ival = container_of(value, struct APInt, base);
         return apint_u64(ctx, expr->type->base, mpi_popcount(ival->value.base) & 1);
+    }
+
+    case BuiltinPopcount:
+    case BuiltinPopcountg: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value, struct APInt, base);
+        return apint_u64(ctx, expr->type->base, mpi_popcount(ival->value.base));
     }
 
     case BuiltinClrsb: {

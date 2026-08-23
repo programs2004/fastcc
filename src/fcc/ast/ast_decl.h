@@ -55,6 +55,8 @@ struct BuiltinAttr {
         BuiltinNanf,
         BuiltinObjectSize,
         BuiltinParity,
+        BuiltinPopcount,
+        BuiltinPopcountg,
         BuiltinStrlen,
         BuiltinSubc,
         BuiltinSyncSynchronize,

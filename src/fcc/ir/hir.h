@@ -388,6 +388,8 @@ struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value, bool
 
 struct HirValue hir_emit_parity(struct HirBuilder *ctx, struct HirValue value);
 
+struct HirValue hir_emit_popcount(struct HirBuilder *ctx, struct HirValue value);
+
 struct HirValue hir_emit_byte_swap(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_bit_reverse(struct HirBuilder *ctx, struct HirValue value);

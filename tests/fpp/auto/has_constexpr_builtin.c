@@ -172,19 +172,19 @@
 #error __builtin_parityll
 #endif
 
-#if __has_constexpr_builtin(__builtin_popcount)
+#if !__has_constexpr_builtin(__builtin_popcount)
 #error __builtin_popcount
 #endif
 
-#if __has_constexpr_builtin(__builtin_popcountl)
+#if !__has_constexpr_builtin(__builtin_popcountl)
 #error __builtin_popcountl
 #endif
 
-#if __has_constexpr_builtin(__builtin_popcountll)
+#if !__has_constexpr_builtin(__builtin_popcountll)
 #error __builtin_popcountll
 #endif
 
-#if __has_constexpr_builtin(__builtin_popcountg)
+#if !__has_constexpr_builtin(__builtin_popcountg)
 #error __builtin_popcountg
 #endif
 

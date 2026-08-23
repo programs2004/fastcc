@@ -1786,9 +1786,14 @@ struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value, bool
 struct HirValue hir_emit_parity(struct HirBuilder *ctx, struct HirValue value)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct HirValue popcount = hir_value(mir_emit_ctpop(&ctx->builder, value.value), value.type);
+    struct HirValue popcount = hir_emit_popcount(ctx, value);
     struct HirValue one = hir_emit_iconst(module, value.type, mpi(1));
     return hir_emit_and(ctx, popcount, one);
+}
+
+struct HirValue hir_emit_popcount(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_ctpop(&ctx->builder, value.value), value.type);
 }
 
 struct HirValue hir_emit_byte_swap(struct HirBuilder *ctx, struct HirValue value)

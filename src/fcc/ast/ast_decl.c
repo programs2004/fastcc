@@ -556,6 +556,13 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         !sv_strcmp(symbol, sv("__builtin_parityll")))
         return BuiltinParity;
 
+    if (!sv_strcmp(symbol, sv("__builtin_popcount")) || !sv_strcmp(symbol, sv("__builtin_popcountl")) ||
+        !sv_strcmp(symbol, sv("__builtin_popcountll")))
+        return BuiltinPopcount;
+
+    if (!sv_strcmp(symbol, sv("__builtin_popcountg")))
+        return BuiltinPopcountg;
+
     if (!sv_strcmp(symbol, sv("__builtin_subc")) || !sv_strcmp(symbol, sv("__builtin_subcb")) ||
         !sv_strcmp(symbol, sv("__builtin_subcl")) || !sv_strcmp(symbol, sv("__builtin_subcll")) ||
         !sv_strcmp(symbol, sv("__builtin_subcs")))
