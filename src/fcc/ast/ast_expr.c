@@ -3268,6 +3268,74 @@ panic:
     return NewArraySubscriptExpr(ctx, Loc, LHS, RHS, false, CreateErrorType(ctx));
 }
 
+static enum BuiltinFunctionClass expr_builtin_function(struct Expr *expr)
+{
+    if (expr->kind != DeclRefExpr)
+        return BuiltinNone;
+
+    auto ref = container_of(expr, struct DeclRefExpr, expr);
+    if (ref->decl->kind != FunctionDecl)
+        return BuiltinNone;
+
+    auto fn = container_of(ref->decl, struct FunctionDecl, decl);
+    struct Attr *attr = attrs_lookup(&fn->attrs, BuiltinAttr);
+    if (!attr)
+        return BuiltinNone;
+
+    return container_of(attr, struct BuiltinAttr, attr)->builtin;
+}
+
+static struct Expr *CreateBuiltinCountZero(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                           struct FunctionProtoType *proto, struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args == 0) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 2) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected at most 2, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct Expr *decayed = FunctionArrayConversion(ctx, arg1);
+
+    struct QualType *canon = type_canonical(ctx, decayed->type);
+    if (!IsUnsignedIntegerOrEnumerationType(ctx, canon->base)) {
+        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
+                     arg1->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    LIST_HEAD(casted);
+    list_add_tail(&decayed->node, &casted);
+
+    if (!list_is_singular(args)) {
+        struct Expr *decayed = FunctionArrayConversion(ctx, arg2);
+
+        struct QualType *promoted = UsualUnaryConversions(ctx, decayed->type);
+        if (!IsBuiltinClass(promoted->base, Int)) {
+            report_error(ctx->report, decayed->Loc, "2nd argument must be a scalar 'int' type (was '%T')", promoted);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        decayed = TryImplicitConversion(ctx, decayed, GetIntType(ctx));
+        list_add_tail(&decayed->node, &casted);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+
+    new->callee = callee;
+    list_cut_before(&new->args, &casted, &casted);
+
+    return &new->expr;
+}
+
 struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee, struct list_head *args)
 {
     if (IsErrorExpr(callee))
@@ -3284,6 +3352,14 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         report_error(ctx->report, callee->Loc, "called object type '%T' is not a function or function pointer",
                      callee->type);
         return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    switch (expr_builtin_function(callee)) {
+    case BuiltinClzg:
+    case BuiltinCtzg:
+        return CreateBuiltinCountZero(ctx, Loc, callee, proto_ty, args);
+    default:
+        break;
     }
 
     size_t num_args = list_count_nodes(args);
@@ -4143,20 +4219,11 @@ static struct APValue *eval_decl_ref_expr(struct ASTContext *ctx, struct DeclRef
 
 static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    if (expr->callee->kind != DeclRefExpr)
+    enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
+    if (builtin == BuiltinNone)
         return CreateAPInvalid(ctx);
 
-    auto ref = container_of(expr->callee, struct DeclRefExpr, expr);
-    if (ref->decl->kind != FunctionDecl)
-        return CreateAPInvalid(ctx);
-
-    auto fn = container_of(ref->decl, struct FunctionDecl, decl);
-    struct Attr *attr = attrs_lookup(&fn->attrs, BuiltinAttr);
-    if (!attr)
-        return CreateAPInvalid(ctx);
-
-    auto base = container_of(attr, struct BuiltinAttr, attr);
-    switch (base->builtin) {
+    switch (builtin) {
     case BuiltinBitreverse: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
 
@@ -4179,6 +4246,52 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         auto ival = container_of(value, struct APInt, base);
         struct mps result = mps_new(mpi_bswap(ival->value.base), false);
         return CreateAPInt(ctx, result);
+    }
+
+    case BuiltinClz:
+    case BuiltinClzg: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *value = eval_expr(ctx, arg1);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        struct APValue *fallback = nullptr;
+        if (!list_is_singular(&expr->args)) {
+            fallback = eval_expr(ctx, arg2);
+            if (!IsAPInt(fallback))
+                return CreateAPInvalid(ctx);
+        }
+
+        auto ival = container_of(value, struct APInt, base);
+        if (!mpi_usign(ival->value.base))
+            return fallback ?: CreateAPInvalid(ctx);
+
+        return apint_u64(ctx, expr->type->base, mpi_clz(ival->value.base));
+    }
+
+    case BuiltinCtz:
+    case BuiltinCtzg: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *value = eval_expr(ctx, arg1);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        struct APValue *fallback = nullptr;
+        if (!list_is_singular(&expr->args)) {
+            fallback = eval_expr(ctx, arg2);
+            if (!IsAPInt(fallback))
+                return CreateAPInvalid(ctx);
+        }
+
+        auto ival = container_of(value, struct APInt, base);
+        if (!mpi_usign(ival->value.base))
+            return fallback ?: CreateAPInvalid(ctx);
+
+        return apint_u64(ctx, expr->type->base, mpi_ctz(ival->value.base));
     }
 
     case BuiltinClrsb: {

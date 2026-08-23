@@ -510,9 +510,15 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         !sv_strcmp(symbol, sv("__builtin_clzll")) || !sv_strcmp(symbol, sv("__builtin_clzs")))
         return BuiltinClz;
 
+    if (!sv_strcmp(symbol, sv("__builtin_clzg")))
+        return BuiltinClzg;
+
     if (!sv_strcmp(symbol, sv("__builtin_ctz")) || !sv_strcmp(symbol, sv("__builtin_ctzl")) ||
         !sv_strcmp(symbol, sv("__builtin_ctzll")) || !sv_strcmp(symbol, sv("__builtin_ctzs")))
         return BuiltinCtz;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ctzg")))
+        return BuiltinCtzg;
 
     if (!sv_strcmp(symbol, sv("__builtin_fabs")) || !sv_strcmp(symbol, sv("__builtin_fabsf")) ||
         !sv_strcmp(symbol, sv("__builtin_fabsl")))

@@ -80,7 +80,7 @@
 #error __builtin_clzs
 #endif
 
-#if __has_constexpr_builtin(__builtin_clzg)
+#if !__has_constexpr_builtin(__builtin_clzg)
 #error __builtin_clzg
 #endif
 
@@ -100,7 +100,7 @@
 #error __builtin_ctzs
 #endif
 
-#if __has_constexpr_builtin(__builtin_ctzg)
+#if !__has_constexpr_builtin(__builtin_ctzg)
 #error __builtin_ctzg
 #endif
 

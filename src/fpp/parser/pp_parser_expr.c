@@ -347,12 +347,14 @@ static inline struct mps pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_clrsbll")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_clz")) || !sv_strcmp(name, sv("__builtin_clzl")) ||
-        !sv_strcmp(name, sv("__builtin_clzll")) || !sv_strcmp(name, sv("__builtin_clzs")))
+    if (!sv_strcmp(name, sv("__builtin_clz")) || !sv_strcmp(name, sv("__builtin_clzg")) ||
+        !sv_strcmp(name, sv("__builtin_clzl")) || !sv_strcmp(name, sv("__builtin_clzll")) ||
+        !sv_strcmp(name, sv("__builtin_clzs")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_ctz")) || !sv_strcmp(name, sv("__builtin_ctzl")) ||
-        !sv_strcmp(name, sv("__builtin_ctzll")) || !sv_strcmp(name, sv("__builtin_ctzs")))
+    if (!sv_strcmp(name, sv("__builtin_ctz")) || !sv_strcmp(name, sv("__builtin_ctzg")) ||
+        !sv_strcmp(name, sv("__builtin_ctzl")) || !sv_strcmp(name, sv("__builtin_ctzll")) ||
+        !sv_strcmp(name, sv("__builtin_ctzs")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_inf")))

@@ -395,10 +395,12 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_clrsbl"), Int, false, 1, Long);
     builtin_fn_proto(ctx, sv("__builtin_clrsbll"), Int, false, 1, LongLong);
     builtin_fn_proto(ctx, sv("__builtin_clz"), Int, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("__builtin_clzg"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_clzl"), Int, false, 1, ULong);
     builtin_fn_proto(ctx, sv("__builtin_clzll"), Int, false, 1, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_clzs"), Int, false, 1, UShort);
     builtin_fn_proto(ctx, sv("__builtin_ctz"), Int, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("__builtin_ctzg"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_ctzl"), Int, false, 1, ULong);
     builtin_fn_proto(ctx, sv("__builtin_ctzll"), Int, false, 1, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_ctzs"), Int, false, 1, UShort);

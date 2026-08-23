@@ -1705,7 +1705,7 @@ static struct MirValue *mir_count_zero(struct MirBuilder *ctx, enum MirInstKind 
 struct MirValue *mir_emit_ctlz(struct MirBuilder *ctx, struct MirValue *value, bool zero_undef)
 {
     struct mpi num;
-    if (mir_is_iconst(value, &num))
+    if (mir_is_iconst(value, &num) && mpi_usign(num))
         return mir_emit_iconst(ctx->module, value->type, mpi(mpi_clz(num)));
 
     return mir_count_zero(ctx, MIR_INST_CTLZ, value, zero_undef);
@@ -1714,7 +1714,7 @@ struct MirValue *mir_emit_ctlz(struct MirBuilder *ctx, struct MirValue *value, b
 struct MirValue *mir_emit_cttz(struct MirBuilder *ctx, struct MirValue *value, bool zero_undef)
 {
     struct mpi num;
-    if (mir_is_iconst(value, &num))
+    if (mir_is_iconst(value, &num) && mpi_usign(num))
         return mir_emit_iconst(ctx->module, value->type, mpi(mpi_ctz(num)));
 
     return mir_count_zero(ctx, MIR_INST_CTTZ, value, zero_undef);

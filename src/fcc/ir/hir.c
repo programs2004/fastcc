@@ -1761,10 +1761,9 @@ struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value)
     return hir_value(inst, value.type);
 }
 
-struct HirValue hir_emit_clz(struct HirBuilder *ctx, struct HirValue value)
+struct HirValue hir_emit_clz(struct HirBuilder *ctx, struct HirValue value, bool is_zero_poison)
 {
-    bool zero_undef = target_x86_64(ctx->builder.module->target);
-    return hir_value(mir_emit_ctlz(&ctx->builder, value.value, zero_undef), value.type);
+    return hir_value(mir_emit_ctlz(&ctx->builder, value.value, is_zero_poison), value.type);
 }
 
 struct HirValue hir_emit_clrsb(struct HirBuilder *ctx, struct HirValue value)
@@ -1779,10 +1778,9 @@ struct HirValue hir_emit_clrsb(struct HirBuilder *ctx, struct HirValue value)
     return hir_value(mir_emit_sub_nuw(&ctx->builder, count.value, one.value), value.type);
 }
 
-struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value)
+struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value, bool is_zero_poison)
 {
-    bool zero_undef = target_x86_64(ctx->builder.module->target);
-    return hir_value(mir_emit_cttz(&ctx->builder, value.value, zero_undef), value.type);
+    return hir_value(mir_emit_cttz(&ctx->builder, value.value, is_zero_poison), value.type);
 }
 
 struct HirValue hir_emit_byte_swap(struct HirBuilder *ctx, struct HirValue value)
