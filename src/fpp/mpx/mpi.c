@@ -390,17 +390,13 @@ struct mpi mpi_sqrt(struct mpi n)
 
 struct mpi mpi_bswap(struct mpi n)
 {
-    if (n.bits == 32) {
-        u64 lo = __builtin_bswap32(n.lo);
-        return mpi_new(0, lo, 32);
+    struct mpi result = mpi_zero(n.bits);
+    for (u8 i = 0; i < n.bits; i += 8) {
+        struct mpi byte = mpi_and_imm(mpi_ushr_imm(n, i), 0xff);
+        result = mpi_or(result, mpi_shl_imm(byte, n.bits - i - 8));
     }
 
-    if (n.bits == 64) {
-        u64 lo = __builtin_bswap64(n.lo);
-        return mpi_new(0, lo, 64);
-    }
-
-    unreachable();
+    return result;
 }
 
 struct mpi mpi_bitreverse(struct mpi n)

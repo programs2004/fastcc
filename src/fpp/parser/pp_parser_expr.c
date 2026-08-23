@@ -339,7 +339,8 @@ static inline struct mps pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_bitreverse32")) || !sv_strcmp(name, sv("__builtin_bitreverse64")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_bswap32")) || !sv_strcmp(name, sv("__builtin_bswap64")))
+    if (!sv_strcmp(name, sv("__builtin_bswap16")) || !sv_strcmp(name, sv("__builtin_bswap32")) ||
+        !sv_strcmp(name, sv("__builtin_bswap64")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_clz")) || !sv_strcmp(name, sv("__builtin_clzl")) ||

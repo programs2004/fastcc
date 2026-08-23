@@ -11,8 +11,14 @@
 // RUN: clang -std=c23 -target x86_64-apple-darwin -S -emit-llvm -o %t.x86_64-darwin.clang.ll %s
 // RUN: llvm-diff %t.x86_64-darwin.fcc.ll %t.x86_64-darwin.clang.ll
 
+static_assert(__builtin_bswap16(0x1234) == 0x3412);
 static_assert(__builtin_bswap32(0x12345678u) == 0x78563412);
 static_assert(__builtin_bswap32(0x0123456789abcdefULL) == 0xefcdab89);
+
+unsigned short bswap16(unsigned short value)
+{
+    return __builtin_bswap16(value);
+}
 
 unsigned int bswap32(unsigned int value)
 {

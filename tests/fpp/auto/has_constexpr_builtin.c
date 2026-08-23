@@ -40,7 +40,7 @@
 #error __builtin_bitreverse64
 #endif
 
-#if __has_constexpr_builtin(__builtin_bswap16)
+#if !__has_constexpr_builtin(__builtin_bswap16)
 #error __builtin_bswap16
 #endif
 
