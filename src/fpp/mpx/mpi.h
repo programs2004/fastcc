@@ -74,6 +74,8 @@ struct mpi mpi_sqrt(struct mpi n);
 
 struct mpi mpi_bswap(struct mpi n);
 
+struct mpi mpi_bitreverse(struct mpi n);
+
 struct mpi mpi_sext(struct mpi n, u8 bits);
 
 struct mpi mpi_zext(struct mpi n, u8 bits);
@@ -102,9 +104,15 @@ struct mpi mpi_srem(struct mpi a, struct mpi b);
 
 struct mpi mpi_and(struct mpi a, struct mpi b);
 
+struct mpi mpi_and_imm(struct mpi a, u64 imm);
+
 struct mpi mpi_xor(struct mpi a, struct mpi b);
 
+struct mpi mpi_xor_imm(struct mpi a, u64 imm);
+
 struct mpi mpi_or(struct mpi a, struct mpi b);
+
+struct mpi mpi_or_imm(struct mpi a, u64 imm);
 
 struct mpi mpi_shl(struct mpi a, struct mpi b);
 

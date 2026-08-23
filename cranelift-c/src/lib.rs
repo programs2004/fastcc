@@ -1089,6 +1089,19 @@ pub extern "C" fn cranelift_bswap(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_bitrev(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .bitrev(Value::from_u32(val))
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_bor(
     builder: *mut CraneliftBuilder,
     lhs: CraneliftValue,

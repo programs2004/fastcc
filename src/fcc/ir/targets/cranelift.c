@@ -1603,6 +1603,8 @@ static CraneliftValue cl_emit_unary(struct CLBuilder *ctx, struct UnaryInst *ins
         return cranelift_ineg(ctx->builder, value);
     case MIR_INST_BSWAP:
         return cranelift_bswap(ctx->builder, value);
+    case MIR_INST_BREV:
+        return cranelift_bitrev(ctx->builder, value);
     default:
         unreachable();
     }
@@ -1949,7 +1951,8 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_INEG:
     case MIR_INST_INEG_NSW:
     case MIR_INST_BNOT:
-    case MIR_INST_BSWAP: {
+    case MIR_INST_BSWAP:
+    case MIR_INST_BREV: {
         auto unary = container_of(inst, struct UnaryInst, inst);
         CraneliftValue value = cl_emit_unary(ctx, unary);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);

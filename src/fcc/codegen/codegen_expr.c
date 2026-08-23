@@ -1248,6 +1248,13 @@ static struct HirValue codegen_builtin_bswap(struct codegen *ctx, struct CallExp
     return hir_emit_byte_swap(&ctx->builder, value);
 }
 
+static struct HirValue codegen_builtin_bitreverse(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_bit_reverse(&ctx->builder, value);
+}
+
 static struct HirValue codegen_builtin_addc(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
@@ -1489,6 +1496,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BuiltinBswap:
         *result = codegen_builtin_bswap(ctx, expr);
+        return true;
+
+    case BuiltinBitreverse:
+        *result = codegen_builtin_bitreverse(ctx, expr);
         return true;
 
     case BuiltinC23VaStart: {

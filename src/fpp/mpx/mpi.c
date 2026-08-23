@@ -54,7 +54,7 @@ static inline void mpi_udivrem(struct mpi a, struct mpi b, struct mpi *q, struct
     struct mpi bit = mpi_new(0, 1, bits);
     for (u8 i = bits; i > 0; i--) {
         *r = mpi_shl_imm(*r, 1);
-        r->lo |= mpi_ushr_imm(a, i - 1).lo & 1;
+        *r = mpi_or_imm(*r, mpi_u64(mpi_ushr_imm(a, i - 1)) & 1);
 
         if (mpi_uge(*r, b)) {
             *r = mpi_sub(*r, b);
@@ -346,6 +346,9 @@ struct mpi mpi_neg(struct mpi n)
 
 struct mpi mpi_not(struct mpi n)
 {
+    if (n.bits <= 64)
+        return mpi_xor_imm(n, u64(-1));
+
     return mpi_new(~n.hi, ~n.lo, n.bits);
 }
 
@@ -398,6 +401,17 @@ struct mpi mpi_bswap(struct mpi n)
     }
 
     unreachable();
+}
+
+struct mpi mpi_bitreverse(struct mpi n)
+{
+    struct mpi result = mpi_zero(n.bits);
+    for (u8 i = 0; i < n.bits; i++) {
+        struct mpi bit = mpi_and_imm(mpi_ushr_imm(n, i), 1);
+        result = mpi_or(result, mpi_shl_imm(bit, n.bits - i - 1));
+    }
+
+    return result;
 }
 
 struct mpi mpi_sext(struct mpi n, u8 bits)
@@ -530,16 +544,31 @@ struct mpi mpi_and(struct mpi a, struct mpi b)
     return mpi_new(a.hi & b.hi, a.lo & b.lo, a.bits);
 }
 
+struct mpi mpi_and_imm(struct mpi a, u64 imm)
+{
+    return mpi_and(a, mpi_new(0, imm, a.bits));
+}
+
 struct mpi mpi_xor(struct mpi a, struct mpi b)
 {
     mpi_assert(a, b);
     return mpi_new(a.hi ^ b.hi, a.lo ^ b.lo, a.bits);
 }
 
+struct mpi mpi_xor_imm(struct mpi a, u64 imm)
+{
+    return mpi_xor(a, mpi_new(0, imm, a.bits));
+}
+
 struct mpi mpi_or(struct mpi a, struct mpi b)
 {
     mpi_assert(a, b);
     return mpi_new(a.hi | b.hi, a.lo | b.lo, a.bits);
+}
+
+struct mpi mpi_or_imm(struct mpi a, u64 imm)
+{
+    return mpi_or(a, mpi_new(0, imm, a.bits));
 }
 
 struct mpi mpi_shl(struct mpi a, struct mpi b)

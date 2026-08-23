@@ -380,6 +380,10 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_addcs"), UShort, false, 4, UShort, UShort, UShort,
                      CreatePointerType(ctx->ast, UShort));
     builtin_fn_proto(ctx, sv("__builtin_assume"), Void, false, 1, Bool);
+    builtin_fn_proto(ctx, sv("__builtin_bitreverse8"), UChar, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("__builtin_bitreverse16"), UShort, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("__builtin_bitreverse32"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("__builtin_bitreverse64"), ULongLong, false, 1, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_bswap32"), UInt, false, 1, UInt);
     builtin_fn_proto(ctx, sv("__builtin_bswap64"), ULongLong, false, 1, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_c23_va_start"), Void, true, 1, VaList);

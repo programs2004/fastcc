@@ -1778,6 +1778,11 @@ struct HirValue hir_emit_byte_swap(struct HirBuilder *ctx, struct HirValue value
     return hir_value(mir_emit_bswap(&ctx->builder, value.value), value.type);
 }
 
+struct HirValue hir_emit_bit_reverse(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_bitreverse(&ctx->builder, value.value), value.type);
+}
+
 static struct MirValue *build_fmuladd(struct HirBuilder *ctx, struct BinaryInst *mul, struct MirValue *add,
                                       bool neg_mul, bool neg_add)
 {

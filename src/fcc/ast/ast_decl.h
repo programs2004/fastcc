@@ -35,6 +35,7 @@ struct BuiltinAttr {
         BuiltinAssume,
         BuiltinAtomicLoad,
         BuiltinAtomicStore,
+        BuiltinBitreverse,
         BuiltinBswap,
         BuiltinC23VaStart,
         BuiltinCeil,

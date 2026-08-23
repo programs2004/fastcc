@@ -483,6 +483,10 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_assume")))
         return BuiltinAssume;
 
+    if (!sv_strcmp(symbol, sv("__builtin_bitreverse8")) || !sv_strcmp(symbol, sv("__builtin_bitreverse16")) ||
+        !sv_strcmp(symbol, sv("__builtin_bitreverse32")) || !sv_strcmp(symbol, sv("__builtin_bitreverse64")))
+        return BuiltinBitreverse;
+
     if (!sv_strcmp(symbol, sv("__builtin_addc")) || !sv_strcmp(symbol, sv("__builtin_addcb")) ||
         !sv_strcmp(symbol, sv("__builtin_addcl")) || !sv_strcmp(symbol, sv("__builtin_addcll")) ||
         !sv_strcmp(symbol, sv("__builtin_addcs")))

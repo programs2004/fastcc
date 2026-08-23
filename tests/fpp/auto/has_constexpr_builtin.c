@@ -24,19 +24,19 @@
 #error __builtin_addcll
 #endif
 
-#if __has_constexpr_builtin(__builtin_bitreverse8)
+#if !__has_constexpr_builtin(__builtin_bitreverse8)
 #error __builtin_bitreverse8
 #endif
 
-#if __has_constexpr_builtin(__builtin_bitreverse16)
+#if !__has_constexpr_builtin(__builtin_bitreverse16)
 #error __builtin_bitreverse16
 #endif
 
-#if __has_constexpr_builtin(__builtin_bitreverse32)
+#if !__has_constexpr_builtin(__builtin_bitreverse32)
 #error __builtin_bitreverse32
 #endif
 
-#if __has_constexpr_builtin(__builtin_bitreverse64)
+#if !__has_constexpr_builtin(__builtin_bitreverse64)
 #error __builtin_bitreverse64
 #endif
 
