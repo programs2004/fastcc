@@ -683,15 +683,30 @@ static LLVMValueRef llvm_emit_floor(struct LLVMBuilder *ctx, struct UnaryInst *i
     return llvm_build_intrinsic(ctx, "llvm.floor", &type, 1, &value, 1);
 }
 
+static LLVMValueRef llvm_emit_minmax(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+{
+    const char *name = inst->kind == MIR_INST_FMAX ? "llvm.maxnum" : "llvm.minnum";
+
+    LLVMValueRef args[2] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->rhs),
+    };
+
+    LLVMTypeRef type = LLVMTypeOf(args[0]);
+    return llvm_build_intrinsic(ctx, name, &type, 1, args, 2);
+}
+
 static LLVMValueRef llvm_emit_count_zero(struct LLVMBuilder *ctx, struct CountZeroInst *inst)
 {
     const char *name = (inst->kind == MIR_INST_CTLZ) ? "llvm.ctlz" : "llvm.cttz";
+
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
-    LLVMTypeRef type = LLVMTypeOf(value);
     LLVMValueRef args[2] = {
         value,
         LLVMConstInt(LLVMInt1TypeInContext(ctx->module->context), inst->zero_undef, false),
     };
+
+    LLVMTypeRef type = LLVMTypeOf(value);
     return llvm_build_intrinsic(ctx, name, &type, 1, args, 2);
 }
 
@@ -748,6 +763,9 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return LLVMBuildBinOp(ctx->builder, LLVMFMul, lhs, rhs, "");
     case MIR_INST_FDIV:
         return LLVMBuildBinOp(ctx->builder, LLVMFDiv, lhs, rhs, "");
+    case MIR_INST_FMAX:
+    case MIR_INST_FMIN:
+        return llvm_emit_minmax(ctx, inst);
 
     case MIR_INST_ADD:
         return LLVMBuildBinOp(ctx->builder, LLVMAdd, lhs, rhs, "");
@@ -1036,6 +1054,8 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_FSUB:
     case MIR_INST_FMUL:
     case MIR_INST_FDIV:
+    case MIR_INST_FMAX:
+    case MIR_INST_FMIN:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
     case MIR_INST_SUB:

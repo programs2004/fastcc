@@ -116,12 +116,28 @@
 #error __builtin_ffsll
 #endif
 
-#if __has_constexpr_builtin(__builtin_fmax)
+#if !__has_constexpr_builtin(__builtin_fmax)
 #error __builtin_fmax
 #endif
 
-#if __has_constexpr_builtin(__builtin_fmin)
+#if !__has_constexpr_builtin(__builtin_fmaxf)
+#error __builtin_fmaxf
+#endif
+
+#if !__has_constexpr_builtin(__builtin_fmaxl)
+#error __builtin_fmaxl
+#endif
+
+#if !__has_constexpr_builtin(__builtin_fmin)
 #error __builtin_fmin
+#endif
+
+#if !__has_constexpr_builtin(__builtin_fminf)
+#error __builtin_fminf
+#endif
+
+#if !__has_constexpr_builtin(__builtin_fminl)
+#error __builtin_fminl
 #endif
 
 #if __has_constexpr_builtin(__builtin_fpclassify)

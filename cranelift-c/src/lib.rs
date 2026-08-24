@@ -1276,6 +1276,42 @@ pub extern "C" fn cranelift_fdiv(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_fmax(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        let builder = builder_mut(builder);
+        let lhs = Value::from_u32(lhs);
+        let rhs = Value::from_u32(rhs);
+        let lhs_nan = builder.ins().fcmp(FloatCC::Unordered, lhs, lhs);
+        let rhs_nan = builder.ins().fcmp(FloatCC::Unordered, rhs, rhs);
+        let result = builder.ins().fmax(lhs, rhs);
+        let result = builder.ins().select(rhs_nan, lhs, result);
+        builder.ins().select(lhs_nan, rhs, result).as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_fmin(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        let builder = builder_mut(builder);
+        let lhs = Value::from_u32(lhs);
+        let rhs = Value::from_u32(rhs);
+        let lhs_nan = builder.ins().fcmp(FloatCC::Unordered, lhs, lhs);
+        let rhs_nan = builder.ins().fcmp(FloatCC::Unordered, rhs, rhs);
+        let result = builder.ins().fmin(lhs, rhs);
+        let result = builder.ins().select(rhs_nan, lhs, result);
+        builder.ins().select(lhs_nan, rhs, result).as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_ireduce(
     builder: *mut CraneliftBuilder,
     val: CraneliftValue,

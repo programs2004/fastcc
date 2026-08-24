@@ -4379,6 +4379,40 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return apint_u64(ctx, expr->type->base, mpi_ctz(ival->value.base) + 1);
     }
 
+    case BuiltinFmax: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *LHS = eval_expr(ctx, arg1);
+        if (!IsAPFloat(LHS))
+            return CreateAPInvalid(ctx);
+
+        struct APValue *RHS = eval_expr(ctx, arg2);
+        if (!IsAPFloat(RHS))
+            return CreateAPInvalid(ctx);
+
+        auto fLHS = container_of(LHS, struct APFloat, base);
+        auto fRHS = container_of(RHS, struct APFloat, base);
+        return CreateAPFloat(ctx, mpf_max(fLHS->value, fRHS->value));
+    }
+
+    case BuiltinFmin: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *LHS = eval_expr(ctx, arg1);
+        if (!IsAPFloat(LHS))
+            return CreateAPInvalid(ctx);
+
+        struct APValue *RHS = eval_expr(ctx, arg2);
+        if (!IsAPFloat(RHS))
+            return CreateAPInvalid(ctx);
+
+        auto fLHS = container_of(LHS, struct APFloat, base);
+        auto fRHS = container_of(RHS, struct APFloat, base);
+        return CreateAPFloat(ctx, mpf_min(fLHS->value, fRHS->value));
+    }
+
     case BuiltinParity: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
 

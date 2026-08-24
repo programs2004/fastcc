@@ -361,6 +361,14 @@ static inline struct mps pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_ffsll")))
         return pp_mps_new(1);
 
+    if (!sv_strcmp(name, sv("__builtin_fmax")) || !sv_strcmp(name, sv("__builtin_fmaxf")) ||
+        !sv_strcmp(name, sv("__builtin_fmaxl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_fmin")) || !sv_strcmp(name, sv("__builtin_fminf")) ||
+        !sv_strcmp(name, sv("__builtin_fminl")))
+        return pp_mps_new(1);
+
     if (!sv_strcmp(name, sv("__builtin_inf")))
         return pp_mps_new(1);
 

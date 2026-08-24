@@ -373,6 +373,8 @@ struct MirInst {
         MIR_INST_FSUB,
         MIR_INST_FMUL,
         MIR_INST_FDIV,
+        MIR_INST_FMAX,
+        MIR_INST_FMIN,
         MIR_INST_ADD,
         MIR_INST_ADD_NSW,
         MIR_INST_SUB,
@@ -770,6 +772,10 @@ struct MirValue *mir_emit_fsub(struct MirBuilder *ctx, struct MirValue *lhs, str
 struct MirValue *mir_emit_fmul(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_fdiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_fmax(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_fmin(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_add(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 

@@ -65,4 +65,8 @@ struct mpf mpf_mul(struct mpf a, struct mpf b);
 
 struct mpf mpf_div(struct mpf a, struct mpf b);
 
+struct mpf mpf_max(struct mpf a, struct mpf b);
+
+struct mpf mpf_min(struct mpf a, struct mpf b);
+
 #endif

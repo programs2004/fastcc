@@ -528,6 +528,14 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         !sv_strcmp(symbol, sv("__builtin_ffsll")))
         return BuiltinFfs;
 
+    if (!sv_strcmp(symbol, sv("__builtin_fmax")) || !sv_strcmp(symbol, sv("__builtin_fmaxf")) ||
+        !sv_strcmp(symbol, sv("__builtin_fmaxl")))
+        return BuiltinFmax;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fmin")) || !sv_strcmp(symbol, sv("__builtin_fminf")) ||
+        !sv_strcmp(symbol, sv("__builtin_fminl")))
+        return BuiltinFmin;
+
     if (!sv_strcmp(symbol, sv("__builtin_floor")))
         return BuiltinFloor;
 

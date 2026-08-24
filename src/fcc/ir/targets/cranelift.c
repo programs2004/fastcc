@@ -1632,6 +1632,10 @@ static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *i
         return cranelift_fmul(ctx->builder, lhs, rhs);
     case MIR_INST_FDIV:
         return cranelift_fdiv(ctx->builder, lhs, rhs);
+    case MIR_INST_FMAX:
+        return cranelift_fmax(ctx->builder, lhs, rhs);
+    case MIR_INST_FMIN:
+        return cranelift_fmin(ctx->builder, lhs, rhs);
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
         return cranelift_iadd(ctx->builder, lhs, rhs);
@@ -1896,6 +1900,8 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_FSUB:
     case MIR_INST_FMUL:
     case MIR_INST_FDIV:
+    case MIR_INST_FMAX:
+    case MIR_INST_FMIN:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
     case MIR_INST_SUB:

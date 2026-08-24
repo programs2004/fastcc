@@ -1801,6 +1801,16 @@ struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value)
     return hir_emit_integral(ctx, result, hir_type_i32());
 }
 
+struct HirValue hir_emit_fmax(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    return hir_value(mir_emit_fmax(&ctx->builder, lhs.value, rhs.value), lhs.type);
+}
+
+struct HirValue hir_emit_fmin(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    return hir_value(mir_emit_fmin(&ctx->builder, lhs.value, rhs.value), lhs.type);
+}
+
 struct HirValue hir_emit_parity(struct HirBuilder *ctx, struct HirValue value)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);

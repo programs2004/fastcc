@@ -388,6 +388,10 @@ struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value, bool
 
 struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value);
 
+struct HirValue hir_emit_fmax(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_fmin(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
 struct HirValue hir_emit_parity(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_popcount(struct HirBuilder *ctx, struct HirValue value);

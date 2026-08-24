@@ -798,6 +798,8 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     case MIR_INST_FSUB:
     case MIR_INST_FMUL:
     case MIR_INST_FDIV:
+    case MIR_INST_FMAX:
+    case MIR_INST_FMIN:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
     case MIR_INST_SUB:
@@ -1066,6 +1068,8 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case MIR_INST_FSUB:
     case MIR_INST_FMUL:
     case MIR_INST_FDIV:
+    case MIR_INST_FMAX:
+    case MIR_INST_FMIN:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
     case MIR_INST_SUB:
@@ -1610,6 +1614,15 @@ static inline bool mir_type_is_integer(struct MirType *type)
     return type->kind == MIR_TYPE_INTEGER;
 }
 
+static bool mir_is_fconst(struct MirValue *value, struct mpf *number)
+{
+    if (value->kind != MIR_VALUE_FCONST)
+        return false;
+
+    *number = container_of(value, struct MirFloatValue, value)->number;
+    return true;
+}
+
 static bool mir_is_iconst(struct MirValue *value, struct mpi *num)
 {
     if (!mir_type_is_integer(value->type))
@@ -1766,6 +1779,24 @@ struct MirValue *mir_emit_fmul(struct MirBuilder *ctx, struct MirValue *lhs, str
 struct MirValue *mir_emit_fdiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     return mir_binary(ctx, MIR_INST_FDIV, lhs->type, lhs, rhs);
+}
+
+struct MirValue *mir_emit_fmax(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    struct mpf a, b;
+    if (mir_is_fconst(lhs, &a) && mir_is_fconst(rhs, &b))
+        return mir_emit_fconst(ctx->module, lhs->type, mpf_max(a, b));
+
+    return mir_binary(ctx, MIR_INST_FMAX, lhs->type, lhs, rhs);
+}
+
+struct MirValue *mir_emit_fmin(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    struct mpf a, b;
+    if (mir_is_fconst(lhs, &a) && mir_is_fconst(rhs, &b))
+        return mir_emit_fconst(ctx->module, lhs->type, mpf_min(a, b));
+
+    return mir_binary(ctx, MIR_INST_FMIN, lhs->type, lhs, rhs);
 }
 
 struct MirValue *mir_emit_add(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)

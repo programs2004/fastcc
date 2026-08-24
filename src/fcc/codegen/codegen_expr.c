@@ -1280,6 +1280,24 @@ static struct HirValue codegen_builtin_ffs(struct codegen *ctx, struct CallExpr 
     return hir_emit_ffs(&ctx->builder, value);
 }
 
+static struct HirValue codegen_builtin_fmax(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    struct HirValue lhs = codegen_scalar_expr(ctx, arg1);
+    struct HirValue rhs = codegen_scalar_expr(ctx, arg2);
+    return hir_emit_fmax(&ctx->builder, lhs, rhs);
+}
+
+static struct HirValue codegen_builtin_fmin(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    struct HirValue lhs = codegen_scalar_expr(ctx, arg1);
+    struct HirValue rhs = codegen_scalar_expr(ctx, arg2);
+    return hir_emit_fmin(&ctx->builder, lhs, rhs);
+}
+
 static struct HirValue codegen_builtin_count_signbit(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -1611,6 +1629,14 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BuiltinFfs:
         *result = codegen_builtin_ffs(ctx, expr);
+        return true;
+
+    case BuiltinFmax:
+        *result = codegen_builtin_fmax(ctx, expr);
+        return true;
+
+    case BuiltinFmin:
+        *result = codegen_builtin_fmin(ctx, expr);
         return true;
 
     case BuiltinFloor:
