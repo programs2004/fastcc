@@ -411,6 +411,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_ffsl"), Int, false, 1, Long);
     builtin_fn_proto(ctx, sv("__builtin_ffsll"), Int, false, 1, LongLong);
     builtin_fn_proto(ctx, sv("__builtin_floor"), Double, false, 1, Double);
+    builtin_fn_proto(ctx, sv("__builtin_floor"), Double, false, 1, Double);
     builtin_fn_proto(ctx, sv("__builtin_fmax"), Double, false, 2, Double, Double);
     builtin_fn_proto(ctx, sv("__builtin_fmaxf"), Float, false, 2, Float, Float);
     builtin_fn_proto(ctx, sv("__builtin_fmaxl"), LongDouble, false, 2, LongDouble, LongDouble);
@@ -423,7 +424,12 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_infl"), LongDouble, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_memcpy"), VoidPtr, false, 3, VoidPtr, ConstVoidPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_memset"), VoidPtr, false, 3, VoidPtr, Int, Size);
+    builtin_fn_proto(ctx, sv("__builtin_nan"), Double, false, 1, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_nanf"), Float, false, 1, ConstCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_nanl"), LongDouble, false, 1, ConstCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_nans"), Double, false, 1, ConstCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_nansf"), Float, false, 1, ConstCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_nansl"), LongDouble, false, 1, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_object_size"), Size, false, 2, ConstVoidPtr, Int);
     builtin_fn_proto(ctx, sv("__builtin_parity"), Int, false, 1, UInt);
     builtin_fn_proto(ctx, sv("__builtin_parityl"), Int, false, 1, ULong);

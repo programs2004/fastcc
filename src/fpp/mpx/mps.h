@@ -8,22 +8,20 @@ struct mps {
         struct mpi;
         struct mpi base;
     };
-    u1 sign;
+    bool sign;
 };
 
 void mps_format(FFILE *ctx, va_list *arg);
 
 struct mps svtomps(struct sv string, struct sv *endptr, int base);
 
-struct mps mps_new(struct mpi n, u1 sign);
+struct mps mps_new(struct mpi n, bool sign);
 
 struct mps mps_one(u8 bits);
 
 struct mps mps_zero(u8 bits);
 
-i64 mps_i64(struct mps n);
-
-u64 mps_u64(struct mps n);
+i64 mps_to_i64(struct mps n);
 
 int mps_bits(struct mps n);
 
@@ -53,7 +51,7 @@ struct mps mps_inc(struct mps n);
 
 struct mps mps_dec(struct mps n);
 
-struct mps mps_signed(struct mps n, u1 sign);
+struct mps mps_signed(struct mps n, bool sign);
 
 struct mps mps_resize(struct mps n, u8 bits);
 

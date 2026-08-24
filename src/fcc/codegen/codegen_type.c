@@ -102,7 +102,7 @@ static struct HirType *codegen_record_type(struct codegen *ctx, struct RecordTyp
         size_t size = 0;
         if (bitfield) {
             struct APInt *ival = EvalIntegerExpr(ctx->ast, field->bits);
-            size = mps_u64(ival->value);
+            size = mps_to_i64(ival->value);
         }
 
         struct HirFieldInfo *new = hir_type_field(ctx->module, field_ty, size, offset, bitfield, unnamed);

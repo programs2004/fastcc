@@ -11,6 +11,10 @@
 // RUN: clang -std=c23 -target x86_64-apple-darwin -S -emit-llvm -o %t.x86_64-darwin.clang.ll %s
 // RUN: llvm-diff %t.x86_64-darwin.fcc.ll %t.x86_64-darwin.clang.ll
 
+static_assert(__builtin_inf() > 0.0);
+static_assert(__builtin_inff() > 0.0f);
+static_assert(__builtin_infl() > 0.0L);
+
 double inf_builtin(void)
 {
     return __builtin_inf();

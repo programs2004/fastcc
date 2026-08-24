@@ -148,6 +148,14 @@
 #error __builtin_inf
 #endif
 
+#if !__has_constexpr_builtin(__builtin_inff)
+#error __builtin_inff
+#endif
+
+#if !__has_constexpr_builtin(__builtin_infl)
+#error __builtin_infl
+#endif
+
 #if __has_constexpr_builtin(__builtin_isinf)
 #error __builtin_isinf
 #endif
@@ -168,12 +176,28 @@
 #error __builtin_isnormal
 #endif
 
-#if __has_constexpr_builtin(__builtin_nan)
+#if !__has_constexpr_builtin(__builtin_nan)
 #error __builtin_nan
 #endif
 
-#if __has_constexpr_builtin(__builtin_nans)
+#if !__has_constexpr_builtin(__builtin_nanf)
+#error __builtin_nanf
+#endif
+
+#if !__has_constexpr_builtin(__builtin_nanl)
+#error __builtin_nanl
+#endif
+
+#if !__has_constexpr_builtin(__builtin_nans)
 #error __builtin_nans
+#endif
+
+#if !__has_constexpr_builtin(__builtin_nansf)
+#error __builtin_nansf
+#endif
+
+#if !__has_constexpr_builtin(__builtin_nansl)
+#error __builtin_nansl
 #endif
 
 #if !__has_constexpr_builtin(__builtin_parity)

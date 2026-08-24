@@ -3,27 +3,40 @@
 
 #include "mpi.h"
 
+struct mpf_type {
+    u8 exponents;
+    u8 mantissas;
+};
+
+constexpr struct mpf_type mpf_f16 = {5, 11};
+constexpr struct mpf_type mpf_f32 = {8, 24};
+constexpr struct mpf_type mpf_f64 = {11, 53};
+constexpr struct mpf_type mpf_f80 = {15, 64};
+constexpr struct mpf_type mpf_f128 = {15, 113};
+
 struct mpf {
     bool sign;
     struct mpi exponent;
     struct mpi mantissa;
 };
 
-struct mpf mpf_new(u1 sign, struct mpi exponent, struct mpi mantissa);
+struct mpf mpf_new(bool sign, struct mpi exponent, struct mpi mantissa);
 
-struct mpf mpf_one(u8 exponent, u8 mantissa);
+struct mpf mpf_one(struct mpf_type type);
 
-struct mpf mpf_zero(u1 sign, u8 exponent, u8 mantissa);
+struct mpf mpf_zero(bool sign, struct mpf_type type);
 
-struct mpf mpf_nan(u8 exponent, u8 mantissa);
+struct mpf mpf_inf(bool sign, struct mpf_type type);
 
-struct mpf mpf_inf(u1 sign, u8 exponent, u8 mantissa);
+struct mpf mpf_nan(bool sign, struct mpf_type type, struct mpi payload);
 
-struct mpf mpf_convert(struct mpf n, u8 exponent, u8 mantissa);
+struct mpf mpf_nans(bool sign, struct mpf_type type, struct mpi payload);
+
+struct mpf mpf_convert(struct mpf n, struct mpf_type type);
 
 struct mpf mpf_from(f64 n);
 
-f64 mpf_f64(struct mpf n);
+f64 mpf_to_f64(struct mpf n);
 
 bool mpf_isinf(struct mpf n);
 
@@ -68,5 +81,7 @@ struct mpf mpf_div(struct mpf a, struct mpf b);
 struct mpf mpf_max(struct mpf a, struct mpf b);
 
 struct mpf mpf_min(struct mpf a, struct mpf b);
+
+void mpf_memcpy(void *dst, struct mpf src);
 
 #endif

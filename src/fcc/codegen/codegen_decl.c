@@ -31,6 +31,24 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin_memset")))
         return "memset";
 
+    if (!sv_strcmp(symbol, sv("__builtin_nan")))
+        return "nan";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nanf")))
+        return "nanf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nanl")))
+        return "nanl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nans")))
+        return "nans";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nansf")))
+        return "nansf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nansl")))
+        return "nansl";
+
     if (!sv_strcmp(symbol, sv("__builtin___memccpy_chk")))
         return "__memccpy_chk";
 
@@ -115,7 +133,7 @@ struct HirGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
     struct HirGlobal *global = codegen_get_global(ctx, &def->decl);
     if (!global) {
         enum MirLinkageKind linkage;
-        if (def->is_static) {
+        if (def->is_static || (def->is_constexpr && def->is_file_scope)) {
             linkage = MIR_LINKAGE_LOCAL;
         } else if (def->is_extern) {
             linkage = MIR_LINKAGE_IMPORT;

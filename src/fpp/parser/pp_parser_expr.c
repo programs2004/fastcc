@@ -323,7 +323,7 @@ static inline struct mps pp_parser_number(struct pp_parser *ctx, struct pp_token
         return pp_mps_new(0);
     }
 
-    bool is_unsigned = (kind & IS_U) || mps_u64(value) > INTMAX_MAX;
+    bool is_unsigned = (kind & IS_U) || mps_to_i64(value) > INTMAX_MAX;
     value = mps_signed(value, !is_unsigned);
     return mps_resize(value, INTMAX_WIDTH);
 }
@@ -369,7 +369,16 @@ static inline struct mps pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_fminl")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_inf")))
+    if (!sv_strcmp(name, sv("__builtin_inf")) || !sv_strcmp(name, sv("__builtin_inff")) ||
+        !sv_strcmp(name, sv("__builtin_infl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_nan")) || !sv_strcmp(name, sv("__builtin_nanf")) ||
+        !sv_strcmp(name, sv("__builtin_nanl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_nans")) || !sv_strcmp(name, sv("__builtin_nansf")) ||
+        !sv_strcmp(name, sv("__builtin_nansl")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_parity")) || !sv_strcmp(name, sv("__builtin_parityl")) ||
@@ -468,15 +477,6 @@ static inline struct mps pp_parser_has_builtin(struct sv name)
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_huge_valf")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_inff")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_infl")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_nanf")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_object_size")))

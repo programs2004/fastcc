@@ -139,7 +139,7 @@ struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, st
     }
 
     auto ival = container_of(val, struct APInt, base);
-    size_t align = mps_u64(ival->value);
+    size_t align = mps_to_i64(ival->value);
 
     if (align > 0 && !ispow2(align)) {
         new->is_invalid = true;
@@ -558,8 +558,13 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin___memset_chk")))
         return BuiltinMemsetChk;
 
-    if (!sv_strcmp(symbol, sv("__builtin_nanf")))
-        return BuiltinNanf;
+    if (!sv_strcmp(symbol, sv("__builtin_nan")) || !sv_strcmp(symbol, sv("__builtin_nanf")) ||
+        !sv_strcmp(symbol, sv("__builtin_nanl")))
+        return BuiltinNan;
+
+    if (!sv_strcmp(symbol, sv("__builtin_nans")) || !sv_strcmp(symbol, sv("__builtin_nansf")) ||
+        !sv_strcmp(symbol, sv("__builtin_nansl")))
+        return BuiltinNans;
 
     if (!sv_strcmp(symbol, sv("__builtin_object_size")))
         return BuiltinObjectSize;
@@ -1205,7 +1210,7 @@ static void record_layout(struct ASTContext *ctx, struct RecordDecl *record)
             size += field_size;
         } else {
             struct APInt *ival = EvalIntegerExpr(ctx, field->bits);
-            size_t width = mps_u64(ival->value);
+            size_t width = mps_to_i64(ival->value);
 
             size_t start = ALIGN_DOWN(size, field_alignment * 8);
             size_t available = start + field_size - size;
@@ -1537,7 +1542,7 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
             return &new->decl;
         }
 
-        size_t bits = mps_u64(ival->value);
+        size_t bits = mps_to_i64(ival->value);
         size_t max_bits = type_bitsof(ctx, canon->base);
 
         if (bits == 0 && !sv_empty(symbol)) {

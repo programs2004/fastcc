@@ -234,7 +234,7 @@ static void expr_put(FFILE *ctx, struct Expr *base)
 
     case FloatingLiteral: {
         auto expr = container_of(base, struct FloatingLiteral, expr);
-        fcc_putf(ctx, "%f", mpf_f64(expr->value));
+        fcc_putf(ctx, "%f", mpf_to_f64(expr->value));
         break;
     }
 
@@ -902,7 +902,7 @@ static struct QualType *IsPromotableBitField(struct ASTContext *ctx, struct Expr
         return field->type;
 
     struct APInt *width = EvalIntegerExpr(ctx, field->bits);
-    size_t bit_width = mps_u64(width->value);
+    size_t bit_width = mps_to_i64(width->value);
     size_t int_width = type_bitsof(ctx, GetIntType(ctx)->base);
 
     if (bit_width < int_width)
@@ -974,7 +974,7 @@ struct Expr *CreateNullptrLiteral(struct ASTContext *ctx, struct SrcLoc Loc)
     return &new->expr;
 }
 
-static struct mpf apfloat_cast(struct ASTContext *ctx, struct mpf value, struct Type *type)
+static struct mpf_type type_float_semantics(struct ASTContext *ctx, struct Type *type)
 {
     struct Type *canon = type_desugar(type);
     assert(IsBuiltinType(canon));
@@ -982,26 +982,32 @@ static struct mpf apfloat_cast(struct ASTContext *ctx, struct mpf value, struct 
     auto base = container_of(canon, struct BuiltinType, type);
     switch (base->bkind) {
     case Float16:
-        return mpf_convert(value, 5, 11);
+        return mpf_f16;
 
     case Float:
-        return mpf_convert(value, 8, 24);
+        return mpf_f32;
 
     case Double:
-        return mpf_convert(value, 11, 53);
+        return mpf_f64;
 
     case LongDouble:
         if (ctx->target->bits_long_double == 80)
-            return mpf_convert(value, 15, 64);
+            return mpf_f80;
 
         if (ctx->target->bits_long_double == 128)
-            return mpf_convert(value, 15, 113);
+            return mpf_f128;
 
-        return mpf_convert(value, 11, 53);
+        return mpf_f64;
 
     default:
         unreachable();
     }
+}
+
+static inline struct mpf apfloat_cast(struct ASTContext *ctx, struct mpf value, struct Type *type)
+{
+    struct mpf_type semantics = type_float_semantics(ctx, type);
+    return mpf_convert(value, semantics);
 }
 
 struct Expr *CreateFloatingLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct mpf value)
@@ -2556,7 +2562,7 @@ static size_t InitListDesignatorIndex(struct ASTContext *ctx, struct Expr *expr)
         return zu(-1);
     }
 
-    return mps_u64(ival->value);
+    return mps_to_i64(ival->value);
 }
 
 static void CheckArrayDesignatorElement(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
@@ -3049,7 +3055,7 @@ struct Expr *CreateAtomicExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum At
     struct APValue *eval = eval_expr(ctx, order);
     if (IsAPInt(eval)) {
         auto ival = container_of(eval, struct APInt, base);
-        u64 value = mps_u64(ival->value);
+        u64 value = mps_to_i64(ival->value);
 
         bool valid = (opcode == AtomicLoad) ? value == 0 || value == 1 || value == 2 || value == 5
                                             : value == 0 || value == 3 || value == 5;
@@ -3984,7 +3990,7 @@ static struct APValue *eval_lvalue_address(struct ASTContext *ctx, struct Expr *
             return CreateAPInvalid(ctx);
 
         size_t elem = type_sizeof(ctx, subscript->type->base);
-        size_t offset = elem * mps_u64(ival->value);
+        size_t offset = elem * mps_to_i64(ival->value);
 
         auto lvalue = container_of(address, struct APLValue, base);
         return CreateAPLValue(ctx, lvalue->symbol, lvalue->offset + offset);
@@ -4069,7 +4075,7 @@ static struct APValue *eval_pointer_arithmetic(struct ASTContext *ctx, struct Bi
     struct QualType *pointee = GetPointeeType(ctx, expr->type);
     size_t scale = type_sizeof(ctx, pointee->base);
 
-    i64 count = mps_u64(index);
+    i64 count = mps_to_i64(index);
     size_t offset = count * scale;
 
     auto lvalue = container_of(address, struct APLValue, base);
@@ -4115,7 +4121,7 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
             fLHS = apfloat_cast(ctx, fval->value, expr->LHS->type->base);
         } else {
             auto ival = container_of(LHS, struct APInt, base);
-            fLHS = apfloat_cast(ctx, mpf_from(mps_i64(ival->value)), expr->RHS->type->base);
+            fLHS = apfloat_cast(ctx, mpf_from(mps_to_i64(ival->value)), expr->RHS->type->base);
         }
 
         if (IsAPFloat(RHS)) {
@@ -4123,7 +4129,7 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
             fRHS = apfloat_cast(ctx, fval->value, expr->RHS->type->base);
         } else {
             auto ival = container_of(RHS, struct APInt, base);
-            fRHS = apfloat_cast(ctx, mpf_from(mps_i64(ival->value)), expr->LHS->type->base);
+            fRHS = apfloat_cast(ctx, mpf_from(mps_to_i64(ival->value)), expr->LHS->type->base);
         }
 
         switch (expr->opcode) {
@@ -4254,6 +4260,25 @@ static struct APValue *eval_decl_ref_expr(struct ASTContext *ctx, struct DeclRef
     return CreateAPInvalid(ctx);
 }
 
+static struct APValue *eval_builtin_nan(struct ASTContext *ctx, struct CallExpr *expr, bool signaling)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPString(value))
+        return CreateAPInvalid(ctx);
+
+    auto string = container_of(value, struct APString, base);
+
+    struct sv end;
+    struct mpi payload = svtompi(string->value, &end, 0);
+
+    struct mpf_type semantics = type_float_semantics(ctx, expr->type->base);
+    payload = mpi_trunc(payload, semantics.mantissas);
+
+    return CreateAPFloat(ctx, signaling ? mpf_nans(false, semantics, payload) : mpf_nan(false, semantics, payload));
+}
+
 static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *expr)
 {
     enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
@@ -4298,7 +4323,7 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         auto ivalue = container_of(value, struct APInt, base);
         auto iamount = container_of(amount, struct APInt, base);
 
-        struct mps result = mps_new(mpi_rotl(ivalue->value.base, mpi_u64(iamount->value.base)), false);
+        struct mps result = mps_new(mpi_rotl(ivalue->value.base, mpi_to_u64(iamount->value.base)), false);
         return CreateAPInt(ctx, result);
     }
 
@@ -4315,7 +4340,7 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         auto ivalue = container_of(value, struct APInt, base);
         auto iamount = container_of(amount, struct APInt, base);
 
-        struct mps result = mps_new(mpi_rotr(ivalue->value.base, mpi_u64(iamount->value.base)), false);
+        struct mps result = mps_new(mpi_rotr(ivalue->value.base, mpi_to_u64(iamount->value.base)), false);
         return CreateAPInt(ctx, result);
     }
 
@@ -4480,11 +4505,16 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return CreateAPFloat(ctx, apfloat_cast(ctx, mpf_floor(fval->value), expr->type->base));
     }
 
-    case BuiltinInf:
-        return CreateAPFloat(ctx, apfloat_cast(ctx, mpf_inf(false, 128, 128), expr->type->base));
+    case BuiltinInf: {
+        struct mpf_type semantics = type_float_semantics(ctx, expr->type->base);
+        return CreateAPFloat(ctx, mpf_inf(false, semantics));
+    }
 
-    case BuiltinNanf:
-        return CreateAPFloat(ctx, apfloat_cast(ctx, mpf_nan(128, 128), expr->type->base));
+    case BuiltinNan:
+        return eval_builtin_nan(ctx, expr, false);
+
+    case BuiltinNans:
+        return eval_builtin_nan(ctx, expr, true);
 
     case BuiltinStrlen: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -4506,7 +4536,7 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
             return CreateAPInvalid(ctx);
 
         auto ival = container_of(value, struct APInt, base);
-        u64 mode = mps_u64(ival->value);
+        u64 mode = mps_to_i64(ival->value);
         assert(mode <= 3);
 
         if (mode == 3)
@@ -4572,7 +4602,7 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
             return CreateAPInvalid(ctx);
 
         auto ival = container_of(value, struct APInt, base);
-        return apfloat_f64(ctx, expr->type->base, mps_i64(ival->value));
+        return apfloat_f64(ctx, expr->type->base, mps_to_i64(ival->value));
     }
 
     case CE_FloatingCast: {
@@ -4588,7 +4618,7 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
             return CreateAPInvalid(ctx);
 
         auto fval = container_of(value, struct APFloat, base);
-        return apint_u64(ctx, expr->type->base, mpf_f64(fval->value));
+        return apint_u64(ctx, expr->type->base, mpf_to_f64(fval->value));
     }
 
     case CE_FloatingToBoolean: {
@@ -4656,7 +4686,7 @@ static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetO
                 return CreateAPLValue(ctx, nullptr, 0);
 
             auto ival = container_of(value, struct APInt, base);
-            offset += mps_u64(ival->value) * type_sizeof(ctx, arr_ty->elem->base);
+            offset += mps_to_i64(ival->value) * type_sizeof(ctx, arr_ty->elem->base);
             type = arr_ty->elem;
             continue;
         }

@@ -3,7 +3,6 @@
 
 #include <stdint.h>
 
-#define u1(x) ((u1)(x))
 #define zu(x) ((size_t)(x))
 #define td(x) ((ptrdiff_t)(x))
 
@@ -19,7 +18,6 @@
 #define f32(x) ((f32)(x))
 #define f64(x) ((f64)(x))
 
-typedef bool u1;
 typedef int8_t i8;
 typedef uint8_t u8;
 typedef int16_t i16;

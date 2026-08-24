@@ -54,7 +54,7 @@ static inline void mpi_udivrem(struct mpi a, struct mpi b, struct mpi *q, struct
     struct mpi bit = mpi_new(0, 1, bits);
     for (u8 i = bits; i > 0; i--) {
         *r = mpi_shl_imm(*r, 1);
-        *r = mpi_or_imm(*r, mpi_u64(mpi_ushr_imm(a, i - 1)) & 1);
+        *r = mpi_or_imm(*r, mpi_to_u64(mpi_ushr_imm(a, i - 1)) & 1);
 
         if (mpi_uge(*r, b)) {
             *r = mpi_sub(*r, b);
@@ -192,7 +192,7 @@ struct mpi mpi_zero(u8 bits)
     return mpi_new(0, 0, bits);
 }
 
-u64 mpi_u64(struct mpi n)
+u64 mpi_to_u64(struct mpi n)
 {
     return n.lo;
 }
@@ -697,15 +697,13 @@ struct mpi mpi_smul_ov(struct mpi a, struct mpi b, bool *overflow)
     return result;
 }
 
-void mpi_memcpy(void *dst, struct mpi n, size_t size)
+void mpi_memcpy(void *dst, struct mpi src)
 {
-    if (size > 16) {
-        memcpy(dst, &n.lo, 8);
-        memcpy((char *)dst + 8, &n.hi, 8);
-    } else if (size > 8) {
-        memcpy(dst, &n.lo, 8);
-        memcpy((char *)dst + 8, &n.hi, size - 8);
+    size_t size = (src.bits + 7) / 8;
+    if (size > 8) {
+        memcpy(dst, &src.lo, 8);
+        memcpy((char *)dst + 8, &src.hi, size - 8);
     } else {
-        memcpy(dst, &n.lo, size);
+        memcpy(dst, &src.lo, size);
     }
 }

@@ -432,7 +432,7 @@ bool pp_parser_limit(struct pp_parser *ctx, struct pp_token *token, struct pp_em
         return false;
     }
 
-    params->num_limits = mps_u64(num_limits);
+    params->num_limits = mps_to_i64(num_limits);
 
     if (!pp_token_is(token, PP_R_PAREN)) {
         report_error(ctx->report, token->Loc, "expected ')'");
@@ -925,7 +925,7 @@ void pp_parser_line(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    pp_lexer_lineno(lexer, mps_u64(lineno));
+    pp_lexer_lineno(lexer, mps_to_i64(lineno));
 
     if (!pp_parser_expand(ctx, &token))
         return;
@@ -998,7 +998,7 @@ static bool pp_parser_pack_alignment(struct pp_token *token, size_t *alignment)
     struct sv suffix;
     struct mps value = svtomps(token->lexeme, &suffix, 0);
 
-    u64 number = mps_u64(value);
+    u64 number = mps_to_i64(value);
     if (number > 16 || !is_power_of_2(number))
         return false;
 

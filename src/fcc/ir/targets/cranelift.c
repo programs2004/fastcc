@@ -668,22 +668,6 @@ static struct CraneliftSignature *function_signature_create(struct CLModule *ctx
     return new;
 }
 
-static inline void f64_memcpy(void *dest, f64 src, size_t size)
-{
-    switch (size) {
-    case 4: {
-        f32 value = src;
-        memcpy(dest, &value, sizeof(f32));
-        return;
-    }
-    case 8:
-        memcpy(dest, &src, sizeof(f64));
-        return;
-    default:
-        unreachable();
-    }
-}
-
 static void cl_array_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset, struct MirArrayValue *value)
 {
     auto type = container_of(value->type, struct MirArrayType, type);
@@ -717,18 +701,22 @@ static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t of
 
     case MIR_VALUE_ICONST: {
         auto value = container_of(base, struct MirIntegerValue, value);
-        size_t size = mir_type_sizeof(base->type);
+
         u8 bytes[16];
-        mpi_memcpy(bytes, value->number, size);
+        mpi_memcpy(bytes, value->number);
+
+        size_t size = mir_type_sizeof(base->type);
         cranelift_data_write(data, offset, bytes, size);
         break;
     }
 
     case MIR_VALUE_FCONST: {
         auto value = container_of(base, struct MirFloatValue, value);
-        size_t size = mir_type_sizeof(base->type);
+
         u8 bytes[16];
-        f64_memcpy(bytes, mpf_f64(value->number), size);
+        mpf_memcpy(bytes, value->number);
+
+        size_t size = mir_type_sizeof(base->type);
         cranelift_data_write(data, offset, bytes, size);
         break;
     }
@@ -786,7 +774,7 @@ static CraneliftValue cl_emit_iconst(struct CLBuilder *fn, struct MirType *type,
 static CraneliftValue cl_emit_fconst(struct CLBuilder *fn, struct MirType *type, struct mpf value)
 {
     CraneliftType cranelift_type = cl_builtin_type(type);
-    return cranelift_fconst(fn->builder, cranelift_type, mpf_f64(value));
+    return cranelift_fconst(fn->builder, cranelift_type, mpf_to_f64(value));
 }
 
 static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *base)
@@ -1103,7 +1091,7 @@ static void cl_emit_switch(struct CLBuilder *ctx, struct SwitchInst *inst)
 
     struct SwitchCase *it;
     list_for_each_entry (it, &inst->cases, node) {
-        values[i] = mpi_u64(it->value);
+        values[i] = mpi_to_u64(it->value);
         blocks[i++] = cl_block(ctx, it->block);
     }
 
@@ -1176,7 +1164,7 @@ static void cl_emit_memcpy(struct CLBuilder *ctx, struct MemCpyInst *inst)
 
     if (inst->len->kind == MIR_VALUE_ICONST) {
         auto value = container_of(inst->len, struct MirIntegerValue, value);
-        cl_emit_small_memcpy(ctx, dst, src, mpi_u64(value->number), inst->dest_align, inst->src_align);
+        cl_emit_small_memcpy(ctx, dst, src, mpi_to_u64(value->number), inst->dest_align, inst->src_align);
         return;
     }
 
@@ -1198,8 +1186,8 @@ static void cl_emit_memset(struct CLBuilder *ctx, struct MemSetInst *inst)
     if (inst->value->kind == MIR_VALUE_ICONST && inst->len->kind == MIR_VALUE_ICONST) {
         auto value = container_of(inst->value, struct MirIntegerValue, value);
         auto len = container_of(inst->len, struct MirIntegerValue, value);
-        cranelift_emit_small_memset(ctx->builder, ctx->module->module, dst, mpi_u64(value->number),
-                                    mpi_u64(len->number), inst->align);
+        cranelift_emit_small_memset(ctx->builder, ctx->module->module, dst, mpi_to_u64(value->number),
+                                    mpi_to_u64(len->number), inst->align);
         return;
     }
 
@@ -1442,7 +1430,7 @@ static bool cl_gep_constant_offset(struct MirValue *index, size_t scale, i64 *of
 
     if (index->kind == MIR_VALUE_ICONST) {
         struct mpi num = container_of(index, struct MirIntegerValue, value)->number;
-        *offset = scale * mpi_u64(num);
+        *offset = scale * mpi_to_u64(num);
         return true;
     }
 
@@ -1525,7 +1513,7 @@ static CraneliftValue cl_emit_getelementptr(struct CLBuilder *ctx, struct GetEle
             auto value = container_of(index, struct MirIntegerValue, value);
 
             size_t offset;
-            type = cl_aggregate_element_offset(module, type, mpi_u64(value->number), &offset);
+            type = cl_aggregate_element_offset(module, type, mpi_to_u64(value->number), &offset);
 
             if (offset != 0) {
                 ptr = cranelift_iadd_imm(ctx->builder, ptr, offset);

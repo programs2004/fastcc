@@ -20,7 +20,7 @@ struct mpi mpi_one(u8 bits);
 
 struct mpi mpi_zero(u8 bits);
 
-u64 mpi_u64(struct mpi n);
+u64 mpi_to_u64(struct mpi n);
 
 int mpi_clz(struct mpi n);
 
@@ -148,6 +148,6 @@ struct mpi mpi_umul_ov(struct mpi a, struct mpi b, bool *overflow);
 
 struct mpi mpi_smul_ov(struct mpi a, struct mpi b, bool *overflow);
 
-void mpi_memcpy(void *dst, struct mpi n, size_t size);
+void mpi_memcpy(void *dst, struct mpi src);
 
 #endif

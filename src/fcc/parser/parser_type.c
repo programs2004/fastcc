@@ -263,7 +263,7 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
                     break;
                 }
 
-                type = CreateConstantArrayType(ctx->ast, type, mps_u64(ival->value), qual);
+                type = CreateConstantArrayType(ctx->ast, type, mps_to_i64(ival->value), qual);
             } else {
                 type = CreateVariableArrayType(ctx->ast, type, size, qual);
             }
@@ -1178,7 +1178,7 @@ struct QualType *parse_bitint_specifier(struct parser *ctx, struct SrcLoc Loc)
     if (!ival)
         return nullptr;
 
-    return CreateBitintType(ctx->ast, mps_u64(ival->value), false);
+    return CreateBitintType(ctx->ast, mps_to_i64(ival->value), false);
 }
 
 struct QualType *parse_typeof_specifier(struct parser *ctx)

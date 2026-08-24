@@ -15,7 +15,7 @@ static inline struct HirValue codegen_zero(struct codegen *ctx, struct Type *typ
 static inline struct HirValue codegen_iconst(struct codegen *ctx, struct Type *type, struct mpi value)
 {
     if (IsBoolType(type))
-        return hir_emit_bool(ctx->module, mpi_u64(value));
+        return hir_emit_bool(ctx->module, mpi_to_u64(value));
 
     return hir_emit_iconst(ctx->module, codegen_type(ctx, type), value);
 }
@@ -1141,8 +1141,8 @@ static bool codegen_builtin_chk(struct codegen *ctx, struct Expr *len, struct Ex
     auto len_i = container_of(len_v, struct APInt, base);
     auto size_i = container_of(size_v, struct APInt, base);
 
-    u64 len_num = mps_u64(len_i->value);
-    u64 size_num = mps_u64(size_i->value);
+    u64 len_num = mps_to_i64(len_i->value);
+    u64 size_num = mps_to_i64(size_i->value);
     return size_num == u64(-1) || len_num <= size_num;
 }
 
@@ -1423,14 +1423,15 @@ static struct HirValue codegen_builtin_floor(struct codegen *ctx, struct CallExp
     return hir_emit_floor(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_inf(struct codegen *ctx, struct CallExpr *expr)
+static bool codegen_builtin_fconst(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
 {
-    return codegen_fconst(ctx, expr->type->base, mpf_inf(false, 128, 128));
-}
+    struct APValue *value = eval_expr(ctx->ast, &expr->expr);
+    if (!IsAPFloat(value))
+        return false;
 
-static struct HirValue codegen_builtin_nanf(struct codegen *ctx, struct CallExpr *expr)
-{
-    return codegen_fconst(ctx, expr->type->base, mpf_nan(128, 128));
+    auto number = container_of(value, struct APFloat, base);
+    *result = codegen_fconst(ctx, expr->type->base, number->value);
+    return true;
 }
 
 static bool codegen_builtin_strlen(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
@@ -1460,7 +1461,7 @@ static bool codegen_atomic_kind(struct codegen *ctx, struct Expr *order, enum Mi
         return false;
 
     auto ival = container_of(value, struct APInt, base);
-    switch (mps_u64(ival->value)) {
+    switch (mps_to_i64(ival->value)) {
     case 0:
         *atomic = MIR_ATOMIC_RELAXED;
         return true;
@@ -1644,12 +1645,9 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
 
     case BuiltinInf:
-        *result = codegen_builtin_inf(ctx, expr);
-        return true;
-
-    case BuiltinNanf:
-        *result = codegen_builtin_nanf(ctx, expr);
-        return true;
+    case BuiltinNan:
+    case BuiltinNans:
+        return codegen_builtin_fconst(ctx, expr, result);
 
     case BuiltinStrlen:
         return codegen_builtin_strlen(ctx, expr, result);
@@ -1721,9 +1719,9 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         auto type = list_next_entry(ptr, node);
 
         struct APInt *ival = EvalIntegerExpr(ctx->ast, type);
-        assert(mps_u64(ival->value) <= 3);
+        assert(mps_to_i64(ival->value) <= 3);
 
-        if (mps_u64(ival->value) == 3) {
+        if (mps_to_i64(ival->value) == 3) {
             *result = hir_emit_iconst(ctx->module, hir_type_i64(), mpi(0));
             return true;
         }
@@ -1735,7 +1733,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         }
 
         struct HirValue addr = codegen_scalar_expr(ctx, ptr);
-        *result = hir_emit_objsize(&ctx->builder, addr, mps_u64(ival->value) & 2, false);
+        *result = hir_emit_objsize(&ctx->builder, addr, mps_to_i64(ival->value) & 2, false);
         return true;
     }
 

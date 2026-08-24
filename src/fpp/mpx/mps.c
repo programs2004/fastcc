@@ -41,7 +41,7 @@ struct mps svtomps(struct sv string, struct sv *endptr, int base)
     return mps_new(value, false);
 }
 
-struct mps mps_new(struct mpi n, u1 sign)
+struct mps mps_new(struct mpi n, bool sign)
 {
     struct mps new = {
         .base = n,
@@ -61,14 +61,9 @@ struct mps mps_zero(u8 bits)
     return mps_new(mpi_zero(bits), false);
 }
 
-i64 mps_i64(struct mps n)
+i64 mps_to_i64(struct mps n)
 {
     n = mps_resize(n, 64);
-    return n.lo;
-}
-
-u64 mps_u64(struct mps n)
-{
     return n.lo;
 }
 
@@ -157,7 +152,7 @@ struct mps mps_dec(struct mps n)
     return mps_new(mpi_dec(n.base), n.sign);
 }
 
-struct mps mps_signed(struct mps n, u1 sign)
+struct mps mps_signed(struct mps n, bool sign)
 {
     n.sign = sign;
     return n;
