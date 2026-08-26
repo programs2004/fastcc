@@ -548,8 +548,12 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         !sv_strcmp(symbol, sv("__builtin_fminl")))
         return BuiltinFmin;
 
-    if (!sv_strcmp(symbol, sv("__builtin_huge_valf")) || !sv_strcmp(symbol, sv("__builtin_inff")) ||
-        !sv_strcmp(symbol, sv("__builtin_inf")) || !sv_strcmp(symbol, sv("__builtin_infl")))
+    if (!sv_strcmp(symbol, sv("__builtin_huge_valf")) || !sv_strcmp(symbol, sv("__builtin_huge_val")) ||
+        !sv_strcmp(symbol, sv("__builtin_huge_vall")))
+        return BuiltinInf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_inff")) || !sv_strcmp(symbol, sv("__builtin_inf")) ||
+        !sv_strcmp(symbol, sv("__builtin_infl")))
         return BuiltinInf;
 
     if (!sv_strcmp(symbol, sv("__builtin_memcpy")))

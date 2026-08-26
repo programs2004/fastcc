@@ -419,6 +419,8 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_fmin"), Double, false, 2, Double, Double);
     builtin_fn_proto(ctx, sv("__builtin_fminl"), LongDouble, false, 2, LongDouble, LongDouble);
     builtin_fn_proto(ctx, sv("__builtin_huge_valf"), Float, false, 0);
+    builtin_fn_proto(ctx, sv("__builtin_huge_val"), Double, false, 0);
+    builtin_fn_proto(ctx, sv("__builtin_huge_vall"), LongDouble, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_inff"), Float, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_inf"), Double, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_infl"), LongDouble, false, 0);

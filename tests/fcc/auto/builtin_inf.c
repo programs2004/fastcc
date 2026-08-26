@@ -29,8 +29,3 @@ long double infl_builtin(void)
 {
     return __builtin_infl();
 }
-
-float huge_valf_builtin(void)
-{
-    return __builtin_huge_valf();
-}

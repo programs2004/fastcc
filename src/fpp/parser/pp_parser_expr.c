@@ -376,8 +376,12 @@ static inline struct mps pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_fminl")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_huge_valf")) || !sv_strcmp(name, sv("__builtin_inff")) ||
-        !sv_strcmp(name, sv("__builtin_inf")) || !sv_strcmp(name, sv("__builtin_infl")))
+    if (!sv_strcmp(name, sv("__builtin_huge_valf")) || !sv_strcmp(name, sv("__builtin_huge_val")) ||
+        !sv_strcmp(name, sv("__builtin_huge_vall")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_inff")) || !sv_strcmp(name, sv("__builtin_inf")) ||
+        !sv_strcmp(name, sv("__builtin_infl")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_memcpy")))

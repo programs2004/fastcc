@@ -160,6 +160,14 @@
 #error __builtin_huge_valf
 #endif
 
+#if !__has_constexpr_builtin(__builtin_huge_val)
+#error __builtin_huge_val
+#endif
+
+#if !__has_constexpr_builtin(__builtin_huge_vall)
+#error __builtin_huge_vall
+#endif
+
 #if !__has_constexpr_builtin(__builtin_inff)
 #error __builtin_inff
 #endif
