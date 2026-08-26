@@ -212,8 +212,16 @@
 #error __builtin_ffsll
 #endif
 
+#if !__has_builtin(__builtin_floorf)
+#error __builtin_floorf
+#endif
+
 #if !__has_builtin(__builtin_floor)
 #error __builtin_floor
+#endif
+
+#if !__has_builtin(__builtin_floorl)
+#error __builtin_floorl
 #endif
 
 #if !__has_builtin(__builtin_fmaxf)

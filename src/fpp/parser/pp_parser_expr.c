@@ -505,7 +505,8 @@ static inline struct mps pp_parser_has_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin_ceil")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_floor")))
+    if (!sv_strcmp(name, sv("__builtin_floorf")) || !sv_strcmp(name, sv("__builtin_floor")) ||
+        !sv_strcmp(name, sv("__builtin_floorl")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_memset")))
