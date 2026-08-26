@@ -419,6 +419,8 @@ struct MirInst {
         MIR_INST_UADD_OVERFLOW,
         MIR_INST_SSUB_OVERFLOW,
         MIR_INST_USUB_OVERFLOW,
+        MIR_INST_SMUL_OVERFLOW,
+        MIR_INST_UMUL_OVERFLOW,
         MIR_INST_TRUNC,
         MIR_INST_SEXT,
         MIR_INST_ZEXT,
@@ -798,6 +800,10 @@ struct MirValue *mir_emit_uadd_overflow(struct MirBuilder *ctx, struct MirValue 
 struct MirValue *mir_emit_ssub_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_usub_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_smul_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_umul_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_sdiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 

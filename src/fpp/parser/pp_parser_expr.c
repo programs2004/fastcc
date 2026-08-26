@@ -330,6 +330,30 @@ static inline struct mps pp_parser_number(struct pp_parser *ctx, struct pp_token
 
 static inline struct mps pp_parser_has_constexpr_builtin(struct sv name)
 {
+    if (!sv_strcmp(name, sv("__builtin_uadd_overflow")) || !sv_strcmp(name, sv("__builtin_uaddl_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_uaddll_overflow")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_usub_overflow")) || !sv_strcmp(name, sv("__builtin_usubl_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_usubll_overflow")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_umul_overflow")) || !sv_strcmp(name, sv("__builtin_umull_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_umulll_overflow")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_sadd_overflow")) || !sv_strcmp(name, sv("__builtin_saddl_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_saddll_overflow")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_ssub_overflow")) || !sv_strcmp(name, sv("__builtin_ssubl_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_ssubll_overflow")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_smul_overflow")) || !sv_strcmp(name, sv("__builtin_smull_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_smulll_overflow")))
+        return pp_mps_new(1);
+
     if (!sv_strcmp(name, sv("__builtin_addc")) || !sv_strcmp(name, sv("__builtin_addcb")) ||
         !sv_strcmp(name, sv("__builtin_addcl")) || !sv_strcmp(name, sv("__builtin_addcll")) ||
         !sv_strcmp(name, sv("__builtin_addcs")))

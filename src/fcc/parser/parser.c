@@ -446,6 +446,21 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_rotateright32"), UInt, false, 2, UInt, UInt);
     builtin_fn_proto(ctx, sv("__builtin_rotateright64"), ULongLong, false, 2, ULongLong, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_rotateright8"), UChar, false, 2, UChar, UChar);
+    builtin_fn_proto(ctx, sv("__builtin_sadd_overflow"), Bool, false, 3, Int, Int, CreatePointerType(ctx->ast, Int));
+    builtin_fn_proto(ctx, sv("__builtin_saddl_overflow"), Bool, false, 3, Long, Long,
+                     CreatePointerType(ctx->ast, Long));
+    builtin_fn_proto(ctx, sv("__builtin_saddll_overflow"), Bool, false, 3, LongLong, LongLong,
+                     CreatePointerType(ctx->ast, LongLong));
+    builtin_fn_proto(ctx, sv("__builtin_smul_overflow"), Bool, false, 3, Int, Int, CreatePointerType(ctx->ast, Int));
+    builtin_fn_proto(ctx, sv("__builtin_smull_overflow"), Bool, false, 3, Long, Long,
+                     CreatePointerType(ctx->ast, Long));
+    builtin_fn_proto(ctx, sv("__builtin_smulll_overflow"), Bool, false, 3, LongLong, LongLong,
+                     CreatePointerType(ctx->ast, LongLong));
+    builtin_fn_proto(ctx, sv("__builtin_ssub_overflow"), Bool, false, 3, Int, Int, CreatePointerType(ctx->ast, Int));
+    builtin_fn_proto(ctx, sv("__builtin_ssubl_overflow"), Bool, false, 3, Long, Long,
+                     CreatePointerType(ctx->ast, Long));
+    builtin_fn_proto(ctx, sv("__builtin_ssubll_overflow"), Bool, false, 3, LongLong, LongLong,
+                     CreatePointerType(ctx->ast, LongLong));
     builtin_fn_proto(ctx, sv("__builtin_subc"), UInt, false, 4, UInt, UInt, UInt, CreatePointerType(ctx->ast, UInt));
     builtin_fn_proto(ctx, sv("__builtin_subcb"), UChar, false, 4, UChar, UChar, UChar, UCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_subcl"), ULong, false, 4, ULong, ULong, ULong,
@@ -454,7 +469,22 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
                      CreatePointerType(ctx->ast, ULongLong));
     builtin_fn_proto(ctx, sv("__builtin_subcs"), UShort, false, 4, UShort, UShort, UShort,
                      CreatePointerType(ctx->ast, UShort));
+    builtin_fn_proto(ctx, sv("__builtin_uadd_overflow"), Bool, false, 3, UInt, UInt, CreatePointerType(ctx->ast, UInt));
+    builtin_fn_proto(ctx, sv("__builtin_uaddl_overflow"), Bool, false, 3, ULong, ULong,
+                     CreatePointerType(ctx->ast, ULong));
+    builtin_fn_proto(ctx, sv("__builtin_uaddll_overflow"), Bool, false, 3, ULongLong, ULongLong,
+                     CreatePointerType(ctx->ast, ULongLong));
+    builtin_fn_proto(ctx, sv("__builtin_umul_overflow"), Bool, false, 3, UInt, UInt, CreatePointerType(ctx->ast, UInt));
+    builtin_fn_proto(ctx, sv("__builtin_umull_overflow"), Bool, false, 3, ULong, ULong,
+                     CreatePointerType(ctx->ast, ULong));
+    builtin_fn_proto(ctx, sv("__builtin_umulll_overflow"), Bool, false, 3, ULongLong, ULongLong,
+                     CreatePointerType(ctx->ast, ULongLong));
     builtin_fn_proto(ctx, sv("__builtin_unreachable"), Void, false, 0);
+    builtin_fn_proto(ctx, sv("__builtin_usub_overflow"), Bool, false, 3, UInt, UInt, CreatePointerType(ctx->ast, UInt));
+    builtin_fn_proto(ctx, sv("__builtin_usubl_overflow"), Bool, false, 3, ULong, ULong,
+                     CreatePointerType(ctx->ast, ULong));
+    builtin_fn_proto(ctx, sv("__builtin_usubll_overflow"), Bool, false, 3, ULongLong, ULongLong,
+                     CreatePointerType(ctx->ast, ULongLong));
     builtin_fn_proto(ctx, sv("__builtin_va_arg"), Void, true, 1, VaList);
     builtin_fn_proto(ctx, sv("__builtin_va_copy"), Void, false, 2, VaList, VaList);
     builtin_fn_proto(ctx, sv("__builtin_va_end"), Void, false, 1, VaList);

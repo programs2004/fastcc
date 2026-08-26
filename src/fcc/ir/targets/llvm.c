@@ -900,6 +900,12 @@ static LLVMValueRef llvm_emit_overflow(struct LLVMBuilder *ctx, struct BinaryIns
     case MIR_INST_USUB_OVERFLOW:
         name = "llvm.usub.with.overflow";
         break;
+    case MIR_INST_SMUL_OVERFLOW:
+        name = "llvm.smul.with.overflow";
+        break;
+    case MIR_INST_UMUL_OVERFLOW:
+        name = "llvm.umul.with.overflow";
+        break;
     default:
         unreachable();
     }
@@ -1125,6 +1131,8 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_UADD_OVERFLOW:
     case MIR_INST_SSUB_OVERFLOW:
     case MIR_INST_USUB_OVERFLOW:
+    case MIR_INST_SMUL_OVERFLOW:
+    case MIR_INST_UMUL_OVERFLOW:
         return llvm_emit_overflow(ctx, container_of(inst, struct BinaryInst, inst));
 
     case MIR_INST_FNEG:

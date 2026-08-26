@@ -480,6 +480,30 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__atomic_store_n")))
         return BuiltinAtomicStore;
 
+    if (!sv_strcmp(symbol, sv("__builtin_uadd_overflow")) || !sv_strcmp(symbol, sv("__builtin_uaddl_overflow")) ||
+        !sv_strcmp(symbol, sv("__builtin_uaddll_overflow")))
+        return BuiltinAddOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_usub_overflow")) || !sv_strcmp(symbol, sv("__builtin_usubl_overflow")) ||
+        !sv_strcmp(symbol, sv("__builtin_usubll_overflow")))
+        return BuiltinSubOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_umul_overflow")) || !sv_strcmp(symbol, sv("__builtin_umull_overflow")) ||
+        !sv_strcmp(symbol, sv("__builtin_umulll_overflow")))
+        return BuiltinMulOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sadd_overflow")) || !sv_strcmp(symbol, sv("__builtin_saddl_overflow")) ||
+        !sv_strcmp(symbol, sv("__builtin_saddll_overflow")))
+        return BuiltinAddOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ssub_overflow")) || !sv_strcmp(symbol, sv("__builtin_ssubl_overflow")) ||
+        !sv_strcmp(symbol, sv("__builtin_ssubll_overflow")))
+        return BuiltinSubOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_smul_overflow")) || !sv_strcmp(symbol, sv("__builtin_smull_overflow")) ||
+        !sv_strcmp(symbol, sv("__builtin_smulll_overflow")))
+        return BuiltinMulOverflow;
+
     if (!sv_strcmp(symbol, sv("__builtin_assume")))
         return BuiltinAssume;
 

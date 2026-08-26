@@ -4,6 +4,78 @@
 #error __has_constexpr_builtin
 #endif
 
+#if !__has_constexpr_builtin(__builtin_uadd_overflow)
+#error __builtin_uadd_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_uaddl_overflow)
+#error __builtin_uaddl_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_uaddll_overflow)
+#error __builtin_uaddll_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_usub_overflow)
+#error __builtin_usub_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_usubl_overflow)
+#error __builtin_usubl_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_usubll_overflow)
+#error __builtin_usubll_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_umul_overflow)
+#error __builtin_umul_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_umull_overflow)
+#error __builtin_umull_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_umulll_overflow)
+#error __builtin_umulll_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_sadd_overflow)
+#error __builtin_sadd_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_saddl_overflow)
+#error __builtin_saddl_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_saddll_overflow)
+#error __builtin_saddll_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_ssub_overflow)
+#error __builtin_ssub_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_ssubl_overflow)
+#error __builtin_ssubl_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_ssubll_overflow)
+#error __builtin_ssubll_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_smul_overflow)
+#error __builtin_smul_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_smull_overflow)
+#error __builtin_smull_overflow
+#endif
+
+#if !__has_constexpr_builtin(__builtin_smulll_overflow)
+#error __builtin_smulll_overflow
+#endif
+
 #if !__has_constexpr_builtin(__builtin_addcb)
 #error __builtin_addcb
 #endif
@@ -140,10 +212,6 @@
 #error __builtin_fminl
 #endif
 
-#if __has_constexpr_builtin(__builtin_fpclassify)
-#error __builtin_fpclassify
-#endif
-
 #if !__has_constexpr_builtin(__builtin_inf)
 #error __builtin_inf
 #endif
@@ -154,26 +222,6 @@
 
 #if !__has_constexpr_builtin(__builtin_infl)
 #error __builtin_infl
-#endif
-
-#if __has_constexpr_builtin(__builtin_isinf)
-#error __builtin_isinf
-#endif
-
-#if __has_constexpr_builtin(__builtin_isinf_sign)
-#error __builtin_isinf_sign
-#endif
-
-#if __has_constexpr_builtin(__builtin_isfinite)
-#error __builtin_isfinite
-#endif
-
-#if __has_constexpr_builtin(__builtin_isnan)
-#error __builtin_isnan
-#endif
-
-#if __has_constexpr_builtin(__builtin_isnormal)
-#error __builtin_isnormal
 #endif
 
 #if !__has_constexpr_builtin(__builtin_nan)

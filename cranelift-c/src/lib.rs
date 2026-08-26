@@ -952,6 +952,34 @@ pub extern "C" fn cranelift_usub_overflow(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_smul_overflow(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+    overflow: *mut CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        emit_binop_overflow(builder, lhs, rhs, overflow, |b, l, r| {
+            b.ins().smul_overflow(l, r)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_umul_overflow(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+    overflow: *mut CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        emit_binop_overflow(builder, lhs, rhs, overflow, |b, l, r| {
+            b.ins().umul_overflow(l, r)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_isub(
     builder: *mut CraneliftBuilder,
     lhs: CraneliftValue,

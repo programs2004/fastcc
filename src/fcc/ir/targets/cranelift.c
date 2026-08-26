@@ -1727,6 +1727,12 @@ static CraneliftValue cl_emit_overflow(struct CLBuilder *ctx, struct BinaryInst 
     case MIR_INST_USUB_OVERFLOW:
         result = cranelift_usub_overflow(ctx->builder, lhs, rhs, &overflow);
         break;
+    case MIR_INST_SMUL_OVERFLOW:
+        result = cranelift_smul_overflow(ctx->builder, lhs, rhs, &overflow);
+        break;
+    case MIR_INST_UMUL_OVERFLOW:
+        result = cranelift_umul_overflow(ctx->builder, lhs, rhs, &overflow);
+        break;
     default:
         unreachable();
     }
@@ -1941,7 +1947,9 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_SADD_OVERFLOW:
     case MIR_INST_UADD_OVERFLOW:
     case MIR_INST_SSUB_OVERFLOW:
-    case MIR_INST_USUB_OVERFLOW: {
+    case MIR_INST_USUB_OVERFLOW:
+    case MIR_INST_SMUL_OVERFLOW:
+    case MIR_INST_UMUL_OVERFLOW: {
         auto binary = container_of(inst, struct BinaryInst, inst);
         CraneliftValue value = cl_emit_overflow(ctx, binary);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);

@@ -242,6 +242,12 @@ CraneliftValue cranelift_ssub_overflow(struct CraneliftBuilder *ctx, CraneliftVa
 CraneliftValue cranelift_usub_overflow(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs,
                                        CraneliftValue *overflow);
 
+CraneliftValue cranelift_smul_overflow(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs,
+                                       CraneliftValue *overflow);
+
+CraneliftValue cranelift_umul_overflow(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs,
+                                       CraneliftValue *overflow);
+
 CraneliftValue cranelift_isub(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
 CraneliftValue cranelift_ineg(struct CraneliftBuilder *ctx, CraneliftValue val);
