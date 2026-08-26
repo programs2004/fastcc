@@ -25,30 +25,6 @@ static const char *codegen_global_name(struct codegen *ctx, struct Redecl *redec
 
 static const char *codegen_builtin_function_name(struct sv symbol)
 {
-    if (!sv_strcmp(symbol, sv("__builtin_memcpy")))
-        return "memcpy";
-
-    if (!sv_strcmp(symbol, sv("__builtin_memset")))
-        return "memset";
-
-    if (!sv_strcmp(symbol, sv("__builtin_nan")))
-        return "nan";
-
-    if (!sv_strcmp(symbol, sv("__builtin_nanf")))
-        return "nanf";
-
-    if (!sv_strcmp(symbol, sv("__builtin_nanl")))
-        return "nanl";
-
-    if (!sv_strcmp(symbol, sv("__builtin_nans")))
-        return "nans";
-
-    if (!sv_strcmp(symbol, sv("__builtin_nansf")))
-        return "nansf";
-
-    if (!sv_strcmp(symbol, sv("__builtin_nansl")))
-        return "nansl";
-
     if (!sv_strcmp(symbol, sv("__builtin___memccpy_chk")))
         return "__memccpy_chk";
 
@@ -96,6 +72,30 @@ static const char *codegen_builtin_function_name(struct sv symbol)
 
     if (!sv_strcmp(symbol, sv("__builtin___vsprintf_chk")))
         return "__vsprintf_chk";
+
+    if (!sv_strcmp(symbol, sv("__builtin_memcpy")))
+        return "memcpy";
+
+    if (!sv_strcmp(symbol, sv("__builtin_memset")))
+        return "memset";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nanf")))
+        return "nanf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nan")))
+        return "nan";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nanl")))
+        return "nanl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nansf")))
+        return "nansf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nans")))
+        return "nans";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nansl")))
+        return "nansl";
 
     return nullptr;
 }

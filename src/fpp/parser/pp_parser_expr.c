@@ -330,33 +330,12 @@ static inline struct mps pp_parser_number(struct pp_parser *ctx, struct pp_token
 
 static inline struct mps pp_parser_has_constexpr_builtin(struct sv name)
 {
-    if (!sv_strcmp(name, sv("__builtin_uadd_overflow")) || !sv_strcmp(name, sv("__builtin_uaddl_overflow")) ||
-        !sv_strcmp(name, sv("__builtin_uaddll_overflow")))
+    if (!sv_strcmp(name, sv("__builtin_addcb")) || !sv_strcmp(name, sv("__builtin_addcs")) ||
+        !sv_strcmp(name, sv("__builtin_addc")) || !sv_strcmp(name, sv("__builtin_addcl")) ||
+        !sv_strcmp(name, sv("__builtin_addcll")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_usub_overflow")) || !sv_strcmp(name, sv("__builtin_usubl_overflow")) ||
-        !sv_strcmp(name, sv("__builtin_usubll_overflow")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_umul_overflow")) || !sv_strcmp(name, sv("__builtin_umull_overflow")) ||
-        !sv_strcmp(name, sv("__builtin_umulll_overflow")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_sadd_overflow")) || !sv_strcmp(name, sv("__builtin_saddl_overflow")) ||
-        !sv_strcmp(name, sv("__builtin_saddll_overflow")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_ssub_overflow")) || !sv_strcmp(name, sv("__builtin_ssubl_overflow")) ||
-        !sv_strcmp(name, sv("__builtin_ssubll_overflow")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_smul_overflow")) || !sv_strcmp(name, sv("__builtin_smull_overflow")) ||
-        !sv_strcmp(name, sv("__builtin_smulll_overflow")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_addc")) || !sv_strcmp(name, sv("__builtin_addcb")) ||
-        !sv_strcmp(name, sv("__builtin_addcl")) || !sv_strcmp(name, sv("__builtin_addcll")) ||
-        !sv_strcmp(name, sv("__builtin_addcs")))
+    if (!sv_strcmp(name, sv("__builtin_assume")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_bitreverse8")) || !sv_strcmp(name, sv("__builtin_bitreverse16")) ||
@@ -371,46 +350,56 @@ static inline struct mps pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_clrsbll")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_clz")) || !sv_strcmp(name, sv("__builtin_clzg")) ||
+    if (!sv_strcmp(name, sv("__builtin_clzs")) || !sv_strcmp(name, sv("__builtin_clz")) ||
         !sv_strcmp(name, sv("__builtin_clzl")) || !sv_strcmp(name, sv("__builtin_clzll")) ||
-        !sv_strcmp(name, sv("__builtin_clzs")))
+        !sv_strcmp(name, sv("__builtin_clzg")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_ctz")) || !sv_strcmp(name, sv("__builtin_ctzg")) ||
+    if (!sv_strcmp(name, sv("__builtin_ctzs")) || !sv_strcmp(name, sv("__builtin_ctz")) ||
         !sv_strcmp(name, sv("__builtin_ctzl")) || !sv_strcmp(name, sv("__builtin_ctzll")) ||
-        !sv_strcmp(name, sv("__builtin_ctzs")))
+        !sv_strcmp(name, sv("__builtin_ctzg")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_fabsf")) || !sv_strcmp(name, sv("__builtin_fabs")) ||
+        !sv_strcmp(name, sv("__builtin_fabsl")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_ffs")) || !sv_strcmp(name, sv("__builtin_ffsl")) ||
         !sv_strcmp(name, sv("__builtin_ffsll")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_fmax")) || !sv_strcmp(name, sv("__builtin_fmaxf")) ||
+    if (!sv_strcmp(name, sv("__builtin_fmaxf")) || !sv_strcmp(name, sv("__builtin_fmax")) ||
         !sv_strcmp(name, sv("__builtin_fmaxl")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_fmin")) || !sv_strcmp(name, sv("__builtin_fminf")) ||
+    if (!sv_strcmp(name, sv("__builtin_fminf")) || !sv_strcmp(name, sv("__builtin_fmin")) ||
         !sv_strcmp(name, sv("__builtin_fminl")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_inf")) || !sv_strcmp(name, sv("__builtin_inff")) ||
-        !sv_strcmp(name, sv("__builtin_infl")))
+    if (!sv_strcmp(name, sv("__builtin_huge_valf")) || !sv_strcmp(name, sv("__builtin_inff")) ||
+        !sv_strcmp(name, sv("__builtin_inf")) || !sv_strcmp(name, sv("__builtin_infl")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_nan")) || !sv_strcmp(name, sv("__builtin_nanf")) ||
+    if (!sv_strcmp(name, sv("__builtin_memcpy")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_nanf")) || !sv_strcmp(name, sv("__builtin_nan")) ||
         !sv_strcmp(name, sv("__builtin_nanl")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_nans")) || !sv_strcmp(name, sv("__builtin_nansf")) ||
+    if (!sv_strcmp(name, sv("__builtin_nansf")) || !sv_strcmp(name, sv("__builtin_nans")) ||
         !sv_strcmp(name, sv("__builtin_nansl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_object_size")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_parity")) || !sv_strcmp(name, sv("__builtin_parityl")) ||
         !sv_strcmp(name, sv("__builtin_parityll")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_popcount")) || !sv_strcmp(name, sv("__builtin_popcountg")) ||
-        !sv_strcmp(name, sv("__builtin_popcountl")) || !sv_strcmp(name, sv("__builtin_popcountll")))
+    if (!sv_strcmp(name, sv("__builtin_popcount")) || !sv_strcmp(name, sv("__builtin_popcountl")) ||
+        !sv_strcmp(name, sv("__builtin_popcountll")) || !sv_strcmp(name, sv("__builtin_popcountg")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_rotateleft8")) || !sv_strcmp(name, sv("__builtin_rotateleft16")) ||
@@ -421,9 +410,33 @@ static inline struct mps pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_rotateright32")) || !sv_strcmp(name, sv("__builtin_rotateright64")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_subc")) || !sv_strcmp(name, sv("__builtin_subcb")) ||
-        !sv_strcmp(name, sv("__builtin_subcl")) || !sv_strcmp(name, sv("__builtin_subcll")) ||
-        !sv_strcmp(name, sv("__builtin_subcs")))
+    if (!sv_strcmp(name, sv("__builtin_sadd_overflow")) || !sv_strcmp(name, sv("__builtin_saddl_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_saddll_overflow")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_smul_overflow")) || !sv_strcmp(name, sv("__builtin_smull_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_smulll_overflow")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_ssub_overflow")) || !sv_strcmp(name, sv("__builtin_ssubl_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_ssubll_overflow")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_subcb")) || !sv_strcmp(name, sv("__builtin_subcs")) ||
+        !sv_strcmp(name, sv("__builtin_subc")) || !sv_strcmp(name, sv("__builtin_subcl")) ||
+        !sv_strcmp(name, sv("__builtin_subcll")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_uadd_overflow")) || !sv_strcmp(name, sv("__builtin_uaddl_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_uaddll_overflow")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_umul_overflow")) || !sv_strcmp(name, sv("__builtin_umull_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_umulll_overflow")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_usub_overflow")) || !sv_strcmp(name, sv("__builtin_usubl_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_usubll_overflow")))
         return pp_mps_new(1);
 
     return pp_mps_new(0);
@@ -431,6 +444,9 @@ static inline struct mps pp_parser_has_constexpr_builtin(struct sv name)
 
 static inline struct mps pp_parser_has_builtin(struct sv name)
 {
+    if (!sv_strcmp(name, sv("__atomic_load_n")) || !sv_strcmp(name, sv("__atomic_store_n")))
+        return pp_mps_new(1);
+
     if (!sv_strcmp(name, sv("__builtin___memccpy_chk")))
         return pp_mps_new(1);
 
@@ -479,31 +495,16 @@ static inline struct mps pp_parser_has_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin___vsprintf_chk")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_assume")))
-        return pp_mps_new(1);
-
     if (!sv_strcmp(name, sv("__builtin_c23_va_start")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_ceil")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_fabs")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_fabsf")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_fabsl")))
-        return pp_mps_new(1);
-
     if (!sv_strcmp(name, sv("__builtin_floor")))
         return pp_mps_new(1);
 
-    if (!sv_strcmp(name, sv("__builtin_huge_valf")))
-        return pp_mps_new(1);
-
-    if (!sv_strcmp(name, sv("__builtin_object_size")))
+    if (!sv_strcmp(name, sv("__builtin_memset")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_offsetof")))
@@ -703,7 +704,7 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
 
     case PP_HAS_BUILTIN:
     case PP_HAS_CONSTEXPR_BUILTIN: {
-        bool has_builtin = pp_token_is(token, PP_HAS_CONSTEXPR_BUILTIN);
+        bool has_builtin = pp_token_is(token, PP_HAS_BUILTIN);
         if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
             report_error(ctx->report, token->Loc, "missing '(' after '%s'",
                          has_builtin ? "__has_builtin" : "__has_constexpr_builtin");

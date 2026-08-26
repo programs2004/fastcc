@@ -354,6 +354,8 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     struct QualType *ConstCharPtr = CreatePointerType(ctx->ast, ConstChar);
     struct QualType *ConstVoidPtr = CreatePointerType(ctx->ast, ConstVoid);
 
+    builtin_fn_proto(ctx, sv("__atomic_load_n"), VoidPtr, true, 1, ConstVoidPtr);
+    builtin_fn_proto(ctx, sv("__atomic_store_n"), Void, true, 1, VoidPtr);
     builtin_fn_proto(ctx, sv("__builtin___memccpy_chk"), VoidPtr, false, 5, VoidPtr, ConstVoidPtr, Int, Size, Size);
     builtin_fn_proto(ctx, sv("__builtin___memcpy_chk"), VoidPtr, false, 4, VoidPtr, ConstVoidPtr, Size, Size);
     builtin_fn_proto(ctx, sv("__builtin___memmove_chk"), VoidPtr, false, 4, VoidPtr, ConstVoidPtr, Size, Size);
@@ -371,21 +373,19 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin___vsnprintf_chk"), Int, false, 6, CharPtr, Size, Int, Size, ConstCharPtr,
                      VaList);
     builtin_fn_proto(ctx, sv("__builtin___vsprintf_chk"), Int, false, 5, CharPtr, Int, Size, ConstCharPtr, VaList);
-    builtin_fn_proto(ctx, sv("__atomic_load_n"), VoidPtr, true, 1, ConstVoidPtr);
-    builtin_fn_proto(ctx, sv("__atomic_store_n"), Void, true, 1, VoidPtr);
-    builtin_fn_proto(ctx, sv("__builtin_addc"), UInt, false, 4, UInt, UInt, UInt, CreatePointerType(ctx->ast, UInt));
     builtin_fn_proto(ctx, sv("__builtin_addcb"), UChar, false, 4, UChar, UChar, UChar, UCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_addcs"), UShort, false, 4, UShort, UShort, UShort,
+                     CreatePointerType(ctx->ast, UShort));
+    builtin_fn_proto(ctx, sv("__builtin_addc"), UInt, false, 4, UInt, UInt, UInt, CreatePointerType(ctx->ast, UInt));
     builtin_fn_proto(ctx, sv("__builtin_addcl"), ULong, false, 4, ULong, ULong, ULong,
                      CreatePointerType(ctx->ast, ULong));
     builtin_fn_proto(ctx, sv("__builtin_addcll"), ULongLong, false, 4, ULongLong, ULongLong, ULongLong,
                      CreatePointerType(ctx->ast, ULongLong));
-    builtin_fn_proto(ctx, sv("__builtin_addcs"), UShort, false, 4, UShort, UShort, UShort,
-                     CreatePointerType(ctx->ast, UShort));
     builtin_fn_proto(ctx, sv("__builtin_assume"), Void, false, 1, Bool);
+    builtin_fn_proto(ctx, sv("__builtin_bitreverse8"), UChar, false, 1, UChar);
     builtin_fn_proto(ctx, sv("__builtin_bitreverse16"), UShort, false, 1, UShort);
     builtin_fn_proto(ctx, sv("__builtin_bitreverse32"), UInt, false, 1, UInt);
     builtin_fn_proto(ctx, sv("__builtin_bitreverse64"), ULongLong, false, 1, ULongLong);
-    builtin_fn_proto(ctx, sv("__builtin_bitreverse8"), UChar, false, 1, UChar);
     builtin_fn_proto(ctx, sv("__builtin_bswap16"), UShort, false, 1, UShort);
     builtin_fn_proto(ctx, sv("__builtin_bswap32"), UInt, false, 1, UInt);
     builtin_fn_proto(ctx, sv("__builtin_bswap64"), ULongLong, false, 1, ULongLong);
@@ -394,58 +394,58 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_clrsb"), Int, false, 1, Int);
     builtin_fn_proto(ctx, sv("__builtin_clrsbl"), Int, false, 1, Long);
     builtin_fn_proto(ctx, sv("__builtin_clrsbll"), Int, false, 1, LongLong);
+    builtin_fn_proto(ctx, sv("__builtin_clzs"), Int, false, 1, UShort);
     builtin_fn_proto(ctx, sv("__builtin_clz"), Int, false, 1, UInt);
-    builtin_fn_proto(ctx, sv("__builtin_clzg"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_clzl"), Int, false, 1, ULong);
     builtin_fn_proto(ctx, sv("__builtin_clzll"), Int, false, 1, ULongLong);
-    builtin_fn_proto(ctx, sv("__builtin_clzs"), Int, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("__builtin_clzg"), Int, true, 0);
+    builtin_fn_proto(ctx, sv("__builtin_ctzs"), Int, false, 1, UShort);
     builtin_fn_proto(ctx, sv("__builtin_ctz"), Int, false, 1, UInt);
-    builtin_fn_proto(ctx, sv("__builtin_ctzg"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_ctzl"), Int, false, 1, ULong);
     builtin_fn_proto(ctx, sv("__builtin_ctzll"), Int, false, 1, ULongLong);
-    builtin_fn_proto(ctx, sv("__builtin_ctzs"), Int, false, 1, UShort);
-    builtin_fn_proto(ctx, sv("__builtin_fabs"), Double, false, 1, Double);
+    builtin_fn_proto(ctx, sv("__builtin_ctzg"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_fabsf"), Float, false, 1, Float);
+    builtin_fn_proto(ctx, sv("__builtin_fabs"), Double, false, 1, Double);
     builtin_fn_proto(ctx, sv("__builtin_fabsl"), LongDouble, false, 1, LongDouble);
     builtin_fn_proto(ctx, sv("__builtin_ffs"), Int, false, 1, Int);
     builtin_fn_proto(ctx, sv("__builtin_ffsl"), Int, false, 1, Long);
     builtin_fn_proto(ctx, sv("__builtin_ffsll"), Int, false, 1, LongLong);
     builtin_fn_proto(ctx, sv("__builtin_floor"), Double, false, 1, Double);
     builtin_fn_proto(ctx, sv("__builtin_floor"), Double, false, 1, Double);
-    builtin_fn_proto(ctx, sv("__builtin_fmax"), Double, false, 2, Double, Double);
     builtin_fn_proto(ctx, sv("__builtin_fmaxf"), Float, false, 2, Float, Float);
+    builtin_fn_proto(ctx, sv("__builtin_fmax"), Double, false, 2, Double, Double);
     builtin_fn_proto(ctx, sv("__builtin_fmaxl"), LongDouble, false, 2, LongDouble, LongDouble);
-    builtin_fn_proto(ctx, sv("__builtin_fmin"), Double, false, 2, Double, Double);
     builtin_fn_proto(ctx, sv("__builtin_fminf"), Float, false, 2, Float, Float);
+    builtin_fn_proto(ctx, sv("__builtin_fmin"), Double, false, 2, Double, Double);
     builtin_fn_proto(ctx, sv("__builtin_fminl"), LongDouble, false, 2, LongDouble, LongDouble);
     builtin_fn_proto(ctx, sv("__builtin_huge_valf"), Float, false, 0);
-    builtin_fn_proto(ctx, sv("__builtin_inf"), Double, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_inff"), Float, false, 0);
+    builtin_fn_proto(ctx, sv("__builtin_inf"), Double, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_infl"), LongDouble, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_memcpy"), VoidPtr, false, 3, VoidPtr, ConstVoidPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_memset"), VoidPtr, false, 3, VoidPtr, Int, Size);
-    builtin_fn_proto(ctx, sv("__builtin_nan"), Double, false, 1, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_nanf"), Float, false, 1, ConstCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_nan"), Double, false, 1, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_nanl"), LongDouble, false, 1, ConstCharPtr);
-    builtin_fn_proto(ctx, sv("__builtin_nans"), Double, false, 1, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_nansf"), Float, false, 1, ConstCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_nans"), Double, false, 1, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_nansl"), LongDouble, false, 1, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_object_size"), Size, false, 2, ConstVoidPtr, Int);
     builtin_fn_proto(ctx, sv("__builtin_parity"), Int, false, 1, UInt);
     builtin_fn_proto(ctx, sv("__builtin_parityl"), Int, false, 1, ULong);
     builtin_fn_proto(ctx, sv("__builtin_parityll"), Int, false, 1, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_popcount"), Int, false, 1, UInt);
-    builtin_fn_proto(ctx, sv("__builtin_popcountg"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_popcountl"), Int, false, 1, ULong);
     builtin_fn_proto(ctx, sv("__builtin_popcountll"), Int, false, 1, ULongLong);
+    builtin_fn_proto(ctx, sv("__builtin_popcountg"), Int, true, 0);
+    builtin_fn_proto(ctx, sv("__builtin_rotateleft8"), UChar, false, 2, UChar, UChar);
     builtin_fn_proto(ctx, sv("__builtin_rotateleft16"), UShort, false, 2, UShort, UShort);
     builtin_fn_proto(ctx, sv("__builtin_rotateleft32"), UInt, false, 2, UInt, UInt);
     builtin_fn_proto(ctx, sv("__builtin_rotateleft64"), ULongLong, false, 2, ULongLong, ULongLong);
-    builtin_fn_proto(ctx, sv("__builtin_rotateleft8"), UChar, false, 2, UChar, UChar);
+    builtin_fn_proto(ctx, sv("__builtin_rotateright8"), UChar, false, 2, UChar, UChar);
     builtin_fn_proto(ctx, sv("__builtin_rotateright16"), UShort, false, 2, UShort, UShort);
     builtin_fn_proto(ctx, sv("__builtin_rotateright32"), UInt, false, 2, UInt, UInt);
     builtin_fn_proto(ctx, sv("__builtin_rotateright64"), ULongLong, false, 2, ULongLong, ULongLong);
-    builtin_fn_proto(ctx, sv("__builtin_rotateright8"), UChar, false, 2, UChar, UChar);
     builtin_fn_proto(ctx, sv("__builtin_sadd_overflow"), Bool, false, 3, Int, Int, CreatePointerType(ctx->ast, Int));
     builtin_fn_proto(ctx, sv("__builtin_saddl_overflow"), Bool, false, 3, Long, Long,
                      CreatePointerType(ctx->ast, Long));
@@ -461,14 +461,14 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
                      CreatePointerType(ctx->ast, Long));
     builtin_fn_proto(ctx, sv("__builtin_ssubll_overflow"), Bool, false, 3, LongLong, LongLong,
                      CreatePointerType(ctx->ast, LongLong));
-    builtin_fn_proto(ctx, sv("__builtin_subc"), UInt, false, 4, UInt, UInt, UInt, CreatePointerType(ctx->ast, UInt));
     builtin_fn_proto(ctx, sv("__builtin_subcb"), UChar, false, 4, UChar, UChar, UChar, UCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_subcs"), UShort, false, 4, UShort, UShort, UShort,
+                     CreatePointerType(ctx->ast, UShort));
+    builtin_fn_proto(ctx, sv("__builtin_subc"), UInt, false, 4, UInt, UInt, UInt, CreatePointerType(ctx->ast, UInt));
     builtin_fn_proto(ctx, sv("__builtin_subcl"), ULong, false, 4, ULong, ULong, ULong,
                      CreatePointerType(ctx->ast, ULong));
     builtin_fn_proto(ctx, sv("__builtin_subcll"), ULongLong, false, 4, ULongLong, ULongLong, ULongLong,
                      CreatePointerType(ctx->ast, ULongLong));
-    builtin_fn_proto(ctx, sv("__builtin_subcs"), UShort, false, 4, UShort, UShort, UShort,
-                     CreatePointerType(ctx->ast, UShort));
     builtin_fn_proto(ctx, sv("__builtin_uadd_overflow"), Bool, false, 3, UInt, UInt, CreatePointerType(ctx->ast, UInt));
     builtin_fn_proto(ctx, sv("__builtin_uaddl_overflow"), Bool, false, 3, ULong, ULong,
                      CreatePointerType(ctx->ast, ULong));
