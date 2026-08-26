@@ -1207,43 +1207,39 @@ static struct MirInst *emit_store(struct HirBuilder *ctx, struct HirValue addr, 
     return emit_store_atomic(ctx, addr, value, offset, MIR_ATOMIC_NONE);
 }
 
-static struct HirValue emit_coerced_load(struct HirBuilder *ctx)
+static struct HirValue emit_coerced_load(struct HirBuilder *ctx, struct HirValue addr, struct ArgEntry *entry)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
 
-    struct HirValue alloca = ctx->function->result;
-    struct ArgEntry *entry = &ctx->function->abi->result;
-
     struct ArgInfo *abi = &entry->info;
     struct HirType *type = entry->type;
-
     struct HirType *coercion = abi->coercion ? abi->coercion : type;
 
     if (type == coercion || abi->offset != 0)
-        return emit_load(ctx, alloca, coercion, abi->offset);
+        return emit_load(ctx, addr, coercion, abi->offset);
 
     size_t src_size = type_sizeof(type);
     size_t dst_size = type_sizeof(coercion);
 
     if (type_record(type)) {
-        alloca = function_coerce_struct_addr(ctx, alloca, dst_size);
-        type = container_of(alloca.type, struct HirPointerType, type)->pointee;
+        addr = function_coerce_struct_addr(ctx, addr, dst_size);
+        type = container_of(addr.type, struct HirPointerType, type)->pointee;
     }
 
     if ((type_bool_or_integer(type) || type_pointer(type)) &&
         (type_bool_or_integer(coercion) || type_pointer(coercion))) {
-        struct HirValue value = hir_emit_load(ctx, alloca);
+        struct HirValue value = hir_emit_load(ctx, addr);
         return cast_coerce_int_or_ptr(ctx, value, coercion);
     }
 
     if (src_size < dst_size) {
         struct HirValue tmp = hir_emit_alloca(ctx, coercion);
         struct HirValue len = hir_emit_iconst(module, hir_type_i64(), mpi(src_size));
-        hir_emit_memcpy(ctx, tmp, alloca, len);
-        alloca = tmp;
+        hir_emit_memcpy(ctx, tmp, addr, len);
+        return emit_load(ctx, tmp, coercion, 0);
     }
 
-    return emit_load(ctx, alloca, coercion, 0);
+    return emit_load(ctx, addr, coercion, 0);
 }
 
 static struct HirValue function_return_value(struct HirBuilder *ctx)
@@ -1257,7 +1253,7 @@ static struct HirValue function_return_value(struct HirBuilder *ctx)
     struct HirType *type = entry->type;
 
     if ((abi->coercion != nullptr && abi->coercion != type) || abi->offset != 0)
-        return emit_coerced_load(ctx);
+        return emit_coerced_load(ctx, alloca, entry);
 
     struct MirBlock *current = ctx->builder.current;
     struct MirInst *last = list_last_entry_or_null(&current->insts, struct MirInst, node);
@@ -1325,6 +1321,41 @@ static void function_return_init(struct HirBuilder *ctx)
     }
 }
 
+static void emit_coerced_store(struct HirBuilder *ctx, struct HirValue dst, struct HirValue value,
+                               struct ArgEntry *entry)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+
+    struct ArgInfo *abi = &entry->info;
+    struct HirType *type = entry->type;
+    struct HirType *coercion = abi->coercion ? abi->coercion : type;
+
+    size_t dst_size = type_sizeof(type) - abi->offset;
+    size_t src_size = type_sizeof(coercion);
+
+    if (abi->offset == 0 && type != coercion) {
+        dst = function_coerce_struct_addr(ctx, dst, src_size);
+    }
+
+    if (src_size <= dst_size) {
+        emit_store(ctx, dst, value, abi->offset);
+        return;
+    }
+
+    if (type_bool_or_integer(coercion)) {
+        struct HirType *narrow = hir_type_integer(module, dst_size * 8, type->alignment, false, false);
+        value = cast_coerce_int_or_ptr(ctx, value, narrow);
+        emit_store(ctx, dst, value, abi->offset);
+        return;
+    }
+
+    struct HirValue tmp = hir_emit_alloca(ctx, coercion);
+    hir_emit_store(ctx, tmp, value);
+
+    struct HirValue len = hir_emit_iconst(module, hir_type_i64(), mpi(dst_size));
+    hir_emit_memcpy(ctx, dst, tmp, len);
+}
+
 static struct HirValue function_param_store(struct HirBuilder *ctx, struct MirParamValue *param, struct ArgEntry *entry)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
@@ -1335,6 +1366,12 @@ static struct HirValue function_param_store(struct HirBuilder *ctx, struct MirPa
     if (expansion != nullptr) {
         size_t index = 0;
         struct HirValue dst = hir_emit_alloca(ctx, type);
+
+        size_t dst_size = type_sizeof(type) - abi->offset;
+        size_t src_size = type_sizeof(&expansion->type);
+
+        bool use_temporary = src_size > dst_size;
+        struct HirValue store = use_temporary ? hir_emit_alloca(ctx, &expansion->type) : dst;
 
         struct MirType *mir_type = hir_type_convert(module, &expansion->type);
         auto struct_ty = container_of(mir_type, struct MirStructType, type);
@@ -1347,11 +1384,17 @@ static struct HirValue function_param_store(struct HirBuilder *ctx, struct MirPa
             };
 
             struct HirValue value = hir_value(&param->value, it->type);
-            struct MirValue *field = mir_emit_getelementptr_nuw(&ctx->builder, &struct_ty->type, dst.value, indices, 2);
+            struct MirValue *field =
+                mir_emit_getelementptr_nuw(&ctx->builder, &struct_ty->type, store.value, indices, 2);
 
             struct HirValue addr = hir_value(field, hir_type_pointer(module, it->type));
-            emit_store(ctx, addr, value, abi->offset);
+            emit_store(ctx, addr, value, use_temporary ? 0 : abi->offset);
             param = list_next_entry(param, node);
+        }
+
+        if (use_temporary) {
+            struct HirValue len = hir_emit_iconst(module, hir_type_i64(), mpi(dst_size));
+            hir_emit_memcpy(ctx, dst, store, len);
         }
 
         return dst;
@@ -1362,7 +1405,7 @@ static struct HirValue function_param_store(struct HirBuilder *ctx, struct MirPa
         struct HirType *coercion = abi->coercion ? abi->coercion : type;
         struct HirValue value = hir_value(&param->value, coercion);
         struct HirValue dst = hir_emit_alloca(ctx, type);
-        emit_store(ctx, dst, value, abi->offset);
+        emit_coerced_store(ctx, dst, value, entry);
         return dst;
     }
 
@@ -2347,7 +2390,7 @@ static size_t call_argument(struct HirBuilder *ctx, struct MirValue *result[], s
         if (abi->coercion == nullptr || abi->coercion == entry->type) {
             result[0] = value.value;
         } else {
-            result[0] = emit_load(ctx, addr, abi->coercion, abi->offset).value;
+            result[0] = emit_coerced_load(ctx, addr, entry).value;
         }
         return 1;
 
