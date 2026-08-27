@@ -454,10 +454,10 @@ static void struct_type_add_padding(struct HirModule *ctx, struct MirType *field
         return;
 
     assert(*offset < target && IS_ALIGNED(target - *offset, 8));
-    *offset = target;
 
     size_t size = (target - *offset) / 8;
     fields[(*index)++] = mir_padding_type(ctx, size);
+    *offset = target;
 }
 
 struct StructLayout {
@@ -486,10 +486,6 @@ static struct MirStructType *type_convert_struct(struct HirModule *ctx, struct H
 
                 struct MirType *field = &mir_type_integer(&ctx->module, storage.size)->type;
                 mir_fields[num_fields++] = (struct StructLayout){.type = field, .offset = storage.offset};
-
-                size_t field_alignment = mir_type_alignof(field);
-                if (!IS_ALIGNED(storage.offset, field_alignment * 8))
-                    packed = true;
             }
 
             mir_indexes[num_indexes++] = num_fields - 1;
@@ -505,10 +501,19 @@ static struct MirStructType *type_convert_struct(struct HirModule *ctx, struct H
         struct MirType *field = type_convert(ctx, it->type);
         mir_fields[num_fields++] = (struct StructLayout){.type = field, .offset = it->offset};
         mir_indexes[num_indexes++] = num_fields - 1;
+    }
 
-        size_t field_alignment = mir_type_alignof(field);
-        if (!IS_ALIGNED(it->offset, field_alignment * 8))
+    size_t natural = 0;
+    for (size_t i = 0; i < num_fields; i++) {
+        struct MirType *field = mir_fields[i].type;
+        natural = ALIGN(natural, mir_type_alignof(field) * 8);
+
+        if (natural != mir_fields[i].offset) {
             packed = true;
+            break;
+        }
+
+        natural += mir_type_sizeof(field) * 8;
     }
 
     *indexes = arena_bump(&ctx->arena, num_fields * sizeof(**indexes));
