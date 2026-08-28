@@ -969,7 +969,7 @@ static struct pp_token *substitute_token(struct pp_parser *ctx, struct list_head
     if (pp_token_is(it, PP_HASH))
         return handle_stringize(ctx, tokens, it, fn, args, origin);
 
-    if (pp_token_is(it, PP_VA_OPT))
+    if (pp_token_is(it, PP_VA_OPT) && !sv_empty(fn->va_args))
         return handle_va_opt(ctx, tokens, it, fn, args, origin);
 
     if (pp_token_is(it, PP_IDENT) || pp_token_is(it, PP_VA_ARGS))
