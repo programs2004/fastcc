@@ -1177,7 +1177,7 @@ static struct HirValue emit_load_atomic(struct HirBuilder *ctx, struct HirValue 
     size_t alignment = ptr_ty->pointee->alignment;
     if (type_bool(type)) {
         struct MirValue *inst = mir_emit_atomic_load(&ctx->builder, mir_type_i8(), addr.value, alignment, atomic);
-        return hir_value(mir_emit_trunc(&ctx->builder, inst, mir_type_i1()), type);
+        return hir_emit_int_to_bool(ctx, hir_value(inst, hir_type_i8()));
     }
 
     struct MirType *mir_type = hir_type_convert(module, type);
