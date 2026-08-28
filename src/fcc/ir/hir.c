@@ -1882,13 +1882,23 @@ struct HirValue hir_emit_bit_reverse(struct HirBuilder *ctx, struct HirValue val
     return hir_value(mir_emit_bitreverse(&ctx->builder, value.value), value.type);
 }
 
+static struct HirValue hir_emit_rotate_amount(struct HirBuilder *ctx, struct HirValue value, struct HirValue amount)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    amount = hir_emit_integral(ctx, amount, value.type);
+    struct HirValue width = hir_emit_iconst(module, value.type, mpi(value.type->size));
+    return hir_emit_rem(ctx, amount, width);
+}
+
 struct HirValue hir_emit_rotate_left(struct HirBuilder *ctx, struct HirValue value, struct HirValue amount)
 {
+    amount = hir_emit_rotate_amount(ctx, value, amount);
     return hir_value(mir_emit_rotl(&ctx->builder, value.value, amount.value), value.type);
 }
 
 struct HirValue hir_emit_rotate_right(struct HirBuilder *ctx, struct HirValue value, struct HirValue amount)
 {
+    amount = hir_emit_rotate_amount(ctx, value, amount);
     return hir_value(mir_emit_rotr(&ctx->builder, value.value, amount.value), value.type);
 }
 
