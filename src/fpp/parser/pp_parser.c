@@ -465,9 +465,9 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     predefine_macro(ctx, sv("__ATOMIC_SEQ_CST"), sv("5"), true);
 
     predefine_macro(ctx, sv("__clang__"), sv("1"), true);
-    predefine_macro(ctx, sv("__clang_major__"), sv("22"), true);
+    predefine_macro(ctx, sv("__clang_major__"), sv("23"), true);
     predefine_macro(ctx, sv("__clang_minor__"), sv("1"), true);
-    predefine_macro(ctx, sv("__clang_patchlevel__"), sv("8"), true);
+    predefine_macro(ctx, sv("__clang_patchlevel__"), sv("0"), true);
     predefine_macro(ctx, sv("__extension__"), sv(""), true);
     predefine_macro(ctx, sv("__FINITE_MATH_ONLY__"), sv("0"), true);
     predefine_macro(ctx, sv("__GNUC__"), sv("4"), true);
