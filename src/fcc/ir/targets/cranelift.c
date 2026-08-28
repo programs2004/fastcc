@@ -804,7 +804,7 @@ static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *base)
         auto value = container_of(base, struct MirGlobalValue, value);
         CraneliftGlobal global = ptr_entry_get(&fn->module->globals, value->global);
         CraneliftValue addr = cranelift_global_addr(fn->builder, fn->module->module, global);
-        return value->offset > 0 ? cranelift_iadd_imm(fn->builder, addr, value->offset) : addr;
+        return value->offset != 0 ? cranelift_iadd_imm(fn->builder, addr, value->offset) : addr;
     }
 
     case MIR_VALUE_FUNCTION: {

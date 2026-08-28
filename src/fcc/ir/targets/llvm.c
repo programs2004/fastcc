@@ -302,7 +302,7 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *base)
         if (value->offset == 0)
             return global;
 
-        LLVMValueRef indices = LLVMConstInt(LLVMInt64TypeInContext(ctx->context), value->offset, false);
+        LLVMValueRef indices = LLVMConstInt(LLVMInt64TypeInContext(ctx->context), value->offset, true);
         return LLVMConstGEP2(LLVMInt8TypeInContext(ctx->context), global, &indices, 1);
     }
 

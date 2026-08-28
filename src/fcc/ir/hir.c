@@ -1171,7 +1171,7 @@ static struct HirValue emit_load_atomic(struct HirBuilder *ctx, struct HirValue 
 
     if (offset != 0) {
         struct MirValue *index = mir_emit_iconst(&module->module, mir_type_i64(), mpi(offset));
-        addr.value = mir_emit_getelementptr(&ctx->builder, mir_type_i8(), addr.value, &index, 1);
+        addr.value = mir_emit_ptradd(&ctx->builder, addr.value, index);
     }
 
     size_t alignment = ptr_ty->pointee->alignment;
@@ -1197,7 +1197,7 @@ static struct MirInst *emit_store_atomic(struct HirBuilder *ctx, struct HirValue
 
     if (offset != 0) {
         struct MirValue *index = mir_emit_iconst(&module->module, mir_type_i64(), mpi(offset));
-        addr.value = mir_emit_getelementptr(&ctx->builder, mir_type_i8(), addr.value, &index, 1);
+        addr.value = mir_emit_ptradd(&ctx->builder, addr.value, index);
     }
 
     if (type_bool(type->pointee)) {
@@ -1725,10 +1725,87 @@ struct HirValue hir_emit_atomic_load(struct HirBuilder *ctx, struct HirValue add
     return emit_load_atomic(ctx, addr, type->pointee, 0, atomic);
 }
 
+static bool eval_integer_constant(struct MirValue *value, i64 *result)
+{
+    if (value->kind == MIR_VALUE_ZERO) {
+        *result = 0;
+        return true;
+    }
+
+    if (value->kind == MIR_VALUE_ICONST) {
+        auto base = container_of(value, struct MirIntegerValue, value);
+        *result = mpi_to_u64(base->number);
+        return true;
+    }
+
+    return false;
+}
+
+static bool eval_constant_global(struct MirValue *value, struct MirGlobal **global, i64 *offset)
+{
+    if (value->kind == MIR_VALUE_GLOBAL) {
+        auto base = container_of(value, struct MirGlobalValue, value);
+        *global = base->global;
+        *offset = base->offset;
+        return true;
+    }
+
+    struct MirInst *inst = mir_emit_inst(value);
+    if (!inst || (inst->kind != MIR_INST_GETELEMENTPTR && inst->kind != MIR_INST_GETELEMENTPTR_NUW))
+        return false;
+
+    auto gep = container_of(inst, struct GetElementPtrInst, inst);
+    if (gep->type != mir_type_i8() || gep->num_indices != 1)
+        return false;
+
+    i64 index;
+    if (!eval_integer_constant(gep->indices[0], &index))
+        return false;
+
+    if (!eval_constant_global(gep->ptr, global, offset))
+        return false;
+
+    *offset += index;
+    return true;
+}
+
+static void mir_inst_unlink(struct HirBuilder *ctx, struct HirValue value)
+{
+    struct MirInst *inst = mir_emit_inst(value.value);
+    if (!inst || value.value->num_uses != 0)
+        return;
+
+    mir_builder_unlink(&ctx->builder, ctx->builder.current, inst);
+}
+
+static struct HirValue hir_emit_ptradd(struct HirBuilder *ctx, struct HirType *type, struct MirGlobal *global,
+                                       i64 offset)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+
+    struct HirType *pointer = hir_type_pointer(module, type);
+    struct MirValue *new = mir_emit_global(&module->module, global, 0);
+
+    if (offset == 0)
+        return hir_value(new, pointer);
+
+    struct MirValue *byte_offset = mir_emit_iconst(&module->module, mir_type_i64(), mpi(offset));
+    struct MirValue *inst = mir_emit_ptradd(&ctx->builder, new, byte_offset);
+    return hir_value(inst, pointer);
+}
+
 struct HirValue hir_emit_ptr_stride(struct HirBuilder *ctx, struct HirValue addr, struct HirValue index)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirType *type = container_of(addr.type, struct HirPointerType, type)->pointee;
+
+    i64 value, offset;
+    struct MirGlobal *global;
+    if (eval_integer_constant(index.value, &value) && eval_constant_global(addr.value, &global, &offset)) {
+        mir_inst_unlink(ctx, addr);
+        return hir_emit_ptradd(ctx, type, global, offset + value * type_sizeof(type));
+    }
+
     struct MirType *mir_type = hir_type_convert(module, type);
     return hir_value(mir_emit_getelementptr(&ctx->builder, mir_type, addr.value, &index.value, 1),
                      hir_type_pointer(module, type));
@@ -1737,16 +1814,24 @@ struct HirValue hir_emit_ptr_stride(struct HirBuilder *ctx, struct HirValue addr
 struct HirValue hir_emit_get_element(struct HirBuilder *ctx, struct HirValue addr, struct HirValue index)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
+
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    auto array = container_of(pointer->pointee, struct HirArrayType, type);
+
+    i64 value, offset;
+    struct MirGlobal *global;
+    if (eval_integer_constant(index.value, &value) && eval_constant_global(addr.value, &global, &offset)) {
+        mir_inst_unlink(ctx, addr);
+        return hir_emit_ptradd(ctx, array->elem, global, offset + value * type_sizeof(array->elem));
+    }
+
     struct MirValue *indices[] = {
         mir_emit_iconst(&module->module, mir_type_i64(), mpi(0)),
         index.value,
     };
 
-    auto pointer = container_of(addr.type, struct HirPointerType, type);
     struct MirType *type = hir_type_convert(module, pointer->pointee);
     struct MirValue *inst = mir_emit_getelementptr(&ctx->builder, type, addr.value, indices, 2);
-
-    auto array = container_of(pointer->pointee, struct HirArrayType, type);
     return hir_value(inst, hir_type_pointer(module, array->elem));
 }
 
@@ -1763,6 +1848,15 @@ struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr
     struct HirType *type = bitfield ? bitfield->storage : field->type;
     if (record->IsUnion)
         return hir_value(addr.value, hir_type_pointer(module, type));
+
+    i64 offset;
+    size_t value = field->offset - (bitfield ? bitfield->offset : 0);
+
+    struct MirGlobal *global;
+    if (eval_constant_global(addr.value, &global, &offset)) {
+        mir_inst_unlink(ctx, addr);
+        return hir_emit_ptradd(ctx, type, global, offset + value / 8);
+    }
 
     size_t *indexes;
     struct MirStructType *struct_ty = type_convert_struct(module, record, &indexes);

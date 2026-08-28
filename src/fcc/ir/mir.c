@@ -443,7 +443,7 @@ struct MirValue *mir_emit_struct(struct MirModule *ctx, struct MirStructType *ty
     return &new->value;
 }
 
-struct MirValue *mir_emit_global(struct MirModule *ctx, struct MirGlobal *global, size_t offset)
+struct MirValue *mir_emit_global(struct MirModule *ctx, struct MirGlobal *global, i64 offset)
 {
     struct MirGlobalValue *new = arena_bump(&ctx->arena, sizeof *new);
     mir_emit_init(&new->value, MIR_VALUE_GLOBAL, mir_type_ptr());
@@ -1487,7 +1487,7 @@ struct MirInst *mir_transform_va_arg(struct MirBuilder *ctx, struct VAArgInst *i
     struct MirValue *stack = mir_emit_load(ctx, mir_type_ptr(), inst->ptr, 8);
 
     struct MirValue *offset = mir_emit_iconst(ctx->module, mir_type_i64(), mpi(size));
-    struct MirValue *ap_next = mir_emit_getelementptr(ctx, mir_type_i8(), stack, &offset, 1);
+    struct MirValue *ap_next = mir_emit_ptradd(ctx, stack, offset);
     mir_emit_store(ctx, inst->ptr, ap_next, 8);
 
     struct MirValue *result = mir_emit_load(ctx, inst->type, stack, inst->align);
@@ -1542,6 +1542,11 @@ static struct MirValue *mir_getelementptr(struct MirBuilder *ctx, enum MirInstKi
     mir_emit_use(&new->ptr, addr);
     mir_values_use(new->indices, indices, num_indices);
     return mir_emit_new(ctx->module, &new->inst, mir_type_ptr());
+}
+
+struct MirValue *mir_emit_ptradd(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *offset)
+{
+    return mir_emit_getelementptr_nuw(ctx, mir_type_i8(), addr, &offset, 1);
 }
 
 struct MirValue *mir_emit_getelementptr(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,

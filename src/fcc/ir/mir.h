@@ -258,11 +258,11 @@ struct MirGlobalValue {
         struct MirValue value;
     };
 
-    size_t offset;
+    i64 offset;
     struct MirGlobal *global;
 };
 
-struct MirValue *mir_emit_global(struct MirModule *ctx, struct MirGlobal *global, size_t offset);
+struct MirValue *mir_emit_global(struct MirModule *ctx, struct MirGlobal *global, i64 offset);
 
 struct MirFunctionValue {
     union {
@@ -678,6 +678,8 @@ struct GetElementPtrInst {
     size_t num_indices;
     struct MirValue *indices[];
 };
+
+struct MirValue *mir_emit_ptradd(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *offset);
 
 struct MirValue *mir_emit_getelementptr(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,
                                         struct MirValue *indices[], size_t num_indices);
