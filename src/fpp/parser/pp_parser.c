@@ -837,7 +837,7 @@ static struct pp_token *handle_empty_expansion(struct pp_parser *ctx, struct lis
     bool paste_prev = pp_prev_token_is(start, &fn->tokens, PP_HASH_HASH);
     bool paste_next = pp_next_token_is(end, &fn->tokens, PP_HASH_HASH);
 
-    if (paste_prev) {
+    if (paste_prev && !list_empty(tokens)) {
         struct pp_token *last = list_last_entry(tokens, struct pp_token, node);
         if (pp_token_is(last, PP_HASH_HASH)) {
             list_del(&last->node);
