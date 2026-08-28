@@ -1,4 +1,4 @@
-// RUN: not %cc -E -P %s 2>&1 | FileCheck %s --implicit-check-not="error:" --implicit-check-not="warning:"
+// RUN: not %cpp %s 2>&1 | FileCheck %s --implicit-check-not="error:" --implicit-check-not="warning:"
 
 // CHECK: warning: __VA_OPT__ can only appear in the expansion of a variadic macro
 #define A __VA_OPT__

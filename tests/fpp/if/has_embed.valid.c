@@ -1,4 +1,4 @@
-// RUN: %cc -E -P %s
+// RUN: %cpp %s
 
 #ifndef __has_embed
 #error __has_embed

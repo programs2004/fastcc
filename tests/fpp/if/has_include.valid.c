@@ -1,4 +1,4 @@
-// RUN: %cc -E -P %s
+// RUN: %cpp %s
 
 #ifndef __has_include
 #error __has_include

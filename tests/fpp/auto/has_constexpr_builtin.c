@@ -1,4 +1,4 @@
-// RUN: %cc -E -P %s
+// RUN: %cpp %s
 
 #ifndef __has_constexpr_builtin
 #error __has_constexpr_builtin

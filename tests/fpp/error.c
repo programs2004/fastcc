@@ -1,4 +1,4 @@
-// RUN: not %cc -E -P %s 2>&1 | FileCheck %s
+// RUN: not %cpp %s 2>&1 | FileCheck %s
 
 // CHECK: error:
 #error

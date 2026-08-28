@@ -1,7 +1,7 @@
-// RUN: %cc -target aarch64-unknown-linux-gnu -E -P %s | FileCheck %s --check-prefix=AARCH64-LINUX
-// RUN: %cc -target aarch64-apple-darwin -E -P %s | FileCheck %s --check-prefix=AARCH64-DARWIN
-// RUN: %cc -target x86_64-unknown-linux-gnu -E -P %s | FileCheck %s --check-prefix=X86-64-LINUX
-// RUN: %cc -target x86_64-apple-darwin -E -P %s | FileCheck %s --check-prefix=X86-64-DARWIN
+// RUN: %cpp -target aarch64-unknown-linux-gnu %s | FileCheck %s --check-prefix=AARCH64-LINUX
+// RUN: %cpp -target aarch64-apple-darwin %s | FileCheck %s --check-prefix=AARCH64-DARWIN
+// RUN: %cpp -target x86_64-unknown-linux-gnu %s | FileCheck %s --check-prefix=X86-64-LINUX
+// RUN: %cpp -target x86_64-apple-darwin %s | FileCheck %s --check-prefix=X86-64-DARWIN
 
 __FLT_MIN__
 __DBL_MIN__

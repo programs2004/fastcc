@@ -1,4 +1,4 @@
-// RUN: %cc -E -P %s 2>&1 | FileCheck %s
+// RUN: %cpp %s 2>&1 | FileCheck %s
 
 const char a = '\
 A';

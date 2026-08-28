@@ -1,4 +1,4 @@
-// RUN: %cc -E -P %s | FileCheck %s
+// RUN: %cpp %s | FileCheck %s
 
 // CHECK: 1
 __STDC__

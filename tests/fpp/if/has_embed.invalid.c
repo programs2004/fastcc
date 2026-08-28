@@ -1,4 +1,4 @@
-// RUN: not %cc -E -P %s 2>&1 | FileCheck %s --implicit-check-not="error:" --implicit-check-not="warning:"
+// RUN: not %cpp %s 2>&1 | FileCheck %s --implicit-check-not="error:" --implicit-check-not="warning:"
 
 // CHECK: error: missing '(' after '__has_embed'
 #if __has_embed
