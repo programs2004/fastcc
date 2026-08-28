@@ -551,7 +551,7 @@ static struct HirFieldInfo *type_largest_field(struct HirRecordType *type)
     struct HirFieldInfo *it;
     list_for_each_entry (it, &type->fields, node) {
         size_t size = type_sizeof(it->type);
-        if (field == nullptr || size > max) {
+        if (field == nullptr || size > max || (size == max && it->type->alignment > field->type->alignment)) {
             field = it;
             max = size;
         }
