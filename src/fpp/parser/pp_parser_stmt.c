@@ -716,13 +716,15 @@ static bool validate_fn_replacement(struct pp_parser *ctx, struct fn_macro *fn)
         }
 
         if (pp_token_is(it, PP_VA_OPT)) {
-            struct pp_token *next = list_next_entry(it, node);
-            if (list_entry_is_head(next, &fn->tokens, node) || !pp_token_is(next, PP_L_PAREN)) {
+            struct pp_token *lparen = list_next_entry(it, node);
+            if (list_entry_is_head(lparen, &fn->tokens, node) || !pp_token_is(lparen, PP_L_PAREN)) {
                 report_error(ctx->report, it->Loc, "missing '(' following __VA_OPT__");
                 return false;
             }
 
             int depth = 0;
+            struct pp_token *next = lparen;
+
             while (!list_entry_is_head(next, &fn->tokens, node)) {
                 if (pp_token_is(next, PP_L_PAREN))
                     depth++;
@@ -749,6 +751,18 @@ static bool validate_fn_replacement(struct pp_parser *ctx, struct fn_macro *fn)
                 } else {
                     report_error(ctx->report, last->Loc, "missing ')' after '%S'", last->lexeme);
                 }
+                return false;
+            }
+
+            struct pp_token *first = list_next_entry(lparen, node);
+            if (pp_token_is(first, PP_HASH_HASH)) {
+                report_error(ctx->report, first->Loc, "'##' cannot appear at start of __VA_OPT__ argument");
+                return false;
+            }
+
+            struct pp_token *last = list_prev_entry(next, node);
+            if (pp_token_is(last, PP_HASH_HASH)) {
+                report_error(ctx->report, last->Loc, "'##' cannot appear at end of __VA_OPT__ argument");
                 return false;
             }
 
