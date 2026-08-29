@@ -566,10 +566,11 @@ void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_stre
     ctx->pack = nullptr;
     ctx->include_level = 0;
     ctx->include_stack = nullptr;
-    ctx->base_file = base_file;
+    ctx->in_macro_argument = false;
 
     ctx->driver = driver;
     ctx->stream = stream;
+    ctx->base_file = base_file;
     ctx->report = &driver->report;
     ctx->source_map = &driver->source_map;
 
@@ -1185,6 +1186,7 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
             LIST_HEAD(args);
             auto fn = container_of(m, struct fn_macro, macro);
 
+            ctx->in_macro_argument = true;
             if (pp_parser_arguments(ctx, token, fn, &args)) {
                 LIST_HEAD(expanded);
 
@@ -1195,6 +1197,7 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
                 pp_parser_push_stream(ctx, &new->stream);
             }
 
+            ctx->in_macro_argument = false;
             break;
         }
 

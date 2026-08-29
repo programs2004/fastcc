@@ -1255,7 +1255,26 @@ void pp_parser_pragma(struct pp_parser *ctx, struct pp_token *directive)
 void pp_parser_directive(struct pp_parser *ctx)
 {
     struct pp_token token;
-    pp_parser_lex(ctx, &token);
+    if (!pp_parser_lex(ctx, &token))
+        return;
+
+    if (ctx->in_macro_argument) {
+        switch (token.kind) {
+        case PP_EMBED:
+        case PP_INCLUDE_NEXT:
+        case PP_INCLUDE:
+        case PP_PRAGMA:
+            report_error(ctx->report, token.Loc, "embedding a #%S directive within macro arguments is not supported",
+                         token.lexeme);
+            pp_parser_skip(ctx, &token);
+            return;
+
+        default:
+            report_warning(ctx->report, token.Loc,
+                           "embedding a directive within macro arguments has undefined behavior");
+            break;
+        }
+    }
 
     switch (token.kind) {
     case PP_IF:

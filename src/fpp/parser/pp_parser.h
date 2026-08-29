@@ -85,6 +85,8 @@ struct pp_parser {
     struct arena arena;
     struct report *report;
     struct driver *driver;
+
+    bool in_macro_argument;
     struct pp_stream *stream;
     struct source_map *source_map;
 
