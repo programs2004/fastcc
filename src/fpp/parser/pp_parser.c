@@ -579,15 +579,6 @@ void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_stre
     pp_parser_init_macro(ctx);
 }
 
-static void pp_parser_from(struct pp_parser *new, struct pp_parser *old, struct pp_stream *stream)
-{
-    memcpy(new, old, sizeof(struct pp_parser));
-
-    new->cond = nullptr;
-    new->stream = stream;
-    arena_init(&new->arena);
-}
-
 struct pp_cond *pp_parser_push_conditional(struct pp_parser *ctx, struct SrcLoc Loc)
 {
     struct pp_cond *new = arena_bump(&ctx->arena, sizeof *new);
@@ -713,7 +704,7 @@ void pp_parser_pragma_op(struct pp_parser *ctx, struct pp_token *token)
     }
 }
 
-bool pp_parser_next(struct pp_parser *ctx, struct pp_token *token)
+static bool pp_parser_next_unexpanded(struct pp_parser *ctx, struct pp_token *token)
 {
     while (pp_parser_lex(ctx, token)) {
         if (token->newline && pp_token_is(token, PP_HASH)) {
@@ -721,8 +712,20 @@ bool pp_parser_next(struct pp_parser *ctx, struct pp_token *token)
             continue;
         }
 
+        if (pp_token_is(token, PP_EOL))
+            continue;
+
+        return true;
+    }
+
+    return false;
+}
+
+static bool pp_parser_next_expanded(struct pp_parser *ctx, struct pp_token *token)
+{
+    while (pp_parser_next_unexpanded(ctx, token)) {
         if (!pp_parser_expand_token(ctx, token))
-            break;
+            return false;
 
         if (pp_token_is(token, PP_PRAGMA_OP)) {
             pp_parser_pragma_op(ctx, token);
@@ -735,10 +738,22 @@ bool pp_parser_next(struct pp_parser *ctx, struct pp_token *token)
         return true;
     }
 
+    return false;
+}
+
+bool pp_parser_next(struct pp_parser *ctx, struct pp_token *token)
+{
+    if (pp_parser_next_expanded(ctx, token))
+        return true;
+
+    while (ctx->cond) {
+        report_error(ctx->report, ctx->cond->Loc, "unterminated conditional directive");
+        pp_parser_pop_conditional(ctx);
+    }
+
     while (ctx->pack) {
-        struct pp_pack *top = ctx->pack;
-        report_warning(ctx->report, top->Loc, "unterminated '#pragma pack (push, ...)' at end of file");
-        pp_parser_pop_alignment(ctx, top->Loc, sv(""));
+        report_warning(ctx->report, ctx->pack->Loc, "unterminated '#pragma pack (push, ...)' at end of file");
+        pp_parser_pop_alignment(ctx, ctx->pack->Loc, sv(""));
     }
 
     arena_dispose(&ctx->arena);
@@ -816,17 +831,18 @@ static void expand_argument(struct pp_parser *ctx, struct macro_arg *arg)
     struct pp_buffer buffer;
     pp_buffer_init(&buffer, &unexpand);
 
-    struct pp_parser parser;
-    pp_parser_from(&parser, ctx, &buffer.stream);
+    struct pp_stream *stream = ctx->stream;
+    ctx->stream = &buffer.stream;
 
     struct pp_token token;
-    while (pp_parser_next(&parser, &token)) {
+    while (pp_parser_next_expanded(ctx, &token)) {
         struct pp_token *dup = pp_token_dup(&ctx->arena, &token);
         dup->lexeme = sv_strdup(&ctx->driver->arena, token.lexeme);
         list_add_tail(&dup->node, &arg->expanded);
     }
 
-    ctx->counter = parser.counter;
+    assert(ctx->stream == nullptr);
+    ctx->stream = stream;
 }
 
 static struct pp_token *substitute_token(struct pp_parser *ctx, struct list_head *tokens, struct pp_token *it,
@@ -1015,11 +1031,6 @@ bool pp_parser_lex(struct pp_parser *ctx, struct pp_token *token)
         pp_parser_pop(ctx);
     }
 
-    while (ctx->cond) {
-        report_error(ctx->report, ctx->cond->Loc, "unterminated conditional directive");
-        pp_parser_pop_conditional(ctx);
-    }
-
     return false;
 }
 
@@ -1074,10 +1085,7 @@ static bool pp_parser_arguments(struct pp_parser *ctx, struct pp_token *ident, s
     struct list_head *it = fn->params.next;
     struct macro_arg *arg = macro_arg_next(ctx, fn, args, &it);
 
-    while (pp_parser_lex(ctx, &token)) {
-        if (pp_token_is(&token, PP_EOL))
-            continue;
-
+    while (pp_parser_next_unexpanded(ctx, &token)) {
         if (pp_token_is(&token, PP_L_PAREN)) {
             depth++;
         } else if (pp_token_is(&token, PP_R_PAREN)) {
