@@ -206,7 +206,7 @@ static void lexer_next(struct lexer *ctx, struct token *token)
 {
     struct pp_token pp_token;
     if (!pp_parser_next(&ctx->pp_parser, &pp_token)) {
-        token->kind = EOFToken;
+        token_init(token, EOFToken, ctx->pp_lexer.Loc, sv(""));
         return;
     }
 
@@ -446,6 +446,10 @@ static void lexer_next(struct lexer *ctx, struct token *token)
         token->kind = ElseToken;
         break;
 
+    case PP_UNKNOWN:
+        token->kind = UnknownToken;
+        break;
+
     case PP_DEFINE:
     case PP_DEFINED:
     case PP_ELIF:
@@ -454,8 +458,11 @@ static void lexer_next(struct lexer *ctx, struct token *token)
     case PP_EMBED:
     case PP_ENDIF:
     case PP_ERROR:
+    case PP_HAS_BUILTIN:
     case PP_HAS_C_ATTRIBUTE:
+    case PP_HAS_CONSTEXPR_BUILTIN:
     case PP_HAS_EMBED:
+    case PP_HAS_EXTENSION:
     case PP_HAS_INCLUDE:
     case PP_HAS_INCLUDE_NEXT:
     case PP_IFDEF:

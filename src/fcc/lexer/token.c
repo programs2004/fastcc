@@ -2,6 +2,13 @@
 
 #include <assert.h>
 
+void token_init(struct token *token, enum token_kind kind, struct SrcLoc Loc, struct sv lexeme)
+{
+    token->Loc = Loc;
+    token->kind = kind;
+    token->lexeme = lexeme;
+}
+
 bool token_is(struct token *token, enum token_kind kind)
 {
     return token->kind == kind;

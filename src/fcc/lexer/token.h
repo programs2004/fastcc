@@ -59,6 +59,7 @@ enum token_kind {
     TildeToken,
     XorAssignToken,
     XorToken,
+    UnknownToken,
 
     AlignasToken,
     AlignofToken,
@@ -126,6 +127,8 @@ struct token {
     struct SrcLoc Loc;
     struct sv lexeme;
 };
+
+void token_init(struct token *token, enum token_kind kind, struct SrcLoc Loc, struct sv lexeme);
 
 bool token_is_keyword(struct sv tt);
 
