@@ -954,7 +954,7 @@ void pp_parser_line(struct pp_parser *ctx, struct pp_token *directive)
         struct sv lexeme = token.lexeme;
         lexeme = sv_slice(lexeme, 1, lexeme.size - 1);
 
-        char *filename = sv_cstr(&ctx->arena, lexeme);
+        char *filename = sv_cstr(&ctx->driver->arena, lexeme);
         pp_lexer_filename(lexer, filename);
 
         if (!pp_parser_expand(ctx, &token))
