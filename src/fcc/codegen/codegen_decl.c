@@ -292,9 +292,8 @@ void codegen_decl(struct codegen *ctx, struct Decl *decl)
 
 void codegen_deferred_functions(struct codegen *ctx)
 {
-    struct rb_node *it;
-    while ((it = rb_first(&ctx->deferred))) {
-        auto fn = rb_entry(it, struct FunctionEmit, node);
+    while (!list_empty(&ctx->deferred)) {
+        auto fn = list_first_entry(&ctx->deferred, struct FunctionEmit, node);
         codegen_function_body(ctx, fn->decl);
     }
 }

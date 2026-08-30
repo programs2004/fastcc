@@ -1,10 +1,12 @@
-#include "llvm.h"
-#include "rbtree.h"
+#include "driver.h"
+#include "mir.h"
 
 #include <string.h>
 
 #include <llvm-c/Analysis.h>
+#include <llvm-c/BitWriter.h>
 #include <llvm-c/Core.h>
+#include <llvm-c/TargetMachine.h>
 #include <llvm-c/Transforms/PassBuilder.h>
 
 struct ptr_entry {
@@ -1359,7 +1361,7 @@ static bool llvm_module_emit(struct LLVMModule *ctx, struct MirModule *module, s
     return true;
 }
 
-bool llvm_emit_ir(struct MirModule *ctx, struct driver *driver, const char *path)
+void llvm_emit_impl(struct MirModule *ctx, struct driver *driver, const char *path)
 {
     struct LLVMModule llvm;
     if (!llvm_module_init(&llvm, driver))
@@ -1368,41 +1370,30 @@ bool llvm_emit_ir(struct MirModule *ctx, struct driver *driver, const char *path
     if (!llvm_module_emit(&llvm, ctx, driver))
         goto err;
 
+    bool failed;
     char *err = nullptr;
-    if (LLVMPrintModuleToFile(llvm.module, path, &err) != 0) {
-        fprintf(stderr, "%s\n", err);
-        LLVMDisposeMessage(err);
-        goto err;
+
+    if (driver->emit_llvm) {
+        if (driver->asm_only)
+            failed = LLVMPrintModuleToFile(llvm.module, path, &err) != 0;
+        else
+            failed = LLVMWriteBitcodeToFile(llvm.module, path) != 0;
+    } else {
+        if (driver->asm_only)
+            failed = LLVMTargetMachineEmitToFile(llvm.machine, llvm.module, path, LLVMAssemblyFile, &err) != 0;
+        else
+            failed = LLVMTargetMachineEmitToFile(llvm.machine, llvm.module, path, LLVMObjectFile, &err) != 0;
     }
 
-    llvm_module_dispose(&llvm);
-    return true;
+    if (failed) {
+        if (err) {
+            fprintf(stderr, "%s\n", err);
+            LLVMDisposeMessage(err);
+        } else {
+            fprintf(stderr, "failed to write llvm bitcode: %s\n", path);
+        }
+    }
 
 err:
     llvm_module_dispose(&llvm);
-    return false;
-}
-
-bool llvm_emit_obj(struct MirModule *ctx, struct driver *driver, const char *path)
-{
-    struct LLVMModule llvm;
-    if (!llvm_module_init(&llvm, driver))
-        goto err;
-
-    if (!llvm_module_emit(&llvm, ctx, driver))
-        goto err;
-
-    char *err = nullptr;
-    if (LLVMTargetMachineEmitToFile(llvm.machine, llvm.module, path, LLVMObjectFile, &err) != 0) {
-        fprintf(stderr, "%s\n", err);
-        LLVMDisposeMessage(err);
-        goto err;
-    }
-
-    llvm_module_dispose(&llvm);
-    return true;
-
-err:
-    llvm_module_dispose(&llvm);
-    return false;
 }

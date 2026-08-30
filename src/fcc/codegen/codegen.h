@@ -19,8 +19,8 @@ struct codegen {
     struct rb_root blocks;
     struct rb_root values;
     struct rb_root globals;
-    struct rb_root deferred;
     struct rb_root functions;
+    struct list_head deferred;
 };
 
 void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule *module);
@@ -121,7 +121,7 @@ void codegen_put_function(struct codegen *ctx, struct Decl *key, struct HirFunct
 
 struct FunctionEmit {
     struct FunctionDecl *decl;
-    struct rb_node node;
+    struct list_head node;
 };
 
 void codegen_put_deferred(struct codegen *ctx, struct FunctionDecl *decl);

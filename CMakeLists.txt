@@ -7,7 +7,7 @@ set(CMAKE_COLOR_DIAGNOSTICS ON)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(LLVM REQUIRED CONFIG)
+find_package(LLVM 23.1 REQUIRED CONFIG)
 get_filename_component(FCC_CRANELIFT_OUTPUT_DIR "${CMAKE_BINARY_DIR}/../target/release" ABSOLUTE)
 
 find_library(FCC_CRANELIFT_LIBRARY
@@ -25,12 +25,12 @@ set(CRANELIFT_BUILD_DIR "${FCC_CRANELIFT_OUTPUT_DIR}")
 set(FCC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/cranelift-c/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/fbe
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ast
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/codegen
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ir
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ir/abi
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ir/targets
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/lexer
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/parser
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp
@@ -38,8 +38,8 @@ set(FCC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/lexer
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/libs/linux
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/mpx
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/report
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/parser
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/report
 )
 
 set(FCC_QUOTE_INCLUDE_FLAGS
@@ -87,3 +87,4 @@ set(FCC_COMPILE_FLAGS
 
 add_subdirectory(src/fpp)
 add_subdirectory(src/fcc)
+add_subdirectory(src/fbe)

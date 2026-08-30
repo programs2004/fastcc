@@ -206,6 +206,11 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
             continue;
         }
 
+        if (!strcmp(arg, "-emit-llvm")) {
+            ctx->emit_llvm = true;
+            continue;
+        }
+
         if (!strcmp(arg, "-fllvm")) {
             ctx->use_llvm = true;
             use_llvm_explicit = true;
@@ -275,6 +280,11 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
 
         if (!strcmp(arg, "-nodefaultlibs")) {
             ctx->link_nolibs = true;
+            continue;
+        }
+
+        if (!strcmp(arg, "-bundle")) {
+            driver_add_linkarg(ctx, arg);
             continue;
         }
 

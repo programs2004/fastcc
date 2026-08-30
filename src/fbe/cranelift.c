@@ -1,5 +1,7 @@
-#include "cranelift.h"
 #include "cranelift-c.h"
+
+#include "driver.h"
+#include "mir.h"
 
 #include "align.h"
 #include "ilog2.h"
@@ -2330,7 +2332,7 @@ static void cl_emit_functions(struct CLModule *ctx)
     }
 }
 
-bool cranelift_emit_ir(struct MirModule *ctx, struct driver *driver, const char *path)
+void cranelift_emit_impl(struct MirModule *ctx, struct driver *driver, const char *path)
 {
     struct CLModule cl;
     cl_module_init(&cl, ctx, driver);
@@ -2340,31 +2342,10 @@ bool cranelift_emit_ir(struct MirModule *ctx, struct driver *driver, const char 
     cl_emit_globals(&cl);
     cl_emit_functions(&cl);
 
-    if (!cranelift_write_ir(cl.module, path)) {
-        cl_module_dispose(&cl);
-        return false;
-    }
+    if (driver->asm_only)
+        cranelift_write_ir(cl.module, path);
+    else
+        cranelift_write_obj(cl.module, path);
 
     cl_module_dispose(&cl);
-    return true;
-}
-
-bool cranelift_emit_obj(struct MirModule *ctx, struct driver *driver, const char *path)
-{
-    struct CLModule cl;
-    cl_module_init(&cl, ctx, driver);
-
-    cl_declare_globals(&cl);
-    cl_declare_functions(&cl);
-
-    cl_emit_globals(&cl);
-    cl_emit_functions(&cl);
-
-    if (!cranelift_write_obj(cl.module, path)) {
-        cl_module_dispose(&cl);
-        return false;
-    }
-
-    cl_module_dispose(&cl);
-    return true;
 }

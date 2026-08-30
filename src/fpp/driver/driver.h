@@ -35,6 +35,7 @@ struct driver {
     bool asm_only;
     bool obj_only;
     bool use_llvm;
+    bool emit_llvm;
     bool ast_dump;
     bool no_output;
     bool no_builtin;

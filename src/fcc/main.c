@@ -1,7 +1,6 @@
 #include "ast_type.h"
 #include "codegen.h"
-#include "cranelift.h"
-#include "llvm.h"
+#include "loader.h"
 #include "parser.h"
 
 #include <errno.h>
@@ -10,18 +9,26 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-static const char *setdir(struct driver *driver, const char *path, const char *filepath)
+static inline const char *setdir(struct driver *driver, const char *path, const char *filepath)
 {
     const char *slash = strrchr(filepath, '/');
     const char *filename = slash ? slash + 1 : filepath;
     return fcc_aprintf(&driver->arena, "%s/%s", path, filename);
 }
 
-static const char *setext(struct driver *driver, const char *path, const char *ext)
+static inline const char *setext(struct driver *driver, const char *path, const char *ext)
 {
     const char *dot = strrchr(path, '.');
     size_t len = dot ? dot - path : strlen(path);
     return fcc_aprintf(&driver->arena, "%S.%s", sv_new(path, len), ext);
+}
+
+static inline const char *llvm_output_ext(struct driver *driver)
+{
+    if (driver->emit_llvm)
+        return driver->asm_only ? "ll" : "bc";
+
+    return driver->asm_only ? "s" : "o";
 }
 
 static int compile_obj(struct driver *driver, struct source *src, const char *path)
@@ -77,19 +84,12 @@ static int compile_obj(struct driver *driver, struct source *src, const char *pa
     codegen_translation_unit(&codegen, unit);
     DisposeASTContext(&ast);
 
-    if (driver->asm_only) {
-        // todo: cranelift cannot emit assembly yet, so both backends emit IR here.
-        if (driver->use_llvm) {
-            llvm_emit_ir(&module.module, driver, path ? path : setext(driver, src->path, "ll"));
-        } else {
-            cranelift_emit_ir(&module.module, driver, path ? path : setext(driver, src->path, "ll"));
-        }
+    if (driver->use_llvm) {
+        const char *output_path = path ? path : setext(driver, src->path, llvm_output_ext(driver));
+        llvm_emit(&module.module, driver, output_path);
     } else {
-        if (driver->use_llvm) {
-            llvm_emit_obj(&module.module, driver, path ? path : setext(driver, src->path, "o"));
-        } else {
-            cranelift_emit_obj(&module.module, driver, path ? path : setext(driver, src->path, "o"));
-        }
+        const char *output_path = path ? path : setext(driver, src->path, driver->asm_only ? "clif" : "o");
+        cranelift_emit(&module.module, driver, output_path);
     }
 
     hir_module_dispose(&module);
@@ -284,7 +284,8 @@ static bool link_executable(struct driver *driver)
 
 static bool compile(struct driver *driver)
 {
-    bool nolink = (driver->pp_only || driver->cc_only || driver->ast_dump || driver->asm_only || driver->obj_only);
+    bool nolink = (driver->pp_only || driver->cc_only || driver->ast_dump || driver->asm_only || driver->obj_only ||
+                   driver->emit_llvm);
 
     struct source *source;
     list_for_each_entry (source, &driver->sources, node) {
@@ -327,7 +328,7 @@ int main(int argc, char **argv)
         goto panic;
     }
 
-    bool outgen = (driver.asm_only || driver.obj_only);
+    bool outgen = (driver.asm_only || driver.obj_only || driver.emit_llvm);
     size_t num_sources = list_count_nodes(&driver.sources);
 
     if (outgen && driver.output && num_sources > 1) {
