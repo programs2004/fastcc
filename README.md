@@ -1,18 +1,29 @@
 ## Overview
 
-**fastcc** is an experimental C compiler that supports both **LLVM** and **Cranelift** backends under a single frontend.
+**fastcc** is an experimental C23 compiler that supports both LLVM and Cranelift backends with a shared frontend.
 
-It uses the Cranelift backend when fast build times are preferred, and the LLVM backend when higher code quality is required.
+Users can select Cranelift to prioritize compilation speed or LLVM to prioritize generated-code performance.
 
 ## Architecture
 
-`pp_lexer → pp_parser → lexer → parser → codegen → IR`
+```text
+pp_lexer ─→ pp_parser ─→ lexer ─→ parser (AST) ─→ codegen (HIR) ─→ MIR ─┬→ LLVM IR
+                                                                        └→ Cranelift IR
+```
 
-The IR is not a standalone intermediate representation generated in memory.
+**HIR** exposes an ABI-independent, high-level interface for lowering frontend semantics into MIR.
+HIR is currently a thin abstraction over MIR: its operations lower directly into MIR instead of forming a separate in-memory graph.
+HIR may become a separate in-memory representation as the compiler evolves.
 
-Instead, it is an abstraction layer over LLVM IR and Cranelift IR that simply routes code generation requests to the selected backend.
+**MIR** is a standalone, in-memory mid-level IR that corresponds closely to LLVM IR.
+It serves as the common input to the two backend emitters, which lower it to LLVM IR or Cranelift IR.
 
-This design preserves the abstraction needed for multi-backend support while minimizing the overhead that would otherwise come from generating and translating through a separate intermediate IR.
+The LLVM and Cranelift emitters are isolated in separate loadable modules, each linked only to its corresponding backend library.
+fastcc loads the selected module on demand, so the unused backend is neither loaded nor initialized.
+When only frontend processing is requested, such as with `-fsyntax-only`, neither module is loaded.
+
+As a near-term correctness target, fastcc aims for structural equivalence between its LLVM IR and that emitted by Clang 23, as evaluated by `llvm-diff`.
+Once sufficient reliability has been established, this compatibility constraint can be relaxed so that fastcc can evolve its IR generation independently.
 
 ## Platform Support
 
@@ -21,38 +32,73 @@ This design preserves the abstraction needed for multi-backend support while min
 | LLVM      | ✅           | ✅            | ✅          | ✅         |
 | Cranelift | ✅[^1]       | ✅            | ✅[^1]      | ✅         |
 
-[^1]: ABI compatibility is not guaranteed when calling variadic functions with floating-point arguments.
+[^1]: Cranelift does not guarantee ABI compatibility for variadic calls with floating-point arguments on System V.
+
+Both backends were validated on all four targets by bootstrapping the complete fastcc codebase.
+Bootstrap convergence was confirmed by comparing the stage-2 and stage-3 compiler binaries byte for byte.
+For every translation unit, `llvm-diff` reported the LLVM IR emitted by fastcc as structurally equivalent to that emitted by Clang 23.
 
 ## Benchmarks
 
-| Command             | Compile Time | Compile Time Ratio | Runtime | Runtime Ratio |
-| ------------------- | ------------ | ------------------ | ------- | ------------- |
-| `fcc -O0 -fllvm`    | 2.484s       | 1.0x               | 1.950s  | 1.0x          |
-| `fcc -O1 -fllvm`    | 5.240s       | 2.11x              | 1.460s  | 0.75x         |
-| `fcc -O2 -fllvm`    | 5.803s       | 2.34x              | 1.399s  | 0.72x         |
-| `fcc -O3 -fllvm`    | 5.924s       | 2.39x              | 1.401s  | 0.72x         |
-| `fcc -O0 -fno-llvm` | 1.939s       | 0.78x              | 1.930s  | 0.99x         |
-| `fcc -O1 -fno-llvm` | 2.018s       | 0.81x              | 1.759s  | 0.90x         |
+| Configuration       | Compile Time | Compile Time Ratio | Execution Time | Execution Time Ratio |
+| ------------------- | -----------: | -----------------: | -------------: | -------------------: |
+| `fcc -O0 -fllvm`    | 1.255s       | 1.30×              | 1.548s         | 0.95×                |
+| `fcc -O1 -fllvm`    | 2.661s       | 2.75×              | 0.767s         | 0.47×                |
+| `fcc -O2 -fllvm`    | 2.912s       | 3.01×              | 0.738s         | 0.45×                |
+| `fcc -O3 -fllvm`    | 3.158s       | 3.27×              | 0.737s         | 0.45×                |
+| `fcc -O0 -fno-llvm` | 0.967s       | 1.00×              | 1.631s         | 1.00×                |
+| `fcc -O1 -fno-llvm` | 1.006s       | 1.04×              | 1.526s         | 0.94×                |
 
-On average, the **Cranelift backend** compiles **1.26x faster** than the **LLVM backend** and produces code that runs **1.06x faster**.
+The geometric mean of the per-level speedups at `-O0` and `-O1` shows that Cranelift achieves **1.85×** the compilation throughput of LLVM.
+The geometric mean of the per-level execution speedups shows that Cranelift-generated binaries achieve **0.69×** the execution performance of LLVM-generated binaries; equivalently, LLVM-generated binaries are **1.45×** as fast on this workload.
 
-| Command     | Compile Time | Compile Time Ratio | Runtime | Runtime Ratio |
-|-------------|--------------|--------------------|---------|---------------|
-| `fcc -O0`   | 2.018s       | 1.0x               | 1.759s  | 1.0x          |
-| `fcc -O1`   | 5.240s       | 2.60x              | 1.460s  | 0.83x         |
-| `fcc -O2`   | 5.803s       | 2.88x              | 1.399s  | 0.80x         |
-| `fcc -O3`   | 5.924s       | 2.94x              | 1.401s  | 0.80x         |
-| `gcc -O0`   | 2.902s       | 1.43x              | 1.864s  | 1.06x         |
-| `gcc -O1`   | 5.262s       | 2.61x              | 1.402s  | 0.80x         |
-| `gcc -O2`   | 8.194s       | 4.06x              | 1.383s  | 0.78x         |
-| `gcc -O3`   | 9.042s       | 4.48x              | 1.383s  | 0.78x         |
-| `clang -O0` | 2.744s       | 1.36x              | 1.930s  | 1.10x         |
-| `clang -O1` | 5.992s       | 2.97x              | 1.401s  | 0.80x         |
-| `clang -O2` | 6.457s       | 3.20x              | 1.398s  | 0.79x         |
-| `clang -O3` | 6.686s       | 3.31x              | 1.395s  | 0.79x         |
+| Configuration | Compile Time | Compile Time Ratio | Execution Time | Execution Time Ratio |
+| ------------- | -----------: | -----------------: | -------------: | -------------------: |
+| `fcc -O0`[^2] | 1.006s       | 1.00×              | 1.526s         | 1.00×                |
+| `fcc -O1`     | 2.661s       | 2.65×              | 0.767s         | 0.50×                |
+| `fcc -O2`     | 2.912s       | 2.89×              | 0.738s         | 0.48×                |
+| `fcc -O3`     | 3.158s       | 3.14×              | 0.737s         | 0.48×                |
+| `gcc -O0`     | 2.068s       | 2.06×              | 1.506s         | 0.99×                |
+| `gcc -O1`     | 3.716s       | 3.69×              | 0.759s         | 0.50×                |
+| `gcc -O2`     | 4.131s       | 4.11×              | 0.733s         | 0.48×                |
+| `gcc -O3`     | 4.420s       | 4.39×              | 0.723s         | 0.47×                |
+| `clang -O0`   | 2.045s       | 2.03×              | 1.526s         | 1.00×                |
+| `clang -O1`   | 3.469s       | 3.45×              | 0.767s         | 0.50×                |
+| `clang -O2`   | 3.746s       | 3.72×              | 0.733s         | 0.48×                |
+| `clang -O3`   | 3.941s       | 3.92×              | 0.737s         | 0.48×                |
 
-On average, **fastcc** compiles **1.33x faster** than **gcc** and **1.18x faster** than **clang**, while producing code that runs at **essentially the same speed** as **gcc** (0.998x as fast) and **slightly faster** than **clang** (1.01x as fast). not bad.
+[^2]: When no backend is specified, each optimization level maps to a configuration on fastcc’s Pareto frontier with respect to compilation time and resulting execution time, rather than to the corresponding optimization level of the default LLVM backend. Accordingly, `fcc -O0` uses the measurements for `fcc -O1 -fno-llvm`, not `fcc -O0 -fllvm`.
 
-**Methodology**. **Compile time** was measured as the time required for gcc, clang, and fcc (built in release mode) to compile the full fastcc codebase with `-c`, with linking excluded to isolate compiler throughput. **Runtime** was measured by rebuilding fastcc with each compiler and optimization level, then timing the resulting binary while it processed the full codebase in `-fsyntax-only` mode. Backend execution was intentionally excluded from this measurement to avoid confounding the results with dependencies on libraries built by external compilers.
+The geometric mean of the per-level speedups from `-O0` through `-O3` shows that fastcc achieves **1.55×** the compilation throughput of GCC and **1.44×** that of Clang.
+The geometric mean of the per-level execution speedups shows that the resulting fastcc binaries achieve **0.988×** and **0.998×** the execution performance of their GCC- and Clang-built counterparts, corresponding to **1.25%** and **0.17%** longer execution times, respectively.
 
-These benchmarks were measured on **Linux x86-64** using **GCC 15** and **Clang 22**.
+**Methodology.**
+Compile time was measured as the wall-clock time required for each configuration to compile all fastcc translation units with `-c`, excluding linking.
+Execution time was measured as the wall-clock time required for the fastcc binary built under each configuration to process all fastcc translation units in `-fsyntax-only` mode.
+Code generation was excluded because the LLVM and Cranelift backend libraries were built by external toolchains; including backend execution would therefore confound the measurement with time spent in code not generated by the compiler configuration under test.
+Each reported time is the arithmetic mean of 100 runs on macOS 26.6.2 (Apple M2 Pro, 16 GB unified memory). The comparison toolchains were GCC 16 and Clang 23.
+
+**Statistical analysis.**
+The relative-time columns report elapsed times normalized to the reference configuration, so lower values are better.
+For any two configurations $A$ and $B$, the corresponding speedup ratio is the reciprocal of their elapsed-time ratio, so values greater than $1$ indicate that $A$ is faster than $B$.
+
+**Compile-time speedup**
+
+$$
+S_{\mathrm{compile}}(A, B)
+= \frac{T_{\mathrm{compile}}(B)}{T_{\mathrm{compile}}(A)}
+$$
+
+**Execution speedup**
+
+$$
+S_{\mathrm{execution}}(A, B)
+= \frac{T_{\mathrm{execution}}(B)}{T_{\mathrm{execution}}(A)}
+$$
+
+Aggregate speedups across $n$ optimization levels are reported as the geometric mean of the corresponding per-level ratios:
+
+$$
+S_{\mathrm{GM}}(A, B)
+= \exp\left(\frac{1}{n}\sum_{i=1}^{n}\ln S_i(A, B)\right)
+$$
