@@ -499,7 +499,43 @@ static inline struct mps pp_parser_has_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin___vsprintf_chk")))
         return pp_mps_new(1);
 
+    if (!sv_strcmp(name, sv("__builtin_acosf")) || !sv_strcmp(name, sv("__builtin_acos")) ||
+        !sv_strcmp(name, sv("__builtin_acosl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_acoshf")) || !sv_strcmp(name, sv("__builtin_acosh")) ||
+        !sv_strcmp(name, sv("__builtin_acoshl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_asinf")) || !sv_strcmp(name, sv("__builtin_asin")) ||
+        !sv_strcmp(name, sv("__builtin_asinl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_asinhf")) || !sv_strcmp(name, sv("__builtin_asinh")) ||
+        !sv_strcmp(name, sv("__builtin_asinhl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_atanf")) || !sv_strcmp(name, sv("__builtin_atan")) ||
+        !sv_strcmp(name, sv("__builtin_atanl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_atan2f")) || !sv_strcmp(name, sv("__builtin_atan2")) ||
+        !sv_strcmp(name, sv("__builtin_atan2l")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_atanhf")) || !sv_strcmp(name, sv("__builtin_atanh")) ||
+        !sv_strcmp(name, sv("__builtin_atanhl")))
+        return pp_mps_new(1);
+
     if (!sv_strcmp(name, sv("__builtin_c23_va_start")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_cosf")) || !sv_strcmp(name, sv("__builtin_cos")) ||
+        !sv_strcmp(name, sv("__builtin_cosl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_coshf")) || !sv_strcmp(name, sv("__builtin_cosh")) ||
+        !sv_strcmp(name, sv("__builtin_coshl")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_ceil")))
@@ -513,6 +549,30 @@ static inline struct mps pp_parser_has_builtin(struct sv name)
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_offsetof")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_sinf")) || !sv_strcmp(name, sv("__builtin_sin")) ||
+        !sv_strcmp(name, sv("__builtin_sinl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_sincosf")) || !sv_strcmp(name, sv("__builtin_sincos")) ||
+        !sv_strcmp(name, sv("__builtin_sincosl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_sincospif")) || !sv_strcmp(name, sv("__builtin_sincospi")) ||
+        !sv_strcmp(name, sv("__builtin_sincospil")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_sinhf")) || !sv_strcmp(name, sv("__builtin_sinh")) ||
+        !sv_strcmp(name, sv("__builtin_sinhl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_tanf")) || !sv_strcmp(name, sv("__builtin_tan")) ||
+        !sv_strcmp(name, sv("__builtin_tanl")))
+        return pp_mps_new(1);
+
+    if (!sv_strcmp(name, sv("__builtin_tanhf")) || !sv_strcmp(name, sv("__builtin_tanh")) ||
+        !sv_strcmp(name, sv("__builtin_tanhl")))
         return pp_mps_new(1);
 
     if (!sv_strcmp(name, sv("__builtin_unreachable")))

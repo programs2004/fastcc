@@ -708,6 +708,85 @@ static LLVMValueRef llvm_emit_floor(struct LLVMBuilder *ctx, struct UnaryInst *i
     return llvm_build_intrinsic(ctx, "llvm.floor", &type, 1, &value, 1);
 }
 
+static LLVMValueRef llvm_emit_sin(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMTypeRef type = LLVMTypeOf(value);
+    return llvm_build_intrinsic(ctx, "llvm.sin", &type, 1, &value, 1);
+}
+
+static LLVMValueRef llvm_emit_sincos(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMTypeRef type = LLVMTypeOf(value);
+    return llvm_build_intrinsic(ctx, "llvm.sincos", &type, 1, &value, 1);
+}
+
+static LLVMValueRef llvm_emit_sincospi(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMTypeRef type = LLVMTypeOf(value);
+    return llvm_build_intrinsic(ctx, "llvm.sincospi", &type, 1, &value, 1);
+}
+
+static inline LLVMValueRef llvm_emit_fmath(struct LLVMBuilder *ctx, struct UnaryInst *inst, const char *name)
+{
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMTypeRef type = LLVMTypeOf(value);
+    return llvm_build_intrinsic(ctx, name, &type, 1, &value, 1);
+}
+
+static LLVMValueRef llvm_emit_acos(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.acos");
+}
+
+static LLVMValueRef llvm_emit_asin(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.asin");
+}
+
+static LLVMValueRef llvm_emit_atan(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.atan");
+}
+
+static LLVMValueRef llvm_emit_cos(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.cos");
+}
+
+static LLVMValueRef llvm_emit_cosh(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.cosh");
+}
+
+static LLVMValueRef llvm_emit_sinh(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.sinh");
+}
+
+static LLVMValueRef llvm_emit_tan(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.tan");
+}
+
+static LLVMValueRef llvm_emit_tanh(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.tanh");
+}
+
+static LLVMValueRef llvm_emit_atan2(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+{
+    LLVMValueRef args[2] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->rhs),
+    };
+
+    LLVMTypeRef type = LLVMTypeOf(args[0]);
+    return llvm_build_intrinsic(ctx, "llvm.atan2", &type, 1, args, 2);
+}
+
 static LLVMValueRef llvm_emit_minmax(struct LLVMBuilder *ctx, struct BinaryInst *inst)
 {
     const char *name = inst->kind == MIR_INST_FMAX ? "llvm.maxnum" : "llvm.minnum";
@@ -791,6 +870,9 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
     case MIR_INST_FMAX:
     case MIR_INST_FMIN:
         return llvm_emit_minmax(ctx, inst);
+
+    case MIR_INST_ATAN2:
+        return llvm_emit_atan2(ctx, inst);
 
     case MIR_INST_ADD:
         return LLVMBuildBinOp(ctx->builder, LLVMAdd, lhs, rhs, "");
@@ -1087,6 +1169,7 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_FDIV:
     case MIR_INST_FMAX:
     case MIR_INST_FMIN:
+    case MIR_INST_ATAN2:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
     case MIR_INST_SUB:
@@ -1151,6 +1234,39 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 
     case MIR_INST_FLOOR:
         return llvm_emit_floor(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case MIR_INST_SIN:
+        return llvm_emit_sin(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case MIR_INST_SINCOS:
+        return llvm_emit_sincos(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case MIR_INST_SINCOSPI:
+        return llvm_emit_sincospi(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case MIR_INST_ACOS:
+        return llvm_emit_acos(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case MIR_INST_ASIN:
+        return llvm_emit_asin(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case MIR_INST_ATAN:
+        return llvm_emit_atan(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case MIR_INST_COS:
+        return llvm_emit_cos(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case MIR_INST_COSH:
+        return llvm_emit_cosh(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case MIR_INST_SINH:
+        return llvm_emit_sinh(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case MIR_INST_TAN:
+        return llvm_emit_tan(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case MIR_INST_TANH:
+        return llvm_emit_tanh(ctx, container_of(inst, struct UnaryInst, inst));
 
     case MIR_INST_BSWAP:
         return llvm_emit_bswap(ctx, container_of(inst, struct UnaryInst, inst));

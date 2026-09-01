@@ -356,9 +356,21 @@ struct MirInst {
         MIR_INST_EXTRACTVALUE,
         MIR_INST_INSERTVALUE,
         MIR_INST_BNOT,
+        MIR_INST_ACOS,
+        MIR_INST_ASIN,
+        MIR_INST_ATAN,
+        MIR_INST_ATAN2,
+        MIR_INST_COS,
+        MIR_INST_COSH,
         MIR_INST_FABS,
         MIR_INST_CEIL,
         MIR_INST_FLOOR,
+        MIR_INST_SIN,
+        MIR_INST_SINCOS,
+        MIR_INST_SINCOSPI,
+        MIR_INST_SINH,
+        MIR_INST_TAN,
+        MIR_INST_TANH,
         MIR_INST_FNEG,
         MIR_INST_INEG,
         MIR_INST_INEG_NSW,
@@ -723,11 +735,33 @@ struct UnaryInst {
 
 struct MirValue *mir_emit_bnot(struct MirBuilder *ctx, struct MirValue *value);
 
+struct MirValue *mir_emit_acos(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_asin(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_atan(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_cos(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_cosh(struct MirBuilder *ctx, struct MirValue *value);
+
 struct MirValue *mir_emit_fabs(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_ceil(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_floor(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_sin(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_sincos(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_sincospi(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_sinh(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_tan(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_tanh(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_fneg(struct MirBuilder *ctx, struct MirValue *value);
 
@@ -780,6 +814,8 @@ struct MirValue *mir_emit_fdiv(struct MirBuilder *ctx, struct MirValue *lhs, str
 struct MirValue *mir_emit_fmax(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_fmin(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_atan2(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_add(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 

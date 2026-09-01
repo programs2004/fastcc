@@ -800,6 +800,7 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     case MIR_INST_FDIV:
     case MIR_INST_FMAX:
     case MIR_INST_FMIN:
+    case MIR_INST_ATAN2:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
     case MIR_INST_SUB:
@@ -857,6 +858,17 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     case MIR_INST_FABS:
     case MIR_INST_CEIL:
     case MIR_INST_FLOOR:
+    case MIR_INST_ACOS:
+    case MIR_INST_ASIN:
+    case MIR_INST_ATAN:
+    case MIR_INST_COS:
+    case MIR_INST_COSH:
+    case MIR_INST_SIN:
+    case MIR_INST_SINCOS:
+    case MIR_INST_SINCOSPI:
+    case MIR_INST_SINH:
+    case MIR_INST_TAN:
+    case MIR_INST_TANH:
     case MIR_INST_FNEG:
     case MIR_INST_INEG:
     case MIR_INST_INEG_NSW:
@@ -1072,6 +1084,7 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case MIR_INST_FDIV:
     case MIR_INST_FMAX:
     case MIR_INST_FMIN:
+    case MIR_INST_ATAN2:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
     case MIR_INST_SUB:
@@ -1129,6 +1142,17 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case MIR_INST_FABS:
     case MIR_INST_CEIL:
     case MIR_INST_FLOOR:
+    case MIR_INST_ACOS:
+    case MIR_INST_ASIN:
+    case MIR_INST_ATAN:
+    case MIR_INST_COS:
+    case MIR_INST_COSH:
+    case MIR_INST_SIN:
+    case MIR_INST_SINCOS:
+    case MIR_INST_SINCOSPI:
+    case MIR_INST_SINH:
+    case MIR_INST_TAN:
+    case MIR_INST_TANH:
     case MIR_INST_FNEG:
     case MIR_INST_INEG:
     case MIR_INST_INEG_NSW:
@@ -1607,7 +1631,8 @@ struct MirValue *mir_emit_insertvalue(struct MirBuilder *ctx, struct MirValue *d
     return mir_emit_new(ctx->module, &new->inst, dst->type);
 }
 
-static struct MirValue *mir_unary(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *value)
+static struct MirValue *mir_unary_type(struct MirBuilder *ctx, enum MirInstKind kind, struct MirType *type,
+                                       struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -1615,7 +1640,12 @@ static struct MirValue *mir_unary(struct MirBuilder *ctx, enum MirInstKind kind,
     struct UnaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(ctx, &new->inst, kind);
     mir_emit_use(&new->value, value);
-    return mir_emit_new(ctx->module, &new->inst, value->type);
+    return mir_emit_new(ctx->module, &new->inst, type);
+}
+
+static struct MirValue *mir_unary(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *value)
+{
+    return mir_unary_type(ctx, kind, value->type, value);
 }
 
 static inline bool mir_type_is_integer(struct MirType *type)
@@ -1669,6 +1699,31 @@ struct MirValue *mir_emit_bnot(struct MirBuilder *ctx, struct MirValue *value)
     return mir_unary(ctx, MIR_INST_BNOT, value);
 }
 
+struct MirValue *mir_emit_acos(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_unary(ctx, MIR_INST_ACOS, value);
+}
+
+struct MirValue *mir_emit_asin(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_unary(ctx, MIR_INST_ASIN, value);
+}
+
+struct MirValue *mir_emit_atan(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_unary(ctx, MIR_INST_ATAN, value);
+}
+
+struct MirValue *mir_emit_cos(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_unary(ctx, MIR_INST_COS, value);
+}
+
+struct MirValue *mir_emit_cosh(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_unary(ctx, MIR_INST_COSH, value);
+}
+
 struct MirValue *mir_emit_fabs(struct MirBuilder *ctx, struct MirValue *value)
 {
     return mir_unary(ctx, MIR_INST_FABS, value);
@@ -1682,6 +1737,43 @@ struct MirValue *mir_emit_ceil(struct MirBuilder *ctx, struct MirValue *value)
 struct MirValue *mir_emit_floor(struct MirBuilder *ctx, struct MirValue *value)
 {
     return mir_unary(ctx, MIR_INST_FLOOR, value);
+}
+
+struct MirValue *mir_emit_sin(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_unary(ctx, MIR_INST_SIN, value);
+}
+
+static struct MirValue *mir_emit_sincos_result(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *value)
+{
+    struct MirType *fields[] = {value->type, value->type};
+    struct MirType *type = &mir_type_struct(ctx->module, fields, 2, false)->type;
+    return mir_unary_type(ctx, kind, type, value);
+}
+
+struct MirValue *mir_emit_sincos(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_emit_sincos_result(ctx, MIR_INST_SINCOS, value);
+}
+
+struct MirValue *mir_emit_sincospi(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_emit_sincos_result(ctx, MIR_INST_SINCOSPI, value);
+}
+
+struct MirValue *mir_emit_sinh(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_unary(ctx, MIR_INST_SINH, value);
+}
+
+struct MirValue *mir_emit_tan(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_unary(ctx, MIR_INST_TAN, value);
+}
+
+struct MirValue *mir_emit_tanh(struct MirBuilder *ctx, struct MirValue *value)
+{
+    return mir_unary(ctx, MIR_INST_TANH, value);
 }
 
 struct MirValue *mir_emit_fneg(struct MirBuilder *ctx, struct MirValue *value)
@@ -1806,6 +1898,11 @@ struct MirValue *mir_emit_fmin(struct MirBuilder *ctx, struct MirValue *lhs, str
         return mir_emit_fconst(ctx->module, lhs->type, mpf_min(a, b));
 
     return mir_binary(ctx, MIR_INST_FMIN, lhs->type, lhs, rhs);
+}
+
+struct MirValue *mir_emit_atan2(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    return mir_binary(ctx, MIR_INST_ATAN2, lhs->type, lhs, rhs);
 }
 
 struct MirValue *mir_emit_add(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)

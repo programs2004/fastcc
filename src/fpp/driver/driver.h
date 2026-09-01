@@ -39,6 +39,7 @@ struct driver {
     bool ast_dump;
     bool no_output;
     bool no_builtin;
+    bool math_errno;
     bool char_unsigned;
 
     bool link_pie;

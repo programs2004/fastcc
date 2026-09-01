@@ -183,6 +183,7 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
 
     bool use_llvm_explicit = false;
     bool opt_level_explicit = false;
+    bool math_errno_explicit = false;
 
     while (argp < argv_end) {
         const char *arg = *argp++;
@@ -220,6 +221,18 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         if (!strcmp(arg, "-fno-llvm")) {
             ctx->use_llvm = false;
             use_llvm_explicit = true;
+            continue;
+        }
+
+        if (!strcmp(arg, "-fmath-errno")) {
+            ctx->math_errno = true;
+            math_errno_explicit = true;
+            continue;
+        }
+
+        if (!strcmp(arg, "-fno-math-errno")) {
+            ctx->math_errno = false;
+            math_errno_explicit = true;
             continue;
         }
 
@@ -518,6 +531,10 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         if (src != nullptr) {
             list_add_tail(&src->node, &ctx->sources);
         }
+    }
+
+    if (!math_errno_explicit) {
+        ctx->math_errno = !target_darwin(&ctx->target);
     }
 
     if (char_signed) {

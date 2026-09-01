@@ -60,6 +60,80 @@ struct CLModule {
     struct rb_root functions;
     struct MirModule *mir_module;
     struct CraneliftModule *module;
+
+    bool has_acos;
+    bool has_acosf;
+    bool has_acosl;
+    bool has_asin;
+    bool has_asinf;
+    bool has_asinl;
+    bool has_atan;
+    bool has_atan2;
+    bool has_atan2f;
+    bool has_atan2l;
+    bool has_atanf;
+    bool has_atanl;
+    bool has_cos;
+    bool has_cosf;
+    bool has_cosh;
+    bool has_coshf;
+    bool has_coshl;
+    bool has_cosl;
+    bool has_sin;
+    bool has_sinf;
+    bool has_sincos;
+    bool has_sincosf;
+    bool has_sincosl;
+    bool has_sincospi;
+    bool has_sincospif;
+    bool has_sincospil;
+    bool has_sinh;
+    bool has_sinhf;
+    bool has_sinhl;
+    bool has_sinl;
+    bool has_tan;
+    bool has_tanf;
+    bool has_tanh;
+    bool has_tanhf;
+    bool has_tanhl;
+    bool has_tanl;
+
+    CraneliftFunction acos;
+    CraneliftFunction acosf;
+    CraneliftFunction acosl;
+    CraneliftFunction asin;
+    CraneliftFunction asinf;
+    CraneliftFunction asinl;
+    CraneliftFunction atan;
+    CraneliftFunction atan2;
+    CraneliftFunction atan2f;
+    CraneliftFunction atan2l;
+    CraneliftFunction atanf;
+    CraneliftFunction atanl;
+    CraneliftFunction cos;
+    CraneliftFunction cosf;
+    CraneliftFunction cosh;
+    CraneliftFunction coshf;
+    CraneliftFunction coshl;
+    CraneliftFunction cosl;
+    CraneliftFunction sin;
+    CraneliftFunction sinf;
+    CraneliftFunction sincos;
+    CraneliftFunction sincosf;
+    CraneliftFunction sincosl;
+    CraneliftFunction sincospi;
+    CraneliftFunction sincospif;
+    CraneliftFunction sincospil;
+    CraneliftFunction sinh;
+    CraneliftFunction sinhf;
+    CraneliftFunction sinhl;
+    CraneliftFunction sinl;
+    CraneliftFunction tan;
+    CraneliftFunction tanf;
+    CraneliftFunction tanh;
+    CraneliftFunction tanhf;
+    CraneliftFunction tanhl;
+    CraneliftFunction tanl;
 };
 
 static void cl_type(struct CLModule *ctx, struct list_head *types, struct MirType *type);
@@ -85,6 +159,43 @@ static inline CraneliftOptLevel cl_opt_level(enum opt_level level)
 
 static void cl_module_init(struct CLModule *ctx, struct MirModule *mir_module, struct driver *driver)
 {
+    ctx->has_acos = false;
+    ctx->has_acosf = false;
+    ctx->has_acosl = false;
+    ctx->has_asin = false;
+    ctx->has_asinf = false;
+    ctx->has_asinl = false;
+    ctx->has_atan = false;
+    ctx->has_atan2 = false;
+    ctx->has_atan2f = false;
+    ctx->has_atan2l = false;
+    ctx->has_atanf = false;
+    ctx->has_atanl = false;
+    ctx->has_cos = false;
+    ctx->has_cosf = false;
+    ctx->has_cosh = false;
+    ctx->has_coshf = false;
+    ctx->has_coshl = false;
+    ctx->has_cosl = false;
+    ctx->has_sin = false;
+    ctx->has_sinf = false;
+    ctx->has_sincos = false;
+    ctx->has_sincosf = false;
+    ctx->has_sincosl = false;
+    ctx->has_sincospi = false;
+    ctx->has_sincospif = false;
+    ctx->has_sincospil = false;
+    ctx->has_sinh = false;
+    ctx->has_sinhf = false;
+    ctx->has_sinhl = false;
+    ctx->has_sinl = false;
+    ctx->has_tan = false;
+    ctx->has_tanf = false;
+    ctx->has_tanh = false;
+    ctx->has_tanhf = false;
+    ctx->has_tanhl = false;
+    ctx->has_tanl = false;
+
     ctx->globals = RB_ROOT;
     ctx->functions = RB_ROOT;
     ctx->mir_module = mir_module;
@@ -345,6 +456,224 @@ static CraneliftType cl_builtin_type(struct MirType *type)
     case MIR_TYPE_F128:
         return CRANELIFT_TYPE_F64;
 
+    default:
+        unreachable();
+    }
+}
+
+static CraneliftFunction cl_declare_math_unary(struct CLModule *ctx, bool *has_function, CraneliftFunction *function,
+                                               const char *name, CraneliftType type)
+{
+    if (*has_function)
+        return *function;
+
+    struct CraneliftSignature *signature = cranelift_signature_create(ctx->module);
+    cranelift_signature_add_param(signature, type, CRANELIFT_ARGUMENT_EXTENSION_NONE);
+    cranelift_signature_add_return(signature, type, CRANELIFT_ARGUMENT_EXTENSION_NONE);
+
+    *function = cranelift_declare_function(ctx->module, signature, name, CRANELIFT_LINKAGE_IMPORT, true);
+    *has_function = true;
+
+    return *function;
+}
+
+static CraneliftFunction cl_declare_math_binary(struct CLModule *ctx, bool *has_function, CraneliftFunction *function,
+                                                const char *name, CraneliftType type)
+{
+    if (*has_function)
+        return *function;
+
+    struct CraneliftSignature *signature = cranelift_signature_create(ctx->module);
+    cranelift_signature_add_param(signature, type, CRANELIFT_ARGUMENT_EXTENSION_NONE);
+    cranelift_signature_add_param(signature, type, CRANELIFT_ARGUMENT_EXTENSION_NONE);
+    cranelift_signature_add_return(signature, type, CRANELIFT_ARGUMENT_EXTENSION_NONE);
+
+    *function = cranelift_declare_function(ctx->module, signature, name, CRANELIFT_LINKAGE_IMPORT, true);
+    *has_function = true;
+
+    return *function;
+}
+
+static CraneliftFunction cl_declare_math_sincos(struct CLModule *ctx, bool *has_function, CraneliftFunction *function,
+                                                const char *name, CraneliftType type)
+{
+    if (*has_function)
+        return *function;
+
+    struct CraneliftSignature *signature = cranelift_signature_create(ctx->module);
+    cranelift_signature_add_param(signature, type, CRANELIFT_ARGUMENT_EXTENSION_NONE);
+    cranelift_signature_add_param(signature, CRANELIFT_TYPE_I64, CRANELIFT_ARGUMENT_EXTENSION_NONE);
+    cranelift_signature_add_param(signature, CRANELIFT_TYPE_I64, CRANELIFT_ARGUMENT_EXTENSION_NONE);
+
+    *function = cranelift_declare_function(ctx->module, signature, name, CRANELIFT_LINKAGE_IMPORT, true);
+    *has_function = true;
+
+    return *function;
+}
+
+static CraneliftFunction cl_acos_function(struct CLModule *ctx, struct MirType *type)
+{
+    switch (type->kind) {
+    case MIR_TYPE_F32:
+        return cl_declare_math_unary(ctx, &ctx->has_acosf, &ctx->acosf, "acosf", CRANELIFT_TYPE_F32);
+    case MIR_TYPE_F64:
+        return cl_declare_math_unary(ctx, &ctx->has_acos, &ctx->acos, "acos", CRANELIFT_TYPE_F64);
+    case MIR_TYPE_F80:
+        return cl_declare_math_unary(ctx, &ctx->has_acosl, &ctx->acosl, "acosl", CRANELIFT_TYPE_F64);
+    default:
+        unreachable();
+    }
+}
+
+static CraneliftFunction cl_asin_function(struct CLModule *ctx, struct MirType *type)
+{
+    switch (type->kind) {
+    case MIR_TYPE_F32:
+        return cl_declare_math_unary(ctx, &ctx->has_asinf, &ctx->asinf, "asinf", CRANELIFT_TYPE_F32);
+    case MIR_TYPE_F64:
+        return cl_declare_math_unary(ctx, &ctx->has_asin, &ctx->asin, "asin", CRANELIFT_TYPE_F64);
+    case MIR_TYPE_F80:
+        return cl_declare_math_unary(ctx, &ctx->has_asinl, &ctx->asinl, "asinl", CRANELIFT_TYPE_F64);
+    default:
+        unreachable();
+    }
+}
+
+static CraneliftFunction cl_atan_function(struct CLModule *ctx, struct MirType *type)
+{
+    switch (type->kind) {
+    case MIR_TYPE_F32:
+        return cl_declare_math_unary(ctx, &ctx->has_atanf, &ctx->atanf, "atanf", CRANELIFT_TYPE_F32);
+    case MIR_TYPE_F64:
+        return cl_declare_math_unary(ctx, &ctx->has_atan, &ctx->atan, "atan", CRANELIFT_TYPE_F64);
+    case MIR_TYPE_F80:
+        return cl_declare_math_unary(ctx, &ctx->has_atanl, &ctx->atanl, "atanl", CRANELIFT_TYPE_F64);
+    default:
+        unreachable();
+    }
+}
+
+static CraneliftFunction cl_atan2_function(struct CLModule *ctx, struct MirType *type)
+{
+    switch (type->kind) {
+    case MIR_TYPE_F32:
+        return cl_declare_math_binary(ctx, &ctx->has_atan2f, &ctx->atan2f, "atan2f", CRANELIFT_TYPE_F32);
+    case MIR_TYPE_F64:
+        return cl_declare_math_binary(ctx, &ctx->has_atan2, &ctx->atan2, "atan2", CRANELIFT_TYPE_F64);
+    case MIR_TYPE_F80:
+        return cl_declare_math_binary(ctx, &ctx->has_atan2l, &ctx->atan2l, "atan2l", CRANELIFT_TYPE_F64);
+    default:
+        unreachable();
+    }
+}
+
+static CraneliftFunction cl_cos_function(struct CLModule *ctx, struct MirType *type)
+{
+    switch (type->kind) {
+    case MIR_TYPE_F32:
+        return cl_declare_math_unary(ctx, &ctx->has_cosf, &ctx->cosf, "cosf", CRANELIFT_TYPE_F32);
+    case MIR_TYPE_F64:
+        return cl_declare_math_unary(ctx, &ctx->has_cos, &ctx->cos, "cos", CRANELIFT_TYPE_F64);
+    case MIR_TYPE_F80:
+        return cl_declare_math_unary(ctx, &ctx->has_cosl, &ctx->cosl, "cosl", CRANELIFT_TYPE_F64);
+    default:
+        unreachable();
+    }
+}
+
+static CraneliftFunction cl_cosh_function(struct CLModule *ctx, struct MirType *type)
+{
+    switch (type->kind) {
+    case MIR_TYPE_F32:
+        return cl_declare_math_unary(ctx, &ctx->has_coshf, &ctx->coshf, "coshf", CRANELIFT_TYPE_F32);
+    case MIR_TYPE_F64:
+        return cl_declare_math_unary(ctx, &ctx->has_cosh, &ctx->cosh, "cosh", CRANELIFT_TYPE_F64);
+    case MIR_TYPE_F80:
+        return cl_declare_math_unary(ctx, &ctx->has_coshl, &ctx->coshl, "coshl", CRANELIFT_TYPE_F64);
+    default:
+        unreachable();
+    }
+}
+
+static CraneliftFunction cl_sin_function(struct CLModule *ctx, struct MirType *type)
+{
+    switch (type->kind) {
+    case MIR_TYPE_F32:
+        return cl_declare_math_unary(ctx, &ctx->has_sinf, &ctx->sinf, "sinf", CRANELIFT_TYPE_F32);
+    case MIR_TYPE_F64:
+        return cl_declare_math_unary(ctx, &ctx->has_sin, &ctx->sin, "sin", CRANELIFT_TYPE_F64);
+    case MIR_TYPE_F80:
+        return cl_declare_math_unary(ctx, &ctx->has_sinl, &ctx->sinl, "sinl", CRANELIFT_TYPE_F64);
+    default:
+        unreachable();
+    }
+}
+
+static CraneliftFunction cl_sincos_function(struct CLModule *ctx, struct MirType *type)
+{
+    switch (type->kind) {
+    case MIR_TYPE_F32:
+        return cl_declare_math_sincos(ctx, &ctx->has_sincosf, &ctx->sincosf, "sincosf", CRANELIFT_TYPE_F32);
+    case MIR_TYPE_F64:
+        return cl_declare_math_sincos(ctx, &ctx->has_sincos, &ctx->sincos, "sincos", CRANELIFT_TYPE_F64);
+    case MIR_TYPE_F80:
+        return cl_declare_math_sincos(ctx, &ctx->has_sincosl, &ctx->sincosl, "sincosl", CRANELIFT_TYPE_F64);
+    default:
+        unreachable();
+    }
+}
+
+static CraneliftFunction cl_sincospi_function(struct CLModule *ctx, struct MirType *type)
+{
+    switch (type->kind) {
+    case MIR_TYPE_F32:
+        return cl_declare_math_sincos(ctx, &ctx->has_sincospif, &ctx->sincospif, "sincospif", CRANELIFT_TYPE_F32);
+    case MIR_TYPE_F64:
+        return cl_declare_math_sincos(ctx, &ctx->has_sincospi, &ctx->sincospi, "sincospi", CRANELIFT_TYPE_F64);
+    case MIR_TYPE_F80:
+        return cl_declare_math_sincos(ctx, &ctx->has_sincospil, &ctx->sincospil, "sincospil", CRANELIFT_TYPE_F64);
+    default:
+        unreachable();
+    }
+}
+
+static CraneliftFunction cl_sinh_function(struct CLModule *ctx, struct MirType *type)
+{
+    switch (type->kind) {
+    case MIR_TYPE_F32:
+        return cl_declare_math_unary(ctx, &ctx->has_sinhf, &ctx->sinhf, "sinhf", CRANELIFT_TYPE_F32);
+    case MIR_TYPE_F64:
+        return cl_declare_math_unary(ctx, &ctx->has_sinh, &ctx->sinh, "sinh", CRANELIFT_TYPE_F64);
+    case MIR_TYPE_F80:
+        return cl_declare_math_unary(ctx, &ctx->has_sinhl, &ctx->sinhl, "sinhl", CRANELIFT_TYPE_F64);
+    default:
+        unreachable();
+    }
+}
+
+static CraneliftFunction cl_tan_function(struct CLModule *ctx, struct MirType *type)
+{
+    switch (type->kind) {
+    case MIR_TYPE_F32:
+        return cl_declare_math_unary(ctx, &ctx->has_tanf, &ctx->tanf, "tanf", CRANELIFT_TYPE_F32);
+    case MIR_TYPE_F64:
+        return cl_declare_math_unary(ctx, &ctx->has_tan, &ctx->tan, "tan", CRANELIFT_TYPE_F64);
+    case MIR_TYPE_F80:
+        return cl_declare_math_unary(ctx, &ctx->has_tanl, &ctx->tanl, "tanl", CRANELIFT_TYPE_F64);
+    default:
+        unreachable();
+    }
+}
+
+static CraneliftFunction cl_tanh_function(struct CLModule *ctx, struct MirType *type)
+{
+    switch (type->kind) {
+    case MIR_TYPE_F32:
+        return cl_declare_math_unary(ctx, &ctx->has_tanhf, &ctx->tanhf, "tanhf", CRANELIFT_TYPE_F32);
+    case MIR_TYPE_F64:
+        return cl_declare_math_unary(ctx, &ctx->has_tanh, &ctx->tanh, "tanh", CRANELIFT_TYPE_F64);
+    case MIR_TYPE_F80:
+        return cl_declare_math_unary(ctx, &ctx->has_tanhl, &ctx->tanhl, "tanhl", CRANELIFT_TYPE_F64);
     default:
         unreachable();
     }
@@ -1573,6 +1902,80 @@ static CraneliftValue cl_emit_insertvalue(struct CLBuilder *ctx, struct InsertVa
     return dst;
 }
 
+static CraneliftValue cl_emit_math_unary(struct CLBuilder *ctx, struct UnaryInst *inst)
+{
+    CraneliftValue value = cl_value(ctx, inst->value);
+
+    CraneliftFunction function;
+    switch (inst->kind) {
+    case MIR_INST_ACOS:
+        function = cl_acos_function(ctx->module, inst->value->type);
+        break;
+    case MIR_INST_ASIN:
+        function = cl_asin_function(ctx->module, inst->value->type);
+        break;
+    case MIR_INST_ATAN:
+        function = cl_atan_function(ctx->module, inst->value->type);
+        break;
+    case MIR_INST_COS:
+        function = cl_cos_function(ctx->module, inst->value->type);
+        break;
+    case MIR_INST_COSH:
+        function = cl_cosh_function(ctx->module, inst->value->type);
+        break;
+    case MIR_INST_SIN:
+        function = cl_sin_function(ctx->module, inst->value->type);
+        break;
+    case MIR_INST_SINH:
+        function = cl_sinh_function(ctx->module, inst->value->type);
+        break;
+    case MIR_INST_TAN:
+        function = cl_tan_function(ctx->module, inst->value->type);
+        break;
+    case MIR_INST_TANH:
+        function = cl_tanh_function(ctx->module, inst->value->type);
+        break;
+    default:
+        unreachable();
+    }
+
+    CraneliftValue result;
+    cranelift_call(ctx->builder, ctx->module->module, function, &value, 1, &result);
+    return result;
+}
+
+static CraneliftValue cl_emit_math_sincos(struct CLBuilder *ctx, struct UnaryInst *inst)
+{
+    CraneliftValue value = cl_value(ctx, inst->value);
+
+    CraneliftFunction function;
+    switch (inst->kind) {
+    case MIR_INST_SINCOS:
+        function = cl_sincos_function(ctx->module, inst->value->type);
+        break;
+    case MIR_INST_SINCOSPI:
+        function = cl_sincospi_function(ctx->module, inst->value->type);
+        break;
+    default:
+        unreachable();
+    }
+
+    size_t type_size = mir_type_sizeof(inst->value->type);
+    size_t type_align = mir_type_alignof(inst->value->type);
+
+    size_t offset = ALIGN(type_size, type_align);
+    size_t size = ALIGN(offset + type_size, type_align);
+
+    CraneliftStackSlot slot = cranelift_create_stack_slot(ctx->builder, size, type_align);
+    CraneliftValue dst = cranelift_stack_addr(ctx->builder, slot, 0);
+    CraneliftValue cos = cranelift_iadd_imm(ctx->builder, dst, offset);
+
+    CraneliftValue args[] = {value, dst, cos};
+    cranelift_call(ctx->builder, ctx->module->module, function, args, 3, nullptr);
+
+    return dst;
+}
+
 static CraneliftValue cl_emit_unary(struct CLBuilder *ctx, struct UnaryInst *inst)
 {
     CraneliftValue value = cl_value(ctx, inst->value);
@@ -1585,6 +1988,19 @@ static CraneliftValue cl_emit_unary(struct CLBuilder *ctx, struct UnaryInst *ins
         return cranelift_fceil(ctx->builder, value);
     case MIR_INST_FLOOR:
         return cranelift_ffloor(ctx->builder, value);
+    case MIR_INST_ACOS:
+    case MIR_INST_ASIN:
+    case MIR_INST_ATAN:
+    case MIR_INST_COS:
+    case MIR_INST_COSH:
+    case MIR_INST_SIN:
+    case MIR_INST_SINH:
+    case MIR_INST_TAN:
+    case MIR_INST_TANH:
+        return cl_emit_math_unary(ctx, inst);
+    case MIR_INST_SINCOS:
+    case MIR_INST_SINCOSPI:
+        return cl_emit_math_sincos(ctx, inst);
     case MIR_INST_FNEG:
         return cranelift_fneg(ctx->builder, value);
     case MIR_INST_INEG:
@@ -1614,6 +2030,13 @@ static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *i
     CraneliftValue rhs = cl_value(ctx, inst->rhs);
 
     switch (inst->kind) {
+    case MIR_INST_ATAN2: {
+        CraneliftValue args[2] = {lhs, rhs};
+        CraneliftValue result;
+        cranelift_call(ctx->builder, ctx->module->module, cl_atan2_function(ctx->module, inst->lhs->type), args, 2,
+                       &result);
+        return result;
+    }
     case MIR_INST_FADD:
         return cranelift_fadd(ctx->builder, lhs, rhs);
     case MIR_INST_FSUB:
@@ -1898,6 +2321,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_FDIV:
     case MIR_INST_FMAX:
     case MIR_INST_FMIN:
+    case MIR_INST_ATAN2:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
     case MIR_INST_SUB:
@@ -1961,6 +2385,17 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_FABS:
     case MIR_INST_CEIL:
     case MIR_INST_FLOOR:
+    case MIR_INST_ACOS:
+    case MIR_INST_ASIN:
+    case MIR_INST_ATAN:
+    case MIR_INST_COS:
+    case MIR_INST_COSH:
+    case MIR_INST_SIN:
+    case MIR_INST_SINCOS:
+    case MIR_INST_SINCOSPI:
+    case MIR_INST_SINH:
+    case MIR_INST_TAN:
+    case MIR_INST_TANH:
     case MIR_INST_FNEG:
     case MIR_INST_INEG:
     case MIR_INST_INEG_NSW:

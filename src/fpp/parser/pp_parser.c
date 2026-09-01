@@ -486,6 +486,9 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     predefine_macro(ctx, sv("__ORDER_LITTLE_ENDIAN__"), sv("1234"), true);
     predefine_macro(ctx, sv("__ORDER_PDP_ENDIAN__"), sv("3412"), true);
 
+    if (!ctx->driver->math_errno)
+        predefine_macro(ctx, sv("__NO_MATH_ERRNO__"), sv("1"), true);
+
     if (ctx->driver->char_unsigned)
         predefine_macro(ctx, sv("__CHAR_UNSIGNED__"), sv("1"), true);
 

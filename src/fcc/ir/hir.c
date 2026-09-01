@@ -1875,6 +1875,31 @@ struct HirValue hir_emit_fabs(struct HirBuilder *ctx, struct HirValue value)
     return hir_value(mir_emit_fabs(&ctx->builder, value.value), value.type);
 }
 
+struct HirValue hir_emit_acos(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_acos(&ctx->builder, value.value), value.type);
+}
+
+struct HirValue hir_emit_asin(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_asin(&ctx->builder, value.value), value.type);
+}
+
+struct HirValue hir_emit_atan(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_atan(&ctx->builder, value.value), value.type);
+}
+
+struct HirValue hir_emit_cos(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_cos(&ctx->builder, value.value), value.type);
+}
+
+struct HirValue hir_emit_cosh(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_cosh(&ctx->builder, value.value), value.type);
+}
+
 struct HirValue hir_emit_ceil(struct HirBuilder *ctx, struct HirValue value)
 {
     return hir_value(mir_emit_ceil(&ctx->builder, value.value), value.type);
@@ -1883,6 +1908,46 @@ struct HirValue hir_emit_ceil(struct HirBuilder *ctx, struct HirValue value)
 struct HirValue hir_emit_floor(struct HirBuilder *ctx, struct HirValue value)
 {
     return hir_value(mir_emit_floor(&ctx->builder, value.value), value.type);
+}
+
+struct HirValue hir_emit_sin(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_sin(&ctx->builder, value.value), value.type);
+}
+
+static struct HirValue hir_emit_sincos_result(struct HirBuilder *ctx, struct HirValue value, struct HirValue *cos,
+                                              struct MirValue *result)
+{
+    struct HirValue sin = hir_value(mir_emit_extractvalue(&ctx->builder, result, 0), value.type);
+    *cos = hir_value(mir_emit_extractvalue(&ctx->builder, result, 1), value.type);
+    return sin;
+}
+
+struct HirValue hir_emit_sincos(struct HirBuilder *ctx, struct HirValue value, struct HirValue *cos)
+{
+    struct MirValue *result = mir_emit_sincos(&ctx->builder, value.value);
+    return hir_emit_sincos_result(ctx, value, cos, result);
+}
+
+struct HirValue hir_emit_sincospi(struct HirBuilder *ctx, struct HirValue value, struct HirValue *cos)
+{
+    struct MirValue *result = mir_emit_sincospi(&ctx->builder, value.value);
+    return hir_emit_sincos_result(ctx, value, cos, result);
+}
+
+struct HirValue hir_emit_sinh(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_sinh(&ctx->builder, value.value), value.type);
+}
+
+struct HirValue hir_emit_tan(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_tan(&ctx->builder, value.value), value.type);
+}
+
+struct HirValue hir_emit_tanh(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_tanh(&ctx->builder, value.value), value.type);
 }
 
 struct HirValue hir_emit_not(struct HirBuilder *ctx, struct HirValue value)
@@ -1951,6 +2016,11 @@ struct HirValue hir_emit_fmax(struct HirBuilder *ctx, struct HirValue lhs, struc
 struct HirValue hir_emit_fmin(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     return hir_value(mir_emit_fmin(&ctx->builder, lhs.value, rhs.value), lhs.type);
+}
+
+struct HirValue hir_emit_atan2(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    return hir_value(mir_emit_atan2(&ctx->builder, lhs.value, rhs.value), lhs.type);
 }
 
 struct HirValue hir_emit_parity(struct HirBuilder *ctx, struct HirValue value)

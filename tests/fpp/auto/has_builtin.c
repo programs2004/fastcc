@@ -76,6 +76,30 @@
 #error __builtin___vsprintf_chk
 #endif
 
+#if !__has_builtin(__builtin_acosf)
+#error __builtin_acosf
+#endif
+
+#if !__has_builtin(__builtin_acos)
+#error __builtin_acos
+#endif
+
+#if !__has_builtin(__builtin_acosl)
+#error __builtin_acosl
+#endif
+
+#if !__has_builtin(__builtin_acoshf)
+#error __builtin_acoshf
+#endif
+
+#if !__has_builtin(__builtin_acosh)
+#error __builtin_acosh
+#endif
+
+#if !__has_builtin(__builtin_acoshl)
+#error __builtin_acoshl
+#endif
+
 #if !__has_builtin(__builtin_addcb)
 #error __builtin_addcb
 #endif
@@ -94,6 +118,66 @@
 
 #if !__has_builtin(__builtin_addcll)
 #error __builtin_addcll
+#endif
+
+#if !__has_builtin(__builtin_asinf)
+#error __builtin_asinf
+#endif
+
+#if !__has_builtin(__builtin_asin)
+#error __builtin_asin
+#endif
+
+#if !__has_builtin(__builtin_asinl)
+#error __builtin_asinl
+#endif
+
+#if !__has_builtin(__builtin_asinhf)
+#error __builtin_asinhf
+#endif
+
+#if !__has_builtin(__builtin_asinh)
+#error __builtin_asinh
+#endif
+
+#if !__has_builtin(__builtin_asinhl)
+#error __builtin_asinhl
+#endif
+
+#if !__has_builtin(__builtin_atanf)
+#error __builtin_atanf
+#endif
+
+#if !__has_builtin(__builtin_atan)
+#error __builtin_atan
+#endif
+
+#if !__has_builtin(__builtin_atanl)
+#error __builtin_atanl
+#endif
+
+#if !__has_builtin(__builtin_atan2f)
+#error __builtin_atan2f
+#endif
+
+#if !__has_builtin(__builtin_atan2)
+#error __builtin_atan2
+#endif
+
+#if !__has_builtin(__builtin_atan2l)
+#error __builtin_atan2l
+#endif
+
+#if !__has_builtin(__builtin_atanhf)
+#error __builtin_atanhf
+#endif
+
+#if !__has_builtin(__builtin_atanh)
+#error __builtin_atanh
+#endif
+
+#if !__has_builtin(__builtin_atanhl)
+#error __builtin_atanhl
 #endif
 
 #if !__has_builtin(__builtin_assume)
@@ -130,6 +214,30 @@
 
 #if !__has_builtin(__builtin_c23_va_start)
 #error __builtin_c23_va_start
+#endif
+
+#if !__has_builtin(__builtin_cosf)
+#error __builtin_cosf
+#endif
+
+#if !__has_builtin(__builtin_cos)
+#error __builtin_cos
+#endif
+
+#if !__has_builtin(__builtin_cosl)
+#error __builtin_cosl
+#endif
+
+#if !__has_builtin(__builtin_coshf)
+#error __builtin_coshf
+#endif
+
+#if !__has_builtin(__builtin_cosh)
+#error __builtin_cosh
+#endif
+
+#if !__has_builtin(__builtin_coshl)
+#error __builtin_coshl
 #endif
 
 #if !__has_builtin(__builtin_ceil)
@@ -384,6 +492,54 @@
 #error __builtin_saddll_overflow
 #endif
 
+#if !__has_builtin(__builtin_sinf)
+#error __builtin_sinf
+#endif
+
+#if !__has_builtin(__builtin_sin)
+#error __builtin_sin
+#endif
+
+#if !__has_builtin(__builtin_sinl)
+#error __builtin_sinl
+#endif
+
+#if !__has_builtin(__builtin_sincosf)
+#error __builtin_sincosf
+#endif
+
+#if !__has_builtin(__builtin_sincos)
+#error __builtin_sincos
+#endif
+
+#if !__has_builtin(__builtin_sincosl)
+#error __builtin_sincosl
+#endif
+
+#if !__has_builtin(__builtin_sincospif)
+#error __builtin_sincospif
+#endif
+
+#if !__has_builtin(__builtin_sincospi)
+#error __builtin_sincospi
+#endif
+
+#if !__has_builtin(__builtin_sincospil)
+#error __builtin_sincospil
+#endif
+
+#if !__has_builtin(__builtin_sinhf)
+#error __builtin_sinhf
+#endif
+
+#if !__has_builtin(__builtin_sinh)
+#error __builtin_sinh
+#endif
+
+#if !__has_builtin(__builtin_sinhl)
+#error __builtin_sinhl
+#endif
+
 #if !__has_builtin(__builtin_smul_overflow)
 #error __builtin_smul_overflow
 #endif
@@ -426,6 +582,30 @@
 
 #if !__has_builtin(__builtin_subcll)
 #error __builtin_subcll
+#endif
+
+#if !__has_builtin(__builtin_tanf)
+#error __builtin_tanf
+#endif
+
+#if !__has_builtin(__builtin_tan)
+#error __builtin_tan
+#endif
+
+#if !__has_builtin(__builtin_tanl)
+#error __builtin_tanl
+#endif
+
+#if !__has_builtin(__builtin_tanhf)
+#error __builtin_tanhf
+#endif
+
+#if !__has_builtin(__builtin_tanh)
+#error __builtin_tanh
+#endif
+
+#if !__has_builtin(__builtin_tanhl)
+#error __builtin_tanhl
 #endif
 
 #if !__has_builtin(__builtin_uadd_overflow)

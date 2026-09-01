@@ -1453,6 +1453,68 @@ static struct HirValue codegen_builtin_mul_overflow(struct codegen *ctx, struct 
     return overflow;
 }
 
+static struct HirValue codegen_builtin_acos(struct codegen *ctx, struct CallExpr *expr)
+{
+    if (ctx->ast->driver->math_errno)
+        return codegen_call(ctx, expr);
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_acos(&ctx->builder, value);
+}
+
+static struct HirValue codegen_builtin_asin(struct codegen *ctx, struct CallExpr *expr)
+{
+    if (ctx->ast->driver->math_errno)
+        return codegen_call(ctx, expr);
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_asin(&ctx->builder, value);
+}
+
+static struct HirValue codegen_builtin_atan(struct codegen *ctx, struct CallExpr *expr)
+{
+    if (ctx->ast->driver->math_errno)
+        return codegen_call(ctx, expr);
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_atan(&ctx->builder, value);
+}
+
+static struct HirValue codegen_builtin_atan2(struct codegen *ctx, struct CallExpr *expr)
+{
+    if (ctx->ast->driver->math_errno)
+        return codegen_call(ctx, expr);
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    struct HirValue lhs = codegen_scalar_expr(ctx, arg1);
+    struct HirValue rhs = codegen_scalar_expr(ctx, arg2);
+    return hir_emit_atan2(&ctx->builder, lhs, rhs);
+}
+
+static struct HirValue codegen_builtin_cos(struct codegen *ctx, struct CallExpr *expr)
+{
+    if (ctx->ast->driver->math_errno)
+        return codegen_call(ctx, expr);
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_cos(&ctx->builder, value);
+}
+
+static struct HirValue codegen_builtin_cosh(struct codegen *ctx, struct CallExpr *expr)
+{
+    if (ctx->ast->driver->math_errno)
+        return codegen_call(ctx, expr);
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_cosh(&ctx->builder, value);
+}
+
 static struct HirValue codegen_builtin_fabs(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -1472,6 +1534,88 @@ static struct HirValue codegen_builtin_floor(struct codegen *ctx, struct CallExp
     auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct HirValue value = codegen_scalar_expr(ctx, arg);
     return hir_emit_floor(&ctx->builder, value);
+}
+
+static struct HirValue codegen_builtin_sin(struct codegen *ctx, struct CallExpr *expr)
+{
+    if (ctx->ast->driver->math_errno)
+        return codegen_call(ctx, expr);
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_sin(&ctx->builder, value);
+}
+
+static struct HirValue codegen_builtin_sincos(struct codegen *ctx, struct CallExpr *expr)
+{
+    if (ctx->ast->driver->math_errno)
+        return codegen_call(ctx, expr);
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct HirValue value = codegen_scalar_expr(ctx, arg1);
+    struct HirValue sinp = codegen_scalar_expr(ctx, arg2);
+    struct HirValue cosp = codegen_scalar_expr(ctx, arg3);
+
+    struct HirValue cos;
+    struct HirValue sin = hir_emit_sincos(&ctx->builder, value, &cos);
+
+    hir_emit_store(&ctx->builder, sinp, sin);
+    hir_emit_store(&ctx->builder, cosp, cos);
+    return (struct HirValue){};
+}
+
+static struct HirValue codegen_builtin_sincospi(struct codegen *ctx, struct CallExpr *expr)
+{
+    if (ctx->ast->driver->math_errno)
+        return codegen_call(ctx, expr);
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct HirValue value = codegen_scalar_expr(ctx, arg1);
+    struct HirValue sinp = codegen_scalar_expr(ctx, arg2);
+    struct HirValue cosp = codegen_scalar_expr(ctx, arg3);
+
+    struct HirValue cos;
+    struct HirValue sin = hir_emit_sincospi(&ctx->builder, value, &cos);
+
+    hir_emit_store(&ctx->builder, sinp, sin);
+    hir_emit_store(&ctx->builder, cosp, cos);
+    return (struct HirValue){};
+}
+
+static struct HirValue codegen_builtin_sinh(struct codegen *ctx, struct CallExpr *expr)
+{
+    if (ctx->ast->driver->math_errno)
+        return codegen_call(ctx, expr);
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_sinh(&ctx->builder, value);
+}
+
+static struct HirValue codegen_builtin_tan(struct codegen *ctx, struct CallExpr *expr)
+{
+    if (ctx->ast->driver->math_errno)
+        return codegen_call(ctx, expr);
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_tan(&ctx->builder, value);
+}
+
+static struct HirValue codegen_builtin_tanh(struct codegen *ctx, struct CallExpr *expr)
+{
+    if (ctx->ast->driver->math_errno)
+        return codegen_call(ctx, expr);
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_tanh(&ctx->builder, value);
 }
 
 static bool codegen_builtin_fconst(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
@@ -1634,8 +1778,29 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BuiltinNone:
         return false;
 
+    case BuiltinAcos:
+        *result = codegen_builtin_acos(ctx, expr);
+        return true;
+
+    case BuiltinAcosh:
+    case BuiltinAsinh:
+    case BuiltinAtanh:
+        return false;
+
     case BuiltinAddc:
         *result = codegen_builtin_addc(ctx, expr);
+        return true;
+
+    case BuiltinAsin:
+        *result = codegen_builtin_asin(ctx, expr);
+        return true;
+
+    case BuiltinAtan:
+        *result = codegen_builtin_atan(ctx, expr);
+        return true;
+
+    case BuiltinAtan2:
+        *result = codegen_builtin_atan2(ctx, expr);
         return true;
 
     case BuiltinAddOverflow:
@@ -1683,6 +1848,14 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
+    case BuiltinCos:
+        *result = codegen_builtin_cos(ctx, expr);
+        return true;
+
+    case BuiltinCosh:
+        *result = codegen_builtin_cosh(ctx, expr);
+        return true;
+
     case BuiltinCeil:
         *result = codegen_builtin_ceil(ctx, expr);
         return true;
@@ -1707,6 +1880,22 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_floor(ctx, expr);
         return true;
 
+    case BuiltinSin:
+        *result = codegen_builtin_sin(ctx, expr);
+        return true;
+
+    case BuiltinSincos:
+        *result = codegen_builtin_sincos(ctx, expr);
+        return true;
+
+    case BuiltinSincospi:
+        *result = codegen_builtin_sincospi(ctx, expr);
+        return true;
+
+    case BuiltinSinh:
+        *result = codegen_builtin_sinh(ctx, expr);
+        return true;
+
     case BuiltinInf:
     case BuiltinNan:
     case BuiltinNans:
@@ -1717,6 +1906,14 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BuiltinSubc:
         *result = codegen_builtin_subc(ctx, expr);
+        return true;
+
+    case BuiltinTan:
+        *result = codegen_builtin_tan(ctx, expr);
+        return true;
+
+    case BuiltinTanh:
+        *result = codegen_builtin_tanh(ctx, expr);
         return true;
 
     case BuiltinSyncSynchronize:

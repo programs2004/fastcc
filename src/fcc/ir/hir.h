@@ -370,11 +370,33 @@ struct HirValue hir_emit_get_element(struct HirBuilder *ctx, struct HirValue add
 
 struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr, u64 index);
 
+struct HirValue hir_emit_acos(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_asin(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_atan(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_cos(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_cosh(struct HirBuilder *ctx, struct HirValue value);
+
 struct HirValue hir_emit_fabs(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_ceil(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_floor(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_sin(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_sincos(struct HirBuilder *ctx, struct HirValue value, struct HirValue *cos);
+
+struct HirValue hir_emit_sincospi(struct HirBuilder *ctx, struct HirValue value, struct HirValue *cos);
+
+struct HirValue hir_emit_sinh(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_tan(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_tanh(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_not(struct HirBuilder *ctx, struct HirValue value);
 
@@ -391,6 +413,8 @@ struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value);
 struct HirValue hir_emit_fmax(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
 struct HirValue hir_emit_fmin(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_atan2(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
 struct HirValue hir_emit_parity(struct HirBuilder *ctx, struct HirValue value);
 

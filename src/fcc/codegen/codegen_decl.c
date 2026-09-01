@@ -73,6 +73,87 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin___vsprintf_chk")))
         return "__vsprintf_chk";
 
+    if (!sv_strcmp(symbol, sv("__builtin_acosf")))
+        return "acosf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_acos")))
+        return "acos";
+
+    if (!sv_strcmp(symbol, sv("__builtin_acosl")))
+        return "acosl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_acoshf")))
+        return "acoshf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_acosh")))
+        return "acosh";
+
+    if (!sv_strcmp(symbol, sv("__builtin_acoshl")))
+        return "acoshl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_asinf")))
+        return "asinf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_asin")))
+        return "asin";
+
+    if (!sv_strcmp(symbol, sv("__builtin_asinl")))
+        return "asinl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_asinhf")))
+        return "asinhf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_asinh")))
+        return "asinh";
+
+    if (!sv_strcmp(symbol, sv("__builtin_asinhl")))
+        return "asinhl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_atanf")))
+        return "atanf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_atan")))
+        return "atan";
+
+    if (!sv_strcmp(symbol, sv("__builtin_atanl")))
+        return "atanl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_atan2f")))
+        return "atan2f";
+
+    if (!sv_strcmp(symbol, sv("__builtin_atan2")))
+        return "atan2";
+
+    if (!sv_strcmp(symbol, sv("__builtin_atan2l")))
+        return "atan2l";
+
+    if (!sv_strcmp(symbol, sv("__builtin_atanhf")))
+        return "atanhf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_atanh")))
+        return "atanh";
+
+    if (!sv_strcmp(symbol, sv("__builtin_atanhl")))
+        return "atanhl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_cosf")))
+        return "cosf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_cos")))
+        return "cos";
+
+    if (!sv_strcmp(symbol, sv("__builtin_cosl")))
+        return "cosl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_coshf")))
+        return "coshf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_cosh")))
+        return "cosh";
+
+    if (!sv_strcmp(symbol, sv("__builtin_coshl")))
+        return "coshl";
+
     if (!sv_strcmp(symbol, sv("__builtin_memcpy")))
         return "memcpy";
 
@@ -96,6 +177,60 @@ static const char *codegen_builtin_function_name(struct sv symbol)
 
     if (!sv_strcmp(symbol, sv("__builtin_nansl")))
         return "nansl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sinf")))
+        return "sinf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sin")))
+        return "sin";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sinl")))
+        return "sinl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincosf")))
+        return "sincosf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincos")))
+        return "sincos";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincosl")))
+        return "sincosl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincospif")))
+        return "sincospif";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincospi")))
+        return "sincospi";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincospil")))
+        return "sincospil";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sinhf")))
+        return "sinhf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sinh")))
+        return "sinh";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sinhl")))
+        return "sinhl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanf")))
+        return "tanf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_tan")))
+        return "tan";
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanl")))
+        return "tanl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanhf")))
+        return "tanhf";
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanh")))
+        return "tanh";
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanhl")))
+        return "tanhl";
 
     return nullptr;
 }
