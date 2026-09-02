@@ -287,21 +287,39 @@ static inline enum pp_token_kind pp_lexer_keyword(struct sv lexeme)
     switch (lexeme.data[0]) {
     case '_':
         if (!sv_strcmp(lexeme, sv("_Pragma")))
-            return PP_PRAGMA_OP;
+            return PP_MACRO_PRAGMA;
+        if (!sv_strcmp(lexeme, sv("__BASE_FILE__")))
+            return PP_MACRO_BASE_FILE;
+        if (!sv_strcmp(lexeme, sv("__COUNTER__")))
+            return PP_MACRO_COUNTER;
+        if (!sv_strcmp(lexeme, sv("__DATE__")))
+            return PP_MACRO_DATE;
+        if (!sv_strcmp(lexeme, sv("__FILE__")))
+            return PP_MACRO_FILE;
+        if (!sv_strcmp(lexeme, sv("__FILE_NAME__")))
+            return PP_MACRO_FILE_NAME;
+        if (!sv_strcmp(lexeme, sv("__INCLUDE_LEVEL__")))
+            return PP_MACRO_INCLUDE_LEVEL;
+        if (!sv_strcmp(lexeme, sv("__LINE__")))
+            return PP_MACRO_LINE;
+        if (!sv_strcmp(lexeme, sv("__TIME__")))
+            return PP_MACRO_TIME;
+        if (!sv_strcmp(lexeme, sv("__TIMESTAMP__")))
+            return PP_MACRO_TIMESTAMP;
         if (!sv_strcmp(lexeme, sv("__has_builtin")))
-            return PP_HAS_BUILTIN;
+            return PP_MACRO_HAS_BUILTIN;
         if (!sv_strcmp(lexeme, sv("__has_c_attribute")))
-            return PP_HAS_C_ATTRIBUTE;
+            return PP_MACRO_HAS_C_ATTRIBUTE;
         if (!sv_strcmp(lexeme, sv("__has_constexpr_builtin")))
-            return PP_HAS_CONSTEXPR_BUILTIN;
+            return PP_MACRO_HAS_CONSTEXPR_BUILTIN;
         if (!sv_strcmp(lexeme, sv("__has_embed")))
-            return PP_HAS_EMBED;
+            return PP_MACRO_HAS_EMBED;
         if (!sv_strcmp(lexeme, sv("__has_extension")))
-            return PP_HAS_EXTENSION;
+            return PP_MACRO_HAS_EXTENSION;
         if (!sv_strcmp(lexeme, sv("__has_include")))
-            return PP_HAS_INCLUDE;
+            return PP_MACRO_HAS_INCLUDE;
         if (!sv_strcmp(lexeme, sv("__has_include_next")))
-            return PP_HAS_INCLUDE_NEXT;
+            return PP_MACRO_HAS_INCLUDE_NEXT;
         if (!sv_strcmp(lexeme, sv("__if_empty__")))
             return PP_IF_EMPTY;
         if (!sv_strcmp(lexeme, sv("__limit__")))

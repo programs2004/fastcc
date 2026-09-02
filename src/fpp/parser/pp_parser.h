@@ -7,17 +7,9 @@
 #include <stdio.h>
 
 enum macro_kind {
-    MACRO_BASE_FILE,
-    MACRO_COUNTER,
-    MACRO_DATE,
-    MACRO_FILE_NAME,
-    MACRO_FILE,
-    MACRO_FUNC,
-    MACRO_INCLUDE_LEVEL,
-    MACRO_LINE,
-    MACRO_OBJ,
-    MACRO_TIME,
-    MACRO_TIMESTAMP,
+    MACRO_BUILTIN,
+    MACRO_FUNCTION,
+    MACRO_OBJECT,
 };
 
 struct macro {

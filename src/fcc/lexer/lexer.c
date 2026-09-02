@@ -458,22 +458,31 @@ static void lexer_next(struct lexer *ctx, struct token *token)
     case PP_EMBED:
     case PP_ENDIF:
     case PP_ERROR:
-    case PP_HAS_BUILTIN:
-    case PP_HAS_C_ATTRIBUTE:
-    case PP_HAS_CONSTEXPR_BUILTIN:
-    case PP_HAS_EMBED:
-    case PP_HAS_EXTENSION:
-    case PP_HAS_INCLUDE:
-    case PP_HAS_INCLUDE_NEXT:
-    case PP_IFDEF:
     case PP_IF_EMPTY:
+    case PP_IFDEF:
     case PP_IFNDEF:
-    case PP_INCLUDE:
     case PP_INCLUDE_NEXT:
+    case PP_INCLUDE:
     case PP_LIMIT:
     case PP_LINE:
+    case PP_MACRO_BASE_FILE:
+    case PP_MACRO_COUNTER:
+    case PP_MACRO_DATE:
+    case PP_MACRO_FILE_NAME:
+    case PP_MACRO_FILE:
+    case PP_MACRO_HAS_BUILTIN:
+    case PP_MACRO_HAS_C_ATTRIBUTE:
+    case PP_MACRO_HAS_CONSTEXPR_BUILTIN:
+    case PP_MACRO_HAS_EMBED:
+    case PP_MACRO_HAS_EXTENSION:
+    case PP_MACRO_HAS_INCLUDE_NEXT:
+    case PP_MACRO_HAS_INCLUDE:
+    case PP_MACRO_INCLUDE_LEVEL:
+    case PP_MACRO_LINE:
+    case PP_MACRO_PRAGMA:
+    case PP_MACRO_TIME:
+    case PP_MACRO_TIMESTAMP:
     case PP_PRAGMA:
-    case PP_PRAGMA_OP:
     case PP_PREFIX:
     case PP_SUFFIX:
     case PP_UNDEF:

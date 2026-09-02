@@ -775,7 +775,7 @@ static bool validate_fn_replacement(struct pp_parser *ctx, struct fn_macro *fn)
 
 static inline bool macro_is_variadic(struct macro *m)
 {
-    if (m->kind != MACRO_FUNC)
+    if (m->kind != MACRO_FUNCTION)
         return false;
 
     auto fn = container_of(m, struct fn_macro, macro);
@@ -813,7 +813,7 @@ static bool pp_parser_replacement(struct pp_parser *ctx, struct pp_token *token,
             return false;
         }
 
-        if (m->kind == MACRO_FUNC) {
+        if (m->kind == MACRO_FUNCTION) {
             auto fn = container_of(m, struct fn_macro, macro);
             return validate_fn_replacement(ctx, fn);
         }

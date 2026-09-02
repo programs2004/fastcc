@@ -138,7 +138,7 @@ struct pp_include_frame {
 
 void macro_init(struct macro *ctx, struct sv name)
 {
-    ctx->kind = MACRO_OBJ;
+    ctx->kind = MACRO_OBJECT;
     ctx->name = name;
     ctx->usable = true;
     ctx->is_builtin = false;
@@ -147,7 +147,7 @@ void macro_init(struct macro *ctx, struct sv name)
 
 void fn_macro_init(struct fn_macro *ctx, struct sv name)
 {
-    ctx->kind = MACRO_FUNC;
+    ctx->kind = MACRO_FUNCTION;
     ctx->name = name;
     ctx->usable = true;
     ctx->is_builtin = false;
@@ -251,7 +251,7 @@ bool macro_equals(struct macro *a, struct macro *b)
     if (a->kind != b->kind)
         return false;
 
-    if (a->kind != MACRO_FUNC)
+    if (a->kind != MACRO_FUNCTION)
         return pp_tokens_equals(&a->tokens, &b->tokens);
 
     auto fa = container_of(a, struct fn_macro, macro);
@@ -346,11 +346,11 @@ bool pp_macro_next(struct pp_macro *ctx, struct pp_token *token)
     return true;
 }
 
-static inline struct macro *builtin_macro(struct pp_parser *ctx, struct sv macro, enum macro_kind kind)
+static inline struct macro *builtin_macro(struct pp_parser *ctx, struct sv macro)
 {
     struct macro *new = arena_bump(&ctx->arena, sizeof *new);
     macro_init(new, macro);
-    new->kind = kind;
+    new->kind = MACRO_BUILTIN;
     new->is_builtin = true;
     macro_put(&ctx->macros, new);
     return new;
@@ -358,7 +358,7 @@ static inline struct macro *builtin_macro(struct pp_parser *ctx, struct sv macro
 
 static inline void builtin_keyword_macro(struct pp_parser *ctx, struct sv macro)
 {
-    struct macro *new = builtin_macro(ctx, macro, MACRO_OBJ);
+    struct macro *new = builtin_macro(ctx, macro);
     new->usable = false;
 }
 
@@ -424,23 +424,22 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
 {
     ctx->macros = RB_ROOT;
 
-    builtin_macro(ctx, sv("__BASE_FILE__"), MACRO_BASE_FILE);
-    builtin_macro(ctx, sv("__COUNTER__"), MACRO_COUNTER);
-    builtin_macro(ctx, sv("__DATE__"), MACRO_DATE);
-    builtin_macro(ctx, sv("__FILE__"), MACRO_FILE);
-    builtin_macro(ctx, sv("__FILE_NAME__"), MACRO_FILE_NAME);
-    builtin_macro(ctx, sv("__INCLUDE_LEVEL__"), MACRO_INCLUDE_LEVEL);
-    builtin_macro(ctx, sv("__LINE__"), MACRO_LINE);
-    builtin_macro(ctx, sv("__TIME__"), MACRO_TIME);
-    builtin_macro(ctx, sv("__TIMESTAMP__"), MACRO_TIMESTAMP);
+    builtin_macro(ctx, sv("__BASE_FILE__"));
+    builtin_macro(ctx, sv("__COUNTER__"));
+    builtin_macro(ctx, sv("__DATE__"));
+    builtin_macro(ctx, sv("__FILE__"));
+    builtin_macro(ctx, sv("__FILE_NAME__"));
+    builtin_macro(ctx, sv("__INCLUDE_LEVEL__"));
+    builtin_macro(ctx, sv("__LINE__"));
+    builtin_macro(ctx, sv("__TIME__"));
+    builtin_macro(ctx, sv("__TIMESTAMP__"));
 
-    builtin_keyword_macro(ctx, sv("__attribute__"));
-    builtin_keyword_macro(ctx, sv("__attribute"));
-    builtin_keyword_macro(ctx, sv("__has_builtin"));
-    builtin_keyword_macro(ctx, sv("__has_c_attribute"));
-    builtin_keyword_macro(ctx, sv("__has_constexpr_builtin"));
+    builtin_macro(ctx, sv("__has_builtin"));
+    builtin_macro(ctx, sv("__has_c_attribute"));
+    builtin_macro(ctx, sv("__has_constexpr_builtin"));
+    builtin_macro(ctx, sv("__has_extension"));
+
     builtin_keyword_macro(ctx, sv("__has_embed"));
-    builtin_keyword_macro(ctx, sv("__has_extension"));
     builtin_keyword_macro(ctx, sv("__has_include_next"));
     builtin_keyword_macro(ctx, sv("__has_include"));
 
@@ -730,7 +729,7 @@ static bool pp_parser_next_expanded(struct pp_parser *ctx, struct pp_token *toke
         if (!pp_parser_expand_token(ctx, token))
             return false;
 
-        if (pp_token_is(token, PP_PRAGMA_OP)) {
+        if (pp_token_is(token, PP_MACRO_PRAGMA)) {
             pp_parser_pragma_op(ctx, token);
             continue;
         }
@@ -1007,7 +1006,7 @@ void pp_parser_substitute(struct pp_parser *ctx, struct macro *m, struct list_he
                           struct SrcLoc origin)
 {
     struct pp_token *it;
-    if (m->kind == MACRO_FUNC) {
+    if (m->kind == MACRO_FUNCTION) {
         auto fn = container_of(m, struct fn_macro, macro);
         it = list_first_entry(&m->tokens, struct pp_token, node);
 
@@ -1155,6 +1154,471 @@ static inline struct sv sv_timestamp(struct arena *ctx, time_t *time)
     return sv_from(str);
 }
 
+struct sv pp_parser_has_constexpr_builtin(struct sv name)
+{
+    if (!sv_strcmp(name, sv("__builtin_addcb")) || !sv_strcmp(name, sv("__builtin_addcs")) ||
+        !sv_strcmp(name, sv("__builtin_addc")) || !sv_strcmp(name, sv("__builtin_addcl")) ||
+        !sv_strcmp(name, sv("__builtin_addcll")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_assume")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_bitreverse8")) || !sv_strcmp(name, sv("__builtin_bitreverse16")) ||
+        !sv_strcmp(name, sv("__builtin_bitreverse32")) || !sv_strcmp(name, sv("__builtin_bitreverse64")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_bswap16")) || !sv_strcmp(name, sv("__builtin_bswap32")) ||
+        !sv_strcmp(name, sv("__builtin_bswap64")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_clrsb")) || !sv_strcmp(name, sv("__builtin_clrsbl")) ||
+        !sv_strcmp(name, sv("__builtin_clrsbll")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_clzs")) || !sv_strcmp(name, sv("__builtin_clz")) ||
+        !sv_strcmp(name, sv("__builtin_clzl")) || !sv_strcmp(name, sv("__builtin_clzll")) ||
+        !sv_strcmp(name, sv("__builtin_clzg")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_ctzs")) || !sv_strcmp(name, sv("__builtin_ctz")) ||
+        !sv_strcmp(name, sv("__builtin_ctzl")) || !sv_strcmp(name, sv("__builtin_ctzll")) ||
+        !sv_strcmp(name, sv("__builtin_ctzg")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_fabsf")) || !sv_strcmp(name, sv("__builtin_fabs")) ||
+        !sv_strcmp(name, sv("__builtin_fabsl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_ffs")) || !sv_strcmp(name, sv("__builtin_ffsl")) ||
+        !sv_strcmp(name, sv("__builtin_ffsll")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_fmaxf")) || !sv_strcmp(name, sv("__builtin_fmax")) ||
+        !sv_strcmp(name, sv("__builtin_fmaxl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_fminf")) || !sv_strcmp(name, sv("__builtin_fmin")) ||
+        !sv_strcmp(name, sv("__builtin_fminl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_huge_valf")) || !sv_strcmp(name, sv("__builtin_huge_val")) ||
+        !sv_strcmp(name, sv("__builtin_huge_vall")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_inff")) || !sv_strcmp(name, sv("__builtin_inf")) ||
+        !sv_strcmp(name, sv("__builtin_infl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_memcpy")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_nanf")) || !sv_strcmp(name, sv("__builtin_nan")) ||
+        !sv_strcmp(name, sv("__builtin_nanl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_nansf")) || !sv_strcmp(name, sv("__builtin_nans")) ||
+        !sv_strcmp(name, sv("__builtin_nansl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_object_size")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_parity")) || !sv_strcmp(name, sv("__builtin_parityl")) ||
+        !sv_strcmp(name, sv("__builtin_parityll")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_popcount")) || !sv_strcmp(name, sv("__builtin_popcountl")) ||
+        !sv_strcmp(name, sv("__builtin_popcountll")) || !sv_strcmp(name, sv("__builtin_popcountg")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_rotateleft8")) || !sv_strcmp(name, sv("__builtin_rotateleft16")) ||
+        !sv_strcmp(name, sv("__builtin_rotateleft32")) || !sv_strcmp(name, sv("__builtin_rotateleft64")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_rotateright8")) || !sv_strcmp(name, sv("__builtin_rotateright16")) ||
+        !sv_strcmp(name, sv("__builtin_rotateright32")) || !sv_strcmp(name, sv("__builtin_rotateright64")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_sadd_overflow")) || !sv_strcmp(name, sv("__builtin_saddl_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_saddll_overflow")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_smul_overflow")) || !sv_strcmp(name, sv("__builtin_smull_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_smulll_overflow")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_ssub_overflow")) || !sv_strcmp(name, sv("__builtin_ssubl_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_ssubll_overflow")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_subcb")) || !sv_strcmp(name, sv("__builtin_subcs")) ||
+        !sv_strcmp(name, sv("__builtin_subc")) || !sv_strcmp(name, sv("__builtin_subcl")) ||
+        !sv_strcmp(name, sv("__builtin_subcll")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_uadd_overflow")) || !sv_strcmp(name, sv("__builtin_uaddl_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_uaddll_overflow")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_umul_overflow")) || !sv_strcmp(name, sv("__builtin_umull_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_umulll_overflow")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_usub_overflow")) || !sv_strcmp(name, sv("__builtin_usubl_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_usubll_overflow")))
+        return sv("1");
+
+    return sv("0");
+}
+
+struct sv pp_parser_has_builtin(struct sv name)
+{
+    if (!sv_strcmp(name, sv("__atomic_load_n")) || !sv_strcmp(name, sv("__atomic_store_n")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___memccpy_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___memcpy_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___memmove_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___memset_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___snprintf_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___sprintf_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___stpcpy_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___stpncpy_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___strcat_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___strcpy_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___strlcat_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___strlcpy_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___strncat_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___strncpy_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___vsnprintf_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin___vsprintf_chk")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_acosf")) || !sv_strcmp(name, sv("__builtin_acos")) ||
+        !sv_strcmp(name, sv("__builtin_acosl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_acoshf")) || !sv_strcmp(name, sv("__builtin_acosh")) ||
+        !sv_strcmp(name, sv("__builtin_acoshl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_asinf")) || !sv_strcmp(name, sv("__builtin_asin")) ||
+        !sv_strcmp(name, sv("__builtin_asinl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_asinhf")) || !sv_strcmp(name, sv("__builtin_asinh")) ||
+        !sv_strcmp(name, sv("__builtin_asinhl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_atanf")) || !sv_strcmp(name, sv("__builtin_atan")) ||
+        !sv_strcmp(name, sv("__builtin_atanl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_atan2f")) || !sv_strcmp(name, sv("__builtin_atan2")) ||
+        !sv_strcmp(name, sv("__builtin_atan2l")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_atanhf")) || !sv_strcmp(name, sv("__builtin_atanh")) ||
+        !sv_strcmp(name, sv("__builtin_atanhl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_c23_va_start")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_cosf")) || !sv_strcmp(name, sv("__builtin_cos")) ||
+        !sv_strcmp(name, sv("__builtin_cosl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_coshf")) || !sv_strcmp(name, sv("__builtin_cosh")) ||
+        !sv_strcmp(name, sv("__builtin_coshl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_ceil")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_floorf")) || !sv_strcmp(name, sv("__builtin_floor")) ||
+        !sv_strcmp(name, sv("__builtin_floorl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_memset")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_offsetof")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_sinf")) || !sv_strcmp(name, sv("__builtin_sin")) ||
+        !sv_strcmp(name, sv("__builtin_sinl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_sincosf")) || !sv_strcmp(name, sv("__builtin_sincos")) ||
+        !sv_strcmp(name, sv("__builtin_sincosl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_sincospif")) || !sv_strcmp(name, sv("__builtin_sincospi")) ||
+        !sv_strcmp(name, sv("__builtin_sincospil")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_sinhf")) || !sv_strcmp(name, sv("__builtin_sinh")) ||
+        !sv_strcmp(name, sv("__builtin_sinhl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_tanf")) || !sv_strcmp(name, sv("__builtin_tan")) ||
+        !sv_strcmp(name, sv("__builtin_tanl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_tanhf")) || !sv_strcmp(name, sv("__builtin_tanh")) ||
+        !sv_strcmp(name, sv("__builtin_tanhl")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_unreachable")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_va_arg")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_va_copy")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_va_end")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__sync_synchronize")))
+        return sv("1");
+
+    return pp_parser_has_constexpr_builtin(name);
+}
+
+struct sv pp_parser_has_extension(struct sv name)
+{
+    if (!sv_strcmp(name, sv("c_atomic")))
+        return sv("1");
+
+    return sv("0");
+}
+
+struct sv pp_parser_has_c_attribute(struct sv name)
+{
+    if (!sv_strcmp(name, sv("deprecated")) || !sv_strcmp(name, sv("__deprecated__")))
+        return sv("202311L");
+
+    if (!sv_strcmp(name, sv("fallthrough")) || !sv_strcmp(name, sv("__fallthrough__")))
+        return sv("202311L");
+
+    if (!sv_strcmp(name, sv("maybe_unused")) || !sv_strcmp(name, sv("__maybe_unused__")))
+        return sv("202311L");
+
+    if (!sv_strcmp(name, sv("nodiscard")) || !sv_strcmp(name, sv("__nodiscard__")))
+        return sv("202311L");
+
+    if (!sv_strcmp(name, sv("noreturn")) || !sv_strcmp(name, sv("__noreturn__")))
+        return sv("202311L");
+
+    if (!sv_strcmp(name, sv("_Noreturn")) || !sv_strcmp(name, sv("___Noreturn__")))
+        return sv("202311L");
+
+    if (!sv_strcmp(name, sv("reproducible")) || !sv_strcmp(name, sv("__reproducible__")))
+        return sv("202311L");
+
+    if (!sv_strcmp(name, sv("unsequenced")) || !sv_strcmp(name, sv("__unsequenced__")))
+        return sv("202311L");
+
+    return sv("0");
+}
+
+static bool pp_parser_expand_builtin(struct pp_parser *ctx, struct pp_token *token)
+{
+    struct pp_token macro = *token;
+    switch (token->kind) {
+    case PP_MACRO_BASE_FILE: {
+        struct sv quoted = sv_quote(&ctx->driver->arena, ctx->base_file);
+        pp_token_init(token, PP_STRING, macro.Loc, quoted, false, false);
+        return true;
+    }
+
+    case PP_MACRO_COUNTER: {
+        struct sv number = sv_itoa(&ctx->driver->arena, ctx->counter++);
+        pp_token_init(token, PP_NUMBER, macro.Loc, number, false, false);
+        return true;
+    }
+
+    case PP_MACRO_DATE:
+        pp_token_init(token, PP_STRING, macro.Loc, ctx->date, false, false);
+        return true;
+
+    case PP_MACRO_FILE: {
+        struct sv quoted = sv_quote(&ctx->driver->arena, macro.Loc.path);
+        pp_token_init(token, PP_STRING, macro.Loc, quoted, false, false);
+        return true;
+    }
+
+    case PP_MACRO_FILE_NAME: {
+        const char *path = strrchr(macro.Loc.path, '/');
+        struct sv quoted = sv_quote(&ctx->driver->arena, path ? path + 1 : path);
+        pp_token_init(token, PP_STRING, macro.Loc, quoted, false, false);
+        return true;
+    }
+
+    case PP_MACRO_INCLUDE_LEVEL: {
+        struct sv number = sv_itoa(&ctx->driver->arena, ctx->include_level);
+        pp_token_init(token, PP_NUMBER, macro.Loc, number, false, false);
+        return true;
+    }
+
+    case PP_MACRO_LINE: {
+        struct sv number = sv_itoa(&ctx->driver->arena, macro.Loc.line);
+        pp_token_init(token, PP_NUMBER, macro.Loc, number, false, false);
+        return true;
+    }
+
+    case PP_MACRO_TIME:
+        pp_token_init(token, PP_STRING, macro.Loc, ctx->time, false, false);
+        return true;
+
+    case PP_MACRO_TIMESTAMP: {
+        struct sv real = sv_realpath(&ctx->arena, macro.Loc.path);
+        time_t time = source_mtime(&ctx->arena, real);
+
+        struct sv quoted = sv_timestamp(&ctx->driver->arena, &time);
+        pp_token_init(token, PP_STRING, macro.Loc, quoted, false, false);
+        return true;
+    }
+
+    case PP_MACRO_HAS_BUILTIN: {
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
+            report_error(ctx->report, token->Loc, "missing '(' after '__has_builtin'");
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_IDENT)) {
+            report_error(ctx->report, token->Loc, "builtin feature check macro requires a parenthesized identifier");
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+
+        struct pp_token ident = *token;
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
+            report_error(ctx->report, token->Loc, "missing ')' after '%S'", token->lexeme);
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+
+        struct sv number = pp_parser_has_builtin(ident.lexeme);
+        pp_token_init(token, PP_NUMBER, macro.Loc, number, macro.space, macro.newline);
+        return true;
+    }
+
+    case PP_MACRO_HAS_C_ATTRIBUTE: {
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
+            report_error(ctx->report, token->Loc, "missing '(' after '__has_c_attribute'");
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_IDENT)) {
+            report_error(ctx->report, token->Loc, "builtin feature check macro requires a parenthesized identifier");
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+
+        struct pp_token ident = *token;
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
+            report_error(ctx->report, token->Loc, "missing ')' after '%S'", token->lexeme);
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+
+        struct sv number = pp_parser_has_c_attribute(ident.lexeme);
+        pp_token_init(token, PP_NUMBER, macro.Loc, number, macro.space, macro.newline);
+        return true;
+    }
+
+    case PP_MACRO_HAS_CONSTEXPR_BUILTIN: {
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
+            report_error(ctx->report, token->Loc, "missing '(' after '__has_constexpr_builtin'");
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_IDENT)) {
+            report_error(ctx->report, token->Loc, "builtin feature check macro requires a parenthesized identifier");
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+
+        struct pp_token ident = *token;
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
+            report_error(ctx->report, token->Loc, "missing ')' after '%S'", token->lexeme);
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+
+        struct sv number = pp_parser_has_constexpr_builtin(ident.lexeme);
+        pp_token_init(token, PP_NUMBER, macro.Loc, number, macro.space, macro.newline);
+        return true;
+    }
+
+    case PP_MACRO_HAS_EXTENSION: {
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
+            report_error(ctx->report, token->Loc, "missing '(' after '__has_extension'");
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_IDENT)) {
+            report_error(ctx->report, token->Loc, "extension feature check macro requires a parenthesized identifier");
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+
+        struct pp_token ident = *token;
+        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
+            report_error(ctx->report, token->Loc, "missing ')' after '%S'", token->lexeme);
+            pp_parser_skip(ctx, token);
+            return false;
+        }
+
+        struct sv number = pp_parser_has_extension(ident.lexeme);
+        pp_token_init(token, PP_NUMBER, macro.Loc, number, macro.space, macro.newline);
+        return true;
+    }
+
+    default:
+        unreachable();
+    }
+}
+
 bool pp_parser_expand(struct pp_parser *ctx, struct pp_token *token)
 {
     return pp_parser_lex(ctx, token) && pp_parser_expand_token(ctx, token);
@@ -1172,7 +1636,10 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
 
         struct SrcLoc Loc = token->Loc;
         switch (m->kind) {
-        case MACRO_OBJ: {
+        case MACRO_BUILTIN:
+            return pp_parser_expand_builtin(ctx, token);
+
+        case MACRO_OBJECT: {
             LIST_HEAD(args);
             LIST_HEAD(expanded);
 
@@ -1184,7 +1651,7 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
             break;
         }
 
-        case MACRO_FUNC: {
+        case MACRO_FUNCTION: {
             struct pp_token paren;
             if (!pp_parser_lex(ctx, &paren))
                 return true;
@@ -1210,60 +1677,6 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
 
             ctx->in_macro_argument = false;
             break;
-        }
-
-        case MACRO_LINE: {
-            struct sv number = sv_itoa(&ctx->driver->arena, Loc.line);
-            pp_token_init(token, PP_NUMBER, Loc, number, false, false);
-            return true;
-        }
-
-        case MACRO_DATE:
-            pp_token_init(token, PP_STRING, Loc, ctx->date, false, false);
-            return true;
-
-        case MACRO_TIME:
-            pp_token_init(token, PP_STRING, Loc, ctx->time, false, false);
-            return true;
-
-        case MACRO_FILE: {
-            struct sv quoted = sv_quote(&ctx->driver->arena, Loc.path);
-            pp_token_init(token, PP_STRING, Loc, quoted, false, false);
-            return true;
-        }
-
-        case MACRO_FILE_NAME: {
-            const char *path = strrchr(Loc.path, '/');
-            struct sv quoted = sv_quote(&ctx->driver->arena, path ? path + 1 : path);
-            pp_token_init(token, PP_STRING, Loc, quoted, false, false);
-            return true;
-        }
-
-        case MACRO_BASE_FILE: {
-            struct sv quoted = sv_quote(&ctx->driver->arena, ctx->base_file);
-            pp_token_init(token, PP_STRING, Loc, quoted, false, false);
-            return true;
-        }
-
-        case MACRO_COUNTER: {
-            struct sv number = sv_itoa(&ctx->driver->arena, ctx->counter++);
-            pp_token_init(token, PP_NUMBER, Loc, number, false, false);
-            return true;
-        }
-
-        case MACRO_INCLUDE_LEVEL: {
-            struct sv number = sv_itoa(&ctx->driver->arena, ctx->include_level);
-            pp_token_init(token, PP_NUMBER, Loc, number, false, false);
-            return true;
-        }
-
-        case MACRO_TIMESTAMP: {
-            struct sv real = sv_realpath(&ctx->arena, Loc.path);
-            time_t time = source_mtime(&ctx->arena, real);
-
-            struct sv quoted = sv_timestamp(&ctx->driver->arena, &time);
-            pp_token_init(token, PP_STRING, Loc, quoted, false, false);
-            return true;
         }
         }
 
