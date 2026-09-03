@@ -14,6 +14,7 @@
 static_assert(__builtin_bswap16(0x1234) == 0x3412);
 static_assert(__builtin_bswap32(0x12345678u) == 0x78563412);
 static_assert(__builtin_bswap32(0x0123456789abcdefULL) == 0xefcdab89);
+static_assert(__builtin_bswap64(0x0123456789abcdefULL) == 0xefcdab8967452301ULL);
 
 unsigned short bswap16(unsigned short value)
 {
