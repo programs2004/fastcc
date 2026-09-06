@@ -18,6 +18,7 @@ void mir_module_dispose(struct MirModule *ctx);
 
 struct MirType {
     enum MirTypeKind {
+        MIR_TYPE_F16,
         MIR_TYPE_F32,
         MIR_TYPE_F64,
         MIR_TYPE_F80,
@@ -52,6 +53,8 @@ struct MirIntegerType {
 };
 
 struct MirIntegerType *mir_type_integer(struct MirModule *ctx, size_t bits);
+
+struct MirType *mir_type_f16(void);
 
 struct MirType *mir_type_f32(void);
 

@@ -20,6 +20,7 @@ struct declspec {
         TS_Float = 1 << 10,
         TS_Double = 1 << 11,
         TS_Float16 = 1 << 12,
+        TS_Float128 = 1 << 13,
     } specs;
     enum typequal quals;
 

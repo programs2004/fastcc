@@ -310,7 +310,7 @@ static inline bool pp_number_is_float(struct sv suffix)
 static inline struct mps pp_parser_number(struct pp_parser *ctx, struct pp_token *token)
 {
     struct sv suffix;
-    struct mps value = svtomps(token->lexeme, &suffix, 0);
+    struct mps value = str_to_mps(token->lexeme, &suffix, 0);
 
     if (pp_number_is_float(suffix)) {
         report_error(ctx->report, token->Loc, "floating point literal in preprocessor expression");

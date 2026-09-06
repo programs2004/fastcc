@@ -244,6 +244,9 @@ static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type)
         return LLVMIntTypeInContext(ctx->context, base->bits);
     }
 
+    case MIR_TYPE_F16:
+        return LLVMHalfTypeInContext(ctx->context);
+
     case MIR_TYPE_F32:
         return LLVMFloatTypeInContext(ctx->context);
 
@@ -337,6 +340,9 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *base)
 
         size_t bits;
         switch (base->type->kind) {
+        case MIR_TYPE_F16:
+            bits = 16;
+            break;
         case MIR_TYPE_F32:
             bits = 32;
             break;

@@ -36,6 +36,36 @@ struct HirType *hir_type_void(void)
     return &type;
 }
 
+struct HirType *hir_type_f16(void)
+{
+    static struct HirType type = {HIR_TYPE_F16, 16, 2};
+    return &type;
+}
+
+struct HirType *hir_type_f32(void)
+{
+    static struct HirType type = {HIR_TYPE_F32, 32, 4};
+    return &type;
+}
+
+struct HirType *hir_type_f64(void)
+{
+    static struct HirType type = {HIR_TYPE_F64, 64, 8};
+    return &type;
+}
+
+struct HirType *hir_type_f80(void)
+{
+    static struct HirType type = {HIR_TYPE_F80, 80, 16};
+    return &type;
+}
+
+struct HirType *hir_type_f128(void)
+{
+    static struct HirType type = {HIR_TYPE_F128, 128, 16};
+    return &type;
+}
+
 struct HirType *hir_type_pointer(struct HirModule *ctx, struct HirType *pointee)
 {
     struct HirPointerType *new = arena_bump(&ctx->arena, sizeof *new);
@@ -168,51 +198,6 @@ struct HirType *hir_type_integer(struct HirModule *ctx, size_t size, size_t alig
     return &new->type;
 }
 
-struct HirType *hir_type_f16(void)
-{
-    static struct HirFloatType ty_f16 = {
-        .type = {HIR_TYPE_FLOAT, 16, 2},
-        .Semantics = HIR_FLOAT_IEEE_HALF,
-    };
-    return &ty_f16.type;
-}
-
-struct HirType *hir_type_f32(void)
-{
-    static struct HirFloatType ty_f32 = {
-        .type = {HIR_TYPE_FLOAT, 32, 4},
-        .Semantics = HIR_FLOAT_IEEE_SINGLE,
-    };
-    return &ty_f32.type;
-}
-
-struct HirType *hir_type_f64(void)
-{
-    static struct HirFloatType ty_f64 = {
-        .type = {HIR_TYPE_FLOAT, 64, 8},
-        .Semantics = HIR_FLOAT_IEEE_DOUBLE,
-    };
-    return &ty_f64.type;
-}
-
-struct HirType *hir_type_f80(void)
-{
-    static struct HirFloatType ty_f80 = {
-        .type = {HIR_TYPE_FLOAT, 80, 16},
-        .Semantics = HIR_FLOAT_X87_DOUBLE_EXTENDED,
-    };
-    return &ty_f80.type;
-}
-
-struct HirType *hir_type_f128(void)
-{
-    static struct HirFloatType ty_f128 = {
-        .type = {HIR_TYPE_FLOAT, 128, 16},
-        .Semantics = HIR_FLOAT_IEEE_QUAD,
-    };
-    return &ty_f128.type;
-}
-
 struct HirType *hir_type_complex(struct HirModule *ctx, struct HirType *elem)
 {
     struct HirComplexType *new = arena_bump(&ctx->arena, sizeof *new);
@@ -329,22 +314,6 @@ static struct MirType *type_convert_integer(struct HirModule *ctx, struct HirInt
         return mir_type_i128();
     default:
         return &mir_type_integer(&ctx->module, type->size)->type;
-    }
-}
-
-static struct MirType *type_convert_float(struct HirFloatType *type)
-{
-    switch (type->Semantics) {
-    case HIR_FLOAT_IEEE_SINGLE:
-        return mir_type_f32();
-    case HIR_FLOAT_IEEE_DOUBLE:
-        return mir_type_f64();
-    case HIR_FLOAT_IEEE_QUAD:
-        return mir_type_f128();
-    case HIR_FLOAT_X87_DOUBLE_EXTENDED:
-        return mir_type_f80();
-    case HIR_FLOAT_IEEE_HALF:
-        unreachable();
     }
 }
 
@@ -576,10 +545,20 @@ static struct MirType *type_convert(struct HirModule *ctx, struct HirType *type)
         return hir_complex_convert(ctx, base);
     }
 
-    case HIR_TYPE_FLOAT: {
-        auto base = container_of(type, struct HirFloatType, type);
-        return type_convert_float(base);
-    }
+    case HIR_TYPE_F16:
+        return mir_type_f16();
+
+    case HIR_TYPE_F32:
+        return mir_type_f32();
+
+    case HIR_TYPE_F64:
+        return mir_type_f64();
+
+    case HIR_TYPE_F80:
+        return mir_type_f80();
+
+    case HIR_TYPE_F128:
+        return mir_type_f128();
 
     case HIR_TYPE_FUNCTION:
         unreachable();
@@ -844,6 +823,26 @@ struct HirValue hir_emit_bool(struct HirModule *ctx, bool value)
 
 struct HirValue hir_emit_fconst(struct HirModule *ctx, struct HirType *type, struct mpf value)
 {
+    switch (type->kind) {
+    case HIR_TYPE_F16:
+        value = mpf_convert(value, mpf_f16);
+        break;
+    case HIR_TYPE_F32:
+        value = mpf_convert(value, mpf_f32);
+        break;
+    case HIR_TYPE_F64:
+        value = mpf_convert(value, mpf_f64);
+        break;
+    case HIR_TYPE_F80:
+        value = mpf_convert(value, mpf_f80);
+        break;
+    case HIR_TYPE_F128:
+        value = mpf_convert(value, mpf_f128);
+        break;
+    default:
+        unreachable();
+    }
+
     return hir_value(mir_emit_fconst(&ctx->module, hir_type_convert(ctx, type), value), type);
 }
 
@@ -1022,7 +1021,7 @@ struct HirValue hir_emit_struct(struct HirModule *ctx, struct HirType *type, str
         struct BitFieldStorage storage = bitfield_storage_type(record, it);
         auto storage_type = container_of(struct_ty->fields[mir_index], struct MirIntegerType, type);
         struct mpi value = mpi_zext(mpi_trunc(mir_integer_constant(field), it->size), storage_type->bits);
-        value = mpi_shl(value, mpi_new(0, it->offset - storage.offset, storage_type->bits));
+        value = mpi_shl_imm(value, it->offset - storage.offset);
         value = mpi_or(mir_integer_constant(values[mir_index]), value);
         values[mir_index] = mir_emit_iconst(&ctx->module, &storage_type->type, value);
     }
@@ -1620,7 +1619,7 @@ struct HirValue hir_emit_set_bitfield(struct HirBuilder *ctx, struct HirValue ad
         if (field->offset > 0) {
             struct HirValue shift = hir_emit_iconst(module, field->storage, mpi(field->offset));
             value = hir_emit_shl(ctx, value, shift);
-            mask = mpi_shl(mask, mpi(field->offset));
+            mask = mpi_shl_imm(mask, field->offset);
         }
 
         old = hir_emit_and(ctx, old, hir_emit_iconst(module, field->storage, mpi_not(mask)));

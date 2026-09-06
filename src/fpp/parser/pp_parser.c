@@ -485,6 +485,22 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     predefine_macro(ctx, sv("__ORDER_LITTLE_ENDIAN__"), sv("1234"), true);
     predefine_macro(ctx, sv("__ORDER_PDP_ENDIAN__"), sv("3412"), true);
 
+    predefine_macro(ctx, sv("__FLT16_DECIMAL_DIG__"), sv("5"), true);
+    predefine_macro(ctx, sv("__FLT16_DENORM_MIN__"), sv("5.9604644775390625e-8F16"), true);
+    predefine_macro(ctx, sv("__FLT16_DIG__"), sv("3"), true);
+    predefine_macro(ctx, sv("__FLT16_EPSILON__"), sv("9.765625e-4F16"), true);
+    predefine_macro(ctx, sv("__FLT16_HAS_DENORM__"), sv("1"), true);
+    predefine_macro(ctx, sv("__FLT16_HAS_INFINITY__"), sv("1"), true);
+    predefine_macro(ctx, sv("__FLT16_HAS_QUIET_NAN__"), sv("1"), true);
+    predefine_macro(ctx, sv("__FLT16_MANT_DIG__"), sv("11"), true);
+    predefine_macro(ctx, sv("__FLT16_MAX__"), sv("6.5504e+4F16"), true);
+    predefine_macro(ctx, sv("__FLT16_MAX_10_EXP__"), sv("4"), true);
+    predefine_macro(ctx, sv("__FLT16_MAX_EXP__"), sv("16"), true);
+    predefine_macro(ctx, sv("__FLT16_MIN__"), sv("6.103515625e-5F16"), true);
+    predefine_macro(ctx, sv("__FLT16_MIN_10_EXP__"), sv("(-4)"), true);
+    predefine_macro(ctx, sv("__FLT16_MIN_EXP__"), sv("(-13)"), true);
+    predefine_macro(ctx, sv("__FLT16_NORM_MAX__"), sv("6.5504e+4F16"), true);
+
     if (!ctx->driver->math_errno)
         predefine_macro(ctx, sv("__NO_MATH_ERRNO__"), sv("1"), true);
 
@@ -539,15 +555,18 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
     }
 
     if (target_x86_64(target)) {
-        if (target_linux(target))
+        if (target_linux(target)) {
             predefine_macro(ctx, sv("__LDBL_MIN__"), sv("3.36210314311209350626e-4932L"), true);
-        else
+            predefine_macro(ctx, sv("__SIZEOF_FLOAT128__"), sv("16"), true);
+        } else {
             predefine_macro(ctx, sv("__LDBL_MIN__"), sv("3.36210314311209350626267781732175260e-4932L"), true);
+        }
     } else {
-        if (target_linux(target))
+        if (target_linux(target)) {
             predefine_macro(ctx, sv("__LDBL_MIN__"), sv("3.36210314311209350626267781732175260e-4932L"), true);
-        else
+        } else {
             predefine_macro(ctx, sv("__LDBL_MIN__"), sv("2.2250738585072014e-308L"), true);
+        }
     }
 
     predefine_fn_macro(ctx, sv("__builtin_expect"), sv("0"));

@@ -87,6 +87,7 @@ enum token_kind {
     ExternToken,
     FalseToken,
     Float16Token,
+    Float128Token,
     FloatToken,
     ForToken,
     GenericToken,

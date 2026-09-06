@@ -46,12 +46,6 @@ static bool type_same(struct HirType *lhs, struct HirType *rhs)
     if (lhs->kind != rhs->kind || lhs->size != rhs->size)
         return false;
 
-    if (type_floating(lhs)) {
-        auto lhs_ty = container_of(lhs, struct HirFloatType, type);
-        auto rhs_ty = container_of(rhs, struct HirFloatType, type);
-        return lhs_ty->Semantics == rhs_ty->Semantics;
-    }
-
     if (type_integer(lhs)) {
         auto lhs_ty = container_of(lhs, struct HirIntegerType, type);
         auto rhs_ty = container_of(rhs, struct HirIntegerType, type);
@@ -129,9 +123,7 @@ static bool type_collect_homogeneous(struct HirType *type, struct HirType **memb
         if (*member == nullptr)
             *member = type;
 
-        auto new = container_of(type, struct HirFloatType, type);
-        auto old = container_of(*member, struct HirFloatType, type);
-        if (new->Semantics != old->Semantics)
+        if (!type_same(type, *member))
             return false;
 
         *count = 1;

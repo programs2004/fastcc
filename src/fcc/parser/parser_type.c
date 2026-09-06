@@ -48,7 +48,10 @@ static struct QualType *declspec_to_type(struct parser *ctx, struct declspec *sp
         return GetLongDoubleType(ctx->ast);
 
     case TS_Float16:
-        return CreateBuiltinType(ctx->ast, Float16);
+        return GetFloat16Type(ctx->ast);
+
+    case TS_Float128:
+        return GetFloat128Type(ctx->ast);
 
     case TS_Void:
         return GetVoidType(ctx->ast);
@@ -364,6 +367,7 @@ bool is_type_name(struct parser *ctx)
     case Decimal128Token:
     case ImaginaryToken:
     case Float16Token:
+    case Float128Token:
     case StructToken:
     case UnionToken:
     case EnumToken:
@@ -678,6 +682,7 @@ void parse_spec_qual(struct parser *ctx, struct declspec *spec)
     case Decimal128Token:
     case ImaginaryToken:
     case Float16Token:
+    case Float128Token:
     case FloatToken:
     case DoubleToken:
     case IdentToken:
@@ -1289,6 +1294,13 @@ void parse_primary_specifier(struct parser *ctx, struct declspec *spec)
 
     case Float16Token:
         add_spec(ctx, spec, TS_Float16, tt.Loc);
+        return;
+
+    case Float128Token:
+        if (!target_x86_64(ctx->ast->target) || !target_linux(ctx->ast->target))
+            report_error(ctx->report, tt.Loc, "__float128 is not supported on this target");
+
+        add_spec(ctx, spec, TS_Float128, tt.Loc);
         return;
 
     case Decimal32Token:

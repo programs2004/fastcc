@@ -118,50 +118,6 @@ static inline int digit_value(char c)
     return -1;
 }
 
-struct mpi svtompi(struct sv string, struct sv *endptr, int base)
-{
-    const char *p = string.data;
-    const char *end = &string.data[string.size];
-
-    if (!base) {
-        if (p < end && *p == '0') {
-            p++;
-            if (p < end && (*p == 'x' || *p == 'X')) {
-                p++;
-                base = 16;
-            } else if (p < end && (*p == 'b' || *p == 'B')) {
-                p++;
-                base = 2;
-            } else {
-                base = 8;
-            }
-        } else {
-            base = 10;
-        }
-    }
-
-    struct mpi result = mpi_new(0, 0, 128);
-    struct mpi mpi_base = mpi_new(0, base, 128);
-
-    while (p < end) {
-        if (*p == '\'') {
-            p++;
-            continue;
-        }
-
-        int digit = digit_value(*p);
-        if (digit < 0 || digit >= base)
-            break;
-
-        result = mpi_mul(result, mpi_base);
-        result = mpi_add(result, mpi_new(0, digit, 128));
-        p++;
-    }
-
-    *endptr = sv_slice(string, p - string.data, end - string.data);
-    return result;
-}
-
 struct mpi mpi_new(u64 hi, u64 lo, u8 bits)
 {
     assert(0 < bits && bits <= 128);
@@ -482,35 +438,6 @@ struct mpi mpi_trunc(struct mpi n, u8 bits)
     return mpi_new(n.hi, n.lo, bits);
 }
 
-struct mpi mpi_shl_imm(struct mpi n, u8 imm)
-{
-    return mpi_new(shl(n.hi, imm) | shl(n.lo, imm - 64), shl(n.lo, imm), n.bits);
-}
-
-struct mpi mpi_ushr_imm(struct mpi n, u8 imm)
-{
-    return mpi_new(shr(n.hi, imm), shr(n.lo, imm) | shr(n.hi, imm - 64), n.bits);
-}
-
-struct mpi mpi_sshr_imm(struct mpi a, u8 imm)
-{
-    u64 bits = a.bits;
-    if (imm >= bits) {
-        if (mpi_ssign(a) >= 0)
-            return mpi_new(0, 0, bits);
-
-        return mpi_new(u64(-1), u64(-1), bits);
-    }
-
-    struct mpi result = mpi_ushr_imm(a, imm);
-    if (mpi_ssign(a) < 0) {
-        result = mpi_trunc(result, bits - imm);
-        result = mpi_sext(result, bits);
-    }
-
-    return result;
-}
-
 struct mpi mpi_add(struct mpi a, struct mpi b)
 {
     mpi_assert(a, b);
@@ -522,6 +449,11 @@ struct mpi mpi_add(struct mpi a, struct mpi b)
     return mpi_new(hi, lo, a.bits);
 }
 
+struct mpi mpi_add_imm(struct mpi a, u64 imm)
+{
+    return mpi_add(a, mpi_new(0, imm, a.bits));
+}
+
 struct mpi mpi_sub(struct mpi a, struct mpi b)
 {
     mpi_assert(a, b);
@@ -531,6 +463,11 @@ struct mpi mpi_sub(struct mpi a, struct mpi b)
     u64 hi = a.hi - b.hi - borrow;
 
     return mpi_new(hi, lo, a.bits);
+}
+
+struct mpi mpi_sub_imm(struct mpi a, u64 imm)
+{
+    return mpi_sub(a, mpi_new(0, imm, a.bits));
 }
 
 struct mpi mpi_mul(struct mpi a, struct mpi b)
@@ -545,11 +482,21 @@ struct mpi mpi_mul(struct mpi a, struct mpi b)
     return mpi_new(p + q + r, s, a.bits);
 }
 
+struct mpi mpi_mul_imm(struct mpi a, u64 imm)
+{
+    return mpi_mul(a, mpi_new(0, imm, a.bits));
+}
+
 struct mpi mpi_udiv(struct mpi a, struct mpi b)
 {
     struct mpi q, r;
     mpi_udivrem(a, b, &q, &r);
     return q;
+}
+
+struct mpi mpi_udiv_imm(struct mpi a, u64 imm)
+{
+    return mpi_udiv(a, mpi_new(0, imm, a.bits));
 }
 
 struct mpi mpi_sdiv(struct mpi a, struct mpi b)
@@ -559,6 +506,11 @@ struct mpi mpi_sdiv(struct mpi a, struct mpi b)
     return q;
 }
 
+struct mpi mpi_sdiv_imm(struct mpi a, u64 imm)
+{
+    return mpi_sdiv(a, mpi_new(0, imm, a.bits));
+}
+
 struct mpi mpi_urem(struct mpi a, struct mpi b)
 {
     struct mpi q, r;
@@ -566,11 +518,21 @@ struct mpi mpi_urem(struct mpi a, struct mpi b)
     return r;
 }
 
+struct mpi mpi_urem_imm(struct mpi a, u64 imm)
+{
+    return mpi_urem(a, mpi_new(0, imm, a.bits));
+}
+
 struct mpi mpi_srem(struct mpi a, struct mpi b)
 {
     struct mpi q, r;
     mpi_sdivrem(a, b, &q, &r);
     return r;
+}
+
+struct mpi mpi_srem_imm(struct mpi a, u64 imm)
+{
+    return mpi_srem(a, mpi_new(0, imm, a.bits));
 }
 
 struct mpi mpi_and(struct mpi a, struct mpi b)
@@ -611,14 +573,43 @@ struct mpi mpi_shl(struct mpi a, struct mpi b)
     return mpi_shl_imm(a, b.hi ? a.bits : b.lo);
 }
 
+struct mpi mpi_shl_imm(struct mpi n, u8 imm)
+{
+    return mpi_new(shl(n.hi, imm) | shl(n.lo, imm - 64), shl(n.lo, imm), n.bits);
+}
+
 struct mpi mpi_ushr(struct mpi a, struct mpi b)
 {
     return mpi_ushr_imm(a, b.hi ? a.bits : b.lo);
 }
 
+struct mpi mpi_ushr_imm(struct mpi n, u8 imm)
+{
+    return mpi_new(shr(n.hi, imm), shr(n.lo, imm) | shr(n.hi, imm - 64), n.bits);
+}
+
 struct mpi mpi_sshr(struct mpi a, struct mpi b)
 {
     return mpi_sshr_imm(a, b.hi ? a.bits : b.lo);
+}
+
+struct mpi mpi_sshr_imm(struct mpi a, u8 imm)
+{
+    u64 bits = a.bits;
+    if (imm >= bits) {
+        if (mpi_ssign(a) >= 0)
+            return mpi_new(0, 0, bits);
+
+        return mpi_new(u64(-1), u64(-1), bits);
+    }
+
+    struct mpi result = mpi_ushr_imm(a, imm);
+    if (mpi_ssign(a) < 0) {
+        result = mpi_trunc(result, bits - imm);
+        result = mpi_sext(result, bits);
+    }
+
+    return result;
 }
 
 struct mpi mpi_umin(struct mpi a, struct mpi b)
@@ -648,6 +639,11 @@ struct mpi mpi_uadd_ov(struct mpi a, struct mpi b, bool *overflow)
     return result;
 }
 
+struct mpi mpi_uadd_ov_imm(struct mpi a, u64 imm, bool *overflow)
+{
+    return mpi_uadd_ov(a, mpi_new(0, imm, a.bits), overflow);
+}
+
 struct mpi mpi_sadd_ov(struct mpi a, struct mpi b, bool *overflow)
 {
     struct mpi result = mpi_add(a, b);
@@ -657,11 +653,21 @@ struct mpi mpi_sadd_ov(struct mpi a, struct mpi b, bool *overflow)
     return result;
 }
 
+struct mpi mpi_sadd_ov_imm(struct mpi a, u64 imm, bool *overflow)
+{
+    return mpi_sadd_ov(a, mpi_new(0, imm, a.bits), overflow);
+}
+
 struct mpi mpi_usub_ov(struct mpi a, struct mpi b, bool *overflow)
 {
     struct mpi result = mpi_sub(a, b);
     *overflow = mpi_ult(a, b);
     return result;
+}
+
+struct mpi mpi_usub_ov_imm(struct mpi a, u64 imm, bool *overflow)
+{
+    return mpi_usub_ov(a, mpi_new(0, imm, a.bits), overflow);
 }
 
 struct mpi mpi_ssub_ov(struct mpi a, struct mpi b, bool *overflow)
@@ -673,11 +679,21 @@ struct mpi mpi_ssub_ov(struct mpi a, struct mpi b, bool *overflow)
     return result;
 }
 
+struct mpi mpi_ssub_ov_imm(struct mpi a, u64 imm, bool *overflow)
+{
+    return mpi_ssub_ov(a, mpi_new(0, imm, a.bits), overflow);
+}
+
 struct mpi mpi_umul_ov(struct mpi a, struct mpi b, bool *overflow)
 {
     struct mpi result = mpi_mul(a, b);
     *overflow = mpi_usign(b) && mpi_une(mpi_udiv(result, b), a);
     return result;
+}
+
+struct mpi mpi_umul_ov_imm(struct mpi a, u64 imm, bool *overflow)
+{
+    return mpi_umul_ov(a, mpi_new(0, imm, a.bits), overflow);
 }
 
 struct mpi mpi_smul_ov(struct mpi a, struct mpi b, bool *overflow)
@@ -697,6 +713,11 @@ struct mpi mpi_smul_ov(struct mpi a, struct mpi b, bool *overflow)
     return result;
 }
 
+struct mpi mpi_smul_ov_imm(struct mpi a, u64 imm, bool *overflow)
+{
+    return mpi_smul_ov(a, mpi_new(0, imm, a.bits), overflow);
+}
+
 void mpi_memcpy(void *dst, struct mpi src)
 {
     size_t size = (src.bits + 7) / 8;
@@ -706,4 +727,46 @@ void mpi_memcpy(void *dst, struct mpi src)
     } else {
         memcpy(dst, &src.lo, size);
     }
+}
+
+struct mpi str_to_mpi(struct sv string, struct sv *endptr, int base)
+{
+    const char *p = string.data;
+    const char *end = &string.data[string.size];
+
+    if (!base) {
+        if (p < end && *p == '0') {
+            p++;
+            if (p < end && (*p == 'x' || *p == 'X')) {
+                p++;
+                base = 16;
+            } else if (p < end && (*p == 'b' || *p == 'B')) {
+                p++;
+                base = 2;
+            } else {
+                base = 8;
+            }
+        } else {
+            base = 10;
+        }
+    }
+
+    struct mpi result = mpi_new(0, 0, 128);
+    while (p < end) {
+        if (*p == '\'') {
+            p++;
+            continue;
+        }
+
+        int digit = digit_value(*p);
+        if (digit < 0 || digit >= base)
+            break;
+
+        result = mpi_mul_imm(result, base);
+        result = mpi_add_imm(result, digit);
+        p++;
+    }
+
+    *endptr = sv_slice(string, p - string.data, end - string.data);
+    return result;
 }

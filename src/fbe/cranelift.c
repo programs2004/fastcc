@@ -56,8 +56,11 @@ static void ptr_entry_put(struct arena *arena, struct rb_root *entries, const vo
 
 struct CLModule {
     struct arena arena;
+    struct report *report;
+
     struct rb_root globals;
     struct rb_root functions;
+
     struct MirModule *mir_module;
     struct CraneliftModule *module;
 
@@ -198,8 +201,10 @@ static void cl_module_init(struct CLModule *ctx, struct MirModule *mir_module, s
 
     ctx->globals = RB_ROOT;
     ctx->functions = RB_ROOT;
-    ctx->mir_module = mir_module;
+
     arena_init(&ctx->arena);
+    ctx->report = &driver->report;
+    ctx->mir_module = mir_module;
 
 #ifndef NDEBUG
     constexpr bool verify = true;
@@ -280,8 +285,8 @@ static inline bool mir_type_is_pointer(struct MirType *type)
 
 static inline bool mir_type_is_float(struct MirType *type)
 {
-    return type->kind == MIR_TYPE_F32 || type->kind == MIR_TYPE_F64 || type->kind == MIR_TYPE_F80 ||
-           type->kind == MIR_TYPE_F128;
+    return type->kind == MIR_TYPE_F16 || type->kind == MIR_TYPE_F32 || type->kind == MIR_TYPE_F64 ||
+           type->kind == MIR_TYPE_F80 || type->kind == MIR_TYPE_F128;
 }
 
 static inline bool mir_type_is_integer(struct MirType *type)
@@ -417,9 +422,12 @@ static CraneliftType cl_vector_type(struct MirVectorType *type)
     }
 }
 
-static CraneliftType cl_builtin_type(struct MirType *type)
+static CraneliftType cl_builtin_type(struct CLModule *ctx, struct MirType *type)
 {
     switch (type->kind) {
+    case MIR_TYPE_F16:
+        report_fatal_error(ctx->report, "cranelift backend does not support '_Float16'");
+
     case MIR_TYPE_INTEGER: {
         auto base = container_of(type, struct MirIntegerType, type);
         if (base->bits <= 8)
@@ -453,8 +461,10 @@ static CraneliftType cl_builtin_type(struct MirType *type)
 
     case MIR_TYPE_F64:
     case MIR_TYPE_F80:
-    case MIR_TYPE_F128:
         return CRANELIFT_TYPE_F64;
+
+    case MIR_TYPE_F128:
+        report_fatal_error(ctx->report, "cranelift backend does not support '__float128'");
 
     default:
         unreachable();
@@ -700,6 +710,7 @@ static void cl_type(struct CLModule *ctx, struct list_head *types, struct MirTyp
         return;
 
     switch (type->kind) {
+    case MIR_TYPE_F16:
     case MIR_TYPE_F32:
     case MIR_TYPE_F64:
     case MIR_TYPE_F80:
@@ -707,7 +718,7 @@ static void cl_type(struct CLModule *ctx, struct list_head *types, struct MirTyp
     case MIR_TYPE_INTEGER:
     case MIR_TYPE_PTR:
     case MIR_TYPE_VECTOR:
-        cl_type_add(ctx, types, cl_builtin_type(type), 0);
+        cl_type_add(ctx, types, cl_builtin_type(ctx, type), 0);
         return;
 
     case MIR_TYPE_ARRAY: {
@@ -1092,7 +1103,7 @@ static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t of
 
 static CraneliftValue cl_emit_iconst(struct CLBuilder *fn, struct MirType *type, struct mpi value)
 {
-    CraneliftType cranelift_type = cl_builtin_type(type);
+    CraneliftType cranelift_type = cl_builtin_type(fn->module, type);
     if (cranelift_type == CRANELIFT_TYPE_I128) {
         CraneliftValue lo = cranelift_iconst(fn->builder, CRANELIFT_TYPE_I64, value.lo);
         CraneliftValue hi = cranelift_iconst(fn->builder, CRANELIFT_TYPE_I64, value.hi);
@@ -1104,7 +1115,7 @@ static CraneliftValue cl_emit_iconst(struct CLBuilder *fn, struct MirType *type,
 
 static CraneliftValue cl_emit_fconst(struct CLBuilder *fn, struct MirType *type, struct mpf value)
 {
-    CraneliftType cranelift_type = cl_builtin_type(type);
+    CraneliftType cranelift_type = cl_builtin_type(fn->module, type);
     return cranelift_fconst(fn->builder, cranelift_type, mpf_to_f64(value));
 }
 
@@ -1738,9 +1749,9 @@ static CraneliftValue cl_emit_load(struct CLBuilder *ctx, struct LoadInst *inst)
 
     if (!mir_type_is_aggregate(inst->type)) {
         if (inst->atomic == MIR_ATOMIC_NONE)
-            return cranelift_load(ctx->builder, cl_builtin_type(inst->type), addr, 0, inst->align);
+            return cranelift_load(ctx->builder, cl_builtin_type(ctx->module, inst->type), addr, 0, inst->align);
         else
-            return cranelift_atomic_load(ctx->builder, cl_builtin_type(inst->type), addr, inst->align);
+            return cranelift_atomic_load(ctx->builder, cl_builtin_type(ctx->module, inst->type), addr, inst->align);
     }
 
     return addr;
@@ -1870,7 +1881,7 @@ static CraneliftValue cl_emit_extractvalue(struct CLBuilder *ctx, struct Extract
         return offset > 0 ? cranelift_iadd_imm(ctx->builder, addr, offset) : addr;
 
     size_t align = mir_type_alignof(element);
-    return cranelift_load(ctx->builder, cl_builtin_type(element), addr, offset, align);
+    return cranelift_load(ctx->builder, cl_builtin_type(ctx->module, element), addr, offset, align);
 }
 
 static CraneliftValue cl_emit_insertvalue(struct CLBuilder *ctx, struct InsertValueInst *inst)
@@ -2205,7 +2216,7 @@ static CraneliftValue cl_emit_int_to_ptr(struct CLBuilder *ctx, CraneliftValue v
 
 static CraneliftValue cl_emit_cast(struct CLBuilder *ctx, struct CastInst *inst)
 {
-    CraneliftType type = cl_builtin_type(inst->type);
+    CraneliftType type = cl_builtin_type(ctx->module, inst->type);
     CraneliftValue value = cl_value(ctx, inst->value);
 
     switch (inst->kind) {

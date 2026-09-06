@@ -108,7 +108,7 @@ bool IsUnsignedIntegerOrEnumerationType(struct ASTContext *ctx, struct Type *typ
 bool IsFloatingType(struct Type *type)
 {
     return IsBuiltinClass(type, Float16) || IsBuiltinClass(type, Float) || IsBuiltinClass(type, Double) ||
-           IsBuiltinClass(type, LongDouble);
+           IsBuiltinClass(type, LongDouble) || IsBuiltinClass(type, Float128);
 }
 
 bool IsArithmeticType(struct Type *type)
@@ -350,6 +350,9 @@ static void type_prefix(FFILE *ctx, struct QualType *base, bool empty)
             break;
         case LongDouble:
             fcc_puts(ctx, "long double");
+            break;
+        case Float128:
+            fcc_puts(ctx, "__float128");
             break;
         case Nullptr:
             fcc_puts(ctx, "nullptr_t");
@@ -607,6 +610,9 @@ size_t type_bitsof(struct ASTContext *ctx, struct Type *type)
         case LongDouble:
             return ctx->target->bits_long_double;
 
+        case Float128:
+            return 128;
+
         case Nullptr:
             return 64;
         }
@@ -663,6 +669,9 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
 
         case LongDouble:
             return ctx->target->size_long_double;
+
+        case Float128:
+            return 16;
 
         case Nullptr:
             return 8;
@@ -780,6 +789,39 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *base)
 
     case ErrorType:
         return 1;
+
+    default:
+        unreachable();
+    }
+}
+
+struct mpf_type type_float_semantics(struct ASTContext *ctx, struct Type *type)
+{
+    struct Type *canon = type_desugar(type);
+    assert(IsBuiltinType(canon));
+
+    auto base = container_of(canon, struct BuiltinType, type);
+    switch (base->bkind) {
+    case Float16:
+        return mpf_f16;
+
+    case Float:
+        return mpf_f32;
+
+    case Double:
+        return mpf_f64;
+
+    case LongDouble:
+        if (ctx->target->bits_long_double == 80)
+            return mpf_f80;
+
+        if (ctx->target->bits_long_double == 128)
+            return mpf_f128;
+
+        return mpf_f64;
+
+    case Float128:
+        return mpf_f128;
 
     default:
         unreachable();
@@ -1122,6 +1164,15 @@ struct QualType *type_canonical(struct ASTContext *ctx, struct QualType *base)
     return base;
 }
 
+struct QualType *type_promotion(struct ASTContext *ctx, struct QualType *type)
+{
+    struct Type *canon = type_desugar(type->base);
+    if (target_x86_64(ctx->target) && IsBuiltinClass(canon, Float16))
+        return GetFloatType(ctx);
+
+    return nullptr;
+}
+
 struct QualType *type_copyqual(struct ASTContext *ctx, struct QualType *dst, struct QualType *src)
 {
     return CreateQualType(ctx, dst->base, src->quals);
@@ -1183,6 +1234,8 @@ static int GetRealRank(struct ASTContext *ctx, struct Type *type)
         return 3;
     case LongDouble:
         return 4;
+    case Float128:
+        return 5;
     default:
         unreachable();
     }

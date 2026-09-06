@@ -8,11 +8,11 @@ struct mpf_type {
     u8 mantissas;
 };
 
-constexpr struct mpf_type mpf_f16 = {5, 11};
-constexpr struct mpf_type mpf_f32 = {8, 24};
-constexpr struct mpf_type mpf_f64 = {11, 53};
-constexpr struct mpf_type mpf_f80 = {15, 64};
-constexpr struct mpf_type mpf_f128 = {15, 113};
+constexpr struct mpf_type mpf_f16 = {6, 11};
+constexpr struct mpf_type mpf_f32 = {9, 24};
+constexpr struct mpf_type mpf_f64 = {12, 53};
+constexpr struct mpf_type mpf_f80 = {16, 64};
+constexpr struct mpf_type mpf_f128 = {16, 113};
 
 struct mpf {
     bool sign;
@@ -37,6 +37,8 @@ struct mpf mpf_convert(struct mpf n, struct mpf_type type);
 struct mpf mpf_from(f64 n);
 
 f64 mpf_to_f64(struct mpf n);
+
+struct mps mpf_to_mps(struct mpf n);
 
 bool mpf_isinf(struct mpf n);
 
@@ -83,5 +85,7 @@ struct mpf mpf_max(struct mpf a, struct mpf b);
 struct mpf mpf_min(struct mpf a, struct mpf b);
 
 void mpf_memcpy(void *dst, struct mpf src);
+
+struct mpf str_to_mpf(struct sv string, struct sv *endptr, struct mpf_type type);
 
 #endif

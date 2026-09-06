@@ -13,8 +13,6 @@ struct mps {
 
 void mps_format(FFILE *ctx, va_list *arg);
 
-struct mps svtomps(struct sv string, struct sv *endptr, int base);
-
 struct mps mps_new(struct mpi n, bool sign);
 
 struct mps mps_one(u8 bits);
@@ -22,6 +20,8 @@ struct mps mps_one(u8 bits);
 struct mps mps_zero(u8 bits);
 
 i64 mps_to_i64(struct mps n);
+
+struct mpf mps_to_mpf(struct mps n);
 
 int mps_bits(struct mps n);
 
@@ -55,29 +55,45 @@ struct mps mps_signed(struct mps n, bool sign);
 
 struct mps mps_resize(struct mps n, u8 bits);
 
-struct mps mps_shl_imm(struct mps n, u8 imm);
-
-struct mps mps_shr_imm(struct mps n, u8 imm);
-
 struct mps mps_add(struct mps a, struct mps b);
+
+struct mps mps_add_imm(struct mps a, u64 imm);
 
 struct mps mps_sub(struct mps a, struct mps b);
 
+struct mps mps_sub_imm(struct mps a, u64 imm);
+
 struct mps mps_mul(struct mps a, struct mps b);
+
+struct mps mps_mul_imm(struct mps a, u64 imm);
 
 struct mps mps_div(struct mps a, struct mps b);
 
+struct mps mps_div_imm(struct mps a, u64 imm);
+
 struct mps mps_rem(struct mps a, struct mps b);
+
+struct mps mps_rem_imm(struct mps a, u64 imm);
 
 struct mps mps_and(struct mps a, struct mps b);
 
+struct mps mps_and_imm(struct mps a, u64 imm);
+
 struct mps mps_xor(struct mps a, struct mps b);
+
+struct mps mps_xor_imm(struct mps a, u64 imm);
 
 struct mps mps_or(struct mps a, struct mps b);
 
+struct mps mps_or_imm(struct mps a, u64 imm);
+
 struct mps mps_shl(struct mps a, struct mps b);
 
+struct mps mps_shl_imm(struct mps n, u8 imm);
+
 struct mps mps_shr(struct mps a, struct mps b);
+
+struct mps mps_shr_imm(struct mps n, u8 imm);
 
 struct mps mps_min(struct mps a, struct mps b);
 
@@ -85,8 +101,16 @@ struct mps mps_max(struct mps a, struct mps b);
 
 struct mps mps_add_ov(struct mps a, struct mps b, bool *overflow);
 
+struct mps mps_add_ov_imm(struct mps a, u64 imm, bool *overflow);
+
 struct mps mps_sub_ov(struct mps a, struct mps b, bool *overflow);
 
+struct mps mps_sub_ov_imm(struct mps a, u64 imm, bool *overflow);
+
 struct mps mps_mul_ov(struct mps a, struct mps b, bool *overflow);
+
+struct mps mps_mul_ov_imm(struct mps a, u64 imm, bool *overflow);
+
+struct mps str_to_mps(struct sv string, struct sv *endptr, int base);
 
 #endif

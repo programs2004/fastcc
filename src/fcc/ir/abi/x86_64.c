@@ -142,25 +142,27 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
                 *hi = X86_INTEGER;
             }
         } else if (type_floating(elem)) {
-            auto float_ty = container_of(elem, struct HirFloatType, type);
-            switch (float_ty->Semantics) {
-            case HIR_FLOAT_IEEE_HALF:
-            case HIR_FLOAT_IEEE_SINGLE:
+            switch (elem->kind) {
+            case HIR_TYPE_F16:
+            case HIR_TYPE_F32:
                 *current = X86_SSE;
                 break;
 
-            case HIR_FLOAT_IEEE_DOUBLE:
+            case HIR_TYPE_F64:
                 *lo = X86_SSE;
                 *hi = X86_SSE;
                 break;
 
-            case HIR_FLOAT_IEEE_QUAD:
+            case HIR_TYPE_F128:
                 *current = X86_MEMORY;
                 break;
 
-            case HIR_FLOAT_X87_DOUBLE_EXTENDED:
+            case HIR_TYPE_F80:
                 *current = X86_COMPLEX_X87;
                 break;
+
+            default:
+                unreachable();
             }
         }
 
@@ -171,26 +173,21 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
         return;
     }
 
-    case HIR_TYPE_FLOAT: {
-        auto float_ty = container_of(type, struct HirFloatType, type);
-        switch (float_ty->Semantics) {
-        case HIR_FLOAT_IEEE_HALF:
-        case HIR_FLOAT_IEEE_SINGLE:
-        case HIR_FLOAT_IEEE_DOUBLE:
-            *current = X86_SSE;
-            return;
+    case HIR_TYPE_F16:
+    case HIR_TYPE_F32:
+    case HIR_TYPE_F64:
+        *current = X86_SSE;
+        return;
 
-        case HIR_FLOAT_IEEE_QUAD:
-            *lo = X86_SSE;
-            *hi = X86_SSE_UP;
-            return;
+    case HIR_TYPE_F80:
+        *lo = X86_X87;
+        *hi = X86_X87_UP;
+        return;
 
-        case HIR_FLOAT_X87_DOUBLE_EXTENDED:
-            *lo = X86_X87;
-            *hi = X86_X87_UP;
-            return;
-        }
-    }
+    case HIR_TYPE_F128:
+        *lo = X86_SSE;
+        *hi = X86_SSE_UP;
+        return;
 
     case HIR_TYPE_FUNCTION:
         unreachable();
@@ -212,8 +209,7 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
 
         if (size == 64) {
             if (vector_ty->num_elems == 1 && type_floating(vector_ty->elem)) {
-                auto elem_ty = container_of(vector_ty->elem, struct HirFloatType, type);
-                if (elem_ty->Semantics == HIR_FLOAT_IEEE_DOUBLE)
+                if (vector_ty->elem->kind == HIR_TYPE_F64)
                     return;
             }
 
@@ -498,11 +494,10 @@ static struct HirType *get_sse_type_at_offset(struct HirModule *ctx, struct HirT
                                               struct HirType *src_type, size_t src_offset)
 {
     struct HirType *fp = get_fp_type_at_offset(abi_type, abi_offset);
-    if (fp == nullptr || fp == hir_type_f64())
+    if (fp == nullptr || fp->kind == HIR_TYPE_F64)
         return hir_type_f64();
 
-    auto float_ty = container_of(fp, struct HirFloatType, type);
-    if (float_ty->Semantics != HIR_FLOAT_IEEE_HALF && float_ty->Semantics != HIR_FLOAT_IEEE_SINGLE)
+    if (fp->kind != HIR_TYPE_F16 && fp->kind != HIR_TYPE_F32)
         return hir_type_f64();
 
     size_t source_size = (src_type->size + 7) / 8 - src_offset;
@@ -514,11 +509,10 @@ static struct HirType *get_sse_type_at_offset(struct HirModule *ctx, struct HirT
     if (next == nullptr)
         return fp;
 
-    auto next_ty = container_of(next, struct HirFloatType, type);
-    if (float_ty->Semantics == HIR_FLOAT_IEEE_SINGLE && next_ty->Semantics == HIR_FLOAT_IEEE_SINGLE)
+    if (fp->kind == HIR_TYPE_F32 && next->kind == HIR_TYPE_F32)
         return hir_type_vector(ctx, hir_type_f32(), 2);
 
-    if (float_ty->Semantics != HIR_FLOAT_IEEE_HALF || next_ty->Semantics != HIR_FLOAT_IEEE_HALF)
+    if (fp->kind != HIR_TYPE_F16 || next->kind != HIR_TYPE_F16)
         return hir_type_vector(ctx, hir_type_f16(), 4);
 
     struct HirType *third = get_fp_type_at_offset(abi_type, abi_offset + 2 * fp_size);

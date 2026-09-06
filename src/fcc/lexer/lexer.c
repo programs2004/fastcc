@@ -182,6 +182,8 @@ static enum token_kind lexer_ident(struct sv lexeme)
             return AttributeToken;
         if (!sv_strcmp(lexeme, sv("__builtin_offsetof")))
             return OffsetofToken;
+        if (!sv_strcmp(lexeme, sv("__float128")))
+            return Float128Token;
         if (!sv_strcmp(lexeme, sv("__inline")) || !sv_strcmp(lexeme, sv("__inline__")))
             return InlineToken;
         if (!sv_strcmp(lexeme, sv("__int128")))

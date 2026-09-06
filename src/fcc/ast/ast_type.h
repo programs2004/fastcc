@@ -59,6 +59,8 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type);
 
 size_t type_alignof(struct ASTContext *ctx, struct Type *type);
 
+struct mpf_type type_float_semantics(struct ASTContext *ctx, struct Type *type);
+
 bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b);
 
 bool type_representable(struct ASTContext *ctx, struct Type *type, struct mps value);
@@ -103,6 +105,8 @@ struct QualType *type_decay(struct ASTContext *ctx, struct QualType *type);
 struct QualType *type_unqual(struct ASTContext *ctx, struct QualType *type);
 
 struct QualType *type_canonical(struct ASTContext *ctx, struct QualType *type);
+
+struct QualType *type_promotion(struct ASTContext *ctx, struct QualType *type);
 
 struct QualType *type_copyqual(struct ASTContext *ctx, struct QualType *dst, struct QualType *src);
 
@@ -201,6 +205,7 @@ struct BuiltinType {
         Int128,
         UInt128,
         Float16,
+        Float128,
         Nullptr,
     } bkind;
 };
@@ -320,6 +325,11 @@ static inline struct QualType *GetULongLongType(struct ASTContext *ctx)
     return CreateBuiltinType(ctx, ULongLong);
 }
 
+static inline struct QualType *GetFloat16Type(struct ASTContext *ctx)
+{
+    return CreateBuiltinType(ctx, Float16);
+}
+
 static inline struct QualType *GetFloatType(struct ASTContext *ctx)
 {
     return CreateBuiltinType(ctx, Float);
@@ -333,6 +343,11 @@ static inline struct QualType *GetDoubleType(struct ASTContext *ctx)
 static inline struct QualType *GetLongDoubleType(struct ASTContext *ctx)
 {
     return CreateBuiltinType(ctx, LongDouble);
+}
+
+static inline struct QualType *GetFloat128Type(struct ASTContext *ctx)
+{
+    return CreateBuiltinType(ctx, Float128);
 }
 
 static inline struct QualType *GetNullptrType(struct ASTContext *ctx)

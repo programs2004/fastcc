@@ -917,7 +917,7 @@ void pp_parser_line(struct pp_parser *ctx, struct pp_token *directive)
     }
 
     struct sv suffix;
-    struct mps lineno = svtomps(token.lexeme, &suffix, 10);
+    struct mps lineno = str_to_mps(token.lexeme, &suffix, 10);
 
     if (!sv_empty(suffix)) {
         report_error(ctx->report, token.Loc, "#line directive requires a simple digit sequence");
@@ -1010,7 +1010,7 @@ void pp_parser_null(struct pp_parser *ctx, struct pp_token *directive)
 static bool pp_parser_pack_alignment(struct pp_token *token, size_t *alignment)
 {
     struct sv suffix;
-    struct mps value = svtomps(token->lexeme, &suffix, 0);
+    struct mps value = str_to_mps(token->lexeme, &suffix, 0);
 
     u64 number = mps_to_i64(value);
     if (number > 16 || !is_power_of_2(number))

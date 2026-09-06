@@ -256,6 +256,8 @@ bool token_is_keyword(struct sv tt)
             return true;
         if (!sv_strcmp(tt, sv("__builtin_offsetof")))
             return true;
+        if (!sv_strcmp(tt, sv("__float128")))
+            return true;
         if (!sv_strcmp(tt, sv("__int128")))
             return true;
         if (!sv_strcmp(tt, sv("__signed")))

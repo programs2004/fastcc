@@ -17,7 +17,11 @@ struct HirType {
         HIR_TYPE_ARRAY,
         HIR_TYPE_BOOL,
         HIR_TYPE_COMPLEX,
-        HIR_TYPE_FLOAT,
+        HIR_TYPE_F16,
+        HIR_TYPE_F32,
+        HIR_TYPE_F64,
+        HIR_TYPE_F80,
+        HIR_TYPE_F128,
         HIR_TYPE_FUNCTION,
         HIR_TYPE_INTEGER,
         HIR_TYPE_POINTER,
@@ -43,6 +47,22 @@ static inline bool type_void(struct HirType *type)
 }
 
 struct HirType *hir_type_void(void);
+
+static inline bool type_floating(struct HirType *type)
+{
+    return type->kind == HIR_TYPE_F16 || type->kind == HIR_TYPE_F32 || type->kind == HIR_TYPE_F64 ||
+           type->kind == HIR_TYPE_F80 || type->kind == HIR_TYPE_F128;
+}
+
+struct HirType *hir_type_f16(void);
+
+struct HirType *hir_type_f32(void);
+
+struct HirType *hir_type_f64(void);
+
+struct HirType *hir_type_f80(void);
+
+struct HirType *hir_type_f128(void);
 
 struct HirPointerType {
     union {
@@ -101,36 +121,6 @@ static inline bool type_bool_or_integer(struct HirType *type)
 }
 
 struct HirType *hir_type_integer(struct HirModule *ctx, size_t size, size_t alignment, bool IsBitInt, bool IsSigned);
-
-struct HirFloatType {
-    union {
-        struct HirType;
-        struct HirType type;
-    };
-
-    enum HirFloatSemantics {
-        HIR_FLOAT_IEEE_HALF,
-        HIR_FLOAT_IEEE_SINGLE,
-        HIR_FLOAT_IEEE_DOUBLE,
-        HIR_FLOAT_IEEE_QUAD,
-        HIR_FLOAT_X87_DOUBLE_EXTENDED,
-    } Semantics;
-};
-
-struct HirType *hir_type_f16(void);
-
-struct HirType *hir_type_f32(void);
-
-struct HirType *hir_type_f64(void);
-
-struct HirType *hir_type_f80(void);
-
-struct HirType *hir_type_f128(void);
-
-static inline bool type_floating(struct HirType *type)
-{
-    return type->kind == HIR_TYPE_FLOAT;
-}
 
 struct HirComplexType {
     union {

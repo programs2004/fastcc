@@ -54,6 +54,9 @@ static struct HirType *codegen_builtin_type(struct codegen *ctx, struct BuiltinT
     case Float16:
         return hir_type_f16();
 
+    case Float128:
+        return hir_type_f128();
+
     case Float:
         return hir_type_f32();
 

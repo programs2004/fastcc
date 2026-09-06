@@ -66,6 +66,12 @@ struct MirIntegerType *mir_type_integer(struct MirModule *ctx, size_t bits)
     return new;
 }
 
+struct MirType *mir_type_f16(void)
+{
+    static struct MirType ty_f16 = {.kind = MIR_TYPE_F16};
+    return &ty_f16;
+}
+
 struct MirType *mir_type_f32(void)
 {
     static struct MirType ty_f32 = {.kind = MIR_TYPE_F32};
@@ -103,6 +109,9 @@ size_t mir_type_sizeof(struct MirType *type)
         auto base = container_of(type, struct MirIntegerType, type);
         return ALIGN((base->bits + 7) / 8, mir_type_alignof(type));
     }
+
+    case MIR_TYPE_F16:
+        return 2;
 
     case MIR_TYPE_F32:
         return 4;
@@ -161,6 +170,9 @@ size_t mir_type_alignof(struct MirType *type)
         size_t alignment = roundup_pow_of_two(size);
         return min(alignment, zu(16));
     }
+
+    case MIR_TYPE_F16:
+        return 2;
 
     case MIR_TYPE_F32:
         return 4;

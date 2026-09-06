@@ -4,7 +4,7 @@
 #include "pp_parser_expr.h"
 
 #include <assert.h>
-#include <stdlib.h>
+#include <string.h>
 
 static struct Expr *parse_syntactic_initializer(struct parser *ctx);
 
@@ -224,39 +224,27 @@ static bool token_is_float(struct sv tt)
 }
 
 enum FloatSuffix {
-    FS_None = 0,
-    FS_F = 1 << 0,
-    FS_L = 1 << 1,
-    FS_D = 1 << 2,
+    FS_None,
+    FS_F,
+    FS_L,
+    FS_F16,
+    FS_Q,
 };
 
-static bool parse_float_suffix(const char *suffix, enum FloatSuffix *kind)
+static bool parse_float_suffix(struct sv suffix, enum FloatSuffix *kind)
 {
-    *kind = FS_None;
-
-    while (*suffix) {
-        if (!strncmp(suffix, "f", 1) || !strncmp(suffix, "F", 1)) {
-            if (*kind & FS_F)
-                return false;
-
-            suffix++;
-            *kind |= FS_F;
-        } else if (!strncmp(suffix, "l", 1) || !strncmp(suffix, "L", 1)) {
-            if (*kind & FS_L)
-                return false;
-
-            suffix++;
-            *kind |= FS_L;
-        } else if (!strncmp(suffix, "d", 1) || !strncmp(suffix, "D", 1)) {
-            if (*kind & FS_D)
-                return false;
-
-            suffix++;
-            *kind |= FS_D;
-        } else {
-            return false;
-        }
-    }
+    if (sv_empty(suffix))
+        *kind = FS_None;
+    else if (!sv_strcmp(suffix, sv("f")) || !sv_strcmp(suffix, sv("F")))
+        *kind = FS_F;
+    else if (!sv_strcmp(suffix, sv("l")) || !sv_strcmp(suffix, sv("L")))
+        *kind = FS_L;
+    else if (!sv_strcmp(suffix, sv("f16")) || !sv_strcmp(suffix, sv("F16")))
+        *kind = FS_F16;
+    else if (!sv_strcmp(suffix, sv("q")) || !sv_strcmp(suffix, sv("Q")))
+        *kind = FS_Q;
+    else
+        return false;
 
     return true;
 }
@@ -273,25 +261,31 @@ static struct QualType *from_float_suffix(struct parser *ctx, struct SrcLoc Loc,
     case FS_L:
         return GetLongDoubleType(ctx->ast);
 
+    case FS_F16:
+        return GetFloat16Type(ctx->ast);
+
+    case FS_Q:
+        return GetFloat128Type(ctx->ast);
+
     default:
         return CreateErrorType(ctx->ast);
     }
 }
 
-static struct Expr *parse_float_number(struct parser *ctx, struct SrcLoc Loc, const char *number)
+static struct Expr *parse_float_number(struct parser *ctx, struct SrcLoc Loc, struct sv number)
 {
-    char *suffix = nullptr;
-    struct mpf value = mpf_from(strtod(number, &suffix));
+    struct sv suffix;
+    struct mpf value = str_to_mpf(number, &suffix, mpf_f128);
 
     enum FloatSuffix suffix_ty = FS_None;
     if (!parse_float_suffix(suffix, &suffix_ty)) {
-        report_error(ctx->report, Loc, "invalid suffix '%s' on floating constant", suffix);
+        report_error(ctx->report, Loc, "invalid suffix '%S' on floating constant", suffix);
         return nullptr;
     }
 
     struct QualType *type = from_float_suffix(ctx, Loc, suffix_ty);
     if (type_invalid(type)) {
-        report_error(ctx->report, Loc, "invalid suffix '%s' on floating constant", suffix);
+        report_error(ctx->report, Loc, "invalid suffix '%S' on floating constant", suffix);
         return nullptr;
     }
 
@@ -356,7 +350,7 @@ static struct QualType *from_integer_suffix(struct parser *ctx, enum IntegerSuff
 static struct Expr *parse_integer_number(struct parser *ctx, struct SrcLoc Loc, struct sv number)
 {
     struct sv suffix;
-    struct mps value = svtomps(number, &suffix, 0);
+    struct mps value = str_to_mps(number, &suffix, 0);
 
     enum IntegerSuffix kind = IS_None;
     if (!parse_integer_suffix(suffix, &kind)) {
@@ -375,10 +369,8 @@ static struct Expr *parse_integer_number(struct parser *ctx, struct SrcLoc Loc, 
 
 static inline struct Expr *parse_number(struct parser *ctx, struct SrcLoc Loc, struct sv lexeme)
 {
-    if (token_is_float(lexeme)) {
-        char *buf = sv_cstr(&ctx->arena, lexeme);
-        return parse_float_number(ctx, Loc, buf);
-    }
+    if (token_is_float(lexeme))
+        return parse_float_number(ctx, Loc, lexeme);
 
     return parse_integer_number(ctx, Loc, lexeme);
 }
