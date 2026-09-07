@@ -13,6 +13,8 @@
 
 #include <stddef.h>
 
+static_assert(__builtin_memcpy(nullptr, nullptr, 0) == nullptr);
+
 void *memcpy_builtin(void *dst, const void *src, size_t size)
 {
     return __builtin_memcpy(dst, src, size);

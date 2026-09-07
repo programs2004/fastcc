@@ -21,6 +21,7 @@ void *memset(void *, int, size_t);
 size_t strlen(const char *);
 
 static_assert(strlen("fastcc") == 6);
+static_assert(memcpy(nullptr, nullptr, 0) == nullptr);
 
 float fabsf_builtin(float value)
 {

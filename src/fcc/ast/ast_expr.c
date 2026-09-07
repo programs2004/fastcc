@@ -4486,6 +4486,25 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
     case BuiltinNans:
         return eval_builtin_nan(ctx, expr, true);
 
+    case BuiltinMemcpy: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+        auto arg3 = list_next_entry(arg2, node);
+
+        struct APValue *dst = eval_expr(ctx, arg1);
+        struct APValue *src = eval_expr(ctx, arg2);
+        struct APValue *len = eval_expr(ctx, arg3);
+
+        if (IsAPInvalid(dst) || IsAPInvalid(src) || !IsAPInt(len))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(len, struct APInt, base);
+        if (mps_sign(ival->value))
+            return CreateAPInvalid(ctx);
+
+        return dst;
+    }
+
     case BuiltinStrlen: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
 
