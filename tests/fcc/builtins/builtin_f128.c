@@ -6,53 +6,9 @@ static_assert(__builtin_huge_valf128() > 0.0q);
 static_assert(__builtin_inff128() > 0.0q);
 static_assert(__builtin_nanf128("0x123") != __builtin_nanf128("0x123"));
 static_assert(__builtin_nansf128("0x123") != __builtin_nansf128("0x123"));
+static_assert(__builtin_fabsf128(-1.0q) == 1.0q);
 static_assert(__builtin_fmaxf128(1.0q, 2.0q) == 2.0q);
 static_assert(__builtin_fminf128(1.0q, 2.0q) == 1.0q);
-
-__float128 acosf128_value(__float128 value)
-{
-    return __builtin_acosf128(value);
-}
-
-__float128 acoshf128_value(__float128 value)
-{
-    return __builtin_acoshf128(value);
-}
-
-__float128 asinf128_value(__float128 value)
-{
-    return __builtin_asinf128(value);
-}
-
-__float128 asinhf128_value(__float128 value)
-{
-    return __builtin_asinhf128(value);
-}
-
-__float128 cosf128_value(__float128 value)
-{
-    return __builtin_cosf128(value);
-}
-
-__float128 coshf128_value(__float128 value)
-{
-    return __builtin_coshf128(value);
-}
-
-__float128 atanf128_value(__float128 value)
-{
-    return __builtin_atanf128(value);
-}
-
-__float128 atan2f128_value(__float128 lhs, __float128 rhs)
-{
-    return __builtin_atan2f128(lhs, rhs);
-}
-
-__float128 atanhf128_value(__float128 value)
-{
-    return __builtin_atanhf128(value);
-}
 
 __float128 ceilf128_value(__float128 value)
 {
@@ -132,29 +88,4 @@ __float128 nansf128_runtime(const char *payload)
 __float128 nansf128_empty(void)
 {
     return __builtin_nansf128("");
-}
-
-__float128 sinf128_value(__float128 value)
-{
-    return __builtin_sinf128(value);
-}
-
-void sincosf128_value(__float128 value, __float128 *sine, __float128 *cosine)
-{
-    __builtin_sincosf128(value, sine, cosine);
-}
-
-__float128 sinhf128_value(__float128 value)
-{
-    return __builtin_sinhf128(value);
-}
-
-__float128 tanf128_value(__float128 value)
-{
-    return __builtin_tanf128(value);
-}
-
-__float128 tanhf128_value(__float128 value)
-{
-    return __builtin_tanhf128(value);
 }

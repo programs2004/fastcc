@@ -1,0 +1,33 @@
+// RUN: %cc -std=c23 -target aarch64-unknown-linux-gnu -S -emit-llvm -o %t.aarch64-linux.fcc.ll %s
+// RUN: clang -w -std=c23 -target aarch64-unknown-linux-gnu -S -emit-llvm -o %t.aarch64-linux.clang.ll %s
+// RUN: llvm-diff %t.aarch64-linux.fcc.ll %t.aarch64-linux.clang.ll
+// RUN: %cc -std=c23 -target aarch64-apple-darwin -S -emit-llvm -o %t.aarch64-darwin.fcc.ll %s
+// RUN: clang -w -std=c23 -target aarch64-apple-darwin -S -emit-llvm -o %t.aarch64-darwin.clang.ll %s
+// RUN: llvm-diff %t.aarch64-darwin.fcc.ll %t.aarch64-darwin.clang.ll
+// RUN: %cc -std=c23 -target x86_64-unknown-linux-gnu -S -emit-llvm -o %t.x86_64-linux.fcc.ll %s
+// RUN: clang -w -std=c23 -target x86_64-unknown-linux-gnu -S -emit-llvm -o %t.x86_64-linux.clang.ll %s
+// RUN: llvm-diff %t.x86_64-linux.fcc.ll %t.x86_64-linux.clang.ll
+// RUN: %cc -std=c23 -target x86_64-apple-darwin -S -emit-llvm -o %t.x86_64-darwin.fcc.ll %s
+// RUN: clang -w -std=c23 -target x86_64-apple-darwin -S -emit-llvm -o %t.x86_64-darwin.clang.ll %s
+// RUN: llvm-diff %t.x86_64-darwin.fcc.ll %t.x86_64-darwin.clang.ll
+
+int va_arg_builtin(int count, ...)
+{
+    __builtin_va_list ap;
+    __builtin_c23_va_start(ap);
+    int value = __builtin_va_arg(ap, int);
+    __builtin_va_end(ap);
+    return count + value;
+}
+
+int va_copy_builtin(int count, ...)
+{
+    __builtin_va_list ap;
+    __builtin_va_list copy;
+    __builtin_c23_va_start(ap);
+    __builtin_va_copy(copy, ap);
+    int value = __builtin_va_arg(copy, int);
+    __builtin_va_end(copy);
+    __builtin_va_end(ap);
+    return count + value;
+}
