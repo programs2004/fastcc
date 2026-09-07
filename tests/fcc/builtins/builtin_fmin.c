@@ -14,6 +14,7 @@
 static_assert(__builtin_fmin(1.0, 2.0) == 1.0);
 static_assert(__builtin_fminf(1.0f, 2.0f) == 1.0f);
 static_assert(__builtin_fminl(1.0L, 2.0L) == 1.0L);
+static_assert(__builtin_fminf16(1.0f16, 2.0f16) == 1.0f16);
 
 double fmin_value(double lhs, double rhs)
 {
@@ -43,4 +44,14 @@ long double fminl_value(long double lhs, long double rhs)
 long double fminl_constant(void)
 {
     return __builtin_fminl(1.0L, 2.0L);
+}
+
+_Float16 fminf16_value(_Float16 lhs, _Float16 rhs)
+{
+    return __builtin_fminf16(lhs, rhs);
+}
+
+_Float16 fminf16_constant(void)
+{
+    return __builtin_fminf16(1.0f16, 2.0f16);
 }

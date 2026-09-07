@@ -11,6 +11,16 @@
 // RUN: clang -std=c23 -target x86_64-apple-darwin -S -emit-llvm -o %t.x86_64-darwin.clang.ll %s
 // RUN: llvm-diff %t.x86_64-darwin.fcc.ll %t.x86_64-darwin.clang.ll
 
+_Float16 floorf16_value(_Float16 value)
+{
+    return __builtin_floorf16(value);
+}
+
+_Float16 floorf16_constant(void)
+{
+    return __builtin_floorf16(1.5f16);
+}
+
 float floorf_value(float value)
 {
     return __builtin_floorf(value);

@@ -14,6 +14,7 @@
 static_assert(__builtin_fmax(1.0, 2.0) == 2.0);
 static_assert(__builtin_fmaxf(1.0f, 2.0f) == 2.0f);
 static_assert(__builtin_fmaxl(1.0L, 2.0L) == 2.0L);
+static_assert(__builtin_fmaxf16(1.0f16, 2.0f16) == 2.0f16);
 
 double fmax_value(double lhs, double rhs)
 {
@@ -43,4 +44,14 @@ long double fmaxl_value(long double lhs, long double rhs)
 long double fmaxl_constant(void)
 {
     return __builtin_fmaxl(1.0L, 2.0L);
+}
+
+_Float16 fmaxf16_value(_Float16 lhs, _Float16 rhs)
+{
+    return __builtin_fmaxf16(lhs, rhs);
+}
+
+_Float16 fmaxf16_constant(void)
+{
+    return __builtin_fmaxf16(1.0f16, 2.0f16);
 }

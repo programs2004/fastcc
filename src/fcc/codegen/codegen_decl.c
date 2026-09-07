@@ -82,6 +82,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin_acosl")))
         return "acosl";
 
+    if (!sv_strcmp(symbol, sv("__builtin_acosf16")))
+        return "acosf16";
+
+    if (!sv_strcmp(symbol, sv("__builtin_acosf128")))
+        return "acosf128";
+
     if (!sv_strcmp(symbol, sv("__builtin_acoshf")))
         return "acoshf";
 
@@ -90,6 +96,9 @@ static const char *codegen_builtin_function_name(struct sv symbol)
 
     if (!sv_strcmp(symbol, sv("__builtin_acoshl")))
         return "acoshl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_acoshf128")))
+        return "acoshf128";
 
     if (!sv_strcmp(symbol, sv("__builtin_asinf")))
         return "asinf";
@@ -100,6 +109,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin_asinl")))
         return "asinl";
 
+    if (!sv_strcmp(symbol, sv("__builtin_asinf16")))
+        return "asinf16";
+
+    if (!sv_strcmp(symbol, sv("__builtin_asinf128")))
+        return "asinf128";
+
     if (!sv_strcmp(symbol, sv("__builtin_asinhf")))
         return "asinhf";
 
@@ -108,6 +123,9 @@ static const char *codegen_builtin_function_name(struct sv symbol)
 
     if (!sv_strcmp(symbol, sv("__builtin_asinhl")))
         return "asinhl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_asinhf128")))
+        return "asinhf128";
 
     if (!sv_strcmp(symbol, sv("__builtin_atanf")))
         return "atanf";
@@ -118,6 +136,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin_atanl")))
         return "atanl";
 
+    if (!sv_strcmp(symbol, sv("__builtin_atanf16")))
+        return "atanf16";
+
+    if (!sv_strcmp(symbol, sv("__builtin_atanf128")))
+        return "atanf128";
+
     if (!sv_strcmp(symbol, sv("__builtin_atan2f")))
         return "atan2f";
 
@@ -126,6 +150,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
 
     if (!sv_strcmp(symbol, sv("__builtin_atan2l")))
         return "atan2l";
+
+    if (!sv_strcmp(symbol, sv("__builtin_atan2f16")))
+        return "atan2f16";
+
+    if (!sv_strcmp(symbol, sv("__builtin_atan2f128")))
+        return "atan2f128";
 
     if (!sv_strcmp(symbol, sv("__builtin_atanhf")))
         return "atanhf";
@@ -136,6 +166,9 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin_atanhl")))
         return "atanhl";
 
+    if (!sv_strcmp(symbol, sv("__builtin_atanhf128")))
+        return "atanhf128";
+
     if (!sv_strcmp(symbol, sv("__builtin_cosf")))
         return "cosf";
 
@@ -145,6 +178,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin_cosl")))
         return "cosl";
 
+    if (!sv_strcmp(symbol, sv("__builtin_cosf16")))
+        return "cosf16";
+
+    if (!sv_strcmp(symbol, sv("__builtin_cosf128")))
+        return "cosf128";
+
     if (!sv_strcmp(symbol, sv("__builtin_coshf")))
         return "coshf";
 
@@ -153,6 +192,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
 
     if (!sv_strcmp(symbol, sv("__builtin_coshl")))
         return "coshl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_coshf16")))
+        return "coshf16";
+
+    if (!sv_strcmp(symbol, sv("__builtin_coshf128")))
+        return "coshf128";
 
     if (!sv_strcmp(symbol, sv("__builtin_memcpy")))
         return "memcpy";
@@ -169,6 +214,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin_nanl")))
         return "nanl";
 
+    if (!sv_strcmp(symbol, sv("__builtin_nanf16")))
+        return "nanf16";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nanf128")))
+        return "nanf128";
+
     if (!sv_strcmp(symbol, sv("__builtin_nansf")))
         return "nansf";
 
@@ -177,6 +228,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
 
     if (!sv_strcmp(symbol, sv("__builtin_nansl")))
         return "nansl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nansf16")))
+        return "nansf16";
+
+    if (!sv_strcmp(symbol, sv("__builtin_nansf128")))
+        return "nansf128";
 
     if (!sv_strcmp(symbol, sv("__builtin_sinf")))
         return "sinf";
@@ -187,6 +244,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin_sinl")))
         return "sinl";
 
+    if (!sv_strcmp(symbol, sv("__builtin_sinf16")))
+        return "sinf16";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sinf128")))
+        return "sinf128";
+
     if (!sv_strcmp(symbol, sv("__builtin_sincosf")))
         return "sincosf";
 
@@ -195,6 +258,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
 
     if (!sv_strcmp(symbol, sv("__builtin_sincosl")))
         return "sincosl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincosf16")))
+        return "sincosf16";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincosf128")))
+        return "sincosf128";
 
     if (!sv_strcmp(symbol, sv("__builtin_sincospif")))
         return "sincospif";
@@ -214,6 +283,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin_sinhl")))
         return "sinhl";
 
+    if (!sv_strcmp(symbol, sv("__builtin_sinhf16")))
+        return "sinhf16";
+
+    if (!sv_strcmp(symbol, sv("__builtin_sinhf128")))
+        return "sinhf128";
+
     if (!sv_strcmp(symbol, sv("__builtin_tanf")))
         return "tanf";
 
@@ -223,6 +298,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin_tanl")))
         return "tanl";
 
+    if (!sv_strcmp(symbol, sv("__builtin_tanf16")))
+        return "tanf16";
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanf128")))
+        return "tanf128";
+
     if (!sv_strcmp(symbol, sv("__builtin_tanhf")))
         return "tanhf";
 
@@ -231,6 +312,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
 
     if (!sv_strcmp(symbol, sv("__builtin_tanhl")))
         return "tanhl";
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanhf16")))
+        return "tanhf16";
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanhf128")))
+        return "tanhf128";
 
     return nullptr;
 }
