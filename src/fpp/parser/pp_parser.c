@@ -1218,9 +1218,19 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_fmaxf128")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_fmaximum_numf")) || !sv_strcmp(name, sv("__builtin_fmaximum_num")) ||
+        !sv_strcmp(name, sv("__builtin_fmaximum_numl")) || !sv_strcmp(name, sv("__builtin_fmaximum_numf16")) ||
+        !sv_strcmp(name, sv("__builtin_fmaximum_numf128")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_fminf")) || !sv_strcmp(name, sv("__builtin_fmin")) ||
         !sv_strcmp(name, sv("__builtin_fminl")) || !sv_strcmp(name, sv("__builtin_fminf16")) ||
         !sv_strcmp(name, sv("__builtin_fminf128")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_fminimum_numf")) || !sv_strcmp(name, sv("__builtin_fminimum_num")) ||
+        !sv_strcmp(name, sv("__builtin_fminimum_numl")) || !sv_strcmp(name, sv("__builtin_fminimum_numf16")) ||
+        !sv_strcmp(name, sv("__builtin_fminimum_numf128")))
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_huge_valf")) || !sv_strcmp(name, sv("__builtin_huge_val")) ||

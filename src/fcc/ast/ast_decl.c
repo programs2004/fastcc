@@ -591,10 +591,20 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         !sv_strcmp(symbol, sv("__builtin_fmaxf128")))
         return BuiltinFmax;
 
+    if (!sv_strcmp(symbol, sv("__builtin_fmaximum_numf")) || !sv_strcmp(symbol, sv("__builtin_fmaximum_num")) ||
+        !sv_strcmp(symbol, sv("__builtin_fmaximum_numl")) || !sv_strcmp(symbol, sv("__builtin_fmaximum_numf16")) ||
+        !sv_strcmp(symbol, sv("__builtin_fmaximum_numf128")))
+        return BuiltinFmaximumNum;
+
     if (!sv_strcmp(symbol, sv("__builtin_fminf")) || !sv_strcmp(symbol, sv("__builtin_fmin")) ||
         !sv_strcmp(symbol, sv("__builtin_fminl")) || !sv_strcmp(symbol, sv("__builtin_fminf16")) ||
         !sv_strcmp(symbol, sv("__builtin_fminf128")))
         return BuiltinFmin;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fminimum_numf")) || !sv_strcmp(symbol, sv("__builtin_fminimum_num")) ||
+        !sv_strcmp(symbol, sv("__builtin_fminimum_numl")) || !sv_strcmp(symbol, sv("__builtin_fminimum_numf16")) ||
+        !sv_strcmp(symbol, sv("__builtin_fminimum_numf128")))
+        return BuiltinFminimumNum;
 
     if (!sv_strcmp(symbol, sv("__builtin_huge_valf")) || !sv_strcmp(symbol, sv("__builtin_huge_val")) ||
         !sv_strcmp(symbol, sv("__builtin_huge_vall")) || !sv_strcmp(symbol, sv("__builtin_huge_valf16")) ||

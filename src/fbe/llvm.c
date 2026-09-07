@@ -795,7 +795,23 @@ static LLVMValueRef llvm_emit_atan2(struct LLVMBuilder *ctx, struct BinaryInst *
 
 static LLVMValueRef llvm_emit_minmax(struct LLVMBuilder *ctx, struct BinaryInst *inst)
 {
-    const char *name = inst->kind == MIR_INST_FMAX ? "llvm.maxnum" : "llvm.minnum";
+    const char *name;
+    switch (inst->kind) {
+    case MIR_INST_FMAXIMUM:
+        name = "llvm.maxnum";
+        break;
+    case MIR_INST_FMINIMUM:
+        name = "llvm.minnum";
+        break;
+    case MIR_INST_FMAXNUM:
+        name = "llvm.maximumnum";
+        break;
+    case MIR_INST_FMINNUM:
+        name = "llvm.minimumnum";
+        break;
+    default:
+        unreachable();
+    }
 
     LLVMValueRef args[2] = {
         llvm_value(ctx->module, inst->lhs),
@@ -873,8 +889,10 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return LLVMBuildBinOp(ctx->builder, LLVMFMul, lhs, rhs, "");
     case MIR_INST_FDIV:
         return LLVMBuildBinOp(ctx->builder, LLVMFDiv, lhs, rhs, "");
-    case MIR_INST_FMAX:
-    case MIR_INST_FMIN:
+    case MIR_INST_FMAXNUM:
+    case MIR_INST_FMINNUM:
+    case MIR_INST_FMAXIMUM:
+    case MIR_INST_FMINIMUM:
         return llvm_emit_minmax(ctx, inst);
 
     case MIR_INST_ATAN2:
@@ -1173,8 +1191,10 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_FSUB:
     case MIR_INST_FMUL:
     case MIR_INST_FDIV:
-    case MIR_INST_FMAX:
-    case MIR_INST_FMIN:
+    case MIR_INST_FMAXNUM:
+    case MIR_INST_FMINNUM:
+    case MIR_INST_FMAXIMUM:
+    case MIR_INST_FMINIMUM:
     case MIR_INST_ATAN2:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:

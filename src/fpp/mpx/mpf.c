@@ -443,7 +443,29 @@ bool mpf_ge(struct mpf a, struct mpf b)
     return mpf_cmp(a, b) >= 0;
 }
 
-struct mpf mpf_max(struct mpf a, struct mpf b)
+struct mpf mpf_maxnum(struct mpf a, struct mpf b)
+{
+    if (mpf_isnan(a))
+        return b;
+
+    if (mpf_isnan(b))
+        return a;
+
+    return mpf_maximum(a, b);
+}
+
+struct mpf mpf_minnum(struct mpf a, struct mpf b)
+{
+    if (mpf_isnan(a))
+        return b;
+
+    if (mpf_isnan(b))
+        return a;
+
+    return mpf_minimum(a, b);
+}
+
+struct mpf mpf_maximum(struct mpf a, struct mpf b)
 {
     if (mpf_isnan(a))
         return b;
@@ -466,7 +488,7 @@ struct mpf mpf_max(struct mpf a, struct mpf b)
     return !a.sign ? a : b;
 }
 
-struct mpf mpf_min(struct mpf a, struct mpf b)
+struct mpf mpf_minimum(struct mpf a, struct mpf b)
 {
     if (mpf_isnan(a))
         return b;

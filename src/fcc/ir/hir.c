@@ -2007,14 +2007,24 @@ struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value)
     return hir_emit_integral(ctx, result, hir_type_i32());
 }
 
-struct HirValue hir_emit_fmax(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+struct HirValue hir_emit_fmaxnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    return hir_value(mir_emit_fmax(&ctx->builder, lhs.value, rhs.value), lhs.type);
+    return hir_value(mir_emit_fmaxnum(&ctx->builder, lhs.value, rhs.value), lhs.type);
 }
 
-struct HirValue hir_emit_fmin(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+struct HirValue hir_emit_fminnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    return hir_value(mir_emit_fmin(&ctx->builder, lhs.value, rhs.value), lhs.type);
+    return hir_value(mir_emit_fminnum(&ctx->builder, lhs.value, rhs.value), lhs.type);
+}
+
+struct HirValue hir_emit_fminimum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    return hir_value(mir_emit_fminimum(&ctx->builder, lhs.value, rhs.value), lhs.type);
+}
+
+struct HirValue hir_emit_fmaximum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    return hir_value(mir_emit_fmaximum(&ctx->builder, lhs.value, rhs.value), lhs.type);
 }
 
 struct HirValue hir_emit_atan2(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)

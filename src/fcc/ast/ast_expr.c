@@ -4388,7 +4388,24 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
         auto fLHS = container_of(LHS, struct APFloat, base);
         auto fRHS = container_of(RHS, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_max(fLHS->value, fRHS->value));
+        return CreateAPFloat(ctx, mpf_maximum(fLHS->value, fRHS->value));
+    }
+
+    case BuiltinFmaximumNum: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *LHS = eval_expr(ctx, arg1);
+        if (!IsAPFloat(LHS))
+            return CreateAPInvalid(ctx);
+
+        struct APValue *RHS = eval_expr(ctx, arg2);
+        if (!IsAPFloat(RHS))
+            return CreateAPInvalid(ctx);
+
+        auto fLHS = container_of(LHS, struct APFloat, base);
+        auto fRHS = container_of(RHS, struct APFloat, base);
+        return CreateAPFloat(ctx, mpf_maxnum(fLHS->value, fRHS->value));
     }
 
     case BuiltinFmin: {
@@ -4405,7 +4422,24 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
         auto fLHS = container_of(LHS, struct APFloat, base);
         auto fRHS = container_of(RHS, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_min(fLHS->value, fRHS->value));
+        return CreateAPFloat(ctx, mpf_minimum(fLHS->value, fRHS->value));
+    }
+
+    case BuiltinFminimumNum: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *LHS = eval_expr(ctx, arg1);
+        if (!IsAPFloat(LHS))
+            return CreateAPInvalid(ctx);
+
+        struct APValue *RHS = eval_expr(ctx, arg2);
+        if (!IsAPFloat(RHS))
+            return CreateAPInvalid(ctx);
+
+        auto fLHS = container_of(LHS, struct APFloat, base);
+        auto fRHS = container_of(RHS, struct APFloat, base);
+        return CreateAPFloat(ctx, mpf_minnum(fLHS->value, fRHS->value));
     }
 
     case BuiltinParity: {

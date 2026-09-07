@@ -1535,7 +1535,7 @@ static struct HirValue codegen_builtin_fmax(struct codegen *ctx, struct CallExpr
     auto arg2 = list_next_entry(arg1, node);
     struct HirValue lhs = codegen_scalar_expr(ctx, arg1);
     struct HirValue rhs = codegen_scalar_expr(ctx, arg2);
-    return hir_emit_fmax(&ctx->builder, lhs, rhs);
+    return hir_emit_fmaximum(&ctx->builder, lhs, rhs);
 }
 
 static struct HirValue codegen_builtin_fmin(struct codegen *ctx, struct CallExpr *expr)
@@ -1544,7 +1544,25 @@ static struct HirValue codegen_builtin_fmin(struct codegen *ctx, struct CallExpr
     auto arg2 = list_next_entry(arg1, node);
     struct HirValue lhs = codegen_scalar_expr(ctx, arg1);
     struct HirValue rhs = codegen_scalar_expr(ctx, arg2);
-    return hir_emit_fmin(&ctx->builder, lhs, rhs);
+    return hir_emit_fminimum(&ctx->builder, lhs, rhs);
+}
+
+static struct HirValue codegen_builtin_fmaximum_num(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    struct HirValue lhs = codegen_scalar_expr(ctx, arg1);
+    struct HirValue rhs = codegen_scalar_expr(ctx, arg2);
+    return hir_emit_fmaxnum(&ctx->builder, lhs, rhs);
+}
+
+static struct HirValue codegen_builtin_fminimum_num(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    struct HirValue lhs = codegen_scalar_expr(ctx, arg1);
+    struct HirValue rhs = codegen_scalar_expr(ctx, arg2);
+    return hir_emit_fminnum(&ctx->builder, lhs, rhs);
 }
 
 static struct HirValue codegen_builtin_count_signbit(struct codegen *ctx, struct CallExpr *expr)
@@ -2121,8 +2139,16 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_fmax(ctx, expr);
         return true;
 
+    case BuiltinFmaximumNum:
+        *result = codegen_builtin_fmaximum_num(ctx, expr);
+        return true;
+
     case BuiltinFmin:
         *result = codegen_builtin_fmin(ctx, expr);
+        return true;
+
+    case BuiltinFminimumNum:
+        *result = codegen_builtin_fminimum_num(ctx, expr);
         return true;
 
     case BuiltinFloor:

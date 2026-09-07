@@ -80,9 +80,13 @@ struct mpf mpf_mul(struct mpf a, struct mpf b);
 
 struct mpf mpf_div(struct mpf a, struct mpf b);
 
-struct mpf mpf_max(struct mpf a, struct mpf b);
+struct mpf mpf_maxnum(struct mpf a, struct mpf b);
 
-struct mpf mpf_min(struct mpf a, struct mpf b);
+struct mpf mpf_minnum(struct mpf a, struct mpf b);
+
+struct mpf mpf_maximum(struct mpf a, struct mpf b);
+
+struct mpf mpf_minimum(struct mpf a, struct mpf b);
 
 void mpf_memcpy(void *dst, struct mpf src);
 

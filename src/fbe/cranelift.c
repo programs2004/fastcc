@@ -2035,6 +2035,30 @@ static CraneliftValue cl_emit_count_zero(struct CLBuilder *ctx, struct CountZero
     return inst->kind == MIR_INST_CTLZ ? cranelift_clz(ctx->builder, value) : cranelift_ctz(ctx->builder, value);
 }
 
+static CraneliftValue cl_emit_fmaxnum(struct CLBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs)
+{
+    CraneliftValue lhs_nan = cranelift_fcmp_une(ctx->builder, lhs, lhs);
+    CraneliftValue rhs_nan = cranelift_fcmp_une(ctx->builder, rhs, rhs);
+
+    CraneliftValue result = cranelift_fmax(ctx->builder, lhs, rhs);
+    result = cranelift_select(ctx->builder, lhs_nan, rhs, result);
+    result = cranelift_select(ctx->builder, rhs_nan, lhs, result);
+
+    return result;
+}
+
+static CraneliftValue cl_emit_fminnum(struct CLBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs)
+{
+    CraneliftValue lhs_nan = cranelift_fcmp_une(ctx->builder, lhs, lhs);
+    CraneliftValue rhs_nan = cranelift_fcmp_une(ctx->builder, rhs, rhs);
+
+    CraneliftValue result = cranelift_fmin(ctx->builder, lhs, rhs);
+    result = cranelift_select(ctx->builder, lhs_nan, rhs, result);
+    result = cranelift_select(ctx->builder, rhs_nan, lhs, result);
+
+    return result;
+}
+
 static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *inst)
 {
     CraneliftValue lhs = cl_value(ctx, inst->lhs);
@@ -2056,9 +2080,13 @@ static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *i
         return cranelift_fmul(ctx->builder, lhs, rhs);
     case MIR_INST_FDIV:
         return cranelift_fdiv(ctx->builder, lhs, rhs);
-    case MIR_INST_FMAX:
+    case MIR_INST_FMAXNUM:
+        return cl_emit_fmaxnum(ctx, lhs, rhs);
+    case MIR_INST_FMINNUM:
+        return cl_emit_fminnum(ctx, lhs, rhs);
+    case MIR_INST_FMAXIMUM:
         return cranelift_fmax(ctx->builder, lhs, rhs);
-    case MIR_INST_FMIN:
+    case MIR_INST_FMINIMUM:
         return cranelift_fmin(ctx->builder, lhs, rhs);
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
@@ -2330,8 +2358,10 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_FSUB:
     case MIR_INST_FMUL:
     case MIR_INST_FDIV:
-    case MIR_INST_FMAX:
-    case MIR_INST_FMIN:
+    case MIR_INST_FMAXNUM:
+    case MIR_INST_FMINNUM:
+    case MIR_INST_FMAXIMUM:
+    case MIR_INST_FMINIMUM:
     case MIR_INST_ATAN2:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:

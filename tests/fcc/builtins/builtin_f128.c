@@ -9,6 +9,8 @@ static_assert(__builtin_nansf128("0x123") != __builtin_nansf128("0x123"));
 static_assert(__builtin_fabsf128(-1.0q) == 1.0q);
 static_assert(__builtin_fmaxf128(1.0q, 2.0q) == 2.0q);
 static_assert(__builtin_fminf128(1.0q, 2.0q) == 1.0q);
+static_assert(__builtin_fmaximum_numf128(1.0q, 2.0q) == 2.0q);
+static_assert(__builtin_fminimum_numf128(1.0q, 2.0q) == 1.0q);
 
 __float128 ceilf128_value(__float128 value)
 {
@@ -48,6 +50,26 @@ __float128 fminf128_value(__float128 lhs, __float128 rhs)
 __float128 fminf128_constant(void)
 {
     return __builtin_fminf128(1.0q, 2.0q);
+}
+
+__float128 fmaximum_numf128_value(__float128 lhs, __float128 rhs)
+{
+    return __builtin_fmaximum_numf128(lhs, rhs);
+}
+
+__float128 fmaximum_numf128_constant(void)
+{
+    return __builtin_fmaximum_numf128(1.0q, 2.0q);
+}
+
+__float128 fminimum_numf128_value(__float128 lhs, __float128 rhs)
+{
+    return __builtin_fminimum_numf128(lhs, rhs);
+}
+
+__float128 fminimum_numf128_constant(void)
+{
+    return __builtin_fminimum_numf128(1.0q, 2.0q);
 }
 
 __float128 huge_valf128_builtin(void)

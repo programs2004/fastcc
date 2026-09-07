@@ -810,8 +810,10 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     case MIR_INST_FSUB:
     case MIR_INST_FMUL:
     case MIR_INST_FDIV:
-    case MIR_INST_FMAX:
-    case MIR_INST_FMIN:
+    case MIR_INST_FMAXNUM:
+    case MIR_INST_FMINNUM:
+    case MIR_INST_FMAXIMUM:
+    case MIR_INST_FMINIMUM:
     case MIR_INST_ATAN2:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
@@ -1094,8 +1096,10 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case MIR_INST_FSUB:
     case MIR_INST_FMUL:
     case MIR_INST_FDIV:
-    case MIR_INST_FMAX:
-    case MIR_INST_FMIN:
+    case MIR_INST_FMAXNUM:
+    case MIR_INST_FMINNUM:
+    case MIR_INST_FMAXIMUM:
+    case MIR_INST_FMINIMUM:
     case MIR_INST_ATAN2:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
@@ -1894,22 +1898,40 @@ struct MirValue *mir_emit_fdiv(struct MirBuilder *ctx, struct MirValue *lhs, str
     return mir_binary(ctx, MIR_INST_FDIV, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_fmax(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_fmaxnum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpf a, b;
     if (mir_is_fconst(lhs, &a) && mir_is_fconst(rhs, &b))
-        return mir_emit_fconst(ctx->module, lhs->type, mpf_max(a, b));
+        return mir_emit_fconst(ctx->module, lhs->type, mpf_maxnum(a, b));
 
-    return mir_binary(ctx, MIR_INST_FMAX, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_FMAXNUM, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_fmin(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_fminnum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpf a, b;
     if (mir_is_fconst(lhs, &a) && mir_is_fconst(rhs, &b))
-        return mir_emit_fconst(ctx->module, lhs->type, mpf_min(a, b));
+        return mir_emit_fconst(ctx->module, lhs->type, mpf_minnum(a, b));
 
-    return mir_binary(ctx, MIR_INST_FMIN, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_FMINNUM, lhs->type, lhs, rhs);
+}
+
+struct MirValue *mir_emit_fmaximum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    struct mpf a, b;
+    if (mir_is_fconst(lhs, &a) && mir_is_fconst(rhs, &b))
+        return mir_emit_fconst(ctx->module, lhs->type, mpf_maximum(a, b));
+
+    return mir_binary(ctx, MIR_INST_FMAXIMUM, lhs->type, lhs, rhs);
+}
+
+struct MirValue *mir_emit_fminimum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    struct mpf a, b;
+    if (mir_is_fconst(lhs, &a) && mir_is_fconst(rhs, &b))
+        return mir_emit_fconst(ctx->module, lhs->type, mpf_minimum(a, b));
+
+    return mir_binary(ctx, MIR_INST_FMINIMUM, lhs->type, lhs, rhs);
 }
 
 struct MirValue *mir_emit_atan2(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
