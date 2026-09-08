@@ -52,6 +52,7 @@ struct BuiltinAttr {
         BuiltinClzg,
         BuiltinCos,
         BuiltinCosh,
+        BuiltinCopysign,
         BuiltinCtz,
         BuiltinCtzg,
         BuiltinFabs,

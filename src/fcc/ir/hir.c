@@ -2027,6 +2027,11 @@ struct HirValue hir_emit_fmaximum(struct HirBuilder *ctx, struct HirValue lhs, s
     return hir_value(mir_emit_fmaximum(&ctx->builder, lhs.value, rhs.value), lhs.type);
 }
 
+struct HirValue hir_emit_fcopysign(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    return hir_value(mir_emit_fcopysign(&ctx->builder, lhs.value, rhs.value), lhs.type);
+}
+
 struct HirValue hir_emit_atan2(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     return hir_value(mir_emit_atan2(&ctx->builder, lhs.value, rhs.value), lhs.type);

@@ -511,6 +511,12 @@ struct mpf mpf_minimum(struct mpf a, struct mpf b)
     return a.sign ? a : b;
 }
 
+struct mpf mpf_copysign(struct mpf a, struct mpf b)
+{
+    a.sign = b.sign;
+    return a;
+}
+
 struct mpf mpf_trunc(struct mpf n)
 {
     if (mpf_isnan(n) || mpf_isinf(n) || mpf_is_zero(n))

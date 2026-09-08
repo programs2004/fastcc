@@ -226,6 +226,8 @@ CraneliftValue cranelift_fmax(struct CraneliftBuilder *ctx, CraneliftValue lhs, 
 
 CraneliftValue cranelift_fmin(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
+CraneliftValue cranelift_fcopysign(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
+
 CraneliftValue cranelift_iadd(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
 CraneliftValue cranelift_iadd_imm(struct CraneliftBuilder *ctx, CraneliftValue lhs, i64 imm);

@@ -1304,6 +1304,15 @@ pub extern "C" fn cranelift_fdiv(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_fcopysign(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+) -> CraneliftValue {
+    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().fcopysign(l, r)) }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_fmax(
     builder: *mut CraneliftBuilder,
     lhs: CraneliftValue,

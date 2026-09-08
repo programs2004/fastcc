@@ -408,6 +408,8 @@ struct HirValue hir_emit_fmaximum(struct HirBuilder *ctx, struct HirValue lhs, s
 
 struct HirValue hir_emit_fminimum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+struct HirValue hir_emit_fcopysign(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
 struct HirValue hir_emit_atan2(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
 struct HirValue hir_emit_parity(struct HirBuilder *ctx, struct HirValue value);

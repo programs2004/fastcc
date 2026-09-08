@@ -814,6 +814,7 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     case MIR_INST_FMINNUM:
     case MIR_INST_FMAXIMUM:
     case MIR_INST_FMINIMUM:
+    case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
@@ -1100,6 +1101,7 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case MIR_INST_FMINNUM:
     case MIR_INST_FMAXIMUM:
     case MIR_INST_FMINIMUM:
+    case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:
@@ -1932,6 +1934,15 @@ struct MirValue *mir_emit_fminimum(struct MirBuilder *ctx, struct MirValue *lhs,
         return mir_emit_fconst(ctx->module, lhs->type, mpf_minimum(a, b));
 
     return mir_binary(ctx, MIR_INST_FMINIMUM, lhs->type, lhs, rhs);
+}
+
+struct MirValue *mir_emit_fcopysign(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    struct mpf a, b;
+    if (lhs->type->kind != MIR_TYPE_F16 && mir_is_fconst(lhs, &a) && mir_is_fconst(rhs, &b))
+        return mir_emit_fconst(ctx->module, lhs->type, mpf_copysign(a, b));
+
+    return mir_binary(ctx, MIR_INST_FCOPYSIGN, lhs->type, lhs, rhs);
 }
 
 struct MirValue *mir_emit_atan2(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)

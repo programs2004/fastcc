@@ -440,6 +440,11 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_coshl"), LongDouble, false, 1, LongDouble);
     builtin_fn_proto(ctx, sv("__builtin_coshf16"), Float16, false, 1, Float16);
     builtin_fn_proto(ctx, sv("__builtin_coshf128"), Float128, false, 1, Float128);
+    builtin_fn_proto(ctx, sv("__builtin_copysignf"), Float, false, 2, Float, Float);
+    builtin_fn_proto(ctx, sv("__builtin_copysign"), Double, false, 2, Double, Double);
+    builtin_fn_proto(ctx, sv("__builtin_copysignl"), LongDouble, false, 2, LongDouble, LongDouble);
+    builtin_fn_proto(ctx, sv("__builtin_copysignf16"), Float16, false, 2, Float16, Float16);
+    builtin_fn_proto(ctx, sv("__builtin_copysignf128"), Float128, false, 2, Float128, Float128);
     builtin_fn_proto(ctx, sv("__builtin_ceil"), Double, false, 1, Double);
     builtin_fn_proto(ctx, sv("__builtin_ceilf16"), Float16, false, 1, Float16);
     builtin_fn_proto(ctx, sv("__builtin_ceilf128"), Float128, false, 1, Float128);

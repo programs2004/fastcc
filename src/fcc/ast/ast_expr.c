@@ -4442,6 +4442,26 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return CreateAPFloat(ctx, mpf_minnum(fLHS->value, fRHS->value));
     }
 
+    case BuiltinCopysign: {
+        if (IsBuiltinClass(expr->type->base, Float16))
+            return CreateAPInvalid(ctx);
+
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *LHS = eval_expr(ctx, arg1);
+        if (!IsAPFloat(LHS))
+            return CreateAPInvalid(ctx);
+
+        struct APValue *RHS = eval_expr(ctx, arg2);
+        if (!IsAPFloat(RHS))
+            return CreateAPInvalid(ctx);
+
+        auto fLHS = container_of(LHS, struct APFloat, base);
+        auto fRHS = container_of(RHS, struct APFloat, base);
+        return CreateAPFloat(ctx, mpf_copysign(fLHS->value, fRHS->value));
+    }
+
     case BuiltinParity: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
 

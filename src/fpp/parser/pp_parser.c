@@ -1205,6 +1205,10 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_ctzg")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_copysignf")) || !sv_strcmp(name, sv("__builtin_copysign")) ||
+        !sv_strcmp(name, sv("__builtin_copysignl")) || !sv_strcmp(name, sv("__builtin_copysignf128")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_fabsf")) || !sv_strcmp(name, sv("__builtin_fabs")) ||
         !sv_strcmp(name, sv("__builtin_fabsl")) || !sv_strcmp(name, sv("__builtin_fabsf128")))
         return sv("1");
@@ -1407,6 +1411,9 @@ struct sv pp_parser_has_builtin(struct sv name)
 
     if (!sv_strcmp(name, sv("__builtin_ceil")) || !sv_strcmp(name, sv("__builtin_ceilf16")) ||
         !sv_strcmp(name, sv("__builtin_ceilf128")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_copysignf16")))
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_fabsf16")) || !sv_strcmp(name, sv("__builtin_fabsf128")))

@@ -822,6 +822,17 @@ static LLVMValueRef llvm_emit_minmax(struct LLVMBuilder *ctx, struct BinaryInst 
     return llvm_build_intrinsic(ctx, name, &type, 1, args, 2);
 }
 
+static LLVMValueRef llvm_emit_copysign(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+{
+    LLVMValueRef args[2] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->rhs),
+    };
+
+    LLVMTypeRef type = LLVMTypeOf(args[0]);
+    return llvm_build_intrinsic(ctx, "llvm.copysign", &type, 1, args, 2);
+}
+
 static LLVMValueRef llvm_emit_count_zero(struct LLVMBuilder *ctx, struct CountZeroInst *inst)
 {
     const char *name = (inst->kind == MIR_INST_CTLZ) ? "llvm.ctlz" : "llvm.cttz";
@@ -894,10 +905,10 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
     case MIR_INST_FMAXIMUM:
     case MIR_INST_FMINIMUM:
         return llvm_emit_minmax(ctx, inst);
-
+    case MIR_INST_FCOPYSIGN:
+        return llvm_emit_copysign(ctx, inst);
     case MIR_INST_ATAN2:
         return llvm_emit_atan2(ctx, inst);
-
     case MIR_INST_ADD:
         return LLVMBuildBinOp(ctx->builder, LLVMAdd, lhs, rhs, "");
     case MIR_INST_ADD_NSW:
@@ -1195,6 +1206,7 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_FMINNUM:
     case MIR_INST_FMAXIMUM:
     case MIR_INST_FMINIMUM:
+    case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
     case MIR_INST_ADD:
     case MIR_INST_ADD_NSW:

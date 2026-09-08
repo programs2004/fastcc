@@ -1782,6 +1782,15 @@ static struct HirValue codegen_builtin_cosh(struct codegen *ctx, struct CallExpr
     return hir_emit_cosh(&ctx->builder, value);
 }
 
+static struct HirValue codegen_builtin_copysign(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg1);
+    struct HirValue sign = codegen_scalar_expr(ctx, arg2);
+    return hir_emit_fcopysign(&ctx->builder, value, sign);
+}
+
 static struct HirValue codegen_builtin_fabs(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -2121,6 +2130,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BuiltinCosh:
         *result = codegen_builtin_cosh(ctx, expr);
+        return true;
+
+    case BuiltinCopysign:
+        *result = codegen_builtin_copysign(ctx, expr);
         return true;
 
     case BuiltinCeil:
