@@ -18,6 +18,10 @@ static_assert(__builtin_isless(1.0q, 2.0q));
 static_assert(__builtin_islessequal(2.0q, 2.0q));
 static_assert(__builtin_islessgreater(1.0q, 2.0q));
 static_assert(__builtin_isunordered(__builtin_nanf128(""), 1.0q));
+static_assert(__builtin_signbit(-0.0q));
+static_assert(__builtin_signbit(-__builtin_nanf128("")));
+static_assert(__builtin_signbitf(-0.0q));
+static_assert(__builtin_signbitl(-0.0q));
 
 __float128 ceilf128_value(__float128 value)
 {
@@ -117,6 +121,21 @@ int islessgreaterf128_value(__float128 lhs, __float128 rhs)
 int isunorderedf128_value(__float128 lhs, __float128 rhs)
 {
     return __builtin_isunordered(lhs, rhs);
+}
+
+int signbitf128_value(__float128 value)
+{
+    return __builtin_signbit(value);
+}
+
+int signbitf_from_f128(__float128 value)
+{
+    return __builtin_signbitf(value);
+}
+
+int signbitl_from_f128(__float128 value)
+{
+    return __builtin_signbitl(value);
 }
 
 __float128 huge_valf128_builtin(void)

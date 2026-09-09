@@ -42,6 +42,8 @@ bool mpf_isinf(struct mpf n);
 
 bool mpf_isnan(struct mpf n);
 
+bool mpf_signbit(struct mpf n);
+
 bool mpf_eq(struct mpf a, struct mpf b);
 
 bool mpf_ne(struct mpf a, struct mpf b);

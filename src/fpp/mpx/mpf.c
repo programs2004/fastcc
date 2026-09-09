@@ -390,6 +390,11 @@ bool mpf_isnan(struct mpf n)
     return mpf_is_special(n.exponent) && mpi_usign(n.mantissa);
 }
 
+bool mpf_signbit(struct mpf n)
+{
+    return n.sign;
+}
+
 bool mpf_eq(struct mpf a, struct mpf b)
 {
     if (mpf_isnan(a) || mpf_isnan(b))

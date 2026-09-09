@@ -1484,20 +1484,9 @@ static bool codegen_builtin_memset_chk(struct codegen *ctx, struct CallExpr *exp
 
 static struct HirValue codegen_builtin_count_zero(struct codegen *ctx, struct CallExpr *expr, bool leading)
 {
-    auto arg = list_first_entry(&expr->args, struct Expr, node);
-    bool is_zero_poison = target_x86_64(ctx->target);
-    struct HirValue value = codegen_scalar_expr(ctx, arg);
-    struct HirValue result = leading ? hir_emit_clz(&ctx->builder, value, is_zero_poison)
-                                     : hir_emit_ctz(&ctx->builder, value, is_zero_poison);
-    return codegen_cast(ctx, result, expr->type->base);
-}
-
-static struct HirValue codegen_builtin_count_zero_generic(struct codegen *ctx, struct CallExpr *expr, bool leading)
-{
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-
     struct HirValue value = codegen_scalar_expr(ctx, arg1);
+
     if (list_is_singular(&expr->args)) {
         bool is_zero_poison = target_x86_64(ctx->target);
         struct HirValue result = leading ? hir_emit_clz(&ctx->builder, value, is_zero_poison)
@@ -1505,6 +1494,7 @@ static struct HirValue codegen_builtin_count_zero_generic(struct codegen *ctx, s
         return codegen_cast(ctx, result, expr->type->base);
     }
 
+    auto arg2 = list_next_entry(arg1, node);
     if (mir_value_is_zero(value.value)) {
         struct HirValue fallback = codegen_scalar_expr(ctx, arg2);
         return codegen_cast(ctx, fallback, expr->type->base);
@@ -2083,6 +2073,19 @@ static struct HirValue codegen_builtin_float_compare(struct codegen *ctx, struct
     return hir_emit_bool_to_int(&ctx->builder, cmp, codegen_type(ctx, expr->type->base));
 }
 
+static struct HirValue codegen_builtin_signbit(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+
+    struct HirType *type = hir_type_integer(ctx->module, value.type->size, value.type->alignment, false, true);
+    struct HirValue cast = hir_emit_bitcast(&ctx->builder, value, type);
+
+    struct HirValue zero = hir_emit_zero(ctx->module, type);
+    struct HirValue sign = hir_emit_lt(&ctx->builder, cast, zero);
+    return hir_emit_bool_to_int(&ctx->builder, sign, codegen_type(ctx, expr->type->base));
+}
+
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
 {
     switch (codegen_builtin_function(expr)) {
@@ -2208,6 +2211,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_float_compare(ctx, expr);
         return true;
 
+    case BuiltinSignbit:
+        *result = codegen_builtin_signbit(ctx, expr);
+        return true;
+
     case BuiltinFloor:
         *result = codegen_builtin_floor(ctx, expr);
         return true;
@@ -2281,10 +2288,6 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_count_zero(ctx, expr, true);
         return true;
 
-    case BuiltinClzg:
-        *result = codegen_builtin_count_zero_generic(ctx, expr, true);
-        return true;
-
     case BuiltinClrsb:
         *result = codegen_builtin_count_signbit(ctx, expr);
         return true;
@@ -2293,16 +2296,11 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_count_zero(ctx, expr, false);
         return true;
 
-    case BuiltinCtzg:
-        *result = codegen_builtin_count_zero_generic(ctx, expr, false);
-        return true;
-
     case BuiltinParity:
         *result = codegen_builtin_parity(ctx, expr);
         return true;
 
     case BuiltinPopcount:
-    case BuiltinPopcountg:
         *result = codegen_builtin_popcount(ctx, expr);
         return true;
 

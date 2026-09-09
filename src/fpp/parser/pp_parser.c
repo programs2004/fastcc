@@ -1252,6 +1252,10 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_islessgreater")) || !sv_strcmp(name, sv("__builtin_isunordered")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_signbitf")) || !sv_strcmp(name, sv("__builtin_signbit")) ||
+        !sv_strcmp(name, sv("__builtin_signbitl")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_memcpy")))
         return sv("1");
 

@@ -3396,6 +3396,41 @@ static struct Expr *CreateBuiltinFloatCompare(struct ASTContext *ctx, struct Src
     return &new->expr;
 }
 
+static struct Expr *CreateBuiltinSignbit(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                         struct FunctionProtoType *proto, struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args == 0) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+    arg = FunctionArrayLValueConversion(ctx, arg);
+
+    struct QualType *type = type_canonical(ctx, arg->type);
+    if (!IsFloatingType(type->base)) {
+        report_error(ctx->report, arg->Loc,
+                     "floating point classification requires argument of floating point type (passed in '%T')",
+                     arg->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&arg->node, &new->args);
+
+    return &new->expr;
+}
+
 struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee, struct list_head *args)
 {
     if (IsErrorExpr(callee))
@@ -3414,21 +3449,25 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         return CreateRecoveryExpr(ctx, Loc);
     }
 
-    switch (expr_builtin_function(callee)) {
-    case BuiltinClzg:
-    case BuiltinCtzg:
-        return CreateBuiltinCountZero(ctx, Loc, callee, proto, args);
-    case BuiltinPopcountg:
-        return CreateBuiltinPopcount(ctx, Loc, callee, proto, args);
-    case BuiltinIsgreater:
-    case BuiltinIsgreaterequal:
-    case BuiltinIsless:
-    case BuiltinIslessequal:
-    case BuiltinIslessgreater:
-    case BuiltinIsunordered:
-        return CreateBuiltinFloatCompare(ctx, Loc, callee, proto, args);
-    default:
-        break;
+    if (proto->is_vararg) {
+        switch (expr_builtin_function(callee)) {
+        case BuiltinClz:
+        case BuiltinCtz:
+            return CreateBuiltinCountZero(ctx, Loc, callee, proto, args);
+        case BuiltinPopcount:
+            return CreateBuiltinPopcount(ctx, Loc, callee, proto, args);
+        case BuiltinIsgreater:
+        case BuiltinIsgreaterequal:
+        case BuiltinIsless:
+        case BuiltinIslessequal:
+        case BuiltinIslessgreater:
+        case BuiltinIsunordered:
+            return CreateBuiltinFloatCompare(ctx, Loc, callee, proto, args);
+        case BuiltinSignbit:
+            return CreateBuiltinSignbit(ctx, Loc, callee, proto, args);
+        default:
+            break;
+        }
     }
 
     size_t num_args = list_count_nodes(args);
@@ -4371,8 +4410,7 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return CreateAPInt(ctx, result);
     }
 
-    case BuiltinClz:
-    case BuiltinClzg: {
+    case BuiltinClz: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
 
@@ -4394,8 +4432,7 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return apint_u64(ctx, expr->type->base, mpi_clz(ival->value.base));
     }
 
-    case BuiltinCtz:
-    case BuiltinCtzg: {
+    case BuiltinCtz: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
 
@@ -4546,6 +4583,17 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return apint_u64(ctx, expr->type->base, result);
     }
 
+    case BuiltinSignbit: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPFloat(value))
+            return CreateAPInvalid(ctx);
+
+        auto fval = container_of(value, struct APFloat, base);
+        return apint_u64(ctx, expr->type->base, mpf_signbit(fval->value));
+    }
+
     case BuiltinCopysign: {
         if (IsBuiltinClass(expr->type->base, Float16))
             return CreateAPInvalid(ctx);
@@ -4577,8 +4625,7 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return apint_u64(ctx, expr->type->base, mpi_popcount(ival->value.base) & 1);
     }
 
-    case BuiltinPopcount:
-    case BuiltinPopcountg: {
+    case BuiltinPopcount: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
 
         struct APValue *value = eval_expr(ctx, arg);

@@ -564,18 +564,14 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         return BuiltinClrsb;
 
     if (!sv_strcmp(symbol, sv("__builtin_clzs")) || !sv_strcmp(symbol, sv("__builtin_clz")) ||
-        !sv_strcmp(symbol, sv("__builtin_clzl")) || !sv_strcmp(symbol, sv("__builtin_clzll")))
+        !sv_strcmp(symbol, sv("__builtin_clzl")) || !sv_strcmp(symbol, sv("__builtin_clzll")) ||
+        !sv_strcmp(symbol, sv("__builtin_clzg")))
         return BuiltinClz;
 
-    if (!sv_strcmp(symbol, sv("__builtin_clzg")))
-        return BuiltinClzg;
-
     if (!sv_strcmp(symbol, sv("__builtin_ctzs")) || !sv_strcmp(symbol, sv("__builtin_ctz")) ||
-        !sv_strcmp(symbol, sv("__builtin_ctzl")) || !sv_strcmp(symbol, sv("__builtin_ctzll")))
+        !sv_strcmp(symbol, sv("__builtin_ctzl")) || !sv_strcmp(symbol, sv("__builtin_ctzll")) ||
+        !sv_strcmp(symbol, sv("__builtin_ctzg")))
         return BuiltinCtz;
-
-    if (!sv_strcmp(symbol, sv("__builtin_ctzg")))
-        return BuiltinCtzg;
 
     if (!sv_strcmp(symbol, sv("__builtin_fabsf")) || !sv_strcmp(symbol, sv("__builtin_fabs")) ||
         !sv_strcmp(symbol, sv("__builtin_fabsl")) || !sv_strcmp(symbol, sv("__builtin_fabsf16")) ||
@@ -639,6 +635,10 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_isunordered")))
         return BuiltinIsunordered;
 
+    if (!sv_strcmp(symbol, sv("__builtin_signbitf")) || !sv_strcmp(symbol, sv("__builtin_signbit")) ||
+        !sv_strcmp(symbol, sv("__builtin_signbitl")))
+        return BuiltinSignbit;
+
     if (!sv_strcmp(symbol, sv("__builtin_memcpy")))
         return BuiltinMemcpy;
 
@@ -663,11 +663,8 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         return BuiltinParity;
 
     if (!sv_strcmp(symbol, sv("__builtin_popcount")) || !sv_strcmp(symbol, sv("__builtin_popcountl")) ||
-        !sv_strcmp(symbol, sv("__builtin_popcountll")))
+        !sv_strcmp(symbol, sv("__builtin_popcountll")) || !sv_strcmp(symbol, sv("__builtin_popcountg")))
         return BuiltinPopcount;
-
-    if (!sv_strcmp(symbol, sv("__builtin_popcountg")))
-        return BuiltinPopcountg;
 
     if (!sv_strcmp(symbol, sv("__builtin_rotateleft8")) || !sv_strcmp(symbol, sv("__builtin_rotateleft16")) ||
         !sv_strcmp(symbol, sv("__builtin_rotateleft32")) || !sv_strcmp(symbol, sv("__builtin_rotateleft64")))
