@@ -22,8 +22,6 @@ struct mpf {
 
 struct mpf mpf_new(bool sign, struct mpi exponent, struct mpi mantissa);
 
-struct mpf mpf_one(struct mpf_type type);
-
 struct mpf mpf_zero(bool sign, struct mpf_type type);
 
 struct mpf mpf_inf(bool sign, struct mpf_type type);
@@ -55,6 +53,10 @@ bool mpf_le(struct mpf a, struct mpf b);
 bool mpf_gt(struct mpf a, struct mpf b);
 
 bool mpf_ge(struct mpf a, struct mpf b);
+
+bool mpf_one(struct mpf a, struct mpf b);
+
+bool mpf_uno(struct mpf a, struct mpf b);
 
 int mpf_sign(struct mpf n);
 

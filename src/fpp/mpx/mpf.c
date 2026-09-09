@@ -156,11 +156,6 @@ struct mpf mpf_convert(struct mpf n, struct mpf_type type)
     return mpf_new(n.sign, mpi_trunc(exponent, E), mpi_trunc(mantissa, M));
 }
 
-struct mpf mpf_one(struct mpf_type type)
-{
-    return mpf_new(false, mpi_zero(type.exponents), mpi_one(type.mantissas));
-}
-
 struct mpf mpf_zero(bool sign, struct mpf_type type)
 {
     return mpf_new(sign, mpi_zero(type.exponents), mpi_zero(type.mantissas));
@@ -443,6 +438,19 @@ bool mpf_ge(struct mpf a, struct mpf b)
     return mpf_cmp(a, b) >= 0;
 }
 
+bool mpf_one(struct mpf a, struct mpf b)
+{
+    if (mpf_isnan(a) || mpf_isnan(b))
+        return false;
+
+    return mpf_cmp(a, b) != 0;
+}
+
+bool mpf_uno(struct mpf a, struct mpf b)
+{
+    return mpf_isnan(a) || mpf_isnan(b);
+}
+
 struct mpf mpf_maxnum(struct mpf a, struct mpf b)
 {
     if (mpf_isnan(a))
@@ -536,8 +544,11 @@ struct mpf mpf_floor(struct mpf n)
     if (!n.sign || mpf_eq(n, trunc))
         return trunc;
 
-    struct mpf_type type = {n.exponent.bits, n.mantissa.bits};
-    return mpf_sub(trunc, mpf_one(type));
+    u8 E = n.exponent.bits;
+    u8 M = n.mantissa.bits;
+
+    struct mpf one = mpf_new(false, mpi_zero(E), mpi_one(M));
+    return mpf_sub(trunc, one);
 }
 
 struct mpf mpf_ceil(struct mpf n)
@@ -546,8 +557,11 @@ struct mpf mpf_ceil(struct mpf n)
     if (n.sign || mpf_eq(n, trunc))
         return trunc;
 
-    struct mpf_type type = {n.exponent.bits, n.mantissa.bits};
-    return mpf_add(trunc, mpf_one(type));
+    u8 E = n.exponent.bits;
+    u8 M = n.mantissa.bits;
+
+    struct mpf one = mpf_new(false, mpi_zero(E), mpi_one(M));
+    return mpf_add(trunc, one);
 }
 
 struct mpf mpf_round(struct mpf n)
@@ -567,7 +581,7 @@ struct mpf mpf_round(struct mpf n)
     if (mpf_lt(diff, half))
         return trunc;
 
-    struct mpf one = mpf_one((struct mpf_type){E, M});
+    struct mpf one = mpf_new(false, mpi_zero(E), mpi_one(M));
     return n.sign ? mpf_sub(trunc, one) : mpf_add(trunc, one);
 }
 

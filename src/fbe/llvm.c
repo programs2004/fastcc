@@ -950,6 +950,8 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return LLVMBuildFCmp(ctx->builder, LLVMRealOEQ, lhs, rhs, "");
     case MIR_INST_FCMP_ONE:
         return LLVMBuildFCmp(ctx->builder, LLVMRealONE, lhs, rhs, "");
+    case MIR_INST_FCMP_UNO:
+        return LLVMBuildFCmp(ctx->builder, LLVMRealUNO, lhs, rhs, "");
     case MIR_INST_FCMP_OGT:
         return LLVMBuildFCmp(ctx->builder, LLVMRealOGT, lhs, rhs, "");
     case MIR_INST_FCMP_OGE:
@@ -1228,6 +1230,7 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_ASHR:
     case MIR_INST_FCMP_OEQ:
     case MIR_INST_FCMP_ONE:
+    case MIR_INST_FCMP_UNO:
     case MIR_INST_FCMP_OGT:
     case MIR_INST_FCMP_OGE:
     case MIR_INST_FCMP_OLT:

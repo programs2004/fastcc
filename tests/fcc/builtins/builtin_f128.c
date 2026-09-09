@@ -12,6 +12,12 @@ static_assert(__builtin_fminf128(1.0q, 2.0q) == 1.0q);
 static_assert(__builtin_fmaximum_numf128(1.0q, 2.0q) == 2.0q);
 static_assert(__builtin_fminimum_numf128(1.0q, 2.0q) == 1.0q);
 static_assert(__builtin_copysignf128(-1.0q, 2.0q) == 1.0q);
+static_assert(__builtin_isgreater(2.0q, 1.0q));
+static_assert(__builtin_isgreaterequal(2.0q, 2.0q));
+static_assert(__builtin_isless(1.0q, 2.0q));
+static_assert(__builtin_islessequal(2.0q, 2.0q));
+static_assert(__builtin_islessgreater(1.0q, 2.0q));
+static_assert(__builtin_isunordered(__builtin_nanf128(""), 1.0q));
 
 __float128 ceilf128_value(__float128 value)
 {
@@ -81,6 +87,36 @@ __float128 copysignf128_value(__float128 value, __float128 sign)
 __float128 copysignf128_constant(void)
 {
     return __builtin_copysignf128(1.0q, 2.0q);
+}
+
+int isgreaterf128_value(__float128 lhs, __float128 rhs)
+{
+    return __builtin_isgreater(lhs, rhs);
+}
+
+int isgreaterequalf128_value(__float128 lhs, __float128 rhs)
+{
+    return __builtin_isgreaterequal(lhs, rhs);
+}
+
+int islessf128_value(__float128 lhs, __float128 rhs)
+{
+    return __builtin_isless(lhs, rhs);
+}
+
+int islessequalf128_value(__float128 lhs, __float128 rhs)
+{
+    return __builtin_islessequal(lhs, rhs);
+}
+
+int islessgreaterf128_value(__float128 lhs, __float128 rhs)
+{
+    return __builtin_islessgreater(lhs, rhs);
+}
+
+int isunorderedf128_value(__float128 lhs, __float128 rhs)
+{
+    return __builtin_isunordered(lhs, rhs);
 }
 
 __float128 huge_valf128_builtin(void)

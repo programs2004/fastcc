@@ -504,6 +504,12 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_infl"), LongDouble, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_inff16"), Float16, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_inff128"), Float128, false, 0);
+    builtin_fn_proto(ctx, sv("__builtin_isgreater"), Int, true, 0);
+    builtin_fn_proto(ctx, sv("__builtin_isgreaterequal"), Int, true, 0);
+    builtin_fn_proto(ctx, sv("__builtin_isless"), Int, true, 0);
+    builtin_fn_proto(ctx, sv("__builtin_islessequal"), Int, true, 0);
+    builtin_fn_proto(ctx, sv("__builtin_islessgreater"), Int, true, 0);
+    builtin_fn_proto(ctx, sv("__builtin_isunordered"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_memcpy"), VoidPtr, false, 3, VoidPtr, ConstVoidPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_memset"), VoidPtr, false, 3, VoidPtr, Int, Size);
     builtin_fn_proto(ctx, sv("__builtin_nanf"), Float, false, 1, ConstCharPtr);

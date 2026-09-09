@@ -2059,6 +2059,13 @@ static CraneliftValue cl_emit_fminnum(struct CLBuilder *ctx, CraneliftValue lhs,
     return result;
 }
 
+static CraneliftValue cl_emit_fcmp_uno(struct CLBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs)
+{
+    CraneliftValue lhs_nan = cranelift_fcmp_une(ctx->builder, lhs, lhs);
+    CraneliftValue rhs_nan = cranelift_fcmp_une(ctx->builder, rhs, rhs);
+    return cranelift_bor(ctx->builder, lhs_nan, rhs_nan);
+}
+
 static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *inst)
 {
     CraneliftValue lhs = cl_value(ctx, inst->lhs);
@@ -2129,6 +2136,8 @@ static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *i
         return cranelift_fcmp_eq(ctx->builder, lhs, rhs);
     case MIR_INST_FCMP_ONE:
         return cranelift_fcmp_ne(ctx->builder, lhs, rhs);
+    case MIR_INST_FCMP_UNO:
+        return cl_emit_fcmp_uno(ctx, lhs, rhs);
     case MIR_INST_FCMP_OGT:
         return cranelift_fcmp_gt(ctx->builder, lhs, rhs);
     case MIR_INST_FCMP_OGE:
@@ -2388,6 +2397,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_ROTR:
     case MIR_INST_FCMP_OEQ:
     case MIR_INST_FCMP_ONE:
+    case MIR_INST_FCMP_UNO:
     case MIR_INST_FCMP_OGT:
     case MIR_INST_FCMP_OGE:
     case MIR_INST_FCMP_OLT:

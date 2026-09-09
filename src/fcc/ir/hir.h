@@ -448,6 +448,10 @@ struct HirValue hir_emit_eq(struct HirBuilder *ctx, struct HirValue lhs, struct 
 
 struct HirValue hir_emit_ne(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+struct HirValue hir_emit_one(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_uno(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
 struct HirValue hir_emit_gt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
 struct HirValue hir_emit_ge(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);

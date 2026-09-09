@@ -2048,6 +2048,41 @@ static inline enum BuiltinFunctionClass codegen_builtin_function(struct CallExpr
     return container_of(attr, struct BuiltinAttr, attr)->builtin;
 }
 
+static struct HirValue codegen_builtin_float_compare(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirValue lhs = codegen_scalar_expr(ctx, arg1);
+    struct HirValue rhs = codegen_scalar_expr(ctx, arg2);
+
+    struct HirValue cmp;
+    switch (codegen_builtin_function(expr)) {
+    case BuiltinIsgreater:
+        cmp = hir_emit_gt(&ctx->builder, lhs, rhs);
+        break;
+    case BuiltinIsgreaterequal:
+        cmp = hir_emit_ge(&ctx->builder, lhs, rhs);
+        break;
+    case BuiltinIsless:
+        cmp = hir_emit_lt(&ctx->builder, lhs, rhs);
+        break;
+    case BuiltinIslessequal:
+        cmp = hir_emit_le(&ctx->builder, lhs, rhs);
+        break;
+    case BuiltinIslessgreater:
+        cmp = hir_emit_one(&ctx->builder, lhs, rhs);
+        break;
+    case BuiltinIsunordered:
+        cmp = hir_emit_uno(&ctx->builder, lhs, rhs);
+        break;
+    default:
+        unreachable();
+    }
+
+    return hir_emit_bool_to_int(&ctx->builder, cmp, codegen_type(ctx, expr->type->base));
+}
+
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
 {
     switch (codegen_builtin_function(expr)) {
@@ -2162,6 +2197,15 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BuiltinFminimumNum:
         *result = codegen_builtin_fminimum_num(ctx, expr);
+        return true;
+
+    case BuiltinIsgreater:
+    case BuiltinIsgreaterequal:
+    case BuiltinIsless:
+    case BuiltinIslessequal:
+    case BuiltinIslessgreater:
+    case BuiltinIsunordered:
+        *result = codegen_builtin_float_compare(ctx, expr);
         return true;
 
     case BuiltinFloor:

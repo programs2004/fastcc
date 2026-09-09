@@ -621,6 +621,24 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         !sv_strcmp(symbol, sv("__builtin_inff128")))
         return BuiltinInf;
 
+    if (!sv_strcmp(symbol, sv("__builtin_isgreater")))
+        return BuiltinIsgreater;
+
+    if (!sv_strcmp(symbol, sv("__builtin_isgreaterequal")))
+        return BuiltinIsgreaterequal;
+
+    if (!sv_strcmp(symbol, sv("__builtin_isless")))
+        return BuiltinIsless;
+
+    if (!sv_strcmp(symbol, sv("__builtin_islessequal")))
+        return BuiltinIslessequal;
+
+    if (!sv_strcmp(symbol, sv("__builtin_islessgreater")))
+        return BuiltinIslessgreater;
+
+    if (!sv_strcmp(symbol, sv("__builtin_isunordered")))
+        return BuiltinIsunordered;
+
     if (!sv_strcmp(symbol, sv("__builtin_memcpy")))
         return BuiltinMemcpy;
 

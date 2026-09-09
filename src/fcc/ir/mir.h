@@ -413,6 +413,7 @@ struct MirInst {
         MIR_INST_ASHR,
         MIR_INST_FCMP_OEQ,
         MIR_INST_FCMP_ONE,
+        MIR_INST_FCMP_UNO,
         MIR_INST_FCMP_OGT,
         MIR_INST_FCMP_OGE,
         MIR_INST_FCMP_OLT,
@@ -879,7 +880,9 @@ struct MirValue *mir_emit_ashr(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 struct MirValue *mir_emit_fcmp_eq(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_fcmp_ne(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+struct MirValue *mir_emit_fcmp_one(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_fcmp_uno(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_fcmp_gt(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 

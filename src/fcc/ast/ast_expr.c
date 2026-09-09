@@ -3346,6 +3346,56 @@ static struct Expr *CreateBuiltinPopcount(struct ASTContext *ctx, struct SrcLoc 
     return &new->expr;
 }
 
+static struct Expr *CreateBuiltinFloatCompare(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                              struct FunctionProtoType *proto, struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args < 2) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 2) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    arg1 = FunctionArrayLValueConversion(ctx, arg1);
+    arg2 = FunctionArrayLValueConversion(ctx, arg2);
+
+    struct QualType *LT = type_canonical(ctx, arg1->type);
+    struct QualType *RT = type_canonical(ctx, arg2->type);
+
+    if (!IsFloatingType(LT->base) && !IsFloatingType(RT->base)) {
+        report_error(ctx->report, Loc, "ordered compare requires two args of floating point type ('%T' and '%T')",
+                     arg1->type, arg2->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (!IsArithmeticType(LT->base) || !IsArithmeticType(RT->base)) {
+        report_error(ctx->report, Loc, "ordered compare requires two args of floating point type ('%T' and '%T')",
+                     arg1->type, arg2->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct QualType *type = UsualArithmeticConversions(ctx, arg1->type, arg2->type);
+    arg1 = TryImplicitConversion(ctx, arg1, type);
+    arg2 = TryImplicitConversion(ctx, arg2, type);
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&arg1->node, &new->args);
+    list_add_tail(&arg2->node, &new->args);
+
+    return &new->expr;
+}
+
 struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee, struct list_head *args)
 {
     if (IsErrorExpr(callee))
@@ -3370,6 +3420,13 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         return CreateBuiltinCountZero(ctx, Loc, callee, proto, args);
     case BuiltinPopcountg:
         return CreateBuiltinPopcount(ctx, Loc, callee, proto, args);
+    case BuiltinIsgreater:
+    case BuiltinIsgreaterequal:
+    case BuiltinIsless:
+    case BuiltinIslessequal:
+    case BuiltinIslessgreater:
+    case BuiltinIsunordered:
+        return CreateBuiltinFloatCompare(ctx, Loc, callee, proto, args);
     default:
         break;
     }
@@ -4440,6 +4497,53 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         auto fLHS = container_of(LHS, struct APFloat, base);
         auto fRHS = container_of(RHS, struct APFloat, base);
         return CreateAPFloat(ctx, mpf_minnum(fLHS->value, fRHS->value));
+    }
+
+    case BuiltinIsgreater:
+    case BuiltinIsgreaterequal:
+    case BuiltinIsless:
+    case BuiltinIslessequal:
+    case BuiltinIslessgreater:
+    case BuiltinIsunordered: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *LHS = eval_expr(ctx, arg1);
+        if (!IsAPFloat(LHS))
+            return CreateAPInvalid(ctx);
+
+        struct APValue *RHS = eval_expr(ctx, arg2);
+        if (!IsAPFloat(RHS))
+            return CreateAPInvalid(ctx);
+
+        auto fLHS = container_of(LHS, struct APFloat, base);
+        auto fRHS = container_of(RHS, struct APFloat, base);
+
+        bool result;
+        switch (builtin) {
+        case BuiltinIsgreater:
+            result = mpf_gt(fLHS->value, fRHS->value);
+            break;
+        case BuiltinIsgreaterequal:
+            result = mpf_ge(fLHS->value, fRHS->value);
+            break;
+        case BuiltinIsless:
+            result = mpf_lt(fLHS->value, fRHS->value);
+            break;
+        case BuiltinIslessequal:
+            result = mpf_le(fLHS->value, fRHS->value);
+            break;
+        case BuiltinIslessgreater:
+            result = mpf_one(fLHS->value, fRHS->value);
+            break;
+        case BuiltinIsunordered:
+            result = mpf_uno(fLHS->value, fRHS->value);
+            break;
+        default:
+            unreachable();
+        }
+
+        return apint_u64(ctx, expr->type->base, result);
     }
 
     case BuiltinCopysign: {

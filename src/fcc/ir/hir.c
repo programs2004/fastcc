@@ -2276,6 +2276,18 @@ struct HirValue hir_emit_ne(struct HirBuilder *ctx, struct HirValue lhs, struct 
     return hir_value(inst, hir_type_bool());
 }
 
+struct HirValue hir_emit_one(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    assert(type_floating(lhs.type) && type_floating(rhs.type));
+    return hir_value(mir_emit_fcmp_one(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
+}
+
+struct HirValue hir_emit_uno(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    assert(type_floating(lhs.type) && type_floating(rhs.type));
+    return hir_value(mir_emit_fcmp_uno(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
+}
+
 struct HirValue hir_emit_gt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     struct MirValue *inst;
