@@ -617,11 +617,23 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         !sv_strcmp(symbol, sv("__builtin_inff128")))
         return BuiltinInf;
 
+    if (!sv_strcmp(symbol, sv("__builtin_fpclassify")))
+        return BuiltinFpclassify;
+
+    if (!sv_strcmp(symbol, sv("__builtin_isfinite")))
+        return BuiltinIsfinite;
+
     if (!sv_strcmp(symbol, sv("__builtin_isgreater")))
         return BuiltinIsgreater;
 
     if (!sv_strcmp(symbol, sv("__builtin_isgreaterequal")))
         return BuiltinIsgreaterequal;
+
+    if (!sv_strcmp(symbol, sv("__builtin_isinf")))
+        return BuiltinIsinf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_isinf_sign")))
+        return BuiltinIsinfSign;
 
     if (!sv_strcmp(symbol, sv("__builtin_isless")))
         return BuiltinIsless;
@@ -632,8 +644,26 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_islessgreater")))
         return BuiltinIslessgreater;
 
+    if (!sv_strcmp(symbol, sv("__builtin_isnan")))
+        return BuiltinIsnan;
+
+    if (!sv_strcmp(symbol, sv("__builtin_isnormal")))
+        return BuiltinIsnormal;
+
+    if (!sv_strcmp(symbol, sv("__builtin_isfpclass")))
+        return BuiltinIsfpclass;
+
+    if (!sv_strcmp(symbol, sv("__builtin_issignaling")))
+        return BuiltinIssignaling;
+
+    if (!sv_strcmp(symbol, sv("__builtin_issubnormal")))
+        return BuiltinIssubnormal;
+
     if (!sv_strcmp(symbol, sv("__builtin_isunordered")))
         return BuiltinIsunordered;
+
+    if (!sv_strcmp(symbol, sv("__builtin_iszero")))
+        return BuiltinIszero;
 
     if (!sv_strcmp(symbol, sv("__builtin_signbitf")) || !sv_strcmp(symbol, sv("__builtin_signbit")) ||
         !sv_strcmp(symbol, sv("__builtin_signbitl")))

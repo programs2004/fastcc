@@ -61,11 +61,12 @@ i64 mps_to_i64(struct mps n)
     return n.lo;
 }
 
-struct mpf mps_to_mpf(struct mps n)
+struct mpf mps_to_mpf(struct mps n, struct mpf_type type)
 {
     bool sign = mps_sign(n) < 0;
     struct mpi mantissa = mps_abs(n).base;
-    return mpf_new(sign, mpi_zero(16), mantissa);
+    struct mpi exponent = mpi_new(0, mantissa.bits - 1, type.exponents);
+    return mpf_convert(mpf_new(sign, exponent, mantissa), type);
 }
 
 int mps_bits(struct mps n)

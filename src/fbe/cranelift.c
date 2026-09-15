@@ -1124,7 +1124,7 @@ static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *base)
     switch (base->kind) {
     case MIR_VALUE_ZERO: {
         if (mir_type_is_float(base->type))
-            return cl_emit_fconst(fn, base->type, mpf_from(0));
+            return cl_emit_fconst(fn, base->type, mpf_zero(false, mpf_f64));
 
         if (mir_type_is_integer(base->type) || mir_type_is_pointer(base->type))
             return cl_emit_iconst(fn, base->type, mpi(0));
@@ -2035,6 +2035,81 @@ static CraneliftValue cl_emit_count_zero(struct CLBuilder *ctx, struct CountZero
     return inst->kind == MIR_INST_CTLZ ? cranelift_clz(ctx->builder, value) : cranelift_ctz(ctx->builder, value);
 }
 
+static CraneliftValue cl_fpclass_range(struct CLBuilder *ctx, CraneliftValue bits, u32 mask, u64 low, u64 high,
+                                       CraneliftValue result)
+{
+    if (!mask)
+        return result;
+
+    CraneliftType type = cranelift_typeof(ctx->builder, bits);
+    u64 sign = u64(1) << (type == CRANELIFT_TYPE_I32 ? 31 : 63);
+
+    bool negative = mask & (MPF_FPCLASS_NINF | MPF_FPCLASS_NNORMAL | MPF_FPCLASS_NSUBNORMAL | MPF_FPCLASS_NZERO);
+    bool positive = mask & (MPF_FPCLASS_PINF | MPF_FPCLASS_PNORMAL | MPF_FPCLASS_PSUBNORMAL | MPF_FPCLASS_PZERO);
+    bool magnitude = (mask & MPF_FPCLASS_NAN) || (negative && positive);
+
+    if (magnitude) {
+        bits = cranelift_band(ctx->builder, bits, cranelift_iconst(ctx->builder, type, sign - 1));
+    } else if (negative) {
+        low |= sign;
+        high |= sign;
+    }
+
+    CraneliftValue match;
+    if (low == high) {
+        match = cranelift_icmp_eq(ctx->builder, bits, cranelift_iconst(ctx->builder, type, low));
+    } else if (magnitude && high == sign - 1) {
+        match = cranelift_icmp_uge(ctx->builder, bits, cranelift_iconst(ctx->builder, type, low));
+    } else {
+        if (low) {
+            bits = cranelift_isub(ctx->builder, bits, cranelift_iconst(ctx->builder, type, low));
+        }
+        match = cranelift_icmp_ule(ctx->builder, bits, cranelift_iconst(ctx->builder, type, high - low));
+    }
+
+    return result == u32(-1) ? match : cranelift_bor(ctx->builder, result, match);
+}
+
+static CraneliftValue cl_emit_fpclass(struct CLBuilder *ctx, struct IsFPClassInst *inst)
+{
+    u32 mask = inst->mask;
+    if (!mask || mask == 0x3ff)
+        return cranelift_iconst(ctx->builder, CRANELIFT_TYPE_I8, !!mask);
+
+    CraneliftValue value = cl_value(ctx, inst->value);
+    CraneliftType type = cranelift_typeof(ctx->builder, value);
+    assert(type == CRANELIFT_TYPE_F32 || type == CRANELIFT_TYPE_F64);
+
+    u64 minimum = u64(1) << (type == CRANELIFT_TYPE_F32 ? 23 : 52);
+    u64 sign = u64(1) << (type == CRANELIFT_TYPE_F32 ? 31 : 63);
+    u64 infinity = sign - minimum;
+    u64 quiet = infinity + (minimum >> 1);
+
+    type = (type == CRANELIFT_TYPE_F32 ? CRANELIFT_TYPE_I32 : CRANELIFT_TYPE_I64);
+    CraneliftValue bits = cranelift_bitcast(ctx->builder, value, type);
+
+    CraneliftValue result = u32(-1);
+    switch (mask) {
+    case MPF_FPCLASS_ZERO | MPF_FPCLASS_SUBNORMAL | MPF_FPCLASS_NORMAL:
+        return cl_fpclass_range(ctx, bits, mask, 0, infinity - 1, result);
+    case MPF_FPCLASS_NZERO | MPF_FPCLASS_NSUBNORMAL | MPF_FPCLASS_NNORMAL | MPF_FPCLASS_NINF:
+    case MPF_FPCLASS_PZERO | MPF_FPCLASS_PSUBNORMAL | MPF_FPCLASS_PNORMAL | MPF_FPCLASS_PINF:
+        return cl_fpclass_range(ctx, bits, mask, 0, infinity, result);
+    }
+
+    if ((mask & MPF_FPCLASS_NAN) == MPF_FPCLASS_NAN) {
+        result = cl_fpclass_range(ctx, bits, MPF_FPCLASS_NAN, infinity + 1, sign - 1, result);
+    } else {
+        result = cl_fpclass_range(ctx, bits, mask & MPF_FPCLASS_SNAN, infinity + 1, quiet - 1, result);
+        result = cl_fpclass_range(ctx, bits, mask & MPF_FPCLASS_QNAN, quiet, sign - 1, result);
+    }
+
+    result = cl_fpclass_range(ctx, bits, mask & MPF_FPCLASS_INF, infinity, infinity, result);
+    result = cl_fpclass_range(ctx, bits, mask & MPF_FPCLASS_NORMAL, minimum, infinity - 1, result);
+    result = cl_fpclass_range(ctx, bits, mask & MPF_FPCLASS_SUBNORMAL, 1, minimum - 1, result);
+    return cl_fpclass_range(ctx, bits, mask & MPF_FPCLASS_ZERO, 0, 0, result);
+}
+
 static CraneliftValue cl_emit_fmaxnum(struct CLBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs)
 {
     CraneliftValue lhs_nan = cranelift_fcmp_une(ctx->builder, lhs, lhs);
@@ -2420,6 +2495,13 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_ICMP_ULE: {
         auto binary = container_of(inst, struct BinaryInst, inst);
         CraneliftValue value = cl_emit_binary(ctx, binary);
+        ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
+        break;
+    }
+
+    case MIR_INST_ISFPCLASS: {
+        auto fpclass = container_of(inst, struct IsFPClassInst, inst);
+        CraneliftValue value = cl_emit_fpclass(ctx, fpclass);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }

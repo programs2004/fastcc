@@ -424,6 +424,7 @@ struct MirInst {
         MIR_INST_FCMP_UGE,
         MIR_INST_FCMP_ULT,
         MIR_INST_FCMP_ULE,
+        MIR_INST_ISFPCLASS,
         MIR_INST_ICMP_EQ,
         MIR_INST_ICMP_NE,
         MIR_INST_ICMP_SGT,
@@ -800,6 +801,18 @@ struct MirValue *mir_emit_ctlz(struct MirBuilder *ctx, struct MirValue *value, b
 
 struct MirValue *mir_emit_cttz(struct MirBuilder *ctx, struct MirValue *value, bool zero_undef);
 
+struct IsFPClassInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    u32 mask;
+    struct MirValue *value;
+};
+
+struct MirValue *mir_emit_isfpclass(struct MirBuilder *ctx, struct MirValue *value, u32 mask);
+
 struct BinaryInst {
     union {
         struct MirInst;
@@ -878,19 +891,17 @@ struct MirValue *mir_emit_lshr(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 struct MirValue *mir_emit_ashr(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_fcmp_eq(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+struct MirValue *mir_emit_fcmp_oeq(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_fcmp_one(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_fcmp_uno(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+struct MirValue *mir_emit_fcmp_ogt(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_fcmp_gt(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+struct MirValue *mir_emit_fcmp_oge(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_fcmp_ge(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+struct MirValue *mir_emit_fcmp_olt(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_fcmp_lt(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
-
-struct MirValue *mir_emit_fcmp_le(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+struct MirValue *mir_emit_fcmp_ole(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_fcmp_ueq(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
@@ -903,6 +914,8 @@ struct MirValue *mir_emit_fcmp_uge(struct MirBuilder *ctx, struct MirValue *lhs,
 struct MirValue *mir_emit_fcmp_ult(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_fcmp_ule(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_fcmp_uno(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_icmp_eq(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 

@@ -833,6 +833,18 @@ static LLVMValueRef llvm_emit_copysign(struct LLVMBuilder *ctx, struct BinaryIns
     return llvm_build_intrinsic(ctx, "llvm.copysign", &type, 1, args, 2);
 }
 
+static LLVMValueRef llvm_emit_isfpclass(struct LLVMBuilder *ctx, struct IsFPClassInst *inst)
+{
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMValueRef args[2] = {
+        value,
+        LLVMConstInt(LLVMInt32TypeInContext(ctx->module->context), inst->mask, false),
+    };
+
+    LLVMTypeRef type = LLVMTypeOf(value);
+    return llvm_build_intrinsic(ctx, "llvm.is.fpclass", &type, 1, args, 2);
+}
+
 static LLVMValueRef llvm_emit_count_zero(struct LLVMBuilder *ctx, struct CountZeroInst *inst)
 {
     const char *name = (inst->kind == MIR_INST_CTLZ) ? "llvm.ctlz" : "llvm.cttz";
@@ -1252,6 +1264,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_ICMP_ULT:
     case MIR_INST_ICMP_ULE:
         return llvm_emit_binary(ctx, container_of(inst, struct BinaryInst, inst));
+
+    case MIR_INST_ISFPCLASS:
+        return llvm_emit_isfpclass(ctx, container_of(inst, struct IsFPClassInst, inst));
 
     case MIR_INST_SADD_OVERFLOW:
     case MIR_INST_UADD_OVERFLOW:

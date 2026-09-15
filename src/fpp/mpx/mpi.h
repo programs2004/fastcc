@@ -20,14 +20,6 @@ struct mpi mpi_zero(u8 bits);
 
 u64 mpi_to_u64(struct mpi n);
 
-int mpi_clz(struct mpi n);
-
-int mpi_ctz(struct mpi n);
-
-int mpi_clrsb(struct mpi n);
-
-int mpi_popcount(struct mpi n);
-
 int mpi_bits(struct mpi n);
 
 int mpi_usign(struct mpi n);
@@ -64,6 +56,12 @@ bool mpi_sge(struct mpi a, struct mpi b);
 
 struct mpi mpi_abs(struct mpi n);
 
+struct mpi mpi_clz(struct mpi n);
+
+struct mpi mpi_ctz(struct mpi n);
+
+struct mpi mpi_clrsb(struct mpi n);
+
 struct mpi mpi_neg(struct mpi n);
 
 struct mpi mpi_not(struct mpi n);
@@ -75,6 +73,8 @@ struct mpi mpi_dec(struct mpi n);
 struct mpi mpi_sqrt(struct mpi n);
 
 struct mpi mpi_bswap(struct mpi n);
+
+struct mpi mpi_popcount(struct mpi n);
 
 struct mpi mpi_bitreverse(struct mpi n);
 

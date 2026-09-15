@@ -1,6 +1,7 @@
 #ifndef MPS_H
 #define MPS_H
 
+#include "mpf.h"
 #include "mpi.h"
 
 struct mps {
@@ -21,7 +22,7 @@ struct mps mps_zero(u8 bits);
 
 i64 mps_to_i64(struct mps n);
 
-struct mpf mps_to_mpf(struct mps n);
+struct mpf mps_to_mpf(struct mps n, struct mpf_type type);
 
 int mps_bits(struct mps n);
 

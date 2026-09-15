@@ -153,58 +153,9 @@ u64 mpi_to_u64(struct mpi n)
     return n.lo;
 }
 
-int mpi_clz(struct mpi n)
-{
-    if (n.hi)
-        return __builtin_clzll(n.hi) + n.bits - 128;
-
-    if (n.lo)
-        return __builtin_clzll(n.lo) + n.bits - 64;
-
-    return 0;
-}
-
-int mpi_ctz(struct mpi n)
-{
-    if (n.lo)
-        return __builtin_ctzll(n.lo);
-
-    if (n.hi)
-        return __builtin_ctzll(n.hi) + 64;
-
-    return 0;
-}
-
-int mpi_clrsb(struct mpi n)
-{
-    if (mpi_ssign(n) < 0)
-        n = mpi_not(n);
-
-    if (!mpi_usign(n))
-        return n.bits - 1;
-
-    return mpi_clz(n) - 1;
-}
-
-int mpi_popcount(struct mpi n)
-{
-    int count = 0;
-    while (n.lo > 0) {
-        n.lo &= n.lo - 1;
-        count++;
-    }
-
-    while (n.hi > 0) {
-        n.hi &= n.hi - 1;
-        count++;
-    }
-
-    return count;
-}
-
 int mpi_bits(struct mpi n)
 {
-    return n.bits - mpi_clz(n);
+    return n.bits - mpi_to_u64(mpi_clz(n));
 }
 
 static inline bool mpi_signbit(struct mpi n)
@@ -320,6 +271,39 @@ struct mpi mpi_abs(struct mpi n)
     return mpi_ssign(n) < 0 ? mpi_neg(n) : n;
 }
 
+struct mpi mpi_clz(struct mpi n)
+{
+    if (n.hi)
+        return mpi_new(0, __builtin_clzll(n.hi) + n.bits - 128, n.bits);
+
+    if (n.lo)
+        return mpi_new(0, __builtin_clzll(n.lo) + n.bits - 64, n.bits);
+
+    return mpi_zero(n.bits);
+}
+
+struct mpi mpi_ctz(struct mpi n)
+{
+    if (n.lo)
+        return mpi_new(0, __builtin_ctzll(n.lo), n.bits);
+
+    if (n.hi)
+        return mpi_new(0, __builtin_ctzll(n.hi) + 64, n.bits);
+
+    return mpi_zero(n.bits);
+}
+
+struct mpi mpi_clrsb(struct mpi n)
+{
+    if (mpi_ssign(n) < 0)
+        n = mpi_not(n);
+
+    if (!mpi_usign(n))
+        return mpi_new(0, n.bits - 1, n.bits);
+
+    return mpi_sub_imm(mpi_clz(n), 1);
+}
+
 struct mpi mpi_neg(struct mpi n)
 {
     u64 lo = ~n.lo + 1;
@@ -380,6 +364,22 @@ struct mpi mpi_bswap(struct mpi n)
     }
 
     return result;
+}
+
+struct mpi mpi_popcount(struct mpi n)
+{
+    int count = 0;
+    while (n.lo > 0) {
+        n.lo &= n.lo - 1;
+        count++;
+    }
+
+    while (n.hi > 0) {
+        n.hi &= n.hi - 1;
+        count++;
+    }
+
+    return mpi_new(0, count, n.bits);
 }
 
 struct mpi mpi_bitreverse(struct mpi n)

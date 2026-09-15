@@ -1237,6 +1237,9 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_fminimum_numf128")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_fpclassify")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_huge_valf")) || !sv_strcmp(name, sv("__builtin_huge_val")) ||
         !sv_strcmp(name, sv("__builtin_huge_vall")) || !sv_strcmp(name, sv("__builtin_huge_valf16")) ||
         !sv_strcmp(name, sv("__builtin_huge_valf128")))
@@ -1245,6 +1248,13 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin_inff")) || !sv_strcmp(name, sv("__builtin_inf")) ||
         !sv_strcmp(name, sv("__builtin_infl")) || !sv_strcmp(name, sv("__builtin_inff16")) ||
         !sv_strcmp(name, sv("__builtin_inff128")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_isfinite")) || !sv_strcmp(name, sv("__builtin_isinf")) ||
+        !sv_strcmp(name, sv("__builtin_isinf_sign")) || !sv_strcmp(name, sv("__builtin_isnan")) ||
+        !sv_strcmp(name, sv("__builtin_isnormal")) || !sv_strcmp(name, sv("__builtin_isfpclass")) ||
+        !sv_strcmp(name, sv("__builtin_issignaling")) || !sv_strcmp(name, sv("__builtin_issubnormal")) ||
+        !sv_strcmp(name, sv("__builtin_iszero")))
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_isgreater")) || !sv_strcmp(name, sv("__builtin_isgreaterequal")) ||

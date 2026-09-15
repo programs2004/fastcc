@@ -15,65 +15,51 @@ static struct mpi mpf_payload(struct mpf n, u8 mantissa)
     return mpi_zext(mpi_trunc(n.mantissa, min(payload, mantissa)), mantissa);
 }
 
-static struct mpi mpf_special_exponent(u8 exponent)
+static struct mpi mpf_special_exponent(struct mpf_type type)
 {
-    return mpi_ushr_imm(mpi_not(mpi_zero(exponent)), 1);
+    return mpi_shl_imm(mpi_one(type.exponents), type.exponents - 1);
 }
 
-static bool mpf_is_zero(struct mpf n)
+static struct mpi mpf_subnormal_exponent(struct mpf_type type)
 {
-    return !mpf_isinf(n) && !mpi_usign(n.mantissa);
+    return mpi_add_imm(mpf_special_exponent(type), 2);
 }
 
-static bool mpf_is_special(struct mpi exponent)
+static bool mpf_is_special(struct mpf n)
 {
-    return mpi_ueq(exponent, mpf_special_exponent(exponent.bits));
+    struct mpf_type type = {n.exponent.bits, n.mantissa.bits};
+    return mpi_ueq(n.exponent, mpf_special_exponent(type));
 }
 
 struct mpf mpf_new(bool sign, struct mpi exponent, struct mpi mantissa)
 {
-    if (mpf_is_special(exponent))
-        return (struct mpf){.sign = sign, .exponent = exponent, .mantissa = mantissa};
+    struct mpf n = {.sign = sign, .exponent = exponent, .mantissa = mantissa};
 
-    if (!mpi_usign(mantissa))
-        return (struct mpf){.sign = sign, .exponent = exponent, .mantissa = mantissa};
+    if (mpf_is_special(n))
+        return n;
 
-    u8 E = exponent.bits;
-    u8 M = mantissa.bits;
-    struct mpf_type type = {E, M};
+    struct mpf_type type = {exponent.bits, mantissa.bits};
+    struct mpi minimum = mpf_subnormal_exponent(type);
 
-    u8 shift = M - mpi_bits(mantissa);
-    mantissa = mpi_shl_imm(mantissa, shift);
-    exponent = mpi_sub_imm(exponent, shift);
+    if (mpi_slt(exponent, minimum)) {
+        struct mpi shift = mpi_sub(minimum, exponent);
+        n.exponent = minimum;
+        n.mantissa = mpi_ushr(mantissa, shift);
+    }
 
-    if (mpi_sge(exponent, mpf_special_exponent(E)))
-        return mpf_inf(sign, type);
+    if (mpi_sgt(exponent, minimum)) {
+        struct mpi shift = mpi_trunc(mpi_clz(mantissa), type.exponents);
+        shift = mpi_umin(shift, mpi_sub(exponent, minimum));
 
-    if (mpi_slt(exponent, mpi_shl_imm(mpi_one(E), E - 1)))
-        return mpf_zero(sign, type);
+        n.exponent = mpi_sub(exponent, shift);
+        n.mantissa = mpi_shl(mantissa, shift);
+    }
 
-    return (struct mpf){.sign = sign, .exponent = exponent, .mantissa = mantissa};
-}
+    if (!mpi_usign(n.mantissa)) {
+        n.exponent = mpi_zero(type.exponents);
+    }
 
-struct mpf mpf_from(f64 n)
-{
-    u64 bits;
-    memcpy(&bits, &n, sizeof(bits));
-
-    bool sign = bits >> 63;
-    u64 exponent = bits >> 52 & 0x7ff;
-    u64 mantissa = bits & 0xfffffffffffff;
-
-    if (exponent == 0x7ff)
-        return mantissa ? mpf_nan(sign, mpf_f64, mpi_zero(64)) : mpf_inf(sign, mpf_f64);
-
-    if (!exponent && !mantissa)
-        return mpf_zero(sign, mpf_f64);
-
-    mantissa |= u64(!!exponent) << 52;
-    exponent += !exponent;
-
-    return mpf_new(sign, mpi(i64(exponent) - 1075), mpi(mantissa));
+    return n;
 }
 
 f64 mpf_to_f64(struct mpf n)
@@ -90,13 +76,14 @@ struct mps mpf_to_mps(struct mpf n)
 {
     struct mpi value = n.mantissa;
 
-    i64 exponent = mpi_to_u64(n.exponent);
+    i64 exponent = mpi_to_u64(mpi_sext(n.exponent, 64));
+    exponent -= value.bits - 1;
+
     if (exponent > 0) {
         value = mpi_zext(value, value.bits + exponent);
         value = mpi_shl_imm(value, exponent);
     } else {
         value = mpi_ushr_imm(value, -exponent);
-        value = mpi_trunc(value, value.bits - exponent);
     }
 
     if (n.sign) {
@@ -109,51 +96,69 @@ struct mps mpf_to_mps(struct mpf n)
 
 struct mpf mpf_convert(struct mpf n, struct mpf_type type)
 {
-    u8 E = type.exponents;
-    u8 M = type.mantissas;
-
     if (mpf_isnan(n)) {
-        struct mpi payload = mpf_payload(n, M);
-        bool signaling = !mpi_usign(mpi_ushr_imm(n.mantissa, n.mantissa.bits - 2));
-        return signaling ? mpf_nans(n.sign, type, payload) : mpf_nan(n.sign, type, payload);
+        struct mpi payload = mpf_payload(n, type.mantissas);
+        return mpf_issignaling(n) ? mpf_nans(n.sign, type, payload) : mpf_nan(n.sign, type, payload);
     }
 
     if (mpf_isinf(n))
         return mpf_inf(n.sign, type);
 
-    if (mpf_is_zero(n))
+    if (mpf_iszero(n))
         return mpf_zero(n.sign, type);
 
-    u8 max_exponents = max(n.exponent.bits, E);
-    struct mpi exponent = mpi_sext(n.exponent, max_exponents);
+    struct mpi exponent = n.exponent;
     struct mpi mantissa = n.mantissa;
 
-    if (mantissa.bits > M) {
-        u8 shift = mantissa.bits - M;
-        struct mpi remain = mpi_trunc(mantissa, shift);
-        struct mpi half = mpi_shl_imm(mpi_one(shift), shift - 1);
+    if (mantissa.bits < type.mantissas) {
+        mantissa = mpi_zext(mantissa, type.mantissas);
+        mantissa = mpi_shl_imm(mantissa, type.mantissas - n.mantissa.bits);
+    }
 
-        mantissa = mpi_ushr_imm(mantissa, shift);
-        bool round = mpi_ugt(remain, half) || (mpi_ueq(remain, half) && mpi_usign(mpi_and_imm(mantissa, 1)));
+    if (mantissa.bits > type.mantissas) {
+        u8 shift = mantissa.bits - type.mantissas;
+        struct mpi quotient = mpi_ushr_imm(mantissa, shift);
+        struct mpi remainder = mpi_trunc(mantissa, shift);
+        mantissa = mpi_trunc(quotient, type.mantissas);
+
+        struct mpi half = mpi_shl_imm(mpi_one(shift), shift - 1);
+        bool round = mpi_ugt(remainder, half) || (mpi_ueq(remainder, half) && mpi_usign(mpi_and_imm(mantissa, 1)));
 
         bool overflow;
         mantissa = mpi_uadd_ov_imm(mantissa, round, &overflow);
 
-        mantissa = mpi_ushr_imm(mantissa, overflow);
-        exponent = mpi_add_imm(exponent, shift + overflow);
-    } else {
-        u8 shift = M - mantissa.bits;
-        mantissa = mpi_shl_imm(mpi_zext(mantissa, M), shift);
-        exponent = mpi_sub_imm(exponent, shift);
+        if (overflow) {
+            mantissa = mpi_shl_imm(mpi_one(type.mantissas), type.mantissas - 1);
+            exponent = mpi_inc(exponent);
+        }
     }
 
-    if (mpi_sge(exponent, mpi_zext(mpf_special_exponent(E), max_exponents)))
-        return mpf_inf(n.sign, type);
+    if (exponent.bits < type.exponents) {
+        exponent = mpi_sext(exponent, type.exponents);
+    }
 
-    if (mpi_slt(exponent, mpi_sext(mpi_shl_imm(mpi_one(E), E - 1), max_exponents)))
-        return mpf_zero(n.sign, type);
+    if (exponent.bits > type.exponents) {
+        struct mpi maximum = mpi_sext(mpi_not(mpf_special_exponent(type)), exponent.bits);
+        struct mpi minimum = mpi_sext(mpf_subnormal_exponent(type), exponent.bits);
 
-    return mpf_new(n.sign, mpi_trunc(exponent, E), mpi_trunc(mantissa, M));
+        if (mpi_sgt(exponent, maximum))
+            return mpf_inf(n.sign, type);
+
+        if (mpi_slt(exponent, minimum)) {
+            struct mpi shift = mpi_sub(minimum, exponent);
+            exponent = minimum;
+            mantissa = mpi_ushr(mantissa, shift);
+        }
+
+        exponent = mpi_trunc(exponent, type.exponents);
+    }
+
+    return mpf_new(n.sign, exponent, mantissa);
+}
+
+struct mpf mpf_inf(bool sign, struct mpf_type type)
+{
+    return mpf_new(sign, mpf_special_exponent(type), mpi_zero(type.mantissas));
 }
 
 struct mpf mpf_zero(bool sign, struct mpf_type type)
@@ -161,9 +166,11 @@ struct mpf mpf_zero(bool sign, struct mpf_type type)
     return mpf_new(sign, mpi_zero(type.exponents), mpi_zero(type.mantissas));
 }
 
-struct mpf mpf_inf(bool sign, struct mpf_type type)
+struct mpf mpf_min_normal(struct mpf_type type)
 {
-    return mpf_new(sign, mpf_special_exponent(type.exponents), mpi_zero(type.mantissas));
+    struct mpi exponent = mpf_subnormal_exponent(type);
+    struct mpi mantissa = mpi_shl_imm(mpi_one(type.mantissas), type.mantissas - 1);
+    return mpf_new(false, exponent, mantissa);
 }
 
 static struct mpf mpf_nan_payload(bool sign, bool signaling, struct mpf_type type, struct mpi payload)
@@ -182,7 +189,7 @@ static struct mpf mpf_nan_payload(bool sign, bool signaling, struct mpf_type typ
         result = mpi_shl_imm(mpi_one(M), M - 3);
     }
 
-    return mpf_new(sign, mpf_special_exponent(type.exponents), result);
+    return mpf_new(sign, mpf_special_exponent(type), result);
 }
 
 struct mpf mpf_nan(bool sign, struct mpf_type type, struct mpi payload)
@@ -197,7 +204,7 @@ struct mpf mpf_nans(bool sign, struct mpf_type type, struct mpi payload)
 
 int mpf_sign(struct mpf n)
 {
-    if (!mpi_usign(n.mantissa))
+    if (mpf_iszero(n))
         return 0;
 
     return n.sign ? -1 : 1;
@@ -221,11 +228,11 @@ struct mpf mpf_sqrt(struct mpf n)
     u8 M = n.mantissa.bits;
     struct mpf_type type = {E, M};
 
-    if (mpf_isinf(n) || mpf_is_zero(n))
-        return n;
-
-    if (mpf_isnan(n) || n.sign)
+    if (mpf_isnan(n) || mpf_signbit(n))
         return mpf_nan(false, type, mpi_zero(M));
+
+    if (mpf_isinf(n) || mpf_iszero(n))
+        return n;
 
     struct mpi exponent = n.exponent;
     struct mpi mantissa = n.mantissa;
@@ -261,13 +268,13 @@ struct mpf mpf_add(struct mpf a, struct mpf b)
     if (mpf_isinf(b))
         return b;
 
-    if (mpf_is_zero(a) && mpf_is_zero(b))
+    if (mpf_iszero(a) && mpf_iszero(b))
         return mpf_zero(a.sign && b.sign, type);
 
-    if (mpf_is_zero(a))
+    if (mpf_iszero(a))
         return b;
 
-    if (mpf_is_zero(b))
+    if (mpf_iszero(b))
         return a;
 
     struct mpi exponent = mpi_smax(a.exponent, b.exponent);
@@ -316,12 +323,12 @@ struct mpf mpf_mul(struct mpf a, struct mpf b)
 
     bool sign = a.sign ^ b.sign;
     if (mpf_isinf(a))
-        return mpf_is_zero(b) ? mpf_nan(false, type, mpi_zero(M)) : mpf_inf(sign, type);
+        return mpf_iszero(b) ? mpf_nan(false, type, mpi_zero(M)) : mpf_inf(sign, type);
 
     if (mpf_isinf(b))
-        return mpf_is_zero(a) ? mpf_nan(false, type, mpi_zero(M)) : mpf_inf(sign, type);
+        return mpf_iszero(a) ? mpf_nan(false, type, mpi_zero(M)) : mpf_inf(sign, type);
 
-    if (mpf_is_zero(a) || mpf_is_zero(b))
+    if (mpf_iszero(a) || mpf_iszero(b))
         return mpf_zero(sign, type);
 
     struct mpi mantissa = mpi_mul(a.mantissa, b.mantissa);
@@ -350,20 +357,20 @@ struct mpf mpf_div(struct mpf a, struct mpf b)
     if (mpf_isinf(b))
         return mpf_zero(sign, type);
 
-    if (mpf_is_zero(a) && mpf_is_zero(b))
+    if (mpf_iszero(a) && mpf_iszero(b))
         return mpf_nan(false, type, mpi_zero(M));
 
-    if (mpf_is_zero(a))
+    if (mpf_iszero(a))
         return mpf_zero(sign, type);
 
-    if (mpf_is_zero(b))
+    if (mpf_iszero(b))
         return mpf_inf(sign, type);
 
     struct mpi mantissa = mpi_udiv(mpi_shl_imm(mpi_zext(a.mantissa, M * 2), M), mpi_zext(b.mantissa, M * 2));
     struct mpi exponent = mpi_sub(a.exponent, b.exponent);
 
     u8 shift = mpi_bits(mantissa) - M;
-    exponent = mpi_sub_imm(exponent, M - shift);
+    exponent = mpi_add_imm(exponent, shift - 1);
     mantissa = mpi_trunc(mpi_ushr_imm(mantissa, shift), M);
     return mpf_new(sign, exponent, mantissa);
 }
@@ -376,18 +383,85 @@ static int mpf_cmp(struct mpf a, struct mpf b)
     if (s1 != s2)
         return s1 - s2;
 
+    if (mpf_isinf(a) && mpf_isinf(b))
+        return 0;
+
+    if (mpf_isinf(a))
+        return s1;
+
+    if (mpf_isinf(b))
+        return -s2;
+
     int cmp = mpi_scmp(a.exponent, b.exponent) ?: mpi_ucmp(a.mantissa, b.mantissa);
     return a.sign ? -cmp : cmp;
 }
 
 bool mpf_isinf(struct mpf n)
 {
-    return mpf_is_special(n.exponent) && !mpi_usign(n.mantissa);
+    return mpf_is_special(n) && !mpi_usign(n.mantissa);
 }
 
 bool mpf_isnan(struct mpf n)
 {
-    return mpf_is_special(n.exponent) && mpi_usign(n.mantissa);
+    return mpf_is_special(n) && mpi_usign(n.mantissa);
+}
+
+bool mpf_isfinite(struct mpf n)
+{
+    return !mpf_isinf(n) && !mpf_isnan(n);
+}
+
+bool mpf_isnormal(struct mpf n)
+{
+    if (mpf_isinf(n) || mpf_isnan(n) || mpf_iszero(n))
+        return false;
+
+    return !mpf_issubnormal(n);
+}
+
+bool mpf_issubnormal(struct mpf n)
+{
+    if (mpf_isinf(n) || mpf_isnan(n) || mpf_iszero(n))
+        return false;
+
+    struct mpf_type type = {n.exponent.bits, n.mantissa.bits};
+    struct mpi exponent = mpf_subnormal_exponent(type);
+
+    return mpi_ueq(n.exponent, exponent) && mpi_usign(mpi_clz(n.mantissa));
+}
+
+bool mpf_iszero(struct mpf n)
+{
+    return !mpf_isinf(n) && !mpi_usign(n.mantissa);
+}
+
+bool mpf_issignaling(struct mpf n)
+{
+    if (!mpf_isnan(n))
+        return false;
+
+    struct mpi mantissa = mpi_ushr_imm(n.mantissa, n.mantissa.bits - 2);
+    return !mpi_usign(mantissa);
+}
+
+bool mpf_isfpclass(struct mpf n, enum mpf_fpclass mask)
+{
+    if (mpf_issignaling(n))
+        return mask & MPF_FPCLASS_SNAN;
+
+    if (mpf_isnan(n))
+        return mask & MPF_FPCLASS_QNAN;
+
+    if (mpf_isinf(n))
+        return mask & (n.sign ? MPF_FPCLASS_NINF : MPF_FPCLASS_PINF);
+
+    if (mpf_isnormal(n))
+        return mask & (n.sign ? MPF_FPCLASS_NNORMAL : MPF_FPCLASS_PNORMAL);
+
+    if (mpf_issubnormal(n))
+        return mask & (n.sign ? MPF_FPCLASS_NSUBNORMAL : MPF_FPCLASS_PSUBNORMAL);
+
+    return mask & (n.sign ? MPF_FPCLASS_NZERO : MPF_FPCLASS_PZERO);
 }
 
 bool mpf_signbit(struct mpf n)
@@ -395,65 +469,74 @@ bool mpf_signbit(struct mpf n)
     return n.sign;
 }
 
-bool mpf_eq(struct mpf a, struct mpf b)
+bool mpf_oeq(struct mpf a, struct mpf b)
 {
-    if (mpf_isnan(a) || mpf_isnan(b))
-        return false;
-
-    return mpf_cmp(a, b) == 0;
-}
-
-bool mpf_ne(struct mpf a, struct mpf b)
-{
-    if (mpf_isnan(a) || mpf_isnan(b))
-        return true;
-
-    return mpf_cmp(a, b) != 0;
-}
-
-bool mpf_lt(struct mpf a, struct mpf b)
-{
-    if (mpf_isnan(a) || mpf_isnan(b))
-        return false;
-
-    return mpf_cmp(a, b) < 0;
-}
-
-bool mpf_le(struct mpf a, struct mpf b)
-{
-    if (mpf_isnan(a) || mpf_isnan(b))
-        return false;
-
-    return mpf_cmp(a, b) <= 0;
-}
-
-bool mpf_gt(struct mpf a, struct mpf b)
-{
-    if (mpf_isnan(a) || mpf_isnan(b))
-        return false;
-
-    return mpf_cmp(a, b) > 0;
-}
-
-bool mpf_ge(struct mpf a, struct mpf b)
-{
-    if (mpf_isnan(a) || mpf_isnan(b))
-        return false;
-
-    return mpf_cmp(a, b) >= 0;
+    return mpf_ord(a, b) && mpf_cmp(a, b) == 0;
 }
 
 bool mpf_one(struct mpf a, struct mpf b)
 {
-    if (mpf_isnan(a) || mpf_isnan(b))
-        return false;
+    return mpf_ord(a, b) && mpf_cmp(a, b) != 0;
+}
 
-    return mpf_cmp(a, b) != 0;
+bool mpf_ogt(struct mpf a, struct mpf b)
+{
+    return mpf_ord(a, b) && mpf_cmp(a, b) > 0;
+}
+
+bool mpf_oge(struct mpf a, struct mpf b)
+{
+    return mpf_ord(a, b) && mpf_cmp(a, b) >= 0;
+}
+
+bool mpf_olt(struct mpf a, struct mpf b)
+{
+    return mpf_ord(a, b) && mpf_cmp(a, b) < 0;
+}
+
+bool mpf_ole(struct mpf a, struct mpf b)
+{
+    return mpf_ord(a, b) && mpf_cmp(a, b) <= 0;
+}
+
+bool mpf_ord(struct mpf a, struct mpf b)
+{
+    return !mpf_isnan(a) && !mpf_isnan(b);
+}
+
+bool mpf_ueq(struct mpf a, struct mpf b)
+{
+    return mpf_uno(a, b) || mpf_oeq(a, b);
+}
+
+bool mpf_une(struct mpf a, struct mpf b)
+{
+    return mpf_uno(a, b) || mpf_one(a, b);
+}
+
+bool mpf_ugt(struct mpf a, struct mpf b)
+{
+    return mpf_uno(a, b) || mpf_ogt(a, b);
+}
+
+bool mpf_uge(struct mpf a, struct mpf b)
+{
+    return mpf_uno(a, b) || mpf_oge(a, b);
+}
+
+bool mpf_ult(struct mpf a, struct mpf b)
+{
+    return mpf_uno(a, b) || mpf_olt(a, b);
+}
+
+bool mpf_ule(struct mpf a, struct mpf b)
+{
+    return mpf_uno(a, b) || mpf_ole(a, b);
 }
 
 bool mpf_uno(struct mpf a, struct mpf b)
 {
-    return mpf_isnan(a) || mpf_isnan(b);
+    return !mpf_ord(a, b);
 }
 
 struct mpf mpf_maxnum(struct mpf a, struct mpf b)
@@ -492,10 +575,10 @@ struct mpf mpf_maximum(struct mpf a, struct mpf b)
     if (mpf_isinf(b))
         return b.sign ? a : b;
 
-    if (mpf_gt(a, b))
+    if (mpf_ogt(a, b))
         return a;
 
-    if (mpf_lt(a, b))
+    if (mpf_olt(a, b))
         return b;
 
     return !a.sign ? a : b;
@@ -515,10 +598,10 @@ struct mpf mpf_minimum(struct mpf a, struct mpf b)
     if (mpf_isinf(b))
         return b.sign ? b : a;
 
-    if (mpf_lt(a, b))
+    if (mpf_olt(a, b))
         return a;
 
-    if (mpf_gt(a, b))
+    if (mpf_ogt(a, b))
         return b;
 
     return a.sign ? a : b;
@@ -532,67 +615,74 @@ struct mpf mpf_copysign(struct mpf a, struct mpf b)
 
 struct mpf mpf_trunc(struct mpf n)
 {
-    if (mpf_isnan(n) || mpf_isinf(n) || mpf_is_zero(n))
+    if (mpf_isnan(n) || mpf_isinf(n) || mpf_iszero(n))
         return n;
 
-    if (mpi_ssign(n.exponent) >= 0)
+    u8 E = n.exponent.bits;
+    u8 M = n.mantissa.bits;
+
+    struct mpi exponent = mpi_sext(n.exponent, E + 1);
+    if (mpi_ssign(exponent) < 0)
+        return mpf_zero(n.sign, (struct mpf_type){E, M});
+
+    struct mpi shift = mpi_add_imm(mpi_neg(exponent), M - 1);
+    if (mpi_ssign(shift) <= 0)
         return n;
 
-    struct mpi exponent = mpi_zero(n.exponent.bits);
-    struct mpi mantissa = mpi_ushr(n.mantissa, mpi_neg(n.exponent));
-    return mpf_new(n.sign, exponent, mantissa);
+    struct mpi mantissa = mpi_shl(mpi_ushr(n.mantissa, shift), shift);
+    return mpf_new(n.sign, n.exponent, mantissa);
 }
 
 struct mpf mpf_floor(struct mpf n)
 {
     struct mpf trunc = mpf_trunc(n);
-    if (!n.sign || mpf_eq(n, trunc))
+    if (!n.sign || mpf_oeq(n, trunc))
         return trunc;
 
     u8 E = n.exponent.bits;
     u8 M = n.mantissa.bits;
 
-    struct mpf one = mpf_new(false, mpi_zero(E), mpi_one(M));
+    struct mpf one = mpf_new(false, mpi_zero(E), mpi_shl_imm(mpi_one(M), M - 1));
     return mpf_sub(trunc, one);
 }
 
 struct mpf mpf_ceil(struct mpf n)
 {
     struct mpf trunc = mpf_trunc(n);
-    if (n.sign || mpf_eq(n, trunc))
+    if (n.sign || mpf_oeq(n, trunc))
         return trunc;
 
     u8 E = n.exponent.bits;
     u8 M = n.mantissa.bits;
 
-    struct mpf one = mpf_new(false, mpi_zero(E), mpi_one(M));
+    struct mpf one = mpf_new(false, mpi_zero(E), mpi_shl_imm(mpi_one(M), M - 1));
     return mpf_add(trunc, one);
 }
 
 struct mpf mpf_round(struct mpf n)
 {
     struct mpf trunc = mpf_trunc(n);
-    if (mpf_eq(n, trunc))
+    if (mpf_oeq(n, trunc))
         return trunc;
 
     u8 E = n.exponent.bits;
     u8 M = n.mantissa.bits;
 
     struct mpi exponent = mpi_neg(mpi_one(E));
-    struct mpi mantissa = mpi_one(M);
+    struct mpi mantissa = mpi_shl_imm(mpi_one(M), M - 1);
     struct mpf half = mpf_new(false, exponent, mantissa);
 
     struct mpf diff = mpf_sub(mpf_abs(n), mpf_abs(trunc));
-    if (mpf_lt(diff, half))
+    if (mpf_olt(diff, half))
         return trunc;
 
-    struct mpf one = mpf_new(false, mpi_zero(E), mpi_one(M));
+    struct mpf one = mpf_new(false, mpi_zero(E), mantissa);
     return n.sign ? mpf_sub(trunc, one) : mpf_add(trunc, one);
 }
 
 void mpf_memcpy(void *dst, struct mpf src)
 {
-    u8 E = src.exponent.bits - 1;
+    u8 E = src.exponent.bits;
     u8 M = src.mantissa.bits;
     bool fp80 = (E == 15 && M == 64);
 
@@ -600,16 +690,16 @@ void mpf_memcpy(void *dst, struct mpf src)
     u8 bits = 1 + E + fraction;
 
     struct mpi result = mpi_zext(mpi_trunc(src.mantissa, fraction), bits);
-    if (fp80 && mpf_is_special(src.exponent)) {
+    if (fp80 && mpf_is_special(src)) {
         result = mpi_or(result, mpi_shl_imm(mpi_one(bits), M - 1));
     }
 
     u64 mask = (u64(1) << E) - 1;
-    u64 exponent = (mpi_to_u64(src.exponent) + (mask >> 1) + M - 1) & mask;
+    u64 exponent = (mpi_to_u64(src.exponent) + (mask >> 1)) & mask;
 
-    if (mpf_is_special(src.exponent))
+    if (mpf_is_special(src))
         exponent = mask;
-    else if (mpf_is_zero(src))
+    else if (mpf_iszero(src) || mpf_issubnormal(src))
         exponent = 0;
 
     result = mpi_or(result, mpi_shl_imm(mpi_new(0, exponent, bits), fraction));
@@ -637,17 +727,12 @@ static struct mpi mpi_pow5(struct mpi n)
     return mul;
 }
 
-static struct mpf mpd_to_mpf(bool sign, struct mpi exponent, struct mpi mantissa)
+static struct mpf mpd_to_mpf(bool sign, struct mpi exponent, struct mpi mantissa, struct mpf_type type)
 {
-    struct mpf_type type = {exponent.bits, mantissa.bits};
-
     if (!mpi_usign(mantissa))
         return mpf_zero(sign, type);
 
-    exponent = mpi_sext(exponent, 128);
-    mantissa = mpi_zext(mantissa, 128);
-
-    struct mpi numerator = mantissa;
+    struct mpi numerator = mpi_zext(mantissa, 128);
     struct mpi denominator = mpi_one(128);
 
     struct mpi pow5 = mpi_pow5(mpi_abs(exponent));
@@ -688,19 +773,8 @@ static struct mpf mpd_to_mpf(bool sign, struct mpi exponent, struct mpi mantissa
         mantissa = mpi_shl_imm(mpi_one(type.mantissas), type.mantissas - 1);
     }
 
-    exponent = mpi_sub_imm(exponent, shift);
-    exponent = mpi_add_imm(exponent, carry);
-
-    struct mpi special = mpi_sub_imm(mpi_shl_imm(mpi_one(128), type.exponents - 1), 1);
-    if (mpi_sge(exponent, special))
-        return mpf_inf(sign, type);
-
-    struct mpi minimum = mpi_neg(mpi_shl_imm(mpi_one(128), type.exponents - 1));
-    if (mpi_slt(exponent, minimum))
-        return mpf_zero(sign, type);
-
-    exponent = mpi_trunc(exponent, type.exponents);
-    return mpf_new(sign, exponent, mantissa);
+    exponent = mpi_add_imm(exponent, scale + carry);
+    return mpf_convert(mpf_new(sign, exponent, mantissa), type);
 }
 
 static struct mpf dec_to_mpf(struct sv string, struct sv *endptr, struct mpf_type type)
@@ -710,7 +784,7 @@ static struct mpf dec_to_mpf(struct sv string, struct sv *endptr, struct mpf_typ
 
     bool fraction = false;
     struct mpi mantissa = mpi_zero(type.mantissas);
-    struct mpi exponent = mpi_zero(type.exponents);
+    struct mpi exponent = mpi_zero(type.exponents + 1);
 
     while (p < end) {
         if (*p == '\'') {
@@ -748,12 +822,12 @@ static struct mpf dec_to_mpf(struct sv string, struct sv *endptr, struct mpf_typ
 
         if (p < end && *p >= '0' && *p <= '9') {
             struct mpi num = str_to_mpi(sv_new(p, end - p), endptr, 10);
-            num = mpi_trunc(num, type.exponents);
+            num = mpi_trunc(num, exponent.bits);
             exponent = mpi_add(exponent, negative ? mpi_neg(num) : num);
         }
     }
 
-    return mpd_to_mpf(false, exponent, mantissa);
+    return mpd_to_mpf(false, exponent, mantissa, type);
 }
 
 static struct mpf hex_to_mpf(struct sv string, struct sv *endptr, struct mpf_type type)
@@ -763,7 +837,7 @@ static struct mpf hex_to_mpf(struct sv string, struct sv *endptr, struct mpf_typ
 
     bool fraction = false;
     struct mpi mantissa = mpi_zero(type.mantissas);
-    struct mpi exponent = mpi_zero(type.exponents);
+    struct mpi exponent = mpi_zero(type.exponents + 1);
 
     while (p < end) {
         if (*p == '\'') {
@@ -806,11 +880,12 @@ static struct mpf hex_to_mpf(struct sv string, struct sv *endptr, struct mpf_typ
             p++;
 
         struct mpi num = str_to_mpi(sv_new(p, end - p), endptr, 10);
-        num = mpi_trunc(num, type.exponents);
+        num = mpi_trunc(num, exponent.bits);
         exponent = mpi_add(exponent, negative ? mpi_neg(num) : num);
     }
 
-    return mpf_new(false, exponent, mantissa);
+    exponent = mpi_add_imm(exponent, type.mantissas - 1);
+    return mpf_convert(mpf_new(false, exponent, mantissa), type);
 }
 
 struct mpf str_to_mpf(struct sv string, struct sv *endptr, struct mpf_type type)

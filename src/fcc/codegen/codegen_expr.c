@@ -896,7 +896,8 @@ static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
 
         struct HirValue next;
         if (IsFloatingType(canon->base)) {
-            struct HirValue step = codegen_fconst(ctx, canon->base, mpf_from(is_inc ? 1 : -1));
+            struct mps number = mps_new(mpi(is_inc ? 1 : -1), true);
+            struct HirValue step = codegen_fconst(ctx, canon->base, mps_to_mpf(number, mpf_f64));
             next = hir_emit_add(&ctx->builder, value, step);
         } else if (IsIntegerType(canon->base)) {
             struct HirValue step = codegen_iconst(ctx, canon->base, mpi(is_inc ? 1 : -1));
@@ -2073,6 +2074,127 @@ static struct HirValue codegen_builtin_float_compare(struct codegen *ctx, struct
     return hir_emit_bool_to_int(&ctx->builder, cmp, codegen_type(ctx, expr->type->base));
 }
 
+static struct HirValue codegen_builtin_isfinite(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    struct HirValue result = hir_emit_is_fp_class(&ctx->builder, value, MPF_FPCLASS_FINITE);
+    return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, expr->type->base));
+}
+
+static struct HirValue codegen_builtin_isinf(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    struct HirValue result = hir_emit_is_fp_class(&ctx->builder, value, MPF_FPCLASS_INF);
+    return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, expr->type->base));
+}
+
+static struct HirValue codegen_builtin_isnan(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    struct HirValue result = hir_emit_is_fp_class(&ctx->builder, value, MPF_FPCLASS_NAN);
+    return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, expr->type->base));
+}
+
+static struct HirValue codegen_builtin_isnormal(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    struct HirValue result = hir_emit_is_fp_class(&ctx->builder, value, MPF_FPCLASS_NORMAL);
+    return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, expr->type->base));
+}
+
+static struct HirValue codegen_builtin_issignaling(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    struct HirValue result = hir_emit_is_fp_class(&ctx->builder, value, MPF_FPCLASS_SNAN);
+    return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, expr->type->base));
+}
+
+static struct HirValue codegen_builtin_issubnormal(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    struct HirValue result = hir_emit_is_fp_class(&ctx->builder, value, MPF_FPCLASS_SUBNORMAL);
+    return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, expr->type->base));
+}
+
+static struct HirValue codegen_builtin_iszero(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    struct HirValue result = hir_emit_is_fp_class(&ctx->builder, value, MPF_FPCLASS_ZERO);
+    return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, expr->type->base));
+}
+
+static struct HirValue codegen_builtin_isfpclass(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    struct APInt *ival = EvalIntegerExpr(ctx->ast, arg2);
+    struct HirValue value = codegen_scalar_expr(ctx, arg1);
+    struct HirValue result = hir_emit_is_fp_class(&ctx->builder, value, mps_to_i64(ival->value));
+    return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, expr->type->base));
+}
+
+static struct HirValue codegen_builtin_fpclassify(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+    auto arg4 = list_next_entry(arg3, node);
+    auto arg5 = list_next_entry(arg4, node);
+    auto arg6 = list_next_entry(arg5, node);
+
+    struct MirBlock *bb_result = hir_block_new(&ctx->builder);
+    struct MirBlock *bb_nan = hir_block_new(&ctx->builder);
+    struct MirBlock *bb_inf = hir_block_new(&ctx->builder);
+    struct MirBlock *bb_finite = hir_block_new(&ctx->builder);
+
+    struct HirValue value = codegen_scalar_expr(ctx, arg6);
+    struct HirValue zero = codegen_zero(ctx, arg6->type->base);
+    struct HirValue is_zero = hir_emit_eq(&ctx->builder, value, zero);
+    struct HirValue zero_result = codegen_scalar_expr(ctx, arg5);
+    struct MirBlock *zero_pred = ctx->builder.builder.current;
+    hir_emit_brif(&ctx->builder, is_zero, bb_result, bb_nan);
+
+    hir_builder_append(&ctx->builder, bb_nan);
+    struct HirValue is_nan = hir_emit_uno(&ctx->builder, value, value);
+    struct HirValue nan_result = codegen_scalar_expr(ctx, arg1);
+    struct MirBlock *nan_pred = ctx->builder.builder.current;
+    hir_emit_brif(&ctx->builder, is_nan, bb_result, bb_inf);
+
+    hir_builder_append(&ctx->builder, bb_inf);
+    struct HirValue magnitude = hir_emit_fabs(&ctx->builder, value);
+    struct mpf_type semantics = type_float_semantics(ctx->ast, arg6->type->base);
+    struct HirValue infinity = codegen_fconst(ctx, arg6->type->base, mpf_inf(false, semantics));
+    struct HirValue is_inf = hir_emit_eq(&ctx->builder, magnitude, infinity);
+    struct HirValue inf_result = codegen_scalar_expr(ctx, arg2);
+    struct MirBlock *inf_pred = ctx->builder.builder.current;
+    hir_emit_brif(&ctx->builder, is_inf, bb_result, bb_finite);
+
+    hir_builder_append(&ctx->builder, bb_finite);
+    struct HirValue minimum = codegen_fconst(ctx, arg6->type->base, mpf_min_normal(semantics));
+    struct HirValue is_normal = hir_emit_uge(&ctx->builder, magnitude, minimum);
+    struct HirValue normal_result = codegen_scalar_expr(ctx, arg3);
+    struct HirValue subnormal_result = codegen_scalar_expr(ctx, arg4);
+    struct HirValue finite_result = hir_emit_select(&ctx->builder, is_normal, normal_result, subnormal_result);
+    struct MirBlock *finite_pred = ctx->builder.builder.current;
+    hir_emit_br(&ctx->builder, bb_result);
+
+    hir_builder_append(&ctx->builder, bb_result);
+    struct HirValue result = hir_emit_phi(&ctx->builder, codegen_type(ctx, expr->type->base));
+    hir_phi_add_incoming(&ctx->builder, result, zero_pred, zero_result);
+    hir_phi_add_incoming(&ctx->builder, result, nan_pred, nan_result);
+    hir_phi_add_incoming(&ctx->builder, result, inf_pred, inf_result);
+    hir_phi_add_incoming(&ctx->builder, result, finite_pred, finite_result);
+
+    return result;
+}
+
 static struct HirValue codegen_builtin_signbit(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -2084,6 +2206,26 @@ static struct HirValue codegen_builtin_signbit(struct codegen *ctx, struct CallE
     struct HirValue zero = hir_emit_zero(ctx->module, type);
     struct HirValue sign = hir_emit_lt(&ctx->builder, cast, zero);
     return hir_emit_bool_to_int(&ctx->builder, sign, codegen_type(ctx, expr->type->base));
+}
+
+static struct HirValue codegen_builtin_isinf_sign(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    struct HirValue magnitude = hir_emit_fabs(&ctx->builder, value);
+    struct mpf_type semantics = type_float_semantics(ctx->ast, arg->type->base);
+    struct HirValue infinity = codegen_fconst(ctx, arg->type->base, mpf_inf(false, semantics));
+    struct HirValue is_infinity = hir_emit_eq(&ctx->builder, magnitude, infinity);
+
+    struct HirType *type = hir_type_integer(ctx->module, value.type->size, value.type->alignment, false, true);
+    struct HirValue cast = hir_emit_bitcast(&ctx->builder, value, type);
+    struct HirValue is_negative = hir_emit_lt(&ctx->builder, cast, hir_emit_zero(ctx->module, type));
+
+    struct HirValue zero = codegen_zero(ctx, expr->type->base);
+    struct HirValue negative_one = codegen_iconst(ctx, expr->type->base, mpi(-1));
+    struct HirValue positive_one = codegen_iconst(ctx, expr->type->base, mpi(1));
+    struct HirValue sign = hir_emit_select(&ctx->builder, is_negative, negative_one, positive_one);
+    return hir_emit_select(&ctx->builder, is_infinity, sign, zero);
 }
 
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
@@ -2209,6 +2351,46 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BuiltinIslessgreater:
     case BuiltinIsunordered:
         *result = codegen_builtin_float_compare(ctx, expr);
+        return true;
+
+    case BuiltinFpclassify:
+        *result = codegen_builtin_fpclassify(ctx, expr);
+        return true;
+
+    case BuiltinIsfinite:
+        *result = codegen_builtin_isfinite(ctx, expr);
+        return true;
+
+    case BuiltinIsinf:
+        *result = codegen_builtin_isinf(ctx, expr);
+        return true;
+
+    case BuiltinIsnan:
+        *result = codegen_builtin_isnan(ctx, expr);
+        return true;
+
+    case BuiltinIsnormal:
+        *result = codegen_builtin_isnormal(ctx, expr);
+        return true;
+
+    case BuiltinIssignaling:
+        *result = codegen_builtin_issignaling(ctx, expr);
+        return true;
+
+    case BuiltinIssubnormal:
+        *result = codegen_builtin_issubnormal(ctx, expr);
+        return true;
+
+    case BuiltinIszero:
+        *result = codegen_builtin_iszero(ctx, expr);
+        return true;
+
+    case BuiltinIsinfSign:
+        *result = codegen_builtin_isinf_sign(ctx, expr);
+        return true;
+
+    case BuiltinIsfpclass:
+        *result = codegen_builtin_isfpclass(ctx, expr);
         return true;
 
     case BuiltinSignbit:

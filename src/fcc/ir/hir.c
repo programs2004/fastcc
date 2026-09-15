@@ -1989,6 +1989,11 @@ struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value, bool
     return hir_value(mir_emit_cttz(&ctx->builder, value.value, is_zero_poison), value.type);
 }
 
+struct HirValue hir_emit_is_fp_class(struct HirBuilder *ctx, struct HirValue value, u32 mask)
+{
+    return hir_value(mir_emit_isfpclass(&ctx->builder, value.value, mask), hir_type_bool());
+}
+
 struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
@@ -2258,7 +2263,7 @@ struct HirValue hir_emit_eq(struct HirBuilder *ctx, struct HirValue lhs, struct 
 {
     struct MirValue *inst;
     if (type_floating(lhs.type))
-        inst = mir_emit_fcmp_eq(&ctx->builder, lhs.value, rhs.value);
+        inst = mir_emit_fcmp_oeq(&ctx->builder, lhs.value, rhs.value);
     else
         inst = mir_emit_icmp_eq(&ctx->builder, lhs.value, rhs.value);
 
@@ -2276,23 +2281,11 @@ struct HirValue hir_emit_ne(struct HirBuilder *ctx, struct HirValue lhs, struct 
     return hir_value(inst, hir_type_bool());
 }
 
-struct HirValue hir_emit_one(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
-{
-    assert(type_floating(lhs.type) && type_floating(rhs.type));
-    return hir_value(mir_emit_fcmp_one(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
-}
-
-struct HirValue hir_emit_uno(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
-{
-    assert(type_floating(lhs.type) && type_floating(rhs.type));
-    return hir_value(mir_emit_fcmp_uno(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
-}
-
 struct HirValue hir_emit_gt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     struct MirValue *inst;
     if (type_floating(lhs.type)) {
-        inst = mir_emit_fcmp_gt(&ctx->builder, lhs.value, rhs.value);
+        inst = mir_emit_fcmp_ogt(&ctx->builder, lhs.value, rhs.value);
     } else if (type_signed(lhs.type)) {
         inst = mir_emit_icmp_sgt(&ctx->builder, lhs.value, rhs.value);
     } else {
@@ -2306,7 +2299,7 @@ struct HirValue hir_emit_ge(struct HirBuilder *ctx, struct HirValue lhs, struct 
 {
     struct MirValue *inst;
     if (type_floating(lhs.type)) {
-        inst = mir_emit_fcmp_ge(&ctx->builder, lhs.value, rhs.value);
+        inst = mir_emit_fcmp_oge(&ctx->builder, lhs.value, rhs.value);
     } else if (type_signed(lhs.type)) {
         inst = mir_emit_icmp_sge(&ctx->builder, lhs.value, rhs.value);
     } else {
@@ -2320,7 +2313,7 @@ struct HirValue hir_emit_lt(struct HirBuilder *ctx, struct HirValue lhs, struct 
 {
     struct MirValue *inst;
     if (type_floating(lhs.type)) {
-        inst = mir_emit_fcmp_lt(&ctx->builder, lhs.value, rhs.value);
+        inst = mir_emit_fcmp_olt(&ctx->builder, lhs.value, rhs.value);
     } else if (type_signed(lhs.type)) {
         inst = mir_emit_icmp_slt(&ctx->builder, lhs.value, rhs.value);
     } else {
@@ -2334,7 +2327,7 @@ struct HirValue hir_emit_le(struct HirBuilder *ctx, struct HirValue lhs, struct 
 {
     struct MirValue *inst;
     if (type_floating(lhs.type)) {
-        inst = mir_emit_fcmp_le(&ctx->builder, lhs.value, rhs.value);
+        inst = mir_emit_fcmp_ole(&ctx->builder, lhs.value, rhs.value);
     } else if (type_signed(lhs.type)) {
         inst = mir_emit_icmp_sle(&ctx->builder, lhs.value, rhs.value);
     } else {
@@ -2342,6 +2335,48 @@ struct HirValue hir_emit_le(struct HirBuilder *ctx, struct HirValue lhs, struct 
     }
 
     return hir_value(inst, hir_type_bool());
+}
+
+struct HirValue hir_emit_one(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    assert(type_floating(lhs.type) && type_floating(rhs.type));
+    return hir_value(mir_emit_fcmp_one(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
+}
+
+struct HirValue hir_emit_ueq(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    assert(type_floating(lhs.type) && type_floating(rhs.type));
+    return hir_value(mir_emit_fcmp_ueq(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
+}
+
+struct HirValue hir_emit_ugt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    assert(type_floating(lhs.type) && type_floating(rhs.type));
+    return hir_value(mir_emit_fcmp_ugt(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
+}
+
+struct HirValue hir_emit_uge(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    assert(type_floating(lhs.type) && type_floating(rhs.type));
+    return hir_value(mir_emit_fcmp_uge(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
+}
+
+struct HirValue hir_emit_ult(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    assert(type_floating(lhs.type) && type_floating(rhs.type));
+    return hir_value(mir_emit_fcmp_ult(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
+}
+
+struct HirValue hir_emit_ule(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    assert(type_floating(lhs.type) && type_floating(rhs.type));
+    return hir_value(mir_emit_fcmp_ule(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
+}
+
+struct HirValue hir_emit_uno(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    assert(type_floating(lhs.type) && type_floating(rhs.type));
+    return hir_value(mir_emit_fcmp_uno(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
 }
 
 struct HirValue hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs,
