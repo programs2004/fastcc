@@ -11,6 +11,21 @@
 // RUN: clang -std=c23 -target x86_64-apple-darwin -S -emit-llvm -o %t.x86_64-darwin.clang.ll %s
 // RUN: llvm-diff %t.x86_64-darwin.fcc.ll %t.x86_64-darwin.clang.ll
 
+_Bool add_overflow(int x, int y, int *result)
+{
+    return __builtin_add_overflow(x, y, result);
+}
+
+_Bool sub_overflow(unsigned x, unsigned y, unsigned *result)
+{
+    return __builtin_sub_overflow(x, y, result);
+}
+
+_Bool mul_overflow(long x, long y, long *result)
+{
+    return __builtin_mul_overflow(x, y, result);
+}
+
 _Bool uadd_overflow(unsigned x, unsigned y, unsigned *result)
 {
     return __builtin_uadd_overflow(x, y, result);

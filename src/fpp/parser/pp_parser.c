@@ -1180,6 +1180,10 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_addcll")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_add_overflow")) || !sv_strcmp(name, sv("__builtin_mul_overflow")) ||
+        !sv_strcmp(name, sv("__builtin_sub_overflow")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_assume")))
         return sv("1");
 

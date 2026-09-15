@@ -3414,6 +3414,71 @@ static struct Expr *CreateBuiltinBswap(struct ASTContext *ctx, struct SrcLoc Loc
     return &new->expr;
 }
 
+static struct Expr *CreateBuiltinOverflow(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                          struct FunctionProtoType *proto, struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args < 3) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 3, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 3) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 3, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    arg1 = FunctionArrayLValueConversion(ctx, arg1);
+    arg2 = FunctionArrayLValueConversion(ctx, arg2);
+    arg3 = FunctionArrayLValueConversion(ctx, arg3);
+
+    struct QualType *LT = type_canonical(ctx, arg1->type);
+    if (!IsIntegerType(LT->base)) {
+        report_error(ctx->report, arg1->Loc,
+                     "operand argument to overflow builtin must be an integer type ('%T' invalid)", arg1->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct QualType *RT = type_canonical(ctx, arg2->type);
+    if (!IsIntegerType(RT->base)) {
+        report_error(ctx->report, arg2->Loc,
+                     "operand argument to overflow builtin must be an integer type ('%T' invalid)", arg2->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct QualType *ResultTy = type_canonical(ctx, arg3->type);
+    if (!IsPointerType(ResultTy->base)) {
+        report_error(ctx->report, arg3->Loc,
+                     "result argument to overflow builtin must be a pointer to a non-const integer type ('%T' invalid)",
+                     arg3->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct QualType *pointee = type_canonical(ctx, GetPointeeType(ctx, ResultTy));
+    if (!IsIntegerType(pointee->base) || (pointee->quals & TQ_CONST)) {
+        report_error(ctx->report, arg3->Loc,
+                     "result argument to overflow builtin must be a pointer to a non-const integer type ('%T' invalid)",
+                     arg3->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+
+    list_add_tail(&arg1->node, &new->args);
+    list_add_tail(&arg2->node, &new->args);
+    list_add_tail(&arg3->node, &new->args);
+
+    return &new->expr;
+}
+
 static struct Expr *CreateBuiltinFloatCompare(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
                                               struct FunctionProtoType *proto, struct list_head *args)
 {
@@ -3644,6 +3709,10 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
             return CreateBuiltinBitreverse(ctx, Loc, callee, args);
         case BuiltinBswap:
             return CreateBuiltinBswap(ctx, Loc, callee, args);
+        case BuiltinAddOverflow:
+        case BuiltinMulOverflow:
+        case BuiltinSubOverflow:
+            return CreateBuiltinOverflow(ctx, Loc, callee, proto, args);
         case BuiltinIsgreater:
         case BuiltinIsgreaterequal:
         case BuiltinIsless:

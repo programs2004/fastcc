@@ -503,6 +503,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         !sv_strcmp(symbol, sv("__builtin_addcll")))
         return BuiltinAddc;
 
+    if (!sv_strcmp(symbol, sv("__builtin_add_overflow")))
+        return BuiltinAddOverflow;
+
     if (!sv_strcmp(symbol, sv("__builtin_asinf")) || !sv_strcmp(symbol, sv("__builtin_asin")) ||
         !sv_strcmp(symbol, sv("__builtin_asinl")) || !sv_strcmp(symbol, sv("__builtin_asinf16")) ||
         !sv_strcmp(symbol, sv("__builtin_asinf128")))
@@ -676,6 +679,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_memset")))
         return BuiltinMemset;
 
+    if (!sv_strcmp(symbol, sv("__builtin_mul_overflow")))
+        return BuiltinMulOverflow;
+
     if (!sv_strcmp(symbol, sv("__builtin_nanf")) || !sv_strcmp(symbol, sv("__builtin_nan")) ||
         !sv_strcmp(symbol, sv("__builtin_nanl")) || !sv_strcmp(symbol, sv("__builtin_nanf16")) ||
         !sv_strcmp(symbol, sv("__builtin_nanf128")))
@@ -734,6 +740,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
 
     if (!sv_strcmp(symbol, sv("__builtin_ssub_overflow")) || !sv_strcmp(symbol, sv("__builtin_ssubl_overflow")) ||
         !sv_strcmp(symbol, sv("__builtin_ssubll_overflow")))
+        return BuiltinSubOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sub_overflow")))
         return BuiltinSubOverflow;
 
     if (!sv_strcmp(symbol, sv("__builtin_subcb")) || !sv_strcmp(symbol, sv("__builtin_subcs")) ||

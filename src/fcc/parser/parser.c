@@ -390,6 +390,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_acoshf128"), Float128, false, 1, Float128);
     builtin_fn_proto(ctx, sv("__builtin_acoshl"), LongDouble, false, 1, LongDouble);
     builtin_fn_proto(ctx, sv("__builtin_acosl"), LongDouble, false, 1, LongDouble);
+    builtin_fn_proto(ctx, sv("__builtin_add_overflow"), Bool, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_addc"), UInt, false, 4, UInt, UInt, UInt, CreatePointerType(ctx->ast, UInt));
     builtin_fn_proto(ctx, sv("__builtin_addcb"), UChar, false, 4, UChar, UChar, UChar, UCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_addcl"), ULong, false, 4, ULong, ULong, ULong,
@@ -524,6 +525,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_iszero"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_memcpy"), VoidPtr, false, 3, VoidPtr, ConstVoidPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_memset"), VoidPtr, false, 3, VoidPtr, Int, Size);
+    builtin_fn_proto(ctx, sv("__builtin_mul_overflow"), Bool, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_nan"), Double, false, 1, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_nanf"), Float, false, 1, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_nanf128"), Float128, false, 1, ConstCharPtr);
@@ -586,6 +588,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
                      CreatePointerType(ctx->ast, Long));
     builtin_fn_proto(ctx, sv("__builtin_ssubll_overflow"), Bool, false, 3, LongLong, LongLong,
                      CreatePointerType(ctx->ast, LongLong));
+    builtin_fn_proto(ctx, sv("__builtin_sub_overflow"), Bool, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_subc"), UInt, false, 4, UInt, UInt, UInt, CreatePointerType(ctx->ast, UInt));
     builtin_fn_proto(ctx, sv("__builtin_subcb"), UChar, false, 4, UChar, UChar, UChar, UCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_subcl"), ULong, false, 4, ULong, ULong, ULong,
