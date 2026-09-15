@@ -4450,6 +4450,104 @@ static struct APValue *eval_decl_ref_expr(struct ASTContext *ctx, struct DeclRef
     return CreateAPInvalid(ctx);
 }
 
+static struct APValue *apstruct_field(struct APValue *value, size_t index)
+{
+    auto base = container_of(value, struct APStruct, base);
+
+    struct APValue *it;
+    list_for_each_entry (it, &base->fields, node) {
+        if (index-- == 0)
+            return it;
+    }
+
+    return nullptr;
+}
+
+static struct APValue *eval_record_member(struct APValue *value, struct ValueDecl *member)
+{
+    if (member->kind == FieldDecl) {
+        auto field = container_of(member, struct FieldDecl, vdecl);
+        if (IsAPStruct(value))
+            return apstruct_field(value, field->index);
+
+        if (IsAPUnion(value)) {
+            auto base = container_of(value, struct APUnion, base);
+            return base->field == field ? base->value : nullptr;
+        }
+
+        return nullptr;
+    }
+
+    assert(member->kind == IndirectFieldDecl);
+    auto indirect = container_of(member, struct IndirectFieldDecl, vdecl);
+
+    for (size_t i = 0; i < indirect->num_paths; i++) {
+        struct FieldDecl *field = indirect->paths[i];
+        if (IsAPStruct(value)) {
+            value = apstruct_field(value, field->index);
+            if (!value)
+                return nullptr;
+
+            continue;
+        }
+
+        if (IsAPUnion(value)) {
+            auto base = container_of(value, struct APUnion, base);
+            if (base->field != field)
+                return nullptr;
+
+            value = base->value;
+            if (!value)
+                return nullptr;
+
+            continue;
+        }
+
+        return nullptr;
+    }
+
+    return value;
+}
+
+static struct APValue *eval_member_expr(struct ASTContext *ctx, struct MemberExpr *expr)
+{
+    struct APValue *value = eval_expr(ctx, expr->base);
+    if (expr->IsArrow) {
+        if (!IsAPLValue(value))
+            return CreateAPInvalid(ctx);
+
+        auto lvalue = container_of(value, struct APLValue, base);
+        if (!lvalue->symbol || lvalue->offset || lvalue->symbol->kind != VarDecl)
+            return CreateAPInvalid(ctx);
+
+        auto var = container_of(lvalue->symbol, struct VarDecl, vdecl);
+        if (!var->value)
+            return CreateAPInvalid(ctx);
+
+        value = var->value;
+    }
+
+    if (!IsAPStruct(value) && !IsAPUnion(value))
+        return CreateAPInvalid(ctx);
+
+    struct QualType *canon = type_canonical(ctx, expr->base->type);
+    if (expr->IsArrow) {
+        canon = type_canonical(ctx, GetPointeeType(ctx, canon));
+    }
+
+    assert(IsRecordType(canon->base));
+
+    auto record_ty = type_container_of(canon, struct RecordType);
+    struct RecordDecl *record = type_record_decl(record_ty);
+    struct ValueDecl *member = record_lookup(record, expr->member->symbol);
+
+    struct APValue *result = eval_record_member(value, member);
+    if (!result)
+        return CreateAPInvalid(ctx);
+
+    return result;
+}
+
 static struct APValue *eval_builtin_nan(struct ASTContext *ctx, struct CallExpr *expr, bool signaling)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -5269,6 +5367,11 @@ struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
     case DeclRefExpr: {
         auto expr = container_of(base, struct DeclRefExpr, expr);
         return eval_decl_ref_expr(ctx, expr);
+    }
+
+    case MemberExpr: {
+        auto expr = container_of(base, struct MemberExpr, expr);
+        return eval_member_expr(ctx, expr);
     }
 
     case CallExpr: {

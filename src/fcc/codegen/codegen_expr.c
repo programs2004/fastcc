@@ -2636,8 +2636,13 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
         return codegen_compound_assign(ctx, expr);
     }
 
-    case MemberExpr:
+    case MemberExpr: {
+        struct APValue *value = eval_expr(ctx->ast, base);
+        if (IsAPConst(value))
+            return codegen_constexpr_as(ctx, value, base->type);
+
         return codegen_expr_load(ctx, base);
+    }
 
     case StringLiteral:
     case PredefinedExpr:
