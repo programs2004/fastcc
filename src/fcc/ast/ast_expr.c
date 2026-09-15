@@ -3335,8 +3335,82 @@ static struct Expr *CreateBuiltinPopcount(struct ASTContext *ctx, struct SrcLoc 
 
     new->callee = callee;
     INIT_LIST_HEAD(&new->args);
-
     list_add_tail(&decayed->node, &new->args);
+
+    return &new->expr;
+}
+
+static struct Expr *CreateBuiltinBitreverse(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                            struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args == 0) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+    struct Expr *decayed = FunctionArrayLValueConversion(ctx, arg);
+
+    struct QualType *canon = type_canonical(ctx, decayed->type);
+    if (!IsIntegerType(canon->base)) {
+        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar integer type (was '%T')", arg->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, decayed->type, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&decayed->node, &new->args);
+
+    return &new->expr;
+}
+
+static struct Expr *CreateBuiltinBswap(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                       struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args == 0) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+    struct Expr *decayed = FunctionArrayLValueConversion(ctx, arg);
+
+    struct QualType *canon = type_canonical(ctx, decayed->type);
+    if (!IsIntegerType(canon->base)) {
+        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar integer type (was '%T')", arg->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    size_t bits = type_bitsof(ctx, canon->base);
+    if (IsBitIntType(canon->base) && bits != 8 && bits % 16 != 0) {
+        report_error(ctx->report, decayed->Loc,
+                     "_BitInt type '%T' (%zu bits) must be a multiple of 16 bits for byte swapping", decayed->type,
+                     bits);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, decayed->type, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&decayed->node, &new->args);
+
     return &new->expr;
 }
 
@@ -3566,6 +3640,10 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
             return CreateBuiltinCountZero(ctx, Loc, callee, proto, args);
         case BuiltinPopcount:
             return CreateBuiltinPopcount(ctx, Loc, callee, proto, args);
+        case BuiltinBitreverse:
+            return CreateBuiltinBitreverse(ctx, Loc, callee, args);
+        case BuiltinBswap:
+            return CreateBuiltinBswap(ctx, Loc, callee, args);
         case BuiltinIsgreater:
         case BuiltinIsgreaterequal:
         case BuiltinIsless:
@@ -4582,7 +4660,8 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
             return CreateAPInvalid(ctx);
 
         auto ival = container_of(value, struct APInt, base);
-        struct mps result = mps_new(mpi_bitreverse(ival->value.base), false);
+        bool sign = IsSignedIntegerOrEnumerationType(ctx, expr->type->base);
+        struct mps result = mps_new(mpi_bitreverse(ival->value.base), sign);
         return CreateAPInt(ctx, result);
     }
 
@@ -4594,7 +4673,8 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
             return CreateAPInvalid(ctx);
 
         auto ival = container_of(value, struct APInt, base);
-        struct mps result = mps_new(mpi_bswap(ival->value.base), false);
+        bool sign = IsSignedIntegerOrEnumerationType(ctx, expr->type->base);
+        struct mps result = mps_new(mpi_bswap(ival->value.base), sign);
         return CreateAPInt(ctx, result);
     }
 

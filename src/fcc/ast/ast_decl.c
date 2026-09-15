@@ -530,11 +530,12 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         return BuiltinAssume;
 
     if (!sv_strcmp(symbol, sv("__builtin_bitreverse8")) || !sv_strcmp(symbol, sv("__builtin_bitreverse16")) ||
-        !sv_strcmp(symbol, sv("__builtin_bitreverse32")) || !sv_strcmp(symbol, sv("__builtin_bitreverse64")))
+        !sv_strcmp(symbol, sv("__builtin_bitreverse32")) || !sv_strcmp(symbol, sv("__builtin_bitreverse64")) ||
+        !sv_strcmp(symbol, sv("__builtin_bitreverseg")))
         return BuiltinBitreverse;
 
     if (!sv_strcmp(symbol, sv("__builtin_bswap16")) || !sv_strcmp(symbol, sv("__builtin_bswap32")) ||
-        !sv_strcmp(symbol, sv("__builtin_bswap64")))
+        !sv_strcmp(symbol, sv("__builtin_bswap64")) || !sv_strcmp(symbol, sv("__builtin_bswapg")))
         return BuiltinBswap;
 
     if (!sv_strcmp(symbol, sv("__builtin_c23_va_start")))

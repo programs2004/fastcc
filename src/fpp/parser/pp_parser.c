@@ -1184,11 +1184,12 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_bitreverse8")) || !sv_strcmp(name, sv("__builtin_bitreverse16")) ||
-        !sv_strcmp(name, sv("__builtin_bitreverse32")) || !sv_strcmp(name, sv("__builtin_bitreverse64")))
+        !sv_strcmp(name, sv("__builtin_bitreverse32")) || !sv_strcmp(name, sv("__builtin_bitreverse64")) ||
+        !sv_strcmp(name, sv("__builtin_bitreverseg")))
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_bswap16")) || !sv_strcmp(name, sv("__builtin_bswap32")) ||
-        !sv_strcmp(name, sv("__builtin_bswap64")))
+        !sv_strcmp(name, sv("__builtin_bswap64")) || !sv_strcmp(name, sv("__builtin_bswapg")))
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_clrsb")) || !sv_strcmp(name, sv("__builtin_clrsbl")) ||

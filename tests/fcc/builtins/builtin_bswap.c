@@ -16,6 +16,13 @@ static_assert(__builtin_bswap32(0x12345678u) == 0x78563412);
 static_assert(__builtin_bswap32(0x0123456789abcdefULL) == 0xefcdab89);
 static_assert(__builtin_bswap64(0x0123456789abcdefULL) == 0xefcdab8967452301ULL);
 
+typedef unsigned _BitInt(48) uint48_t;
+
+static_assert(__builtin_bswapg((unsigned char)0x12) == 0x12);
+static_assert(__builtin_bswapg((_Bool)1) == 1);
+static_assert(__builtin_bswapg((short)0x0080) == (short)0x8000);
+static_assert(__builtin_bswapg((uint48_t)0x123456789abc) == (uint48_t)0xbc9a78563412);
+
 unsigned short bswap16(unsigned short value)
 {
     return __builtin_bswap16(value);

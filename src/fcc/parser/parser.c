@@ -426,9 +426,11 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_bitreverse32"), UInt, false, 1, UInt);
     builtin_fn_proto(ctx, sv("__builtin_bitreverse64"), ULongLong, false, 1, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_bitreverse8"), UChar, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("__builtin_bitreverseg"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_bswap16"), UShort, false, 1, UShort);
     builtin_fn_proto(ctx, sv("__builtin_bswap32"), UInt, false, 1, UInt);
     builtin_fn_proto(ctx, sv("__builtin_bswap64"), ULongLong, false, 1, ULongLong);
+    builtin_fn_proto(ctx, sv("__builtin_bswapg"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_c23_va_start"), Void, true, 1, VaList);
     builtin_fn_proto(ctx, sv("__builtin_ceil"), Double, false, 1, Double);
     builtin_fn_proto(ctx, sv("__builtin_ceilf128"), Float128, false, 1, Float128);

@@ -357,6 +357,9 @@ struct mpi mpi_sqrt(struct mpi n)
 
 struct mpi mpi_bswap(struct mpi n)
 {
+    if (n.bits < 8)
+        return n;
+
     struct mpi result = mpi_zero(n.bits);
     for (u8 i = 0; i < n.bits; i += 8) {
         struct mpi byte = mpi_and_imm(mpi_ushr_imm(n, i), 0xff);

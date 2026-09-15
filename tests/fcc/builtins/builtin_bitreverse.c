@@ -16,6 +16,13 @@ static_assert(__builtin_bitreverse16(0x1234) == 0x2c48);
 static_assert(__builtin_bitreverse32(0x12345678) == 0x1e6a2c48);
 static_assert(__builtin_bitreverse64(0x0123456789abcdefULL) == 0xf7b3d591e6a2c480ULL);
 
+typedef unsigned _BitInt(24) uint24_t;
+
+static_assert(__builtin_bitreverseg((unsigned char)0x12) == 0x48);
+static_assert(__builtin_bitreverseg((_Bool)1) == 1);
+static_assert(__builtin_bitreverseg((signed char)0x01) == (signed char)0x80);
+static_assert(__builtin_bitreverseg((uint24_t)0x123456) == (uint24_t)0x6a2c48);
+
 unsigned char bitreverse8(unsigned char value)
 {
     return __builtin_bitreverse8(value);
