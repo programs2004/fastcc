@@ -489,6 +489,10 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin___memset_chk")))
         return BuiltinMemsetChk;
 
+    if (!sv_strcmp(symbol, sv("__builtin_abs")) || !sv_strcmp(symbol, sv("__builtin_labs")) ||
+        !sv_strcmp(symbol, sv("__builtin_llabs")))
+        return BuiltinAbs;
+
     if (!sv_strcmp(symbol, sv("__builtin_acosf")) || !sv_strcmp(symbol, sv("__builtin_acos")) ||
         !sv_strcmp(symbol, sv("__builtin_acosl")) || !sv_strcmp(symbol, sv("__builtin_acosf16")) ||
         !sv_strcmp(symbol, sv("__builtin_acosf128")))

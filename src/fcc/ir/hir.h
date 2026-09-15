@@ -370,6 +370,8 @@ struct HirValue hir_emit_cos(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_cosh(struct HirBuilder *ctx, struct HirValue value);
 
+struct HirValue hir_emit_abs(struct HirBuilder *ctx, struct HirValue value);
+
 struct HirValue hir_emit_fabs(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_ceil(struct HirBuilder *ctx, struct HirValue value);

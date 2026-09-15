@@ -348,6 +348,9 @@ bool mir_value_is_zero(struct MirValue *value)
     case MIR_VALUE_ZERO:
         return true;
 
+    case MIR_VALUE_POISON:
+        return false;
+
     case MIR_VALUE_FCONST: {
         auto base = container_of(value, struct MirFloatValue, value);
         return !mpf_sign(base->number);
@@ -411,6 +414,13 @@ struct MirValue *mir_emit_zero(struct MirModule *ctx, struct MirType *type)
 {
     struct MirValue *new = arena_bump(&ctx->arena, sizeof *new);
     mir_emit_init(new, MIR_VALUE_ZERO, type);
+    return new;
+}
+
+struct MirValue *mir_emit_poison(struct MirModule *ctx, struct MirType *type)
+{
+    struct MirValue *new = arena_bump(&ctx->arena, sizeof *new);
+    mir_emit_init(new, MIR_VALUE_POISON, type);
     return new;
 }
 
@@ -877,6 +887,7 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
         break;
     }
 
+    case MIR_INST_ABS:
     case MIR_INST_FABS:
     case MIR_INST_CEIL:
     case MIR_INST_FLOOR:
@@ -1171,6 +1182,7 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
         break;
     }
 
+    case MIR_INST_ABS:
     case MIR_INST_FABS:
     case MIR_INST_CEIL:
     case MIR_INST_FLOOR:
@@ -1754,6 +1766,19 @@ struct MirValue *mir_emit_cos(struct MirBuilder *ctx, struct MirValue *value)
 struct MirValue *mir_emit_cosh(struct MirBuilder *ctx, struct MirValue *value)
 {
     return mir_unary(ctx, MIR_INST_COSH, value);
+}
+
+struct MirValue *mir_emit_abs(struct MirBuilder *ctx, struct MirValue *value)
+{
+    struct mpi num;
+    if (mir_is_iconst(value, &num)) {
+        if (mpi_ssign(num) < 0 && mpi_seq(mpi_neg(num), num))
+            return mir_emit_poison(ctx->module, value->type);
+
+        return mir_emit_iconst(ctx->module, value->type, mpi_abs(num));
+    }
+
+    return mir_unary(ctx, MIR_INST_ABS, value);
 }
 
 struct MirValue *mir_emit_fabs(struct MirBuilder *ctx, struct MirValue *value)

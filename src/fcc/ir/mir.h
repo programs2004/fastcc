@@ -181,6 +181,7 @@ struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirSignatu
 struct MirValue {
     enum MirValueKind {
         MIR_VALUE_ZERO,
+        MIR_VALUE_POISON,
         MIR_VALUE_FCONST,
         MIR_VALUE_ICONST,
         MIR_VALUE_STRING,
@@ -199,6 +200,8 @@ struct MirValue {
 bool mir_value_is_zero(struct MirValue *value);
 
 struct MirValue *mir_emit_zero(struct MirModule *ctx, struct MirType *type);
+
+struct MirValue *mir_emit_poison(struct MirModule *ctx, struct MirType *type);
 
 struct MirFloatValue {
     union {
@@ -365,6 +368,7 @@ struct MirInst {
         MIR_INST_ATAN2,
         MIR_INST_COS,
         MIR_INST_COSH,
+        MIR_INST_ABS,
         MIR_INST_FABS,
         MIR_INST_CEIL,
         MIR_INST_FLOOR,
@@ -752,6 +756,8 @@ struct MirValue *mir_emit_atan(struct MirBuilder *ctx, struct MirValue *value);
 struct MirValue *mir_emit_cos(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_cosh(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_abs(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_fabs(struct MirBuilder *ctx, struct MirValue *value);
 

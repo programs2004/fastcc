@@ -301,6 +301,9 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *base)
         return LLVMConstNull(type);
     }
 
+    case MIR_VALUE_POISON:
+        return LLVMGetPoison(llvm_type(ctx, base->type));
+
     case MIR_VALUE_GLOBAL: {
         auto value = container_of(base, struct MirGlobalValue, value);
         LLVMValueRef global = ptr_entry_lookup(&ctx->globals, value->global);
@@ -691,6 +694,15 @@ static LLVMValueRef llvm_emit_unary(struct LLVMBuilder *ctx, struct UnaryInst *i
     default:
         unreachable();
     }
+}
+
+static LLVMValueRef llvm_emit_abs(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMTypeRef type = LLVMTypeOf(value);
+    LLVMValueRef poison = LLVMConstInt(LLVMInt1TypeInContext(ctx->module->context), 1, false);
+    LLVMValueRef args[2] = {value, poison};
+    return llvm_build_intrinsic(ctx, "llvm.abs", &type, 1, args, 2);
 }
 
 static LLVMValueRef llvm_emit_fabs(struct LLVMBuilder *ctx, struct UnaryInst *inst)
@@ -1281,6 +1293,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_INEG_NSW:
     case MIR_INST_BNOT:
         return llvm_emit_unary(ctx, container_of(inst, struct UnaryInst, inst));
+
+    case MIR_INST_ABS:
+        return llvm_emit_abs(ctx, container_of(inst, struct UnaryInst, inst));
 
     case MIR_INST_FABS:
         return llvm_emit_fabs(ctx, container_of(inst, struct UnaryInst, inst));

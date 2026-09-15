@@ -4721,6 +4721,22 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return CreateAPInvalid(ctx);
 
     switch (builtin) {
+    case BuiltinAbs: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value, struct APInt, base);
+        struct mps result = mps_abs(ival->value);
+
+        if (mps_sign(ival->value) < 0 && mps_eq(result, ival->value))
+            return CreateAPInvalid(ctx);
+
+        return CreateAPInt(ctx, result);
+    }
+
     case BuiltinBitreverse: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
 

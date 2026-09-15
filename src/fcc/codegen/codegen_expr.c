@@ -1520,6 +1520,13 @@ static struct HirValue codegen_builtin_ffs(struct codegen *ctx, struct CallExpr 
     return hir_emit_ffs(&ctx->builder, value);
 }
 
+static struct HirValue codegen_builtin_abs(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    return hir_emit_abs(&ctx->builder, value);
+}
+
 static struct HirValue codegen_builtin_fmax(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
@@ -2233,6 +2240,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     switch (codegen_builtin_function(expr)) {
     case BuiltinNone:
         return false;
+
+    case BuiltinAbs:
+        *result = codegen_builtin_abs(ctx, expr);
+        return true;
 
     case BuiltinAcos:
         *result = codegen_builtin_acos(ctx, expr);

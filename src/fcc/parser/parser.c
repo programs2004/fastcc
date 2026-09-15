@@ -381,6 +381,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin___vsnprintf_chk"), Int, false, 6, CharPtr, Size, Int, Size, ConstCharPtr,
                      VaList);
     builtin_fn_proto(ctx, sv("__builtin___vsprintf_chk"), Int, false, 5, CharPtr, Int, Size, ConstCharPtr, VaList);
+    builtin_fn_proto(ctx, sv("__builtin_abs"), Int, false, 1, Int);
     builtin_fn_proto(ctx, sv("__builtin_acos"), Double, false, 1, Double);
     builtin_fn_proto(ctx, sv("__builtin_acosf"), Float, false, 1, Float);
     builtin_fn_proto(ctx, sv("__builtin_acosf128"), Float128, false, 1, Float128);
@@ -523,6 +524,8 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_issubnormal"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_isunordered"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_iszero"), Int, true, 0);
+    builtin_fn_proto(ctx, sv("__builtin_labs"), Long, false, 1, Long);
+    builtin_fn_proto(ctx, sv("__builtin_llabs"), LongLong, false, 1, LongLong);
     builtin_fn_proto(ctx, sv("__builtin_memcpy"), VoidPtr, false, 3, VoidPtr, ConstVoidPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_memset"), VoidPtr, false, 3, VoidPtr, Int, Size);
     builtin_fn_proto(ctx, sv("__builtin_mul_overflow"), Bool, true, 0);

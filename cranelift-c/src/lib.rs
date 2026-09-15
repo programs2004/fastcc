@@ -989,6 +989,19 @@ pub extern "C" fn cranelift_isub(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_iabs(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .iabs(Value::from_u32(val))
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_ineg(
     builder: *mut CraneliftBuilder,
     val: CraneliftValue,

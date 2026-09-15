@@ -1039,6 +1039,7 @@ static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t of
 {
     switch (base->kind) {
     case MIR_VALUE_ZERO:
+    case MIR_VALUE_POISON:
         break;
 
     case MIR_VALUE_ICONST: {
@@ -1127,6 +1128,19 @@ static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *base)
             return cl_emit_fconst(fn, base->type, mpf_zero(false, mpf_f64));
 
         if (mir_type_is_integer(base->type) || mir_type_is_pointer(base->type))
+            return cl_emit_iconst(fn, base->type, mpi(0));
+
+        unreachable();
+    }
+
+    case MIR_VALUE_POISON: {
+        if (mir_type_is_float(base->type))
+            return cl_emit_fconst(fn, base->type, mpf_zero(false, mpf_f64));
+
+        if (mir_type_is_integer(base->type))
+            return cl_emit_iconst(fn, base->type, mpi(0));
+
+        if (mir_type_is_pointer(base->type))
             return cl_emit_iconst(fn, base->type, mpi(0));
 
         unreachable();
@@ -1993,6 +2007,8 @@ static CraneliftValue cl_emit_unary(struct CLBuilder *ctx, struct UnaryInst *ins
     switch (inst->kind) {
     case MIR_INST_BNOT:
         return cranelift_bnot(ctx->builder, value);
+    case MIR_INST_ABS:
+        return cranelift_iabs(ctx->builder, value);
     case MIR_INST_FABS:
         return cranelift_fabs(ctx->builder, value);
     case MIR_INST_CEIL:
@@ -2518,6 +2534,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
     }
 
+    case MIR_INST_ABS:
     case MIR_INST_FABS:
     case MIR_INST_CEIL:
     case MIR_INST_FLOOR:
