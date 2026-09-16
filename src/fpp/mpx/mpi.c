@@ -279,7 +279,7 @@ struct mpi mpi_clz(struct mpi n)
     if (n.lo)
         return mpi_new(0, __builtin_clzll(n.lo) + n.bits - 64, n.bits);
 
-    return mpi_zero(n.bits);
+    return mpi_new(0, n.bits, n.bits);
 }
 
 struct mpi mpi_ctz(struct mpi n)
@@ -290,7 +290,7 @@ struct mpi mpi_ctz(struct mpi n)
     if (n.hi)
         return mpi_new(0, __builtin_ctzll(n.hi) + 64, n.bits);
 
-    return mpi_zero(n.bits);
+    return mpi_new(0, n.bits, n.bits);
 }
 
 struct mpi mpi_clrsb(struct mpi n)
@@ -394,18 +394,6 @@ struct mpi mpi_bitreverse(struct mpi n)
     }
 
     return result;
-}
-
-struct mpi mpi_rotl(struct mpi n, u8 imm)
-{
-    imm %= n.bits;
-    return imm > 0 ? mpi_or(mpi_shl_imm(n, imm), mpi_ushr_imm(n, n.bits - imm)) : n;
-}
-
-struct mpi mpi_rotr(struct mpi n, u8 imm)
-{
-    imm %= n.bits;
-    return imm > 0 ? mpi_or(mpi_ushr_imm(n, imm), mpi_shl_imm(n, n.bits - imm)) : n;
 }
 
 struct mpi mpi_sext(struct mpi n, u8 bits)
@@ -569,6 +557,34 @@ struct mpi mpi_or(struct mpi a, struct mpi b)
 struct mpi mpi_or_imm(struct mpi a, u64 imm)
 {
     return mpi_or(a, mpi_new(0, imm, a.bits));
+}
+
+struct mpi mpi_rotl(struct mpi a, struct mpi b)
+{
+    mpi_assert(a, b);
+
+    b = mpi_urem_imm(b, a.bits);
+    struct mpi inverse = mpi_neg(mpi_sub_imm(b, a.bits));
+    return mpi_or(mpi_shl(a, b), mpi_ushr(a, inverse));
+}
+
+struct mpi mpi_rotl_imm(struct mpi n, u8 imm)
+{
+    return mpi_rotl(n, mpi_new(0, imm, n.bits));
+}
+
+struct mpi mpi_rotr(struct mpi a, struct mpi b)
+{
+    mpi_assert(a, b);
+
+    b = mpi_urem_imm(b, a.bits);
+    struct mpi inverse = mpi_neg(mpi_sub_imm(b, a.bits));
+    return mpi_or(mpi_ushr(a, b), mpi_shl(a, inverse));
+}
+
+struct mpi mpi_rotr_imm(struct mpi n, u8 imm)
+{
+    return mpi_rotr(n, mpi_new(0, imm, n.bits));
 }
 
 struct mpi mpi_shl(struct mpi a, struct mpi b)

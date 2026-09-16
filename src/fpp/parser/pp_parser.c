@@ -1319,6 +1319,85 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_ssubll_overflow")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_stdc_bit_ceil")) || !sv_strcmp(name, sv("stdc_bit_ceil_uc")) ||
+        !sv_strcmp(name, sv("stdc_bit_ceil_us")) || !sv_strcmp(name, sv("stdc_bit_ceil_ui")) ||
+        !sv_strcmp(name, sv("stdc_bit_ceil_ul")) || !sv_strcmp(name, sv("stdc_bit_ceil_ull")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_bit_floor")) || !sv_strcmp(name, sv("stdc_bit_floor_uc")) ||
+        !sv_strcmp(name, sv("stdc_bit_floor_us")) || !sv_strcmp(name, sv("stdc_bit_floor_ui")) ||
+        !sv_strcmp(name, sv("stdc_bit_floor_ul")) || !sv_strcmp(name, sv("stdc_bit_floor_ull")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_bit_width")) || !sv_strcmp(name, sv("stdc_bit_width_uc")) ||
+        !sv_strcmp(name, sv("stdc_bit_width_us")) || !sv_strcmp(name, sv("stdc_bit_width_ui")) ||
+        !sv_strcmp(name, sv("stdc_bit_width_ul")) || !sv_strcmp(name, sv("stdc_bit_width_ull")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_count_ones")) || !sv_strcmp(name, sv("stdc_count_ones_uc")) ||
+        !sv_strcmp(name, sv("stdc_count_ones_us")) || !sv_strcmp(name, sv("stdc_count_ones_ui")) ||
+        !sv_strcmp(name, sv("stdc_count_ones_ul")) || !sv_strcmp(name, sv("stdc_count_ones_ull")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_count_zeros")) || !sv_strcmp(name, sv("stdc_count_zeros_uc")) ||
+        !sv_strcmp(name, sv("stdc_count_zeros_us")) || !sv_strcmp(name, sv("stdc_count_zeros_ui")) ||
+        !sv_strcmp(name, sv("stdc_count_zeros_ul")) || !sv_strcmp(name, sv("stdc_count_zeros_ull")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_first_leading_one")) || !sv_strcmp(name, sv("stdc_first_leading_one_uc")) ||
+        !sv_strcmp(name, sv("stdc_first_leading_one_us")) || !sv_strcmp(name, sv("stdc_first_leading_one_ui")) ||
+        !sv_strcmp(name, sv("stdc_first_leading_one_ul")) || !sv_strcmp(name, sv("stdc_first_leading_one_ull")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_first_leading_zero")) ||
+        !sv_strcmp(name, sv("stdc_first_leading_zero_uc")) || !sv_strcmp(name, sv("stdc_first_leading_zero_us")) ||
+        !sv_strcmp(name, sv("stdc_first_leading_zero_ui")) || !sv_strcmp(name, sv("stdc_first_leading_zero_ul")) ||
+        !sv_strcmp(name, sv("stdc_first_leading_zero_ull")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_first_trailing_one")) ||
+        !sv_strcmp(name, sv("stdc_first_trailing_one_uc")) || !sv_strcmp(name, sv("stdc_first_trailing_one_us")) ||
+        !sv_strcmp(name, sv("stdc_first_trailing_one_ui")) || !sv_strcmp(name, sv("stdc_first_trailing_one_ul")) ||
+        !sv_strcmp(name, sv("stdc_first_trailing_one_ull")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_first_trailing_zero")) ||
+        !sv_strcmp(name, sv("stdc_first_trailing_zero_uc")) || !sv_strcmp(name, sv("stdc_first_trailing_zero_us")) ||
+        !sv_strcmp(name, sv("stdc_first_trailing_zero_ui")) || !sv_strcmp(name, sv("stdc_first_trailing_zero_ul")) ||
+        !sv_strcmp(name, sv("stdc_first_trailing_zero_ull")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_has_single_bit")) || !sv_strcmp(name, sv("stdc_has_single_bit_uc")) ||
+        !sv_strcmp(name, sv("stdc_has_single_bit_us")) || !sv_strcmp(name, sv("stdc_has_single_bit_ui")) ||
+        !sv_strcmp(name, sv("stdc_has_single_bit_ul")) || !sv_strcmp(name, sv("stdc_has_single_bit_ull")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_leading_ones")) || !sv_strcmp(name, sv("stdc_leading_ones_uc")) ||
+        !sv_strcmp(name, sv("stdc_leading_ones_us")) || !sv_strcmp(name, sv("stdc_leading_ones_ui")) ||
+        !sv_strcmp(name, sv("stdc_leading_ones_ul")) || !sv_strcmp(name, sv("stdc_leading_ones_ull")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_leading_zeros")) || !sv_strcmp(name, sv("stdc_leading_zeros_uc")) ||
+        !sv_strcmp(name, sv("stdc_leading_zeros_us")) || !sv_strcmp(name, sv("stdc_leading_zeros_ui")) ||
+        !sv_strcmp(name, sv("stdc_leading_zeros_ul")) || !sv_strcmp(name, sv("stdc_leading_zeros_ull")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_rotate_left")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_rotate_right")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_trailing_ones")) || !sv_strcmp(name, sv("stdc_trailing_ones_uc")) ||
+        !sv_strcmp(name, sv("stdc_trailing_ones_us")) || !sv_strcmp(name, sv("stdc_trailing_ones_ui")) ||
+        !sv_strcmp(name, sv("stdc_trailing_ones_ul")) || !sv_strcmp(name, sv("stdc_trailing_ones_ull")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_stdc_trailing_zeros")) || !sv_strcmp(name, sv("stdc_trailing_zeros_uc")) ||
+        !sv_strcmp(name, sv("stdc_trailing_zeros_us")) || !sv_strcmp(name, sv("stdc_trailing_zeros_ui")) ||
+        !sv_strcmp(name, sv("stdc_trailing_zeros_ul")) || !sv_strcmp(name, sv("stdc_trailing_zeros_ull")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_subcb")) || !sv_strcmp(name, sv("__builtin_subcs")) ||
         !sv_strcmp(name, sv("__builtin_subc")) || !sv_strcmp(name, sv("__builtin_subcl")) ||
         !sv_strcmp(name, sv("__builtin_subcll")))

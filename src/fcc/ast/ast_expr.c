@@ -3255,78 +3255,55 @@ static enum BuiltinFunctionClass expr_builtin_function(struct Expr *expr)
     return container_of(attr, struct BuiltinAttr, attr)->builtin;
 }
 
-static struct Expr *CreateBuiltinCountZero(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                           struct FunctionProtoType *proto, struct list_head *args)
+static struct Expr *CreateBuiltinOverflow(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                          struct FunctionProtoType *proto, struct list_head *args)
 {
     size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+    if (num_args < 3) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 3, have %zu", num_args);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected at most 2, have %zu", num_args);
+    if (num_args > 3) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 3, have %zu", num_args);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
     auto arg1 = list_first_entry(args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
 
-    struct Expr *decayed = FunctionArrayConversion(ctx, arg1);
+    arg1 = FunctionArrayLValueConversion(ctx, arg1);
+    arg2 = FunctionArrayLValueConversion(ctx, arg2);
+    arg3 = FunctionArrayLValueConversion(ctx, arg3);
 
-    struct QualType *canon = type_canonical(ctx, decayed->type);
-    if (!IsUnsignedIntegerOrEnumerationType(ctx, canon->base)) {
-        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
-                     arg1->type);
+    struct QualType *LT = type_canonical(ctx, arg1->type);
+    if (!IsIntegerType(LT->base)) {
+        report_error(ctx->report, arg1->Loc,
+                     "operand argument to overflow builtin must be an integer type ('%T' invalid)", arg1->type);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
-    LIST_HEAD(casted);
-    list_add_tail(&decayed->node, &casted);
-
-    if (!list_is_singular(args)) {
-        struct Expr *decayed = FunctionArrayConversion(ctx, arg2);
-
-        struct QualType *promoted = UsualUnaryConversions(ctx, decayed->type);
-        if (!IsBuiltinClass(promoted->base, Int)) {
-            report_error(ctx->report, decayed->Loc, "2nd argument must be a scalar 'int' type (was '%T')", promoted);
-            return CreateRecoveryExpr(ctx, Loc);
-        }
-
-        decayed = TryImplicitConversion(ctx, decayed, GetIntType(ctx));
-        list_add_tail(&decayed->node, &casted);
-    }
-
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
-
-    new->callee = callee;
-    list_cut_before(&new->args, &casted, &casted);
-
-    return &new->expr;
-}
-
-static struct Expr *CreateBuiltinPopcount(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                          struct FunctionProtoType *proto, struct list_head *args)
-{
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+    struct QualType *RT = type_canonical(ctx, arg2->type);
+    if (!IsIntegerType(RT->base)) {
+        report_error(ctx->report, arg2->Loc,
+                     "operand argument to overflow builtin must be an integer type ('%T' invalid)", arg2->type);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+    struct QualType *ResultTy = type_canonical(ctx, arg3->type);
+    if (!IsPointerType(ResultTy->base)) {
+        report_error(ctx->report, arg3->Loc,
+                     "result argument to overflow builtin must be a pointer to a non-const integer type ('%T' invalid)",
+                     arg3->type);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
-    auto arg = list_first_entry(args, struct Expr, node);
-    struct Expr *decayed = FunctionArrayConversion(ctx, arg);
-
-    struct QualType *canon = type_canonical(ctx, decayed->type);
-    if (!IsUnsignedIntegerOrEnumerationType(ctx, canon->base)) {
-        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
-                     arg->type);
+    struct QualType *pointee = type_canonical(ctx, GetPointeeType(ctx, ResultTy));
+    if (!IsIntegerType(pointee->base) || (pointee->quals & TQ_CONST)) {
+        report_error(ctx->report, arg3->Loc,
+                     "result argument to overflow builtin must be a pointer to a non-const integer type ('%T' invalid)",
+                     arg3->type);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
@@ -3335,7 +3312,10 @@ static struct Expr *CreateBuiltinPopcount(struct ASTContext *ctx, struct SrcLoc 
 
     new->callee = callee;
     INIT_LIST_HEAD(&new->args);
-    list_add_tail(&decayed->node, &new->args);
+
+    list_add_tail(&arg1->node, &new->args);
+    list_add_tail(&arg2->node, &new->args);
+    list_add_tail(&arg3->node, &new->args);
 
     return &new->expr;
 }
@@ -3414,117 +3394,111 @@ static struct Expr *CreateBuiltinBswap(struct ASTContext *ctx, struct SrcLoc Loc
     return &new->expr;
 }
 
-static struct Expr *CreateBuiltinOverflow(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                          struct FunctionProtoType *proto, struct list_head *args)
+static struct Expr *CreateBuiltinCountZero(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                           struct FunctionProtoType *proto, struct list_head *args)
 {
     size_t num_args = list_count_nodes(args);
-    if (num_args < 3) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 3, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    if (num_args > 3) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 3, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-    auto arg3 = list_next_entry(arg2, node);
-
-    arg1 = FunctionArrayLValueConversion(ctx, arg1);
-    arg2 = FunctionArrayLValueConversion(ctx, arg2);
-    arg3 = FunctionArrayLValueConversion(ctx, arg3);
-
-    struct QualType *LT = type_canonical(ctx, arg1->type);
-    if (!IsIntegerType(LT->base)) {
-        report_error(ctx->report, arg1->Loc,
-                     "operand argument to overflow builtin must be an integer type ('%T' invalid)", arg1->type);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    struct QualType *RT = type_canonical(ctx, arg2->type);
-    if (!IsIntegerType(RT->base)) {
-        report_error(ctx->report, arg2->Loc,
-                     "operand argument to overflow builtin must be an integer type ('%T' invalid)", arg2->type);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    struct QualType *ResultTy = type_canonical(ctx, arg3->type);
-    if (!IsPointerType(ResultTy->base)) {
-        report_error(ctx->report, arg3->Loc,
-                     "result argument to overflow builtin must be a pointer to a non-const integer type ('%T' invalid)",
-                     arg3->type);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    struct QualType *pointee = type_canonical(ctx, GetPointeeType(ctx, ResultTy));
-    if (!IsIntegerType(pointee->base) || (pointee->quals & TQ_CONST)) {
-        report_error(ctx->report, arg3->Loc,
-                     "result argument to overflow builtin must be a pointer to a non-const integer type ('%T' invalid)",
-                     arg3->type);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
-
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-
-    list_add_tail(&arg1->node, &new->args);
-    list_add_tail(&arg2->node, &new->args);
-    list_add_tail(&arg3->node, &new->args);
-
-    return &new->expr;
-}
-
-static struct Expr *CreateBuiltinFloatCompare(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                              struct FunctionProtoType *proto, struct list_head *args)
-{
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 2) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
+    if (num_args == 0) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
         return CreateRecoveryExpr(ctx, Loc);
     }
 
     if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
+        report_error(ctx->report, Loc, "too many arguments to function call, expected at most 2, have %zu", num_args);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
     auto arg1 = list_first_entry(args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    arg1 = FunctionArrayLValueConversion(ctx, arg1);
-    arg2 = FunctionArrayLValueConversion(ctx, arg2);
+    struct Expr *decayed = FunctionArrayConversion(ctx, arg1);
 
-    struct QualType *LT = type_canonical(ctx, arg1->type);
-    struct QualType *RT = type_canonical(ctx, arg2->type);
-
-    if (!IsFloatingType(LT->base) && !IsFloatingType(RT->base)) {
-        report_error(ctx->report, Loc, "ordered compare requires two args of floating point type ('%T' and '%T')",
-                     arg1->type, arg2->type);
+    struct QualType *canon = type_canonical(ctx, decayed->type);
+    if (!IsUnsignedIntegerOrEnumerationType(ctx, canon->base)) {
+        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
+                     arg1->type);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
-    if (!IsArithmeticType(LT->base) || !IsArithmeticType(RT->base)) {
-        report_error(ctx->report, Loc, "ordered compare requires two args of floating point type ('%T' and '%T')",
-                     arg1->type, arg2->type);
+    LIST_HEAD(casted);
+    list_add_tail(&decayed->node, &casted);
+
+    if (!list_is_singular(args)) {
+        struct Expr *decayed = FunctionArrayConversion(ctx, arg2);
+
+        struct QualType *promoted = UsualUnaryConversions(ctx, decayed->type);
+        if (!IsBuiltinClass(promoted->base, Int)) {
+            report_error(ctx->report, decayed->Loc, "2nd argument must be a scalar 'int' type (was '%T')", promoted);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        decayed = TryImplicitConversion(ctx, decayed, GetIntType(ctx));
+        list_add_tail(&decayed->node, &casted);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+
+    new->callee = callee;
+    list_cut_before(&new->args, &casted, &casted);
+
+    return &new->expr;
+}
+
+static struct Expr *CreateBuiltinFpclassify(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                            struct FunctionProtoType *proto, struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args < 6) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 6, have %zu", num_args);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
-    struct QualType *type = UsualArithmeticConversions(ctx, arg1->type, arg2->type);
-    arg1 = TryImplicitConversion(ctx, arg1, type);
-    arg2 = TryImplicitConversion(ctx, arg2, type);
+    if (num_args > 6) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 6, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
 
     struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
 
     new->callee = callee;
     INIT_LIST_HEAD(&new->args);
-    list_add_tail(&arg1->node, &new->args);
-    list_add_tail(&arg2->node, &new->args);
+
+    struct Expr *it, *next;
+    list_for_each_entry_safe (it, next, args, node) {
+        if (list_is_last(&it->node, args)) {
+            struct Expr *decayed = FunctionArrayLValueConversion(ctx, it);
+
+            struct QualType *canon = type_canonical(ctx, decayed->type);
+            if (!IsFloatingType(canon->base)) {
+                report_error(ctx->report, decayed->Loc,
+                             "floating point classification requires argument of floating point type (passed in '%T')",
+                             decayed->type);
+                return CreateRecoveryExpr(ctx, Loc);
+            }
+
+            list_add_tail(&decayed->node, &new->args);
+            continue;
+        }
+
+        struct Expr *decayed = FunctionArrayConversion(ctx, it);
+        if (!IsAssignmentCompatible(ctx, decayed, GetIntType(ctx))) {
+            struct QualType *canon = type_canonical(ctx, decayed->type);
+            if (IsPointerType(canon->base)) {
+                report_error(ctx->report, it->Loc,
+                             "incompatible pointer to integer conversion passing '%T' to parameter of type 'int'",
+                             decayed->type);
+                return CreateRecoveryExpr(ctx, Loc);
+            }
+
+            report_error(ctx->report, it->Loc, "passing '%T' to parameter of incompatible type 'int'", it->type);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        decayed = TryImplicitConversion(ctx, decayed, GetIntType(ctx));
+        list_add_tail(&decayed->node, &new->args);
+    }
 
     return &new->expr;
 }
@@ -3622,17 +3596,77 @@ static struct Expr *CreateBuiltinIsfpclass(struct ASTContext *ctx, struct SrcLoc
     return &new->expr;
 }
 
-static struct Expr *CreateBuiltinFpclassify(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                            struct FunctionProtoType *proto, struct list_head *args)
+static struct Expr *CreateBuiltinFloatCompare(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                              struct FunctionProtoType *proto, struct list_head *args)
 {
     size_t num_args = list_count_nodes(args);
-    if (num_args < 6) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 6, have %zu", num_args);
+    if (num_args < 2) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
-    if (num_args > 6) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 6, have %zu", num_args);
+    if (num_args > 2) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    arg1 = FunctionArrayLValueConversion(ctx, arg1);
+    arg2 = FunctionArrayLValueConversion(ctx, arg2);
+
+    struct QualType *LT = type_canonical(ctx, arg1->type);
+    struct QualType *RT = type_canonical(ctx, arg2->type);
+
+    if (!IsFloatingType(LT->base) && !IsFloatingType(RT->base)) {
+        report_error(ctx->report, Loc, "ordered compare requires two args of floating point type ('%T' and '%T')",
+                     arg1->type, arg2->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (!IsArithmeticType(LT->base) || !IsArithmeticType(RT->base)) {
+        report_error(ctx->report, Loc, "ordered compare requires two args of floating point type ('%T' and '%T')",
+                     arg1->type, arg2->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct QualType *type = UsualArithmeticConversions(ctx, arg1->type, arg2->type);
+    arg1 = TryImplicitConversion(ctx, arg1, type);
+    arg2 = TryImplicitConversion(ctx, arg2, type);
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&arg1->node, &new->args);
+    list_add_tail(&arg2->node, &new->args);
+
+    return &new->expr;
+}
+
+static struct Expr *CreateBuiltinPopcount(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                          struct FunctionProtoType *proto, struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args == 0) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+    struct Expr *decayed = FunctionArrayConversion(ctx, arg);
+
+    struct QualType *canon = type_canonical(ctx, decayed->type);
+    if (!IsUnsignedIntegerOrEnumerationType(ctx, canon->base)) {
+        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
+                     arg->type);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
@@ -3641,41 +3675,153 @@ static struct Expr *CreateBuiltinFpclassify(struct ASTContext *ctx, struct SrcLo
 
     new->callee = callee;
     INIT_LIST_HEAD(&new->args);
+    list_add_tail(&decayed->node, &new->args);
 
-    struct Expr *it, *next;
-    list_for_each_entry_safe (it, next, args, node) {
-        if (list_is_last(&it->node, args)) {
-            struct Expr *decayed = FunctionArrayLValueConversion(ctx, it);
+    return &new->expr;
+}
 
-            struct QualType *canon = type_canonical(ctx, decayed->type);
-            if (!IsFloatingType(canon->base)) {
-                report_error(ctx->report, decayed->Loc,
-                             "floating point classification requires argument of floating point type (passed in '%T')",
-                             decayed->type);
-                return CreateRecoveryExpr(ctx, Loc);
-            }
-
-            list_add_tail(&decayed->node, &new->args);
-            continue;
-        }
-
-        struct Expr *decayed = FunctionArrayConversion(ctx, it);
-        if (!IsAssignmentCompatible(ctx, decayed, GetIntType(ctx))) {
-            struct QualType *canon = type_canonical(ctx, decayed->type);
-            if (IsPointerType(canon->base)) {
-                report_error(ctx->report, it->Loc,
-                             "incompatible pointer to integer conversion passing '%T' to parameter of type 'int'",
-                             decayed->type);
-                return CreateRecoveryExpr(ctx, Loc);
-            }
-
-            report_error(ctx->report, it->Loc, "passing '%T' to parameter of incompatible type 'int'", it->type);
-            return CreateRecoveryExpr(ctx, Loc);
-        }
-
-        decayed = TryImplicitConversion(ctx, decayed, GetIntType(ctx));
-        list_add_tail(&decayed->node, &new->args);
+static struct Expr *CreateBuiltinRotate(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                        struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args < 2) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
     }
+
+    if (num_args > 2) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct Expr *value = FunctionArrayLValueConversion(ctx, arg1);
+    struct Expr *amount = FunctionArrayConversion(ctx, arg2);
+
+    struct QualType *canon = type_canonical(ctx, value->type);
+    if (!IsUnsignedIntegerOrEnumerationType(ctx, canon->base)) {
+        report_error(ctx->report, value->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
+                     arg1->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    canon = type_canonical(ctx, amount->type);
+    if (!IsIntegerType(canon->base)) {
+        report_error(ctx->report, amount->Loc, "2nd argument must be a scalar integer type (was '%T')", arg2->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, value->type, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&value->node, &new->args);
+    list_add_tail(&amount->node, &new->args);
+
+    return &new->expr;
+}
+
+static struct Expr *CreateBuiltinStdcBitFloorCeil(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                                  struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args == 0) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+    struct Expr *decayed = FunctionArrayLValueConversion(ctx, arg);
+
+    struct QualType *canon = type_canonical(ctx, decayed->type);
+    if (!IsUnsignedInteger(canon->base) || IsBoolType(canon->base)) {
+        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
+                     arg->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, decayed->type, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&decayed->node, &new->args);
+
+    return &new->expr;
+}
+
+static struct Expr *CreateBuiltinStdcBitCount(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                              struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args == 0) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+    struct Expr *decayed = FunctionArrayLValueConversion(ctx, arg);
+
+    struct QualType *canon = type_canonical(ctx, decayed->type);
+    if (!IsUnsignedInteger(canon->base) || IsBoolType(canon->base)) {
+        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
+                     arg->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, GetUIntType(ctx), CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&decayed->node, &new->args);
+
+    return &new->expr;
+}
+
+static struct Expr *CreateBuiltinStdcHasSingleBit(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                                  struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args == 0) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+    struct Expr *decayed = FunctionArrayLValueConversion(ctx, arg);
+
+    struct QualType *canon = type_canonical(ctx, decayed->type);
+    if (!IsUnsignedInteger(canon->base) || IsBoolType(canon->base)) {
+        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
+                     arg->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, GetBoolType(ctx), CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&decayed->node, &new->args);
 
     return &new->expr;
 }
@@ -3700,40 +3846,69 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
 
     if (proto->is_vararg) {
         switch (expr_builtin_function(callee)) {
-        case BuiltinClz:
-        case BuiltinCtz:
-            return CreateBuiltinCountZero(ctx, Loc, callee, proto, args);
-        case BuiltinPopcount:
-            return CreateBuiltinPopcount(ctx, Loc, callee, proto, args);
+        case BuiltinAddOverflow:
+            return CreateBuiltinOverflow(ctx, Loc, callee, proto, args);
         case BuiltinBitreverse:
             return CreateBuiltinBitreverse(ctx, Loc, callee, args);
         case BuiltinBswap:
             return CreateBuiltinBswap(ctx, Loc, callee, args);
-        case BuiltinAddOverflow:
-        case BuiltinMulOverflow:
-        case BuiltinSubOverflow:
-            return CreateBuiltinOverflow(ctx, Loc, callee, proto, args);
+        case BuiltinClz:
+        case BuiltinCtz:
+            return CreateBuiltinCountZero(ctx, Loc, callee, proto, args);
+        case BuiltinFpclassify:
+            return CreateBuiltinFpclassify(ctx, Loc, callee, proto, args);
+        case BuiltinIsfinite:
+            return CreateBuiltinFloatClassification(ctx, Loc, callee, proto, args);
+        case BuiltinIsfpclass:
+            return CreateBuiltinIsfpclass(ctx, Loc, callee, proto, args);
         case BuiltinIsgreater:
         case BuiltinIsgreaterequal:
+            return CreateBuiltinFloatCompare(ctx, Loc, callee, proto, args);
+        case BuiltinIsinf:
+        case BuiltinIsinfSign:
+            return CreateBuiltinFloatClassification(ctx, Loc, callee, proto, args);
         case BuiltinIsless:
         case BuiltinIslessequal:
         case BuiltinIslessgreater:
-        case BuiltinIsunordered:
             return CreateBuiltinFloatCompare(ctx, Loc, callee, proto, args);
-        case BuiltinFpclassify:
-            return CreateBuiltinFpclassify(ctx, Loc, callee, proto, args);
-        case BuiltinIsfpclass:
-            return CreateBuiltinIsfpclass(ctx, Loc, callee, proto, args);
-        case BuiltinIsfinite:
-        case BuiltinIsinf:
-        case BuiltinIsinfSign:
         case BuiltinIsnan:
         case BuiltinIsnormal:
         case BuiltinIssignaling:
         case BuiltinIssubnormal:
+            return CreateBuiltinFloatClassification(ctx, Loc, callee, proto, args);
+        case BuiltinIsunordered:
+            return CreateBuiltinFloatCompare(ctx, Loc, callee, proto, args);
         case BuiltinIszero:
+            return CreateBuiltinFloatClassification(ctx, Loc, callee, proto, args);
+        case BuiltinMulOverflow:
+            return CreateBuiltinOverflow(ctx, Loc, callee, proto, args);
+        case BuiltinPopcount:
+            return CreateBuiltinPopcount(ctx, Loc, callee, proto, args);
+        case BuiltinRotateLeft:
+        case BuiltinRotateRight:
+            return CreateBuiltinRotate(ctx, Loc, callee, args);
         case BuiltinSignbit:
             return CreateBuiltinFloatClassification(ctx, Loc, callee, proto, args);
+        case BuiltinStdcBitCeil:
+        case BuiltinStdcBitFloor:
+            return CreateBuiltinStdcBitFloorCeil(ctx, Loc, callee, args);
+        case BuiltinStdcBitWidth:
+        case BuiltinStdcCountOnes:
+        case BuiltinStdcCountZeros:
+        case BuiltinStdcFirstLeadingOne:
+        case BuiltinStdcFirstLeadingZero:
+        case BuiltinStdcFirstTrailingOne:
+        case BuiltinStdcFirstTrailingZero:
+            return CreateBuiltinStdcBitCount(ctx, Loc, callee, args);
+        case BuiltinStdcHasSingleBit:
+            return CreateBuiltinStdcHasSingleBit(ctx, Loc, callee, args);
+        case BuiltinStdcLeadingOnes:
+        case BuiltinStdcLeadingZeros:
+        case BuiltinStdcTrailingOnes:
+        case BuiltinStdcTrailingZeros:
+            return CreateBuiltinStdcBitCount(ctx, Loc, callee, args);
+        case BuiltinSubOverflow:
+            return CreateBuiltinOverflow(ctx, Loc, callee, proto, args);
         default:
             break;
         }
@@ -4763,38 +4938,26 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return CreateAPInt(ctx, result);
     }
 
-    case BuiltinRotateLeft: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
+    case BuiltinCeil: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-        struct APValue *value = eval_expr(ctx, arg1);
-        struct APValue *amount = eval_expr(ctx, arg2);
-
-        if (!IsAPInt(value) || !IsAPInt(amount))
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPFloat(value))
             return CreateAPInvalid(ctx);
 
-        auto ivalue = container_of(value, struct APInt, base);
-        auto iamount = container_of(amount, struct APInt, base);
-
-        struct mps result = mps_new(mpi_rotl(ivalue->value.base, mpi_to_u64(iamount->value.base)), false);
-        return CreateAPInt(ctx, result);
+        auto fval = container_of(value, struct APFloat, base);
+        return CreateAPFloat(ctx, mpf_convert(mpf_ceil(fval->value), type_float_semantics(ctx, expr->type->base)));
     }
 
-    case BuiltinRotateRight: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
+    case BuiltinClrsb: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-        struct APValue *value = eval_expr(ctx, arg1);
-        struct APValue *amount = eval_expr(ctx, arg2);
-
-        if (!IsAPInt(value) || !IsAPInt(amount))
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
             return CreateAPInvalid(ctx);
 
-        auto ivalue = container_of(value, struct APInt, base);
-        auto iamount = container_of(amount, struct APInt, base);
-
-        struct mps result = mps_new(mpi_rotr(ivalue->value.base, mpi_to_u64(iamount->value.base)), false);
-        return CreateAPInt(ctx, result);
+        auto ival = container_of(value, struct APInt, base);
+        return apint_mpi(ctx, expr->type->base, mpi_clrsb(ival->value.base));
     }
 
     case BuiltinClz: {
@@ -4819,6 +4982,26 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return apint_mpi(ctx, expr->type->base, mpi_clz(ival->value.base));
     }
 
+    case BuiltinCopysign: {
+        if (IsBuiltinClass(expr->type->base, Float16))
+            return CreateAPInvalid(ctx);
+
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *LHS = eval_expr(ctx, arg1);
+        if (!IsAPFloat(LHS))
+            return CreateAPInvalid(ctx);
+
+        struct APValue *RHS = eval_expr(ctx, arg2);
+        if (!IsAPFloat(RHS))
+            return CreateAPInvalid(ctx);
+
+        auto fLHS = container_of(LHS, struct APFloat, base);
+        auto fRHS = container_of(RHS, struct APFloat, base);
+        return CreateAPFloat(ctx, mpf_copysign(fLHS->value, fRHS->value));
+    }
+
     case BuiltinCtz: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
@@ -4841,6 +5024,17 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return apint_mpi(ctx, expr->type->base, mpi_ctz(ival->value.base));
     }
 
+    case BuiltinFabs: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPFloat(value))
+            return CreateAPInvalid(ctx);
+
+        auto fval = container_of(value, struct APFloat, base);
+        return CreateAPFloat(ctx, mpf_convert(mpf_abs(fval->value), type_float_semantics(ctx, expr->type->base)));
+    }
+
     case BuiltinFfs: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
 
@@ -4853,6 +5047,17 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
             return apint_u64(ctx, expr->type->base, 0);
 
         return apint_mpi(ctx, expr->type->base, mpi_add_imm(mpi_ctz(ival->value.base), 1));
+    }
+
+    case BuiltinFloor: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPFloat(value))
+            return CreateAPInvalid(ctx);
+
+        auto fval = container_of(value, struct APFloat, base);
+        return CreateAPFloat(ctx, mpf_convert(mpf_floor(fval->value), type_float_semantics(ctx, expr->type->base)));
     }
 
     case BuiltinFmax: {
@@ -4923,6 +5128,71 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return CreateAPFloat(ctx, mpf_minnum(fLHS->value, fRHS->value));
     }
 
+    case BuiltinFpclassify: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *classes[5];
+        for (size_t i = 0; i < 5; i++) {
+            classes[i] = eval_expr(ctx, arg);
+            if (!IsAPInt(classes[i]))
+                return CreateAPInvalid(ctx);
+
+            arg = list_next_entry(arg, node);
+        }
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPFloat(value))
+            return CreateAPInvalid(ctx);
+
+        auto fval = container_of(value, struct APFloat, base);
+        if (mpf_isnan(fval->value))
+            return classes[0];
+
+        if (mpf_isinf(fval->value))
+            return classes[1];
+
+        if (mpf_isnormal(fval->value))
+            return classes[2];
+
+        if (mpf_issubnormal(fval->value))
+            return classes[3];
+
+        return classes[4];
+    }
+
+    case BuiltinInf: {
+        struct mpf_type semantics = type_float_semantics(ctx, expr->type->base);
+        return CreateAPFloat(ctx, mpf_inf(false, semantics));
+    }
+
+    case BuiltinIsfinite: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPFloat(value))
+            return CreateAPInvalid(ctx);
+
+        auto fval = container_of(value, struct APFloat, base);
+        return apint_u64(ctx, expr->type->base, mpf_isfinite(fval->value));
+    }
+
+    case BuiltinIsfpclass: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *value = eval_expr(ctx, arg1);
+        if (!IsAPFloat(value))
+            return CreateAPInvalid(ctx);
+
+        struct APValue *mask = eval_expr(ctx, arg2);
+        if (!IsAPInt(mask))
+            return CreateAPInvalid(ctx);
+
+        auto fval = container_of(value, struct APFloat, base);
+        auto imask = container_of(mask, struct APInt, base);
+        return apint_u64(ctx, expr->type->base, mpf_isfpclass(fval->value, mps_to_i64(imask->value)));
+    }
+
     case BuiltinIsgreater:
     case BuiltinIsgreaterequal:
     case BuiltinIsless:
@@ -4968,66 +5238,6 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         }
 
         return apint_u64(ctx, expr->type->base, result);
-    }
-
-    case BuiltinFpclassify: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *classes[5];
-        for (size_t i = 0; i < 5; i++) {
-            classes[i] = eval_expr(ctx, arg);
-            if (!IsAPInt(classes[i]))
-                return CreateAPInvalid(ctx);
-
-            arg = list_next_entry(arg, node);
-        }
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        if (mpf_isnan(fval->value))
-            return classes[0];
-
-        if (mpf_isinf(fval->value))
-            return classes[1];
-
-        if (mpf_isnormal(fval->value))
-            return classes[2];
-
-        if (mpf_issubnormal(fval->value))
-            return classes[3];
-
-        return classes[4];
-    }
-
-    case BuiltinIsfpclass: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *value = eval_expr(ctx, arg1);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        struct APValue *mask = eval_expr(ctx, arg2);
-        if (!IsAPInt(mask))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        auto imask = container_of(mask, struct APInt, base);
-        return apint_u64(ctx, expr->type->base, mpf_isfpclass(fval->value, mps_to_i64(imask->value)));
-    }
-
-    case BuiltinIsfinite: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        return apint_u64(ctx, expr->type->base, mpf_isfinite(fval->value));
     }
 
     case BuiltinIsinf: {
@@ -5113,35 +5323,51 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return apint_u64(ctx, expr->type->base, mpf_iszero(fval->value));
     }
 
-    case BuiltinSignbit: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        return apint_u64(ctx, expr->type->base, mpf_signbit(fval->value));
-    }
-
-    case BuiltinCopysign: {
-        if (IsBuiltinClass(expr->type->base, Float16))
-            return CreateAPInvalid(ctx);
-
+    case BuiltinMemcpy: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
+        auto arg3 = list_next_entry(arg2, node);
 
-        struct APValue *LHS = eval_expr(ctx, arg1);
-        if (!IsAPFloat(LHS))
+        struct APValue *dst = eval_expr(ctx, arg1);
+        struct APValue *src = eval_expr(ctx, arg2);
+        struct APValue *len = eval_expr(ctx, arg3);
+
+        if (IsAPInvalid(dst) || IsAPInvalid(src) || !IsAPInt(len))
             return CreateAPInvalid(ctx);
 
-        struct APValue *RHS = eval_expr(ctx, arg2);
-        if (!IsAPFloat(RHS))
+        auto ival = container_of(len, struct APInt, base);
+        if (mps_sign(ival->value))
             return CreateAPInvalid(ctx);
 
-        auto fLHS = container_of(LHS, struct APFloat, base);
-        auto fRHS = container_of(RHS, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_copysign(fLHS->value, fRHS->value));
+        return dst;
+    }
+
+    case BuiltinNan:
+        return eval_builtin_nan(ctx, expr, false);
+
+    case BuiltinNans:
+        return eval_builtin_nan(ctx, expr, true);
+
+    case BuiltinObjectSize: {
+        auto ptr = list_first_entry(&expr->args, struct Expr, node);
+        auto type = list_next_entry(ptr, node);
+
+        struct APValue *value = eval_expr(ctx, type);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value, struct APInt, base);
+        u64 mode = mps_to_i64(ival->value);
+        assert(mode <= 3);
+
+        if (mode == 3)
+            return apint_u64(ctx, expr->type->base, 0);
+
+        size_t size = expr_object_size(ctx, ptr);
+        if (size == 0)
+            return CreateAPInvalid(ctx);
+
+        return apint_u64(ctx, expr->type->base, size);
     }
 
     case BuiltinParity: {
@@ -5166,7 +5392,68 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return apint_mpi(ctx, expr->type->base, mpi_popcount(ival->value.base));
     }
 
-    case BuiltinClrsb: {
+    case BuiltinRotateLeft: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *value = eval_expr(ctx, arg1);
+        struct APValue *amount = eval_expr(ctx, arg2);
+
+        if (!IsAPInt(value) || !IsAPInt(amount))
+            return CreateAPInvalid(ctx);
+
+        auto ivalue = container_of(value, struct APInt, base);
+        auto iamount = container_of(amount, struct APInt, base);
+
+        struct mpi input = ivalue->value.base;
+        struct mpi shift = iamount->value.base;
+
+        if (shift.bits < input.bits)
+            shift = mpi_zext(shift, input.bits);
+
+        if (shift.bits > input.bits)
+            shift = mpi_trunc(shift, input.bits);
+
+        return apint_mpi(ctx, expr->type->base, mpi_rotl(input, shift));
+    }
+
+    case BuiltinRotateRight: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *value = eval_expr(ctx, arg1);
+        struct APValue *amount = eval_expr(ctx, arg2);
+
+        if (!IsAPInt(value) || !IsAPInt(amount))
+            return CreateAPInvalid(ctx);
+
+        auto ivalue = container_of(value, struct APInt, base);
+        auto iamount = container_of(amount, struct APInt, base);
+
+        struct mpi input = ivalue->value.base;
+        struct mpi shift = iamount->value.base;
+
+        if (shift.bits < input.bits)
+            shift = mpi_zext(shift, input.bits);
+
+        if (shift.bits > input.bits)
+            shift = mpi_trunc(shift, input.bits);
+
+        return apint_mpi(ctx, expr->type->base, mpi_rotr(input, shift));
+    }
+
+    case BuiltinSignbit: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPFloat(value))
+            return CreateAPInvalid(ctx);
+
+        auto fval = container_of(value, struct APFloat, base);
+        return apint_u64(ctx, expr->type->base, mpf_signbit(fval->value));
+    }
+
+    case BuiltinStdcBitCeil: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
 
         struct APValue *value = eval_expr(ctx, arg);
@@ -5174,70 +5461,199 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
             return CreateAPInvalid(ctx);
 
         auto ival = container_of(value, struct APInt, base);
-        return apint_mpi(ctx, expr->type->base, mpi_clrsb(ival->value.base));
+        struct mpi input = ival->value.base;
+
+        struct mpi one = mpi_one(input.bits);
+        if (mpi_ule(input, one))
+            return apint_mpi(ctx, expr->type->base, one);
+
+        struct mpi shift = mpi_neg(mpi_sub_imm(mpi_clz(mpi_dec(input)), input.bits));
+        return apint_mpi(ctx, expr->type->base, mpi_shl(one, shift));
     }
 
-    case BuiltinCeil: {
+    case BuiltinStdcBitFloor: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
 
         struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
+        if (!IsAPInt(value))
             return CreateAPInvalid(ctx);
 
-        auto fval = container_of(value, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_convert(mpf_ceil(fval->value), type_float_semantics(ctx, expr->type->base)));
+        auto ival = container_of(value, struct APInt, base);
+        struct mpi input = ival->value.base;
+
+        if (!mpi_usign(input))
+            return apint_mpi(ctx, expr->type->base, mpi_zero(input.bits));
+
+        struct mpi one = mpi_one(input.bits);
+        struct mpi shift = mpi_neg(mpi_sub_imm(mpi_clz(input), input.bits - 1));
+        return apint_mpi(ctx, expr->type->base, mpi_shl(one, shift));
     }
 
-    case BuiltinFabs: {
+    case BuiltinStdcBitWidth: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
 
         struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
+        if (!IsAPInt(value))
             return CreateAPInvalid(ctx);
 
-        auto fval = container_of(value, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_convert(mpf_abs(fval->value), type_float_semantics(ctx, expr->type->base)));
+        auto ival = container_of(value, struct APInt, base);
+        struct mpi input = ival->value.base;
+        return apint_mpi(ctx, expr->type->base, mpi_neg(mpi_sub_imm(mpi_clz(input), input.bits)));
     }
 
-    case BuiltinFloor: {
+    case BuiltinStdcCountOnes: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
 
         struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
+        if (!IsAPInt(value))
             return CreateAPInvalid(ctx);
 
-        auto fval = container_of(value, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_convert(mpf_floor(fval->value), type_float_semantics(ctx, expr->type->base)));
+        auto ival = container_of(value, struct APInt, base);
+        return apint_mpi(ctx, expr->type->base, mpi_popcount(ival->value.base));
     }
 
-    case BuiltinInf: {
-        struct mpf_type semantics = type_float_semantics(ctx, expr->type->base);
-        return CreateAPFloat(ctx, mpf_inf(false, semantics));
+    case BuiltinStdcCountZeros: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value, struct APInt, base);
+        struct mpi input = ival->value.base;
+        return apint_mpi(ctx, expr->type->base, mpi_neg(mpi_sub_imm(mpi_popcount(input), input.bits)));
     }
 
-    case BuiltinNan:
-        return eval_builtin_nan(ctx, expr, false);
+    case BuiltinStdcFirstLeadingOne: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-    case BuiltinNans:
-        return eval_builtin_nan(ctx, expr, true);
-
-    case BuiltinMemcpy: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-        auto arg3 = list_next_entry(arg2, node);
-
-        struct APValue *dst = eval_expr(ctx, arg1);
-        struct APValue *src = eval_expr(ctx, arg2);
-        struct APValue *len = eval_expr(ctx, arg3);
-
-        if (IsAPInvalid(dst) || IsAPInvalid(src) || !IsAPInt(len))
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
             return CreateAPInvalid(ctx);
 
-        auto ival = container_of(len, struct APInt, base);
-        if (mps_sign(ival->value))
+        auto ival = container_of(value, struct APInt, base);
+        struct mpi input = ival->value.base;
+
+        struct mpi result;
+        if (!mpi_usign(input))
+            result = mpi_zero(input.bits);
+        else
+            result = mpi_inc(mpi_clz(input));
+
+        return apint_mpi(ctx, expr->type->base, result);
+    }
+
+    case BuiltinStdcFirstLeadingZero: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
             return CreateAPInvalid(ctx);
 
-        return dst;
+        auto ival = container_of(value, struct APInt, base);
+        struct mpi input = mpi_not(ival->value.base);
+
+        struct mpi result;
+        if (!mpi_usign(input))
+            result = mpi_zero(input.bits);
+        else
+            result = mpi_inc(mpi_clz(input));
+
+        return apint_mpi(ctx, expr->type->base, result);
+    }
+
+    case BuiltinStdcFirstTrailingOne: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value, struct APInt, base);
+        struct mpi input = ival->value.base;
+
+        struct mpi result;
+        if (!mpi_usign(input))
+            result = mpi_zero(input.bits);
+        else
+            result = mpi_inc(mpi_ctz(input));
+
+        return apint_mpi(ctx, expr->type->base, result);
+    }
+
+    case BuiltinStdcFirstTrailingZero: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value, struct APInt, base);
+        struct mpi input = mpi_not(ival->value.base);
+
+        struct mpi result;
+        if (!mpi_usign(input))
+            result = mpi_zero(input.bits);
+        else
+            result = mpi_inc(mpi_ctz(input));
+
+        return apint_mpi(ctx, expr->type->base, result);
+    }
+
+    case BuiltinStdcHasSingleBit: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value, struct APInt, base);
+        struct mpi one = mpi_one(ival->value.bits);
+        return apint_u64(ctx, expr->type->base, mpi_ueq(mpi_popcount(ival->value.base), one));
+    }
+
+    case BuiltinStdcLeadingOnes: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value, struct APInt, base);
+        return apint_mpi(ctx, expr->type->base, mpi_clz(mpi_not(ival->value.base)));
+    }
+
+    case BuiltinStdcLeadingZeros: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value, struct APInt, base);
+        return apint_mpi(ctx, expr->type->base, mpi_clz(ival->value.base));
+    }
+
+    case BuiltinStdcTrailingOnes: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value, struct APInt, base);
+        return apint_mpi(ctx, expr->type->base, mpi_ctz(mpi_not(ival->value.base)));
+    }
+
+    case BuiltinStdcTrailingZeros: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+        struct APValue *value = eval_expr(ctx, arg);
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value, struct APInt, base);
+        return apint_mpi(ctx, expr->type->base, mpi_ctz(ival->value.base));
     }
 
     case BuiltinStrlen: {
@@ -5251,31 +5667,9 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return apint_u64(ctx, expr->type->base, string->value.size);
     }
 
-    case BuiltinObjectSize: {
-        auto ptr = list_first_entry(&expr->args, struct Expr, node);
-        auto type = list_next_entry(ptr, node);
-
-        struct APValue *value = eval_expr(ctx, type);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        u64 mode = mps_to_i64(ival->value);
-        assert(mode <= 3);
-
-        if (mode == 3)
-            return apint_u64(ctx, expr->type->base, 0);
-
-        size_t size = expr_object_size(ctx, ptr);
-        if (size == 0)
-            return CreateAPInvalid(ctx);
-
-        return apint_u64(ctx, expr->type->base, size);
-    }
-
     default:
         return CreateAPInvalid(ctx);
-    }
+}
 }
 
 static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *expr)

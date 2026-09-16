@@ -630,6 +630,107 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_va_copy"), Void, false, 2, VaList, VaList);
     builtin_fn_proto(ctx, sv("__builtin_va_end"), Void, false, 1, VaList);
     builtin_fn_proto(ctx, sv("__sync_synchronize"), Void, false, 0);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_bit_ceil"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_bit_ceil_uc"), UChar, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_bit_ceil_us"), UShort, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_bit_ceil_ui"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_bit_ceil_ul"), ULong, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_bit_ceil_ull"), ULongLong, false, 1, ULongLong);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_bit_floor"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_bit_floor_uc"), UChar, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_bit_floor_us"), UShort, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_bit_floor_ui"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_bit_floor_ul"), ULong, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_bit_floor_ull"), ULongLong, false, 1, ULongLong);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_bit_width"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_bit_width_uc"), UInt, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_bit_width_us"), UInt, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_bit_width_ui"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_bit_width_ul"), UInt, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_bit_width_ull"), UInt, false, 1, ULongLong);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_count_ones"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_count_ones_uc"), UInt, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_count_ones_us"), UInt, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_count_ones_ui"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_count_ones_ul"), UInt, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_count_ones_ull"), UInt, false, 1, ULongLong);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_count_zeros"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_count_zeros_uc"), UInt, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_count_zeros_us"), UInt, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_count_zeros_ui"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_count_zeros_ul"), UInt, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_count_zeros_ull"), UInt, false, 1, ULongLong);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_first_leading_one"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_first_leading_one_uc"), UInt, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_first_leading_one_us"), UInt, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_first_leading_one_ui"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_first_leading_one_ul"), UInt, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_first_leading_one_ull"), UInt, false, 1, ULongLong);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_first_leading_zero"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_first_leading_zero_uc"), UInt, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_first_leading_zero_us"), UInt, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_first_leading_zero_ui"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_first_leading_zero_ul"), UInt, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_first_leading_zero_ull"), UInt, false, 1, ULongLong);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_first_trailing_one"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_first_trailing_one_uc"), UInt, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_first_trailing_one_us"), UInt, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_first_trailing_one_ui"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_first_trailing_one_ul"), UInt, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_first_trailing_one_ull"), UInt, false, 1, ULongLong);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_first_trailing_zero"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_first_trailing_zero_uc"), UInt, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_first_trailing_zero_us"), UInt, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_first_trailing_zero_ui"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_first_trailing_zero_ul"), UInt, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_first_trailing_zero_ull"), UInt, false, 1, ULongLong);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_has_single_bit"), Bool, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_has_single_bit_uc"), Bool, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_has_single_bit_us"), Bool, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_has_single_bit_ui"), Bool, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_has_single_bit_ul"), Bool, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_has_single_bit_ull"), Bool, false, 1, ULongLong);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_leading_ones"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_leading_ones_uc"), UInt, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_leading_ones_us"), UInt, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_leading_ones_ui"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_leading_ones_ul"), UInt, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_leading_ones_ull"), UInt, false, 1, ULongLong);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_leading_zeros"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_leading_zeros_uc"), UInt, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_leading_zeros_us"), UInt, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_leading_zeros_ui"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_leading_zeros_ul"), UInt, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_leading_zeros_ull"), UInt, false, 1, ULongLong);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_rotate_left"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("__builtin_stdc_rotate_right"), UInt, true, 0);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_trailing_ones"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_trailing_ones_uc"), UInt, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_trailing_ones_us"), UInt, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_trailing_ones_ui"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_trailing_ones_ul"), UInt, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_trailing_ones_ull"), UInt, false, 1, ULongLong);
+
+    builtin_fn_proto(ctx, sv("__builtin_stdc_trailing_zeros"), UInt, true, 0);
+    builtin_fn_proto(ctx, sv("stdc_trailing_zeros_uc"), UInt, false, 1, UChar);
+    builtin_fn_proto(ctx, sv("stdc_trailing_zeros_us"), UInt, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("stdc_trailing_zeros_ui"), UInt, false, 1, UInt);
+    builtin_fn_proto(ctx, sv("stdc_trailing_zeros_ul"), UInt, false, 1, ULong);
+    builtin_fn_proto(ctx, sv("stdc_trailing_zeros_ull"), UInt, false, 1, ULongLong);
 }
 
 void parser_skip(struct parser *ctx, enum StopFlags flags)

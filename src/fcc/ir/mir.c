@@ -2209,7 +2209,7 @@ struct MirValue *mir_emit_rotl(struct MirBuilder *ctx, struct MirValue *value, s
 {
     struct mpi a, b;
     if (mir_is_iconst(value, &a) && mir_is_iconst(amount, &b))
-        return mir_emit_iconst(ctx->module, value->type, mpi_rotl(a, mpi_to_u64(b)));
+        return mir_emit_iconst(ctx->module, value->type, mpi_rotl(a, b));
 
     return mir_binary(ctx, MIR_INST_ROTL, value->type, value, amount);
 }
@@ -2218,7 +2218,7 @@ struct MirValue *mir_emit_rotr(struct MirBuilder *ctx, struct MirValue *value, s
 {
     struct mpi a, b;
     if (mir_is_iconst(value, &a) && mir_is_iconst(amount, &b))
-        return mir_emit_iconst(ctx->module, value->type, mpi_rotr(a, mpi_to_u64(b)));
+        return mir_emit_iconst(ctx->module, value->type, mpi_rotr(a, b));
 
     return mir_binary(ctx, MIR_INST_ROTR, value->type, value, amount);
 }

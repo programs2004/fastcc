@@ -410,68 +410,6 @@ static void diagnose_main_signature(struct ASTContext *ctx, struct FunctionDecl 
     }
 }
 
-static bool function_builtin_fabs_type(struct ASTContext *ctx, struct QualType *type, struct QualType *value)
-{
-    LIST_HEAD(params);
-    struct QualType *param = type_dup(ctx, value);
-    list_add_tail(&param->node, &params);
-
-    struct QualType *fabs = CreateFunctionProtoType(ctx, value, &params, false);
-    return type_compatible(ctx, fabs, type);
-}
-
-static bool function_builtin_memcpy_type(struct ASTContext *ctx, struct QualType *type)
-{
-    struct QualType *Void = GetVoidType(ctx);
-    struct QualType *VoidPtr = CreatePointerType(ctx, Void);
-    struct QualType *ConstVoid = CreateQualType(ctx, Void->base, TQ_CONST);
-    struct QualType *ConstVoidPtr = CreatePointerType(ctx, ConstVoid);
-
-    LIST_HEAD(params);
-    struct QualType *param = type_dup(ctx, VoidPtr);
-    list_add_tail(&param->node, &params);
-
-    param = type_dup(ctx, ConstVoidPtr);
-    list_add_tail(&param->node, &params);
-
-    param = type_dup(ctx, GetSizeType(ctx));
-    list_add_tail(&param->node, &params);
-
-    struct QualType *memcpy = CreateFunctionProtoType(ctx, VoidPtr, &params, false);
-    return type_compatible(ctx, memcpy, type);
-}
-
-static bool function_builtin_strlen_type(struct ASTContext *ctx, struct QualType *type)
-{
-    struct QualType *ConstChar = CreateQualType(ctx, GetCharType(ctx)->base, TQ_CONST);
-    struct QualType *ConstCharPtr = CreatePointerType(ctx, ConstChar);
-
-    LIST_HEAD(params);
-    struct QualType *param = type_dup(ctx, ConstCharPtr);
-    list_add_tail(&param->node, &params);
-
-    struct QualType *strlen = CreateFunctionProtoType(ctx, GetSizeType(ctx), &params, false);
-    return type_compatible(ctx, strlen, type);
-}
-
-static bool function_builtin_memset_type(struct ASTContext *ctx, struct QualType *type)
-{
-    struct QualType *VoidPtr = CreatePointerType(ctx, GetVoidType(ctx));
-
-    LIST_HEAD(params);
-    struct QualType *param = type_dup(ctx, VoidPtr);
-    list_add_tail(&param->node, &params);
-
-    param = type_dup(ctx, GetIntType(ctx));
-    list_add_tail(&param->node, &params);
-
-    param = type_dup(ctx, GetSizeType(ctx));
-    list_add_tail(&param->node, &params);
-
-    struct QualType *memset = CreateFunctionProtoType(ctx, VoidPtr, &params, false);
-    return type_compatible(ctx, memset, type);
-}
-
 static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct sv symbol, struct QualType *type)
 {
     if (!sv_strcmp(symbol, sv("__atomic_load_n")))
@@ -746,6 +684,54 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         !sv_strcmp(symbol, sv("__builtin_ssubll_overflow")))
         return BuiltinSubOverflow;
 
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_bit_ceil")))
+        return BuiltinStdcBitCeil;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_bit_floor")))
+        return BuiltinStdcBitFloor;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_bit_width")))
+        return BuiltinStdcBitWidth;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_count_ones")))
+        return BuiltinStdcCountOnes;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_count_zeros")))
+        return BuiltinStdcCountZeros;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_first_leading_one")))
+        return BuiltinStdcFirstLeadingOne;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_first_leading_zero")))
+        return BuiltinStdcFirstLeadingZero;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_first_trailing_one")))
+        return BuiltinStdcFirstTrailingOne;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_first_trailing_zero")))
+        return BuiltinStdcFirstTrailingZero;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_has_single_bit")))
+        return BuiltinStdcHasSingleBit;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_leading_ones")))
+        return BuiltinStdcLeadingOnes;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_leading_zeros")))
+        return BuiltinStdcLeadingZeros;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_rotate_left")))
+        return BuiltinRotateLeft;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_rotate_right")))
+        return BuiltinRotateRight;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_trailing_ones")))
+        return BuiltinStdcTrailingOnes;
+
+    if (!sv_strcmp(symbol, sv("__builtin_stdc_trailing_zeros")))
+        return BuiltinStdcTrailingZeros;
+
     if (!sv_strcmp(symbol, sv("__builtin_sub_overflow")))
         return BuiltinSubOverflow;
 
@@ -789,22 +775,93 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         return BuiltinSyncSynchronize;
 
     if (!ctx->driver->no_builtin) {
-        if (!sv_strcmp(symbol, sv("fabsf")) && function_builtin_fabs_type(ctx, type, GetFloatType(ctx)))
+        if (!sv_strcmp(symbol, sv("fabsf")) || !sv_strcmp(symbol, sv("fabs")) || !sv_strcmp(symbol, sv("fabsl")))
             return BuiltinFabs;
 
-        if (!sv_strcmp(symbol, sv("fabs")) && function_builtin_fabs_type(ctx, type, GetDoubleType(ctx)))
-            return BuiltinFabs;
-
-        if (!sv_strcmp(symbol, sv("fabsl")) && function_builtin_fabs_type(ctx, type, GetLongDoubleType(ctx)))
-            return BuiltinFabs;
-
-        if (!sv_strcmp(symbol, sv("memcpy")) && function_builtin_memcpy_type(ctx, type))
+        if (!sv_strcmp(symbol, sv("memcpy")))
             return BuiltinMemcpy;
 
-        if (!sv_strcmp(symbol, sv("memset")) && function_builtin_memset_type(ctx, type))
+        if (!sv_strcmp(symbol, sv("memset")))
             return BuiltinMemset;
 
-        if (!sv_strcmp(symbol, sv("strlen")) && function_builtin_strlen_type(ctx, type))
+        if (!sv_strcmp(symbol, sv("stdc_bit_ceil_uc")) || !sv_strcmp(symbol, sv("stdc_bit_ceil_us")) ||
+            !sv_strcmp(symbol, sv("stdc_bit_ceil_ui")) || !sv_strcmp(symbol, sv("stdc_bit_ceil_ul")) ||
+            !sv_strcmp(symbol, sv("stdc_bit_ceil_ull")))
+            return BuiltinStdcBitCeil;
+
+        if (!sv_strcmp(symbol, sv("stdc_bit_floor_uc")) || !sv_strcmp(symbol, sv("stdc_bit_floor_us")) ||
+            !sv_strcmp(symbol, sv("stdc_bit_floor_ui")) || !sv_strcmp(symbol, sv("stdc_bit_floor_ul")) ||
+            !sv_strcmp(symbol, sv("stdc_bit_floor_ull")))
+            return BuiltinStdcBitFloor;
+
+        if (!sv_strcmp(symbol, sv("stdc_bit_width_uc")) || !sv_strcmp(symbol, sv("stdc_bit_width_us")) ||
+            !sv_strcmp(symbol, sv("stdc_bit_width_ui")) || !sv_strcmp(symbol, sv("stdc_bit_width_ul")) ||
+            !sv_strcmp(symbol, sv("stdc_bit_width_ull")))
+            return BuiltinStdcBitWidth;
+
+        if (!sv_strcmp(symbol, sv("stdc_count_ones_uc")) || !sv_strcmp(symbol, sv("stdc_count_ones_us")) ||
+            !sv_strcmp(symbol, sv("stdc_count_ones_ui")) || !sv_strcmp(symbol, sv("stdc_count_ones_ul")) ||
+            !sv_strcmp(symbol, sv("stdc_count_ones_ull")))
+            return BuiltinStdcCountOnes;
+
+        if (!sv_strcmp(symbol, sv("stdc_count_zeros_uc")) || !sv_strcmp(symbol, sv("stdc_count_zeros_us")) ||
+            !sv_strcmp(symbol, sv("stdc_count_zeros_ui")) || !sv_strcmp(symbol, sv("stdc_count_zeros_ul")) ||
+            !sv_strcmp(symbol, sv("stdc_count_zeros_ull")))
+            return BuiltinStdcCountZeros;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_leading_one_uc")) ||
+            !sv_strcmp(symbol, sv("stdc_first_leading_one_us")) ||
+            !sv_strcmp(symbol, sv("stdc_first_leading_one_ui")) ||
+            !sv_strcmp(symbol, sv("stdc_first_leading_one_ul")) || !sv_strcmp(symbol, sv("stdc_first_leading_one_ull")))
+            return BuiltinStdcFirstLeadingOne;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_leading_zero_uc")) ||
+            !sv_strcmp(symbol, sv("stdc_first_leading_zero_us")) ||
+            !sv_strcmp(symbol, sv("stdc_first_leading_zero_ui")) ||
+            !sv_strcmp(symbol, sv("stdc_first_leading_zero_ul")) ||
+            !sv_strcmp(symbol, sv("stdc_first_leading_zero_ull")))
+            return BuiltinStdcFirstLeadingZero;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_trailing_one_uc")) ||
+            !sv_strcmp(symbol, sv("stdc_first_trailing_one_us")) ||
+            !sv_strcmp(symbol, sv("stdc_first_trailing_one_ui")) ||
+            !sv_strcmp(symbol, sv("stdc_first_trailing_one_ul")) ||
+            !sv_strcmp(symbol, sv("stdc_first_trailing_one_ull")))
+            return BuiltinStdcFirstTrailingOne;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_trailing_zero_uc")) ||
+            !sv_strcmp(symbol, sv("stdc_first_trailing_zero_us")) ||
+            !sv_strcmp(symbol, sv("stdc_first_trailing_zero_ui")) ||
+            !sv_strcmp(symbol, sv("stdc_first_trailing_zero_ul")) ||
+            !sv_strcmp(symbol, sv("stdc_first_trailing_zero_ull")))
+            return BuiltinStdcFirstTrailingZero;
+
+        if (!sv_strcmp(symbol, sv("stdc_has_single_bit_uc")) || !sv_strcmp(symbol, sv("stdc_has_single_bit_us")) ||
+            !sv_strcmp(symbol, sv("stdc_has_single_bit_ui")) || !sv_strcmp(symbol, sv("stdc_has_single_bit_ul")) ||
+            !sv_strcmp(symbol, sv("stdc_has_single_bit_ull")))
+            return BuiltinStdcHasSingleBit;
+
+        if (!sv_strcmp(symbol, sv("stdc_leading_ones_uc")) || !sv_strcmp(symbol, sv("stdc_leading_ones_us")) ||
+            !sv_strcmp(symbol, sv("stdc_leading_ones_ui")) || !sv_strcmp(symbol, sv("stdc_leading_ones_ul")) ||
+            !sv_strcmp(symbol, sv("stdc_leading_ones_ull")))
+            return BuiltinStdcLeadingOnes;
+
+        if (!sv_strcmp(symbol, sv("stdc_leading_zeros_uc")) || !sv_strcmp(symbol, sv("stdc_leading_zeros_us")) ||
+            !sv_strcmp(symbol, sv("stdc_leading_zeros_ui")) || !sv_strcmp(symbol, sv("stdc_leading_zeros_ul")) ||
+            !sv_strcmp(symbol, sv("stdc_leading_zeros_ull")))
+            return BuiltinStdcLeadingZeros;
+
+        if (!sv_strcmp(symbol, sv("stdc_trailing_ones_uc")) || !sv_strcmp(symbol, sv("stdc_trailing_ones_us")) ||
+            !sv_strcmp(symbol, sv("stdc_trailing_ones_ui")) || !sv_strcmp(symbol, sv("stdc_trailing_ones_ul")) ||
+            !sv_strcmp(symbol, sv("stdc_trailing_ones_ull")))
+            return BuiltinStdcTrailingOnes;
+
+        if (!sv_strcmp(symbol, sv("stdc_trailing_zeros_uc")) || !sv_strcmp(symbol, sv("stdc_trailing_zeros_us")) ||
+            !sv_strcmp(symbol, sv("stdc_trailing_zeros_ui")) || !sv_strcmp(symbol, sv("stdc_trailing_zeros_ul")) ||
+            !sv_strcmp(symbol, sv("stdc_trailing_zeros_ull")))
+            return BuiltinStdcTrailingZeros;
+
+        if (!sv_strcmp(symbol, sv("strlen")))
             return BuiltinStrlen;
     }
 
