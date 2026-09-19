@@ -526,7 +526,10 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_iszero"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_labs"), Long, false, 1, Long);
     builtin_fn_proto(ctx, sv("__builtin_llabs"), LongLong, false, 1, LongLong);
+    builtin_fn_proto(ctx, sv("__builtin_memchr"), VoidPtr, false, 3, ConstVoidPtr, Int, Size);
+    builtin_fn_proto(ctx, sv("__builtin_memcmp"), Int, false, 3, ConstVoidPtr, ConstVoidPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_memcpy"), VoidPtr, false, 3, VoidPtr, ConstVoidPtr, Size);
+    builtin_fn_proto(ctx, sv("__builtin_memmove"), VoidPtr, false, 3, VoidPtr, ConstVoidPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_memset"), VoidPtr, false, 3, VoidPtr, Int, Size);
     builtin_fn_proto(ctx, sv("__builtin_mul_overflow"), Bool, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_nan"), Double, false, 1, ConstCharPtr);
@@ -591,6 +594,10 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
                      CreatePointerType(ctx->ast, Long));
     builtin_fn_proto(ctx, sv("__builtin_ssubll_overflow"), Bool, false, 3, LongLong, LongLong,
                      CreatePointerType(ctx->ast, LongLong));
+    builtin_fn_proto(ctx, sv("__builtin_strchr"), CharPtr, false, 2, ConstCharPtr, Int);
+    builtin_fn_proto(ctx, sv("__builtin_strcmp"), Int, false, 2, ConstCharPtr, ConstCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_strlen"), Size, false, 1, ConstCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_strncmp"), Int, false, 3, ConstCharPtr, ConstCharPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_sub_overflow"), Bool, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_subc"), UInt, false, 4, UInt, UInt, UInt, CreatePointerType(ctx->ast, UInt));
     builtin_fn_proto(ctx, sv("__builtin_subcb"), UChar, false, 4, UChar, UChar, UChar, UCharPtr);

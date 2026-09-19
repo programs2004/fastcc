@@ -6,6 +6,7 @@
 #include "align.h"
 
 #include <assert.h>
+#include <string.h>
 
 void value_slot_init(struct AggValueSlot *slot, struct HirValue addr, bool aliased)
 {
@@ -327,16 +328,67 @@ void codegen_put_global(struct codegen *ctx, struct Decl *key, struct HirGlobal 
     found->value = addr;
 }
 
-struct HirFunction *codegen_get_function(struct codegen *ctx, struct Decl *key)
+struct function_entry {
+    const char *name;
+    struct HirFunction *function;
+    struct rb_node node;
+};
+
+static struct function_entry *function_get(struct rb_root *root, const char *name)
 {
-    struct decl_entry *found = decl_get(&ctx->functions, key);
-    return found ? found->value : nullptr;
+    struct rb_node *cur = root->rb_node;
+
+    while (cur) {
+        auto data = rb_entry(cur, struct function_entry, node);
+        int c = strcmp(name, data->name);
+        if (c < 0)
+            cur = cur->rb_left;
+        else if (c > 0)
+            cur = cur->rb_right;
+        else
+            return data;
+    }
+
+    return nullptr;
 }
 
-void codegen_put_function(struct codegen *ctx, struct Decl *key, struct HirFunction *addr)
+static struct function_entry *function_put(struct codegen *ctx, struct rb_root *root, const char *name)
 {
-    struct decl_entry *found = decl_put(ctx, &ctx->functions, key);
-    found->value = addr;
+    assert(!function_get(root, name));
+
+    struct rb_node **cur = &root->rb_node;
+    struct rb_node *parent = nullptr;
+
+    while (*cur) {
+        parent = *cur;
+        auto data = rb_entry(*cur, struct function_entry, node);
+        int c = strcmp(name, data->name);
+        if (c < 0)
+            cur = &(*cur)->rb_left;
+        else if (c > 0)
+            cur = &(*cur)->rb_right;
+        else
+            return data;
+    }
+
+    struct function_entry *new = arena_bump(&ctx->arena, sizeof *new);
+    new->name = name;
+    new->function = nullptr;
+    rb_link_node(&new->node, parent, cur);
+    rb_insert_color(&new->node, root);
+    return new;
+}
+
+struct HirFunction *codegen_get_function(struct codegen *ctx, const char *name)
+{
+    auto found = function_get(&ctx->functions, name);
+    return found ? found->function : nullptr;
+}
+
+void codegen_put_function(struct codegen *ctx, const char *name, struct HirFunction *function)
+{
+    auto found = function_put(ctx, &ctx->functions, name);
+    found->function = function;
 }
 
 void codegen_del_deferred(struct codegen *ctx, struct FunctionDecl *decl)

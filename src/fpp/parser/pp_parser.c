@@ -1275,7 +1275,16 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_signbitl")))
         return sv("1");
 
-    if (!sv_strcmp(name, sv("__builtin_memcpy")))
+    if (!sv_strcmp(name, sv("__builtin_memchr")) || !sv_strcmp(name, sv("memchr")) ||
+        !sv_strcmp(name, sv("__builtin_memcmp")) || !sv_strcmp(name, sv("memcmp")) ||
+        !sv_strcmp(name, sv("__builtin_memcpy")) || !sv_strcmp(name, sv("memcpy")) ||
+        !sv_strcmp(name, sv("__builtin_memmove")) || !sv_strcmp(name, sv("memmove")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_strchr")) || !sv_strcmp(name, sv("strchr")) ||
+        !sv_strcmp(name, sv("__builtin_strcmp")) || !sv_strcmp(name, sv("strcmp")) ||
+        !sv_strcmp(name, sv("__builtin_strlen")) || !sv_strcmp(name, sv("strlen")) ||
+        !sv_strcmp(name, sv("__builtin_strncmp")) || !sv_strcmp(name, sv("strncmp")))
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_nanf")) || !sv_strcmp(name, sv("__builtin_nan")) ||
@@ -1531,7 +1540,7 @@ struct sv pp_parser_has_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_floorf128")))
         return sv("1");
 
-    if (!sv_strcmp(name, sv("__builtin_memset")))
+    if (!sv_strcmp(name, sv("__builtin_memset")) || !sv_strcmp(name, sv("memset")))
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_offsetof")))

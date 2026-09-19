@@ -115,9 +115,9 @@ struct HirGlobal *codegen_get_global(struct codegen *ctx, struct Decl *key);
 
 void codegen_put_global(struct codegen *ctx, struct Decl *key, struct HirGlobal *addr);
 
-struct HirFunction *codegen_get_function(struct codegen *ctx, struct Decl *key);
+struct HirFunction *codegen_get_function(struct codegen *ctx, const char *name);
 
-void codegen_put_function(struct codegen *ctx, struct Decl *key, struct HirFunction *addr);
+void codegen_put_function(struct codegen *ctx, const char *name, struct HirFunction *function);
 
 struct FunctionEmit {
     struct FunctionDecl *decl;

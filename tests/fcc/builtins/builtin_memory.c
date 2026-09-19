@@ -13,11 +13,83 @@
 
 #include <stddef.h>
 
+void *memchr(const void *, int, size_t);
+int memcmp(const void *, const void *, size_t);
+void *memcpy(void *, const void *, size_t);
+void *memmove(void *, const void *, size_t);
+void *memset(void *, int, size_t);
+
+static_assert(__builtin_memchr("abc", 'b', 3) != nullptr);
+static_assert(memchr("abc", 'b', 3) != nullptr);
+static_assert(__builtin_memchr("abc", 'z', 3) == nullptr);
+static_assert(memchr("abc", 'z', 3) == nullptr);
+static_assert(__builtin_memchr("abc", 0, 4) != nullptr);
+static_assert(__builtin_memchr("abc", 'a', 0) == nullptr);
+static_assert(memchr(nullptr, 0, 0) == nullptr);
+
+static_assert(__builtin_memcmp("abc", "abc", 3) == 0);
+static_assert(memcmp("abc", "abc", 3) == 0);
+static_assert(__builtin_memcmp("abc", "abd", 3) == -1);
+static_assert(memcmp("abd", "abc", 3) == 1);
+static_assert(__builtin_memcmp("abc", "abd", 1) == 0);
+static_assert(memcmp(nullptr, nullptr, 0) == 0);
+
 static_assert(__builtin_memcpy(nullptr, nullptr, 0) == nullptr);
+static_assert(memcpy(nullptr, nullptr, 0) == nullptr);
+static_assert(__builtin_memmove(nullptr, nullptr, 0) == nullptr);
+static_assert(memmove(nullptr, nullptr, 0) == nullptr);
+
+const void *memchr_builtin_constant = __builtin_memchr("abc", 'b', 3);
+const void *memchr_implicit_constant = memchr("abc", 'b', 3);
+
+void *memchr_builtin(const void *value, int character, size_t size)
+{
+    return __builtin_memchr(value, character, size);
+}
+
+void *memchr_implicit(const void *value, int character, size_t size)
+{
+    return memchr(value, character, size);
+}
+
+int memcmp_builtin(const void *lhs, const void *rhs, size_t size)
+{
+    return __builtin_memcmp(lhs, rhs, size);
+}
+
+int memcmp_implicit(const void *lhs, const void *rhs, size_t size)
+{
+    return memcmp(lhs, rhs, size);
+}
+
+int memcmp_builtin_constant(void)
+{
+    return __builtin_memcmp("abc", "abd", 3);
+}
+
+int memcmp_implicit_constant(void)
+{
+    return memcmp("abc", "abd", 3);
+}
 
 void *memcpy_builtin(void *dst, const void *src, size_t size)
 {
     return __builtin_memcpy(dst, src, size);
+}
+
+void *memcpy_implicit(void *dst, const void *src, size_t size)
+{
+    return memcpy(dst, src, size);
+}
+
+void *memmove_builtin(void *dst, const void *src, size_t size)
+{
+    return __builtin_memmove(dst, src, size);
+}
+
+void *memmove_implicit(void *dst, const void *src, size_t size)
+{
+    return memmove(dst, src, size);
 }
 
 void *memset_builtin(void *dst, int value, size_t size)

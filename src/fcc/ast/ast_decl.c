@@ -615,8 +615,17 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         !sv_strcmp(symbol, sv("__builtin_signbitl")))
         return BuiltinSignbit;
 
+    if (!sv_strcmp(symbol, sv("__builtin_memchr")))
+        return BuiltinMemchr;
+
+    if (!sv_strcmp(symbol, sv("__builtin_memcmp")))
+        return BuiltinMemcmp;
+
     if (!sv_strcmp(symbol, sv("__builtin_memcpy")))
         return BuiltinMemcpy;
+
+    if (!sv_strcmp(symbol, sv("__builtin_memmove")))
+        return BuiltinMemmove;
 
     if (!sv_strcmp(symbol, sv("__builtin_memset")))
         return BuiltinMemset;
@@ -732,6 +741,18 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_stdc_trailing_zeros")))
         return BuiltinStdcTrailingZeros;
 
+    if (!sv_strcmp(symbol, sv("__builtin_strchr")))
+        return BuiltinStrchr;
+
+    if (!sv_strcmp(symbol, sv("__builtin_strcmp")))
+        return BuiltinStrcmp;
+
+    if (!sv_strcmp(symbol, sv("__builtin_strlen")))
+        return BuiltinStrlen;
+
+    if (!sv_strcmp(symbol, sv("__builtin_strncmp")))
+        return BuiltinStrncmp;
+
     if (!sv_strcmp(symbol, sv("__builtin_sub_overflow")))
         return BuiltinSubOverflow;
 
@@ -778,8 +799,17 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         if (!sv_strcmp(symbol, sv("fabsf")) || !sv_strcmp(symbol, sv("fabs")) || !sv_strcmp(symbol, sv("fabsl")))
             return BuiltinFabs;
 
+        if (!sv_strcmp(symbol, sv("memchr")))
+            return BuiltinMemchr;
+
+        if (!sv_strcmp(symbol, sv("memcmp")))
+            return BuiltinMemcmp;
+
         if (!sv_strcmp(symbol, sv("memcpy")))
             return BuiltinMemcpy;
+
+        if (!sv_strcmp(symbol, sv("memmove")))
+            return BuiltinMemmove;
 
         if (!sv_strcmp(symbol, sv("memset")))
             return BuiltinMemset;
@@ -861,8 +891,17 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
             !sv_strcmp(symbol, sv("stdc_trailing_zeros_ull")))
             return BuiltinStdcTrailingZeros;
 
+        if (!sv_strcmp(symbol, sv("strchr")))
+            return BuiltinStrchr;
+
+        if (!sv_strcmp(symbol, sv("strcmp")))
+            return BuiltinStrcmp;
+
         if (!sv_strcmp(symbol, sv("strlen")))
             return BuiltinStrlen;
+
+        if (!sv_strcmp(symbol, sv("strncmp")))
+            return BuiltinStrncmp;
     }
 
     return BuiltinNone;

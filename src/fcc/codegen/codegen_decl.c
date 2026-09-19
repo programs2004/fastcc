@@ -199,8 +199,17 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin_coshf128")))
         return "coshf128";
 
+    if (!sv_strcmp(symbol, sv("__builtin_memchr")))
+        return "memchr";
+
+    if (!sv_strcmp(symbol, sv("__builtin_memcmp")))
+        return "memcmp";
+
     if (!sv_strcmp(symbol, sv("__builtin_memcpy")))
         return "memcpy";
+
+    if (!sv_strcmp(symbol, sv("__builtin_memmove")))
+        return "memmove";
 
     if (!sv_strcmp(symbol, sv("__builtin_memset")))
         return "memset";
@@ -288,6 +297,18 @@ static const char *codegen_builtin_function_name(struct sv symbol)
 
     if (!sv_strcmp(symbol, sv("__builtin_sinhf128")))
         return "sinhf128";
+
+    if (!sv_strcmp(symbol, sv("__builtin_strchr")))
+        return "strchr";
+
+    if (!sv_strcmp(symbol, sv("__builtin_strcmp")))
+        return "strcmp";
+
+    if (!sv_strcmp(symbol, sv("__builtin_strlen")))
+        return "strlen";
+
+    if (!sv_strcmp(symbol, sv("__builtin_strncmp")))
+        return "strncmp";
 
     if (!sv_strcmp(symbol, sv("__builtin_tanf")))
         return "tanf";
@@ -395,7 +416,14 @@ struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct F
     assert(IsFunctionProtoType(def->type->base));
     auto proto_ty = type_container_of(def->type, struct FunctionProtoType);
 
-    struct HirFunction *fn = codegen_get_function(ctx, &def->decl);
+    bool mangling = false;
+    const char *name = codegen_builtin_function_name(def->symbol);
+
+    if (!name) {
+        name = codegen_global_name(ctx, &def->redecl, &mangling);
+    }
+
+    struct HirFunction *fn = codegen_get_function(ctx, name);
     if (!fn) {
         bool always_inline = def->body && attrs_lookup(&def->attrs, AlwaysInlineAttr);
 
@@ -412,20 +440,13 @@ struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct F
             linkage = MIR_LINKAGE_EXPORT;
         }
 
-        bool mangling = false;
-        const char *name = codegen_builtin_function_name(def->symbol);
-
-        if (!name) {
-            name = codegen_global_name(ctx, &def->redecl, &mangling);
-        }
-
         struct HirFunctionType *type = codegen_function_type(ctx, proto_ty);
         fn = hir_module_function(ctx->module, type, name, linkage, always_inline, mangling);
 
         if (should_defer_function(def))
             codegen_put_deferred(ctx, def);
 
-        codegen_put_function(ctx, &def->decl, fn);
+        codegen_put_function(ctx, name, fn);
     }
 
     return fn;

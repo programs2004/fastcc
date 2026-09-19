@@ -666,6 +666,7 @@ struct APString {
         struct APValue base;
     };
 
+    size_t offset;
     struct sv value;
 };
 
@@ -674,7 +675,7 @@ static inline bool IsAPString(struct APValue *value)
     return value->kind == APV_String;
 }
 
-struct APValue *CreateAPString(struct ASTContext *ctx, struct sv value);
+struct APValue *CreateAPString(struct ASTContext *ctx, struct sv value, size_t offset);
 
 struct APArray {
     union {
