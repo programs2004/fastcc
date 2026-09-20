@@ -615,6 +615,102 @@ size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr)
     return size - lvalue->offset;
 }
 
+bool expr_has_side_effects(struct ASTContext *ctx, struct Expr *expr)
+{
+    expr = expr_unsugar(expr);
+
+    switch (expr->kind) {
+    case AtomicExpr:
+    case CallExpr:
+    case CompoundAssignExpr:
+    case StmtExpr:
+    case VaArgExpr:
+        return true;
+
+    case ArraySubscriptExpr: {
+        auto derived = container_of(expr, struct ArraySubscriptExpr, expr);
+        return expr_has_side_effects(ctx, derived->LHS) || expr_has_side_effects(ctx, derived->RHS);
+    }
+
+    case BinaryConditionalExpr:
+    case ConditionalExpr: {
+        auto derived = container_of(expr, struct ConditionalExpr, expr);
+        return expr_has_side_effects(ctx, derived->Cond) || expr_has_side_effects(ctx, derived->LHS) ||
+               expr_has_side_effects(ctx, derived->RHS);
+    }
+
+    case BinaryExpr: {
+        auto derived = container_of(expr, struct BinaryExpr, expr);
+        if (derived->opcode == BE_Assign)
+            return true;
+
+        return expr_has_side_effects(ctx, derived->LHS) || expr_has_side_effects(ctx, derived->RHS);
+    }
+
+    case CompoundLiteralExpr: {
+        auto derived = container_of(expr, struct CompoundLiteralExpr, expr);
+        return expr_has_side_effects(ctx, &derived->init->expr);
+    }
+
+    case CStyleCastExpr:
+    case ImplicitCastExpr: {
+        auto derived = container_of(expr, struct CastExpr, expr);
+
+        struct QualType *canon = type_canonical(ctx, derived->sub->type);
+        if (derived->opcode == CE_LValueToRValue && (canon->quals & TQ_VOLATILE))
+            return true;
+
+        return expr_has_side_effects(ctx, derived->sub);
+    }
+
+    case DesignatedInitExpr: {
+        auto derived = container_of(expr, struct DesignatedInitExpr, expr);
+        return expr_has_side_effects(ctx, derived->init);
+    }
+
+    case InitListExpr: {
+        auto derived = container_of(expr, struct InitListExpr, expr);
+
+        struct Expr *it;
+        list_for_each_entry (it, &derived->inits, node) {
+            if (expr_has_side_effects(ctx, it))
+                return true;
+        }
+
+        return false;
+    }
+
+    case MemberExpr: {
+        auto derived = container_of(expr, struct MemberExpr, expr);
+        return expr_has_side_effects(ctx, derived->base);
+    }
+
+    case OffsetOfExpr: {
+        auto derived = container_of(expr, struct OffsetOfExpr, expr);
+
+        struct OffsetOfNode *it;
+        list_for_each_entry (it, &derived->nodes, node) {
+            if (it->index && expr_has_side_effects(ctx, it->index))
+                return true;
+        }
+
+        return false;
+    }
+
+    case UnaryExpr: {
+        auto derived = container_of(expr, struct UnaryExpr, expr);
+        if (derived->opcode == UE_PostInc || derived->opcode == UE_PostDec || derived->opcode == UE_PreInc ||
+            derived->opcode == UE_PreDec)
+            return true;
+
+        return expr_has_side_effects(ctx, derived->sub);
+    }
+
+    default:
+        return false;
+    }
+}
+
 bool IsErrorExpr(struct Expr *expr)
 {
     return IsErrorType(expr->type->base);
@@ -3851,6 +3947,33 @@ static struct Expr *CreateBuiltinStdcHasSingleBit(struct ASTContext *ctx, struct
     return &new->expr;
 }
 
+static struct Expr *CreateBuiltinConstantP(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                           struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args == 0) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+    arg = FunctionArrayLValueConversion(ctx, arg);
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, GetIntType(ctx), CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&arg->node, &new->args);
+
+    return &new->expr;
+}
+
 struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee, struct list_head *args)
 {
     if (IsErrorExpr(callee))
@@ -3880,6 +4003,8 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         case BuiltinClz:
         case BuiltinCtz:
             return CreateBuiltinCountZero(ctx, Loc, callee, proto, args);
+        case BuiltinConstantP:
+            return CreateBuiltinConstantP(ctx, Loc, callee, args);
         case BuiltinFpclassify:
             return CreateBuiltinFpclassify(ctx, Loc, callee, proto, args);
         case BuiltinIsfinite:
@@ -5041,6 +5166,12 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
             return fallback ?: CreateAPInvalid(ctx);
 
         return apint_mpi(ctx, expr->type->base, mpi_clz(ival->value.base));
+    }
+
+    case BuiltinConstantP: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+        struct APValue *value = eval_expr(ctx, arg);
+        return apint_u64(ctx, expr->type->base, IsAPConst(value) && !IsAPLValue(value));
     }
 
     case BuiltinCopysign: {

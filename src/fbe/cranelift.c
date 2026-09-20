@@ -2713,6 +2713,12 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
     }
 
+    case MIR_INST_IS_CONSTANT: {
+        CraneliftValue value = cranelift_iconst(ctx->builder, CRANELIFT_TYPE_I8, 0);
+        ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
+        break;
+    }
+
     case MIR_INST_SELECT: {
         auto select = container_of(inst, struct SelectInst, inst);
         CraneliftValue value = cl_emit_select(ctx, select);

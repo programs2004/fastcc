@@ -449,6 +449,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_clzl"), Int, false, 1, ULong);
     builtin_fn_proto(ctx, sv("__builtin_clzll"), Int, false, 1, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_clzs"), Int, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("__builtin_constant_p"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_copysign"), Double, false, 2, Double, Double);
     builtin_fn_proto(ctx, sv("__builtin_copysignf"), Float, false, 2, Float, Float);
     builtin_fn_proto(ctx, sv("__builtin_copysignf128"), Float128, false, 2, Float128, Float128);

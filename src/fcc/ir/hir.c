@@ -1999,6 +1999,11 @@ struct HirValue hir_emit_is_fp_class(struct HirBuilder *ctx, struct HirValue val
     return hir_value(mir_emit_isfpclass(&ctx->builder, value.value, mask), hir_type_bool());
 }
 
+struct HirValue hir_emit_is_constant(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_is_constant(&ctx->builder, value.value), hir_type_bool());
+}
+
 struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);

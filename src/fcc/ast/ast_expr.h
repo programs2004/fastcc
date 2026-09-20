@@ -77,6 +77,8 @@ size_t expr_nonzero(struct ASTContext *ctx, struct Expr *expr);
 
 size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr);
 
+bool expr_has_side_effects(struct ASTContext *ctx, struct Expr *expr);
+
 bool IsErrorExpr(struct Expr *expr);
 
 bool IsArrayExpr(struct ASTContext *ctx, struct Expr *expr);

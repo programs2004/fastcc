@@ -1627,6 +1627,26 @@ static struct HirValue codegen_builtin_count_zero(struct codegen *ctx, struct Ca
     return codegen_cast(ctx, result, expr->type->base);
 }
 
+static struct HirValue codegen_builtin_constant_p(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *constant = eval_expr(ctx->ast, arg);
+    if (IsAPConst(constant) && !IsAPLValue(constant))
+        return codegen_iconst(ctx, expr->type->base, mpi(1));
+
+    if (expr_has_side_effects(ctx->ast, arg))
+        return codegen_iconst(ctx, expr->type->base, mpi(0));
+
+    struct QualType *canon = type_canonical(ctx->ast, arg->type);
+    if (!IsArithmeticType(canon->base))
+        return codegen_iconst(ctx, expr->type->base, mpi(0));
+
+    struct HirValue value = codegen_scalar_expr(ctx, arg);
+    struct HirValue result = hir_emit_is_constant(&ctx->builder, value);
+    return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, expr->type->base));
+}
+
 static struct HirValue codegen_builtin_cos(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
@@ -2384,6 +2404,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BuiltinClz:
         *result = codegen_builtin_count_zero(ctx, expr, true);
+        return true;
+
+    case BuiltinConstantP:
+        *result = codegen_builtin_constant_p(ctx, expr);
         return true;
 
     case BuiltinCopysign: {

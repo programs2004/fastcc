@@ -50,6 +50,7 @@ struct BuiltinAttr {
         BuiltinCeil,
         BuiltinClrsb,
         BuiltinClz,
+        BuiltinConstantP,
         BuiltinCopysign,
         BuiltinCos,
         BuiltinCosh,

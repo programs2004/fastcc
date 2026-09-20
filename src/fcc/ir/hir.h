@@ -402,6 +402,8 @@ struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value, bool
 
 struct HirValue hir_emit_is_fp_class(struct HirBuilder *ctx, struct HirValue value, u32 mask);
 
+struct HirValue hir_emit_is_constant(struct HirBuilder *ctx, struct HirValue value);
+
 struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_fmaxnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);

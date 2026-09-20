@@ -857,6 +857,13 @@ static LLVMValueRef llvm_emit_isfpclass(struct LLVMBuilder *ctx, struct IsFPClas
     return llvm_build_intrinsic(ctx, "llvm.is.fpclass", &type, 1, args, 2);
 }
 
+static LLVMValueRef llvm_emit_is_constant(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMTypeRef type = LLVMTypeOf(value);
+    return llvm_build_intrinsic(ctx, "llvm.is.constant", &type, 1, &value, 1);
+}
+
 static LLVMValueRef llvm_emit_count_zero(struct LLVMBuilder *ctx, struct CountZeroInst *inst)
 {
     const char *name = (inst->kind == MIR_INST_CTLZ) ? "llvm.ctlz" : "llvm.cttz";
@@ -1279,6 +1286,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 
     case MIR_INST_ISFPCLASS:
         return llvm_emit_isfpclass(ctx, container_of(inst, struct IsFPClassInst, inst));
+
+    case MIR_INST_IS_CONSTANT:
+        return llvm_emit_is_constant(ctx, container_of(inst, struct UnaryInst, inst));
 
     case MIR_INST_SADD_OVERFLOW:
     case MIR_INST_UADD_OVERFLOW:
