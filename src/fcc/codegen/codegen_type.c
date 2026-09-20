@@ -136,54 +136,54 @@ struct HirType *codegen_type(struct codegen *ctx, struct Type *type)
     struct Type *canon = type_desugar(type);
     switch (canon->kind) {
     case BuiltinType: {
-        auto type = container_of(canon, struct BuiltinType, type);
-        return codegen_builtin_type(ctx, type);
+        auto derived = container_of(canon, struct BuiltinType, type);
+        return codegen_builtin_type(ctx, derived);
     }
 
     case BitIntType: {
-        auto type = container_of(canon, struct BitIntType, type);
-        size_t alignment = type_alignof(ctx->ast, &type->type);
-        return hir_type_integer(ctx->module, type->bit_width, alignment, true, !type->is_unsigned);
+        auto derived = container_of(canon, struct BitIntType, type);
+        size_t alignment = type_alignof(ctx->ast, &derived->type);
+        return hir_type_integer(ctx->module, derived->bit_width, alignment, true, !derived->is_unsigned);
     }
 
     case ConstantArray: {
-        auto type = container_of(canon, struct ConstantArrayType, type);
-        struct HirType *elem = codegen_type(ctx, type->elem->base);
+        auto derived = container_of(canon, struct ConstantArrayType, type);
+        struct HirType *elem = codegen_type(ctx, derived->elem->base);
 
-        return hir_type_array(ctx->module, elem, type->size);
+        return hir_type_array(ctx->module, elem, derived->size);
     }
 
     case VariableArray:
         report_fatal_error(ctx->ast->report, "variable length array used");
 
     case IncompleteArray: {
-        auto type = container_of(canon, struct IncompleteArrayType, type);
-        struct HirType *elem = codegen_type(ctx, type->elem->base);
+        auto derived = container_of(canon, struct IncompleteArrayType, type);
+        struct HirType *elem = codegen_type(ctx, derived->elem->base);
         return hir_type_array(ctx->module, elem, 0);
     }
 
     case EnumType: {
-        auto type = container_of(canon, struct EnumType, type);
-        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
+        auto derived = container_of(canon, struct EnumType, type);
+        struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
 
         auto decl = container_of(redecl, struct EnumDecl, redecl);
         return codegen_type(ctx, decl->compatible->base);
     }
 
     case FunctionProto: {
-        auto type = container_of(canon, struct FunctionProtoType, type);
-        return &codegen_function_type(ctx, type)->type;
+        auto derived = container_of(canon, struct FunctionProtoType, type);
+        return &codegen_function_type(ctx, derived)->type;
     }
 
     case PointerType: {
-        auto type = container_of(canon, struct PointerType, type);
-        struct Type *pointee = type_desugar(type->pointee->base);
+        auto derived = container_of(canon, struct PointerType, type);
+        struct Type *pointee = type_desugar(derived->pointee->base);
         return hir_type_pointer(ctx->module, codegen_type(ctx, pointee));
     }
 
     case RecordType: {
-        auto type = container_of(canon, struct RecordType, type);
-        return codegen_record_type(ctx, type);
+        auto derived = container_of(canon, struct RecordType, type);
+        return codegen_record_type(ctx, derived);
     }
 
     default:

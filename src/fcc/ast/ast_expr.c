@@ -200,64 +200,64 @@ void sv_escape_put(FFILE *ctx, struct sv s, bool single_quote)
     }
 }
 
-static void expr_put(FFILE *ctx, struct Expr *base)
+static void expr_put(FFILE *ctx, struct Expr *expr)
 {
-    switch (base->kind) {
+    switch (expr->kind) {
     case BinaryConditionalExpr: {
-        auto expr = container_of(base, struct ConditionalExpr, expr);
-        fcc_putf(ctx, "%E ?: %E", expr->Cond, expr->RHS);
+        auto derived = container_of(expr, struct ConditionalExpr, expr);
+        fcc_putf(ctx, "%E ?: %E", derived->Cond, derived->RHS);
         break;
     }
 
     case ConstantExpr: {
-        auto expr = container_of(base, struct ConstantExpr, expr);
-        expr_put(ctx, expr->sub);
+        auto derived = container_of(expr, struct ConstantExpr, expr);
+        expr_put(ctx, derived->sub);
         break;
     }
 
     case ImplicitCastExpr: {
-        auto expr = container_of(base, struct CastExpr, expr);
-        expr_put(ctx, expr->sub);
+        auto derived = container_of(expr, struct CastExpr, expr);
+        expr_put(ctx, derived->sub);
         break;
     }
 
     case BoolLiteralExpr: {
-        auto expr = container_of(base, struct BoolLiteral, expr);
-        fcc_puts(ctx, expr->value ? "true" : "false");
+        auto derived = container_of(expr, struct BoolLiteral, expr);
+        fcc_puts(ctx, derived->value ? "true" : "false");
         break;
     }
 
     case IntegerLiteral: {
-        auto expr = container_of(base, struct IntegerLiteral, expr);
-        fcc_putf(ctx, "%I", expr->value);
+        auto derived = container_of(expr, struct IntegerLiteral, expr);
+        fcc_putf(ctx, "%I", derived->value);
         break;
     }
 
     case FloatingLiteral: {
-        auto expr = container_of(base, struct FloatingLiteral, expr);
-        fcc_putf(ctx, "%f", mpf_to_f64(expr->value));
+        auto derived = container_of(expr, struct FloatingLiteral, expr);
+        fcc_putf(ctx, "%f", mpf_to_f64(derived->value));
         break;
     }
 
     case CharacterLiteral: {
-        auto expr = container_of(base, struct CharacterLiteral, expr);
+        auto derived = container_of(expr, struct CharacterLiteral, expr);
         fcc_putc(ctx, '\'');
-        sv_escape_put(ctx, sv_new(&expr->value, 1), true);
+        sv_escape_put(ctx, sv_new(&derived->value, 1), true);
         fcc_putc(ctx, '\'');
         break;
     }
 
     case StringLiteral: {
-        auto expr = container_of(base, struct StringLiteral, expr);
+        auto derived = container_of(expr, struct StringLiteral, expr);
         fcc_putc(ctx, '\"');
-        sv_escape_put(ctx, expr->value, false);
+        sv_escape_put(ctx, derived->value, false);
         fcc_putc(ctx, '\"');
         break;
     }
 
     case PredefinedExpr: {
-        auto expr = container_of(base, struct PredefinedExpr, expr);
-        fcc_putf(ctx, "%S", expr->value);
+        auto derived = container_of(expr, struct PredefinedExpr, expr);
+        fcc_putf(ctx, "%S", derived->value);
         break;
     }
 
@@ -266,8 +266,8 @@ static void expr_put(FFILE *ctx, struct Expr *base)
         break;
 
     case ParenExpr: {
-        auto expr = container_of(base, struct ParenExpr, expr);
-        fcc_putf(ctx, "(%E)", expr->sub);
+        auto derived = container_of(expr, struct ParenExpr, expr);
+        fcc_putf(ctx, "(%E)", derived->sub);
         break;
     }
 
@@ -277,8 +277,8 @@ static void expr_put(FFILE *ctx, struct Expr *base)
         break;
 
     case DeclRefExpr: {
-        auto expr = container_of(base, struct DeclRefExpr, expr);
-        fcc_putf(ctx, "%S", expr->decl->symbol);
+        auto derived = container_of(expr, struct DeclRefExpr, expr);
+        fcc_putf(ctx, "%S", derived->decl->symbol);
         break;
     }
 
@@ -288,11 +288,11 @@ static void expr_put(FFILE *ctx, struct Expr *base)
             [UE_Deref] = "*",    [UE_Plus] = "+",     [UE_Minus] = "-",   [UE_Not] = "~",     [UE_LNot] = "!",
         };
 
-        auto expr = container_of(base, struct UnaryExpr, expr);
-        if (expr->opcode == UE_PostInc || expr->opcode == UE_PostDec) {
-            fcc_putf(ctx, "%E%s", expr->sub, str_uniop[expr->opcode]);
+        auto derived = container_of(expr, struct UnaryExpr, expr);
+        if (derived->opcode == UE_PostInc || derived->opcode == UE_PostDec) {
+            fcc_putf(ctx, "%E%s", derived->sub, str_uniop[derived->opcode]);
         } else {
-            fcc_putf(ctx, "%s%E", str_uniop[expr->opcode], expr->sub);
+            fcc_putf(ctx, "%s%E", str_uniop[derived->opcode], derived->sub);
         }
 
         break;
@@ -311,56 +311,56 @@ static void expr_put(FFILE *ctx, struct Expr *base)
             [BE_XorAssign] = "^=", [BE_OrAssign] = "|=",
         };
 
-        auto expr = container_of(base, struct BinaryExpr, expr);
-        if (expr->opcode == BE_Comma) {
-            fcc_putf(ctx, "%E , %E", expr->LHS, expr->RHS);
+        auto derived = container_of(expr, struct BinaryExpr, expr);
+        if (derived->opcode == BE_Comma) {
+            fcc_putf(ctx, "%E , %E", derived->LHS, derived->RHS);
         } else {
-            fcc_putf(ctx, "%E %s %E", expr->LHS, str_binop[expr->opcode], expr->RHS);
+            fcc_putf(ctx, "%E %s %E", derived->LHS, str_binop[derived->opcode], derived->RHS);
         }
 
         break;
     }
 
     case ConditionalExpr: {
-        auto expr = container_of(base, struct ConditionalExpr, expr);
-        fcc_putf(ctx, "%E ? %E : %E", expr->Cond, expr->LHS, expr->RHS);
+        auto derived = container_of(expr, struct ConditionalExpr, expr);
+        fcc_putf(ctx, "%E ? %E : %E", derived->Cond, derived->LHS, derived->RHS);
         break;
     }
 
     case CStyleCastExpr: {
-        auto expr = container_of(base, struct CastExpr, expr);
-        fcc_putf(ctx, "(%T)%E", expr->type, expr->sub);
+        auto derived = container_of(expr, struct CastExpr, expr);
+        fcc_putf(ctx, "(%T)%E", derived->type, derived->sub);
         break;
     }
 
     case ArraySubscriptExpr: {
-        auto expr = container_of(base, struct ArraySubscriptExpr, expr);
-        fcc_putf(ctx, "%E[%E]", expr->LHS, expr->RHS);
+        auto derived = container_of(expr, struct ArraySubscriptExpr, expr);
+        fcc_putf(ctx, "%E[%E]", derived->LHS, derived->RHS);
         break;
     }
 
     case AtomicExpr: {
-        auto expr = container_of(base, struct AtomicExpr, expr);
-        if (expr->opcode == AtomicLoad) {
-            fcc_putf(ctx, "__atomic_load_n(%E, %E)", expr->ptr, expr->order);
+        auto derived = container_of(expr, struct AtomicExpr, expr);
+        if (derived->opcode == AtomicLoad) {
+            fcc_putf(ctx, "__atomic_load_n(%E, %E)", derived->ptr, derived->order);
         } else {
-            fcc_putf(ctx, "__atomic_store_n(%E, %E, %E)", expr->ptr, expr->value, expr->order);
+            fcc_putf(ctx, "__atomic_store_n(%E, %E, %E)", derived->ptr, derived->value, derived->order);
         }
         break;
     }
 
     case CallExpr: {
-        auto expr = container_of(base, struct CallExpr, expr);
-        fcc_putf(ctx, "%E(", expr->callee);
-        exprs_format(ctx, &expr->args);
+        auto derived = container_of(expr, struct CallExpr, expr);
+        fcc_putf(ctx, "%E(", derived->callee);
+        exprs_format(ctx, &derived->args);
         fcc_putc(ctx, ')');
         break;
     }
 
     case MemberExpr: {
-        auto expr = container_of(base, struct MemberExpr, expr);
-        const char *op = expr->IsArrow ? "->" : ".";
-        fcc_putf(ctx, "%E%s%S", expr->base, op, expr->member->symbol);
+        auto derived = container_of(expr, struct MemberExpr, expr);
+        const char *op = derived->IsArrow ? "->" : ".";
+        fcc_putf(ctx, "%E%s%S", derived->base, op, derived->member->symbol);
         break;
     }
 
@@ -369,43 +369,43 @@ static void expr_put(FFILE *ctx, struct Expr *base)
         break;
 
     case InitListExpr: {
-        auto expr = container_of(base, struct InitListExpr, expr);
+        auto derived = container_of(expr, struct InitListExpr, expr);
         fcc_putc(ctx, '{');
-        exprs_format(ctx, &expr->inits);
+        exprs_format(ctx, &derived->inits);
         fcc_putc(ctx, '}');
         break;
     }
 
     case CompoundLiteralExpr: {
-        auto expr = container_of(base, struct CompoundLiteralExpr, expr);
-        fcc_putf(ctx, "(%T)%E", expr->type, &expr->init->expr);
+        auto derived = container_of(expr, struct CompoundLiteralExpr, expr);
+        fcc_putf(ctx, "(%T)%E", derived->type, &derived->init->expr);
         break;
     }
 
     case VaArgExpr: {
-        auto expr = container_of(base, struct VaArgExpr, expr);
-        fcc_putf(ctx, "__builtin_va_arg(%E, %T)", expr->sub, base->type);
+        auto derived = container_of(expr, struct VaArgExpr, expr);
+        fcc_putf(ctx, "__builtin_va_arg(%E, %T)", derived->sub, derived->type);
         break;
     }
 
     case UnaryExprOrTypeTraitExpr: {
-        auto expr = container_of(base, struct UnaryExprOrTypeTraitExpr, expr);
-        if (expr->SubExpr) {
-            fcc_putf(ctx, expr->IsSizeof ? "sizeof %E" : "_Alignof %E", expr->SubExpr);
+        auto derived = container_of(expr, struct UnaryExprOrTypeTraitExpr, expr);
+        if (derived->SubExpr) {
+            fcc_putf(ctx, derived->IsSizeof ? "sizeof %E" : "_Alignof %E", derived->SubExpr);
         } else {
-            fcc_putf(ctx, expr->IsSizeof ? "sizeof(%T)" : "_Alignof(%T)", expr->SubType);
+            fcc_putf(ctx, derived->IsSizeof ? "sizeof(%T)" : "_Alignof(%T)", derived->SubType);
         }
         break;
     }
 
     case OffsetOfExpr: {
-        auto expr = container_of(base, struct OffsetOfExpr, expr);
-        fcc_putf(ctx, "__builtin_offsetof(%T, ", expr->base);
+        auto derived = container_of(expr, struct OffsetOfExpr, expr);
+        fcc_putf(ctx, "__builtin_offsetof(%T, ", derived->base);
 
         struct OffsetOfNode *it;
-        list_for_each_entry (it, &expr->nodes, node) {
+        list_for_each_entry (it, &derived->nodes, node) {
             if (it->field) {
-                if (!list_is_first(&it->node, &expr->nodes))
+                if (!list_is_first(&it->node, &derived->nodes))
                     fcc_putc(ctx, '.');
 
                 fcc_putf(ctx, "%S", it->field->symbol);
@@ -419,11 +419,11 @@ static void expr_put(FFILE *ctx, struct Expr *base)
     }
 
     case GenericSelectionExpr: {
-        auto expr = container_of(base, struct GenericExpr, expr);
-        fcc_putf(ctx, "_Generic(%E", expr->cond);
+        auto derived = container_of(expr, struct GenericExpr, expr);
+        fcc_putf(ctx, "_Generic(%E", derived->cond);
 
         struct Assoc *it;
-        list_for_each_entry (it, &expr->assocs, node) {
+        list_for_each_entry (it, &derived->assocs, node) {
             fcc_puts(ctx, ", ");
             if (it->type) {
                 fcc_putf(ctx, "%T: %E", it->type, it->expr);
@@ -452,30 +452,30 @@ void expr_format(FFILE *ctx, va_list *arg)
     expr_put(ctx, expr);
 }
 
-struct Expr *expr_unsugar(struct Expr *base)
+struct Expr *expr_unsugar(struct Expr *expr)
 {
     while (true) {
-        switch (base->kind) {
+        switch (expr->kind) {
         case ConstantExpr: {
-            auto expr = container_of(base, struct ConstantExpr, expr);
-            base = expr->sub;
+            auto derived = container_of(expr, struct ConstantExpr, expr);
+            expr = derived->sub;
             break;
         }
 
         case GenericSelectionExpr: {
-            auto expr = container_of(base, struct GenericExpr, expr);
-            base = expr->selected;
+            auto derived = container_of(expr, struct GenericExpr, expr);
+            expr = derived->selected;
             break;
         }
 
         case ParenExpr: {
-            auto expr = container_of(base, struct ParenExpr, expr);
-            base = expr->sub;
+            auto derived = container_of(expr, struct ParenExpr, expr);
+            expr = derived->sub;
             break;
         }
 
         default:
-            return base;
+            return expr;
         }
     }
 }
@@ -564,15 +564,15 @@ bool expr_zero(struct ASTContext *ctx, struct Expr *expr)
 
 size_t expr_nonzero(struct ASTContext *ctx, struct Expr *expr)
 {
-    struct Expr *base = expr_unsugar(expr);
-    if (expr_zero(ctx, base))
+    expr = expr_unsugar(expr);
+    if (expr_zero(ctx, expr))
         return 0;
 
-    if (base->kind != InitListExpr)
+    if (expr->kind != InitListExpr)
         return type_sizeof(ctx, expr->type->base);
 
     size_t bytes = 0;
-    auto init = container_of(base, struct InitListExpr, expr);
+    auto init = container_of(expr, struct InitListExpr, expr);
 
     struct Expr *it;
     list_for_each_entry (it, &init->inits, node) {
@@ -775,11 +775,11 @@ bool IsNullPointerConstant(struct ASTContext *ctx, struct Expr *expr)
         return IsAPInt(value) && IsAPZero(value);
     }
 
-    struct Expr *base = expr_unsugar(expr);
-    if (base->kind == CStyleCastExpr) {
-        auto cast = container_of(base, struct CastExpr, expr);
+    expr = expr_unsugar(expr);
+    if (expr->kind == CStyleCastExpr) {
+        auto cast = container_of(expr, struct CastExpr, expr);
 
-        struct QualType *canon = type_canonical(ctx, base->type);
+        struct QualType *canon = type_canonical(ctx, expr->type);
         if (!IsPointerType(canon->base))
             return false;
 
@@ -994,10 +994,10 @@ static struct QualType *IsPromotableBitField(struct ASTContext *ctx, struct Expr
     if (!IsBitfieldExpr(expr))
         return nullptr;
 
-    struct Expr *base = expr_unsugar(expr);
-    assert(base->kind == MemberExpr);
+    expr = expr_unsugar(expr);
+    assert(expr->kind == MemberExpr);
 
-    auto member = container_of(base, struct MemberExpr, expr);
+    auto member = container_of(expr, struct MemberExpr, expr);
     struct FieldDecl *field = member->member;
     struct QualType *type = type_canonical(ctx, field->type);
 
@@ -4363,24 +4363,24 @@ struct APValue *CreateAPLValue(struct ASTContext *ctx, struct ValueDecl *symbol,
     return &new->base;
 }
 
-bool IsAPZero(struct APValue *base)
+bool IsAPZero(struct APValue *value)
 {
-    switch (base->kind) {
+    switch (value->kind) {
     case APV_Int: {
-        auto value = container_of(base, struct APInt, base);
-        return !mps_sign(value->value);
+        auto derived = container_of(value, struct APInt, base);
+        return !mps_sign(derived->value);
     }
 
     case APV_Float: {
-        auto value = container_of(base, struct APFloat, base);
-        return !mpf_sign(value->value);
+        auto derived = container_of(value, struct APFloat, base);
+        return !mpf_sign(derived->value);
     }
 
     case APV_Array: {
-        auto value = container_of(base, struct APArray, base);
+        auto derived = container_of(value, struct APArray, base);
 
         struct APValue *it;
-        list_for_each_entry (it, &value->elems, node) {
+        list_for_each_entry (it, &derived->elems, node) {
             if (!IsAPZero(it))
                 return false;
         }
@@ -4389,10 +4389,10 @@ bool IsAPZero(struct APValue *base)
     }
 
     case APV_Struct: {
-        auto value = container_of(base, struct APStruct, base);
+        auto derived = container_of(value, struct APStruct, base);
 
         struct APValue *it;
-        list_for_each_entry (it, &value->fields, node) {
+        list_for_each_entry (it, &derived->fields, node) {
             if (!IsAPZero(it))
                 return false;
         }
@@ -4401,8 +4401,8 @@ bool IsAPZero(struct APValue *base)
     }
 
     case APV_Union: {
-        auto value = container_of(base, struct APUnion, base);
-        return !value->field || IsAPZero(value->value);
+        auto derived = container_of(value, struct APUnion, base);
+        return !derived->field || IsAPZero(derived->value);
     }
 
     default:
@@ -4410,9 +4410,9 @@ bool IsAPZero(struct APValue *base)
     }
 }
 
-bool IsAPConst(struct APValue *base)
+bool IsAPConst(struct APValue *value)
 {
-    switch (base->kind) {
+    switch (value->kind) {
     case APV_Int:
     case APV_Float:
     case APV_String:
@@ -4420,10 +4420,10 @@ bool IsAPConst(struct APValue *base)
         return true;
 
     case APV_Array: {
-        auto value = container_of(base, struct APArray, base);
+        auto derived = container_of(value, struct APArray, base);
 
         struct APValue *it;
-        list_for_each_entry (it, &value->elems, node) {
+        list_for_each_entry (it, &derived->elems, node) {
             if (!IsAPConst(it))
                 return false;
         }
@@ -4432,10 +4432,10 @@ bool IsAPConst(struct APValue *base)
     }
 
     case APV_Struct: {
-        auto value = container_of(base, struct APStruct, base);
+        auto derived = container_of(value, struct APStruct, base);
 
         struct APValue *it;
-        list_for_each_entry (it, &value->fields, node) {
+        list_for_each_entry (it, &derived->fields, node) {
             if (!IsAPConst(it))
                 return false;
         }
@@ -4444,16 +4444,16 @@ bool IsAPConst(struct APValue *base)
     }
 
     case APV_Union: {
-        auto value = container_of(base, struct APUnion, base);
-        return !value->field || IsAPConst(value->value);
+        auto derived = container_of(value, struct APUnion, base);
+        return !derived->field || IsAPConst(derived->value);
     }
 
     case APV_LValue: {
-        auto value = container_of(base, struct APLValue, base);
-        if (value->symbol && value->symbol->kind == FunctionDecl)
+        auto derived = container_of(value, struct APLValue, base);
+        if (derived->symbol && derived->symbol->kind == FunctionDecl)
             return true;
 
-        return value->symbol && !IsLocalStorage(value->symbol);
+        return derived->symbol && !IsLocalStorage(derived->symbol);
     }
 
     default:
@@ -4614,30 +4614,30 @@ static struct APValue *eval_unary_expr_or_type_trait(struct ASTContext *ctx, str
 
 static struct APValue *eval_lvalue_address(struct ASTContext *ctx, struct Expr *expr)
 {
-    struct Expr *base = expr_unsugar(expr);
-    if (base->kind == DeclRefExpr) {
-        auto ref = container_of(base, struct DeclRefExpr, expr);
+    expr = expr_unsugar(expr);
+    if (expr->kind == DeclRefExpr) {
+        auto ref = container_of(expr, struct DeclRefExpr, expr);
         return CreateAPLValue(ctx, ref->decl, 0);
     }
 
-    if (base->kind == UnaryExpr) {
-        auto unary = container_of(base, struct UnaryExpr, expr);
+    if (expr->kind == UnaryExpr) {
+        auto unary = container_of(expr, struct UnaryExpr, expr);
         if (unary->opcode != UE_Deref)
             return CreateAPInvalid(ctx);
 
         return eval_expr(ctx, unary->sub);
     }
 
-    if (base->kind == CStyleCastExpr || base->kind == ImplicitCastExpr) {
-        auto cast = container_of(base, struct CastExpr, expr);
+    if (expr->kind == CStyleCastExpr || expr->kind == ImplicitCastExpr) {
+        auto cast = container_of(expr, struct CastExpr, expr);
         if (cast->opcode != CE_NoOp)
             return CreateAPInvalid(ctx);
 
         return eval_lvalue_address(ctx, cast->sub);
     }
 
-    if (base->kind == MemberExpr) {
-        auto member = container_of(base, struct MemberExpr, expr);
+    if (expr->kind == MemberExpr) {
+        auto member = container_of(expr, struct MemberExpr, expr);
 
         struct APValue *address;
         struct QualType *type = member->base->type;
@@ -4666,8 +4666,8 @@ static struct APValue *eval_lvalue_address(struct ASTContext *ctx, struct Expr *
         return CreateAPLValue(ctx, lvalue->symbol, lvalue->offset + offset);
     }
 
-    if (base->kind == ArraySubscriptExpr) {
-        auto subscript = container_of(base, struct ArraySubscriptExpr, expr);
+    if (expr->kind == ArraySubscriptExpr) {
+        auto subscript = container_of(expr, struct ArraySubscriptExpr, expr);
 
         struct Expr *addr;
         struct Expr *index;
@@ -4989,10 +4989,10 @@ static struct APValue *eval_decl_ref_expr(struct ASTContext *ctx, struct DeclRef
 
 static struct APValue *apstruct_field(struct APValue *value, size_t index)
 {
-    auto base = container_of(value, struct APStruct, base);
+    auto derived = container_of(value, struct APStruct, base);
 
     struct APValue *it;
-    list_for_each_entry (it, &base->fields, node) {
+    list_for_each_entry (it, &derived->fields, node) {
         if (index-- == 0)
             return it;
     }
@@ -5008,8 +5008,8 @@ static struct APValue *eval_record_member(struct APValue *value, struct ValueDec
             return apstruct_field(value, field->index);
 
         if (IsAPUnion(value)) {
-            auto base = container_of(value, struct APUnion, base);
-            return base->field == field ? base->value : nullptr;
+            auto derived = container_of(value, struct APUnion, base);
+            return derived->field == field ? derived->value : nullptr;
         }
 
         return nullptr;
@@ -5029,11 +5029,11 @@ static struct APValue *eval_record_member(struct APValue *value, struct ValueDec
         }
 
         if (IsAPUnion(value)) {
-            auto base = container_of(value, struct APUnion, base);
-            if (base->field != field)
+            auto derived = container_of(value, struct APUnion, base);
+            if (derived->field != field)
                 return nullptr;
 
-            value = base->value;
+            value = derived->value;
             if (!value)
                 return nullptr;
 
@@ -5114,9 +5114,9 @@ static struct mpi eval_builtin_classify_type(struct ASTContext *ctx, struct Call
         return mpi(1);
 
     case BuiltinType: {
-        auto type = container_of(canon->base, struct BuiltinType, type);
+        auto derived = container_of(canon->base, struct BuiltinType, type);
 
-        switch (type->class) {
+        switch (derived->class) {
         case Void:
             return mpi(0);
 
@@ -5158,8 +5158,8 @@ static struct mpi eval_builtin_classify_type(struct ASTContext *ctx, struct Call
         return mpi(5);
 
     case RecordType: {
-        auto type = type_container_of(canon, struct RecordType);
-        auto record = type_record_decl(type);
+        auto derived = type_container_of(canon, struct RecordType);
+        auto record = type_record_decl(derived);
         return mpi(record->is_union ? 13 : 12);
     }
 
@@ -6520,40 +6520,40 @@ static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetO
 
 struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
 {
-    struct Expr *base = expr_unsugar(expr);
-    switch (base->kind) {
+    expr = expr_unsugar(expr);
+    switch (expr->kind) {
     case NullptrLiteralExpr:
         return apint_u64(ctx, GetUIntPtrType(ctx)->base, 0);
 
     case IntegerLiteral: {
-        auto expr = container_of(base, struct IntegerLiteral, expr);
-        return CreateAPInt(ctx, expr->value);
+        auto derived = container_of(expr, struct IntegerLiteral, expr);
+        return CreateAPInt(ctx, derived->value);
     }
 
     case BoolLiteralExpr: {
-        auto expr = container_of(base, struct BoolLiteral, expr);
-        return apint_u64(ctx, expr->type->base, expr->value);
+        auto derived = container_of(expr, struct BoolLiteral, expr);
+        return apint_u64(ctx, derived->type->base, derived->value);
     }
 
     case CharacterLiteral: {
-        auto expr = container_of(base, struct CharacterLiteral, expr);
-        return apint_u64(ctx, expr->type->base, expr->value);
+        auto derived = container_of(expr, struct CharacterLiteral, expr);
+        return apint_u64(ctx, derived->type->base, derived->value);
     }
 
     case FloatingLiteral: {
-        auto expr = container_of(base, struct FloatingLiteral, expr);
-        return CreateAPFloat(ctx, mpf_convert(expr->value, type_float_semantics(ctx, base->type->base)));
+        auto derived = container_of(expr, struct FloatingLiteral, expr);
+        return CreateAPFloat(ctx, mpf_convert(derived->value, type_float_semantics(ctx, derived->type->base)));
     }
 
     case StringLiteral:
     case PredefinedExpr: {
-        auto expr = container_of(base, struct StringLiteral, expr);
-        struct QualType *element = GetElementType(ctx, base->type);
+        auto derived = container_of(expr, struct StringLiteral, expr);
+        struct QualType *element = GetElementType(ctx, derived->type);
 
         struct APValue *result = CreateAPArray(ctx);
         auto arr = container_of(result, struct APArray, base);
 
-        struct sv str = expr->value;
+        struct sv str = derived->value;
         for (size_t i = 0; i < str.size; i++) {
             struct APValue *elem = apint_u64(ctx, element->base, str.data[i]);
             list_add_tail(&elem->node, &arr->elems);
@@ -6566,15 +6566,15 @@ struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
     }
 
     case ImplicitValueInitExpr:
-        return APValue_Zero(ctx, base->type->base);
+        return APValue_Zero(ctx, expr->type->base);
 
     case InitListExpr: {
-        auto expr = container_of(base, struct InitListExpr, expr);
+        auto derived = container_of(expr, struct InitListExpr, expr);
 
-        struct QualType *canon = type_canonical(ctx, expr->type);
+        struct QualType *canon = type_canonical(ctx, derived->type);
         if (IsRecordType(canon->base)) {
             auto record_ty = type_container_of(canon, struct RecordType);
-            return eval_init_record(ctx, expr, record_ty);
+            return eval_init_record(ctx, derived, record_ty);
         }
 
         if (IsConstantArrayType(canon->base)) {
@@ -6583,7 +6583,7 @@ struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
             struct QualType *elem = GetElementType(ctx, canon);
 
             struct Expr *it;
-            list_for_each_entry (it, &expr->inits, node) {
+            list_for_each_entry (it, &derived->inits, node) {
                 struct APValue *value = eval_expr(ctx, it);
                 if (IsStringLiteralExpr(it) &&
                     type_unqual_equals(ctx, GetElementType(ctx, it->type)->base, elem->base)) {
@@ -6601,55 +6601,55 @@ struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
     }
 
     case CompoundLiteralExpr: {
-        auto expr = container_of(base, struct CompoundLiteralExpr, expr);
-        return eval_expr(ctx, &expr->init->expr);
+        auto derived = container_of(expr, struct CompoundLiteralExpr, expr);
+        return eval_expr(ctx, &derived->init->expr);
     }
 
     case UnaryExpr: {
-        auto expr = container_of(base, struct UnaryExpr, expr);
-        return eval_unary_expr(ctx, expr);
+        auto derived = container_of(expr, struct UnaryExpr, expr);
+        return eval_unary_expr(ctx, derived);
     }
 
     case BinaryExpr: {
-        auto expr = container_of(base, struct BinaryExpr, expr);
-        return eval_binary_expr(ctx, expr);
+        auto derived = container_of(expr, struct BinaryExpr, expr);
+        return eval_binary_expr(ctx, derived);
     }
 
     case ConditionalExpr:
     case BinaryConditionalExpr: {
-        auto expr = container_of(base, struct ConditionalExpr, expr);
-        return eval_conditional_expr(ctx, expr);
+        auto derived = container_of(expr, struct ConditionalExpr, expr);
+        return eval_conditional_expr(ctx, derived);
     }
 
     case ImplicitCastExpr:
     case CStyleCastExpr: {
-        auto expr = container_of(base, struct CastExpr, expr);
-        return eval_cast_expr(ctx, expr);
+        auto derived = container_of(expr, struct CastExpr, expr);
+        return eval_cast_expr(ctx, derived);
     }
 
     case DeclRefExpr: {
-        auto expr = container_of(base, struct DeclRefExpr, expr);
-        return eval_decl_ref_expr(ctx, expr);
+        auto derived = container_of(expr, struct DeclRefExpr, expr);
+        return eval_decl_ref_expr(ctx, derived);
     }
 
     case MemberExpr: {
-        auto expr = container_of(base, struct MemberExpr, expr);
-        return eval_member_expr(ctx, expr);
+        auto derived = container_of(expr, struct MemberExpr, expr);
+        return eval_member_expr(ctx, derived);
     }
 
     case CallExpr: {
-        auto expr = container_of(base, struct CallExpr, expr);
-        return eval_call_expr(ctx, expr);
+        auto derived = container_of(expr, struct CallExpr, expr);
+        return eval_call_expr(ctx, derived);
     }
 
     case UnaryExprOrTypeTraitExpr: {
-        auto expr = container_of(base, struct UnaryExprOrTypeTraitExpr, expr);
-        return eval_unary_expr_or_type_trait(ctx, expr);
+        auto derived = container_of(expr, struct UnaryExprOrTypeTraitExpr, expr);
+        return eval_unary_expr_or_type_trait(ctx, derived);
     }
 
     case OffsetOfExpr: {
-        auto expr = container_of(base, struct OffsetOfExpr, expr);
-        return eval_offsetof_expr(ctx, expr);
+        auto derived = container_of(expr, struct OffsetOfExpr, expr);
+        return eval_offsetof_expr(ctx, derived);
     }
 
     default:

@@ -141,7 +141,7 @@ struct CLModule {
 
 static void cl_type(struct CLModule *ctx, struct list_head *types, struct MirType *type);
 
-static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset, struct MirValue *mir_const);
+static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset, struct MirValue *value);
 
 static inline CraneliftOptLevel cl_opt_level(enum opt_level level)
 {
@@ -303,8 +303,9 @@ static CraneliftType cl_vector_type(struct MirVectorType *type)
 {
     switch (type->elem->kind) {
     case MIR_TYPE_INTEGER: {
-        auto base = container_of(type->elem, struct MirIntegerType, type);
-        switch (base->bits) {
+        auto derived = container_of(type->elem, struct MirIntegerType, type);
+
+        switch (derived->bits) {
         case 1:
         case 8:
             switch (type->num_elems) {
@@ -429,20 +430,20 @@ static CraneliftType cl_builtin_type(struct CLModule *ctx, struct MirType *type)
         report_fatal_error(ctx->report, "cranelift backend does not support '_Float16'");
 
     case MIR_TYPE_INTEGER: {
-        auto base = container_of(type, struct MirIntegerType, type);
-        if (base->bits <= 8)
+        auto derived = container_of(type, struct MirIntegerType, type);
+        if (derived->bits <= 8)
             return CRANELIFT_TYPE_I8;
 
-        if (base->bits <= 16)
+        if (derived->bits <= 16)
             return CRANELIFT_TYPE_I16;
 
-        if (base->bits <= 32)
+        if (derived->bits <= 32)
             return CRANELIFT_TYPE_I32;
 
-        if (base->bits <= 64)
+        if (derived->bits <= 64)
             return CRANELIFT_TYPE_I64;
 
-        if (base->bits <= 128)
+        if (derived->bits <= 128)
             return CRANELIFT_TYPE_I128;
 
         unreachable();
@@ -452,8 +453,8 @@ static CraneliftType cl_builtin_type(struct CLModule *ctx, struct MirType *type)
         return CRANELIFT_TYPE_I64;
 
     case MIR_TYPE_VECTOR: {
-        auto vector_ty = container_of(type, struct MirVectorType, type);
-        return cl_vector_type(vector_ty);
+        auto derived = container_of(type, struct MirVectorType, type);
+        return cl_vector_type(derived);
     }
 
     case MIR_TYPE_F32:
@@ -722,13 +723,13 @@ static void cl_type(struct CLModule *ctx, struct list_head *types, struct MirTyp
         return;
 
     case MIR_TYPE_ARRAY: {
-        auto array_ty = container_of(type, struct MirArrayType, type);
-        size_t elem_size = mir_type_sizeof(array_ty->elem);
+        auto derived = container_of(type, struct MirArrayType, type);
+        size_t elem_size = mir_type_sizeof(derived->elem);
 
         LIST_HEAD(elem);
-        cl_type(ctx, &elem, array_ty->elem);
+        cl_type(ctx, &elem, derived->elem);
 
-        for (size_t i = 0; i < array_ty->num_elems; i++) {
+        for (size_t i = 0; i < derived->num_elems; i++) {
             struct CLType *it;
             list_for_each_entry (it, &elem, node) {
                 cl_type_add(ctx, types, it->type, i * elem_size + it->offset);
@@ -739,12 +740,12 @@ static void cl_type(struct CLModule *ctx, struct list_head *types, struct MirTyp
     }
 
     case MIR_TYPE_STRUCT: {
-        auto struct_ty = container_of(type, struct MirStructType, type);
+        auto derived = container_of(type, struct MirStructType, type);
 
         size_t offset = 0;
-        for (size_t i = 0; i < struct_ty->num_fields; i++) {
-            struct MirType *field = struct_ty->fields[i];
-            if (!struct_ty->packed) {
+        for (size_t i = 0; i < derived->num_fields; i++) {
+            struct MirType *field = derived->fields[i];
+            if (!derived->packed) {
                 size_t alignment = mir_type_alignof(field);
                 offset = ALIGN(offset, alignment);
             }
@@ -1035,64 +1036,64 @@ static void cl_struct_const(struct CLModule *ctx, struct CraneliftData *data, si
     }
 }
 
-static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset, struct MirValue *base)
+static void cl_const(struct CLModule *ctx, struct CraneliftData *data, size_t offset, struct MirValue *value)
 {
-    switch (base->kind) {
+    switch (value->kind) {
     case MIR_VALUE_ZERO:
     case MIR_VALUE_POISON:
         break;
 
     case MIR_VALUE_ICONST: {
-        auto value = container_of(base, struct MirIntegerValue, value);
+        auto derived = container_of(value, struct MirIntegerValue, value);
 
         u8 bytes[16];
-        mpi_memcpy(bytes, value->number);
+        mpi_memcpy(bytes, derived->number);
 
-        size_t size = mir_type_sizeof(base->type);
+        size_t size = mir_type_sizeof(derived->type);
         cranelift_data_write(data, offset, bytes, size);
         break;
     }
 
     case MIR_VALUE_FCONST: {
-        auto value = container_of(base, struct MirFloatValue, value);
+        auto derived = container_of(value, struct MirFloatValue, value);
 
         u8 bytes[16];
-        mpf_memcpy(bytes, value->number);
+        mpf_memcpy(bytes, derived->number);
 
-        size_t size = mir_type_sizeof(base->type);
+        size_t size = mir_type_sizeof(derived->type);
         cranelift_data_write(data, offset, bytes, size);
         break;
     }
 
     case MIR_VALUE_STRING: {
-        auto value = container_of(base, struct MirStringValue, value);
-        struct sv string = value->string;
+        auto derived = container_of(value, struct MirStringValue, value);
+        struct sv string = derived->string;
         cranelift_data_write(data, offset, (const u8 *)string.data, string.size);
         break;
     }
 
     case MIR_VALUE_ARRAY: {
-        auto value = container_of(base, struct MirArrayValue, value);
-        cl_array_const(ctx, data, offset, value);
+        auto derived = container_of(value, struct MirArrayValue, value);
+        cl_array_const(ctx, data, offset, derived);
         break;
     }
 
     case MIR_VALUE_STRUCT: {
-        auto value = container_of(base, struct MirStructValue, value);
-        cl_struct_const(ctx, data, offset, value);
+        auto derived = container_of(value, struct MirStructValue, value);
+        cl_struct_const(ctx, data, offset, derived);
         break;
     }
 
     case MIR_VALUE_GLOBAL: {
-        auto value = container_of(base, struct MirGlobalValue, value);
-        CraneliftGlobal global = ptr_entry_get(&ctx->globals, value->global);
-        cranelift_data_write_global_addr(ctx->module, data, offset, global, value->offset);
+        auto derived = container_of(value, struct MirGlobalValue, value);
+        CraneliftGlobal global = ptr_entry_get(&ctx->globals, derived->global);
+        cranelift_data_write_global_addr(ctx->module, data, offset, global, derived->offset);
         break;
     }
 
     case MIR_VALUE_FUNCTION: {
-        auto value = container_of(base, struct MirFunctionValue, value);
-        CraneliftFunction function = ptr_entry_get(&ctx->functions, value->function);
+        auto derived = container_of(value, struct MirFunctionValue, value);
+        CraneliftFunction function = ptr_entry_get(&ctx->functions, derived->function);
         cranelift_data_write_function_addr(ctx->module, data, offset, function);
         break;
     }
@@ -1120,63 +1121,63 @@ static CraneliftValue cl_emit_fconst(struct CLBuilder *fn, struct MirType *type,
     return cranelift_fconst(fn->builder, cranelift_type, mpf_to_f64(value));
 }
 
-static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *base)
+static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *value)
 {
-    switch (base->kind) {
+    switch (value->kind) {
     case MIR_VALUE_ZERO: {
-        if (mir_type_is_float(base->type))
-            return cl_emit_fconst(fn, base->type, mpf_zero(false, mpf_f64));
+        if (mir_type_is_float(value->type))
+            return cl_emit_fconst(fn, value->type, mpf_zero(false, mpf_f64));
 
-        if (mir_type_is_integer(base->type) || mir_type_is_pointer(base->type))
-            return cl_emit_iconst(fn, base->type, mpi(0));
+        if (mir_type_is_integer(value->type) || mir_type_is_pointer(value->type))
+            return cl_emit_iconst(fn, value->type, mpi(0));
 
         unreachable();
     }
 
     case MIR_VALUE_POISON: {
-        if (mir_type_is_float(base->type))
-            return cl_emit_fconst(fn, base->type, mpf_zero(false, mpf_f64));
+        if (mir_type_is_float(value->type))
+            return cl_emit_fconst(fn, value->type, mpf_zero(false, mpf_f64));
 
-        if (mir_type_is_integer(base->type))
-            return cl_emit_iconst(fn, base->type, mpi(0));
+        if (mir_type_is_integer(value->type))
+            return cl_emit_iconst(fn, value->type, mpi(0));
 
-        if (mir_type_is_pointer(base->type))
-            return cl_emit_iconst(fn, base->type, mpi(0));
+        if (mir_type_is_pointer(value->type))
+            return cl_emit_iconst(fn, value->type, mpi(0));
 
         unreachable();
     }
 
     case MIR_VALUE_ICONST: {
-        auto value = container_of(base, struct MirIntegerValue, value);
-        return cl_emit_iconst(fn, base->type, value->number);
+        auto derived = container_of(value, struct MirIntegerValue, value);
+        return cl_emit_iconst(fn, derived->type, derived->number);
     }
 
     case MIR_VALUE_FCONST: {
-        auto value = container_of(base, struct MirFloatValue, value);
-        return cl_emit_fconst(fn, base->type, value->number);
+        auto derived = container_of(value, struct MirFloatValue, value);
+        return cl_emit_fconst(fn, derived->type, derived->number);
     }
 
     case MIR_VALUE_GLOBAL: {
-        auto value = container_of(base, struct MirGlobalValue, value);
-        CraneliftGlobal global = ptr_entry_get(&fn->module->globals, value->global);
+        auto derived = container_of(value, struct MirGlobalValue, value);
+        CraneliftGlobal global = ptr_entry_get(&fn->module->globals, derived->global);
         CraneliftValue addr = cranelift_global_addr(fn->builder, fn->module->module, global);
-        return value->offset != 0 ? cranelift_iadd_imm(fn->builder, addr, value->offset) : addr;
+        return derived->offset != 0 ? cranelift_iadd_imm(fn->builder, addr, derived->offset) : addr;
     }
 
     case MIR_VALUE_FUNCTION: {
-        auto value = container_of(base, struct MirFunctionValue, value);
-        CraneliftFunction function = ptr_entry_get(&fn->module->functions, value->function);
+        auto derived = container_of(value, struct MirFunctionValue, value);
+        CraneliftFunction function = ptr_entry_get(&fn->module->functions, derived->function);
         return cranelift_function_addr(fn->builder, fn->module->module, function);
     }
 
     case MIR_VALUE_INST: {
-        auto value = container_of(base, struct MirInstValue, value);
-        return ptr_entry_get(&fn->values, value->inst);
+        auto derived = container_of(value, struct MirInstValue, value);
+        return ptr_entry_get(&fn->values, derived->inst);
     }
 
     case MIR_VALUE_PARAM: {
-        auto value = container_of(base, struct MirParamValue, value);
-        return ptr_entry_get(&fn->values, value);
+        auto derived = container_of(value, struct MirParamValue, value);
+        return ptr_entry_get(&fn->values, derived);
     }
 
     default:
@@ -1815,20 +1816,20 @@ static struct MirType *cl_aggregate_element_offset(struct MirModule *module, str
                                                    size_t *offset)
 {
     if (type->kind == MIR_TYPE_ARRAY) {
-        auto array_ty = container_of(type, struct MirArrayType, type);
-        assert(index < array_ty->num_elems);
-        *offset = index * mir_type_sizeof(array_ty->elem);
-        return array_ty->elem;
+        auto derived = container_of(type, struct MirArrayType, type);
+        assert(index < derived->num_elems);
+        *offset = index * mir_type_sizeof(derived->elem);
+        return derived->elem;
     }
 
     if (type->kind == MIR_TYPE_STRUCT) {
-        auto struct_ty = container_of(type, struct MirStructType, type);
-        assert(index < struct_ty->num_fields);
+        auto derived = container_of(type, struct MirStructType, type);
+        assert(index < derived->num_fields);
 
         *offset = 0;
         for (size_t i = 0; i <= index; i++) {
-            struct MirType *field = struct_ty->fields[i];
-            if (!struct_ty->packed) {
+            struct MirType *field = derived->fields[i];
+            if (!derived->packed) {
                 size_t alignment = mir_type_alignof(field);
                 *offset = ALIGN(*offset, alignment);
             }
@@ -1858,18 +1859,18 @@ static CraneliftValue cl_emit_getelementptr(struct CLBuilder *ctx, struct GetEle
         }
 
         if (type->kind == MIR_TYPE_ARRAY) {
-            auto array_ty = container_of(type, struct MirArrayType, type);
-            ptr = cl_scaled_gep(ctx, mir_type_sizeof(array_ty->elem), ptr, index);
-            type = array_ty->elem;
+            auto derived = container_of(type, struct MirArrayType, type);
+            ptr = cl_scaled_gep(ctx, mir_type_sizeof(derived->elem), ptr, index);
+            type = derived->elem;
             continue;
         }
 
         if (type->kind == MIR_TYPE_STRUCT) {
             assert(index->kind == MIR_VALUE_ICONST);
-            auto value = container_of(index, struct MirIntegerValue, value);
+            auto derived = container_of(index, struct MirIntegerValue, value);
 
             size_t offset;
-            type = cl_aggregate_element_offset(module, type, mpi_to_u64(value->number), &offset);
+            type = cl_aggregate_element_offset(module, type, mpi_to_u64(derived->number), &offset);
 
             if (offset != 0) {
                 ptr = cranelift_iadd_imm(ctx->builder, ptr, offset);
@@ -2443,15 +2444,15 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
 {
     switch (inst->kind) {
     case MIR_INST_ALLOCA: {
-        auto alloca = container_of(inst, struct AllocaInst, inst);
-        CraneliftValue value = cl_emit_alloca(ctx, alloca);
+        auto derived = container_of(inst, struct AllocaInst, inst);
+        CraneliftValue value = cl_emit_alloca(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
 
     case MIR_INST_LOAD: {
-        auto load = container_of(inst, struct LoadInst, inst);
-        CraneliftValue value = cl_emit_load(ctx, load);
+        auto derived = container_of(inst, struct LoadInst, inst);
+        CraneliftValue value = cl_emit_load(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
@@ -2509,15 +2510,15 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_ICMP_UGE:
     case MIR_INST_ICMP_ULT:
     case MIR_INST_ICMP_ULE: {
-        auto binary = container_of(inst, struct BinaryInst, inst);
-        CraneliftValue value = cl_emit_binary(ctx, binary);
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        CraneliftValue value = cl_emit_binary(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
 
     case MIR_INST_ISFPCLASS: {
-        auto fpclass = container_of(inst, struct IsFPClassInst, inst);
-        CraneliftValue value = cl_emit_fpclass(ctx, fpclass);
+        auto derived = container_of(inst, struct IsFPClassInst, inst);
+        CraneliftValue value = cl_emit_fpclass(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
@@ -2528,8 +2529,8 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_USUB_OVERFLOW:
     case MIR_INST_SMUL_OVERFLOW:
     case MIR_INST_UMUL_OVERFLOW: {
-        auto binary = container_of(inst, struct BinaryInst, inst);
-        CraneliftValue value = cl_emit_overflow(ctx, binary);
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        CraneliftValue value = cl_emit_overflow(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
@@ -2556,16 +2557,16 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_CTPOP:
     case MIR_INST_BSWAP:
     case MIR_INST_BREV: {
-        auto unary = container_of(inst, struct UnaryInst, inst);
-        CraneliftValue value = cl_emit_unary(ctx, unary);
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        CraneliftValue value = cl_emit_unary(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
 
     case MIR_INST_CTLZ:
     case MIR_INST_CTTZ: {
-        auto count_zero = container_of(inst, struct CountZeroInst, inst);
-        CraneliftValue value = cl_emit_count_zero(ctx, count_zero);
+        auto derived = container_of(inst, struct CountZeroInst, inst);
+        CraneliftValue value = cl_emit_count_zero(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
@@ -2582,33 +2583,33 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_BITCAST:
     case MIR_INST_PTRTOINT:
     case MIR_INST_INTTOPTR: {
-        auto cast = container_of(inst, struct CastInst, inst);
-        CraneliftValue value = cl_emit_cast(ctx, cast);
+        auto derived = container_of(inst, struct CastInst, inst);
+        CraneliftValue value = cl_emit_cast(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
 
     case MIR_INST_STORE: {
-        auto store = container_of(inst, struct StoreInst, inst);
-        cl_emit_store(ctx, store);
+        auto derived = container_of(inst, struct StoreInst, inst);
+        cl_emit_store(ctx, derived);
         break;
     }
 
     case MIR_INST_BR: {
-        auto br = container_of(inst, struct BrInst, inst);
-        cl_emit_br(ctx, br);
+        auto derived = container_of(inst, struct BrInst, inst);
+        cl_emit_br(ctx, derived);
         break;
     }
 
     case MIR_INST_BRIF: {
-        auto brif = container_of(inst, struct BrIfInst, inst);
-        cl_emit_brif(ctx, brif);
+        auto derived = container_of(inst, struct BrIfInst, inst);
+        cl_emit_brif(ctx, derived);
         break;
     }
 
     case MIR_INST_SWITCH: {
-        auto sw = container_of(inst, struct SwitchInst, inst);
-        cl_emit_switch(ctx, sw);
+        auto derived = container_of(inst, struct SwitchInst, inst);
+        cl_emit_switch(ctx, derived);
         break;
     }
 
@@ -2616,8 +2617,8 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
 
     case MIR_INST_RET: {
-        auto ret = container_of(inst, struct RetInst, inst);
-        cl_emit_ret(ctx, ret);
+        auto derived = container_of(inst, struct RetInst, inst);
+        cl_emit_ret(ctx, derived);
         break;
     }
 
@@ -2633,26 +2634,26 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
 
     case MIR_INST_MEMCPY: {
-        auto memcpy = container_of(inst, struct MemCpyInst, inst);
-        cl_emit_memcpy(ctx, memcpy);
+        auto derived = container_of(inst, struct MemCpyInst, inst);
+        cl_emit_memcpy(ctx, derived);
         break;
     }
 
     case MIR_INST_MEMMOVE: {
-        auto memmove = container_of(inst, struct MemCpyInst, inst);
-        cl_emit_memmove(ctx, memmove);
+        auto derived = container_of(inst, struct MemCpyInst, inst);
+        cl_emit_memmove(ctx, derived);
         break;
     }
 
     case MIR_INST_MEMSET: {
-        auto memset = container_of(inst, struct MemSetInst, inst);
-        cl_emit_memset(ctx, memset);
+        auto derived = container_of(inst, struct MemSetInst, inst);
+        cl_emit_memset(ctx, derived);
         break;
     }
 
     case MIR_INST_VA_START: {
-        auto va = container_of(inst, struct VAInst, inst);
-        cl_emit_va_start(ctx, va->ptr);
+        auto derived = container_of(inst, struct VAInst, inst);
+        cl_emit_va_start(ctx, derived->ptr);
         break;
     }
 
@@ -2660,55 +2661,55 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
 
     case MIR_INST_VA_COPY: {
-        auto va_copy = container_of(inst, struct VACopyInst, inst);
-        *next = mir_transform_va_copy(&ctx->mir_builder, va_copy);
+        auto derived = container_of(inst, struct VACopyInst, inst);
+        *next = mir_transform_va_copy(&ctx->mir_builder, derived);
         break;
     }
 
     case MIR_INST_VA_ARG: {
-        auto va_arg = container_of(inst, struct VAArgInst, inst);
-        *next = mir_transform_va_arg(&ctx->mir_builder, va_arg);
+        auto derived = container_of(inst, struct VAArgInst, inst);
+        *next = mir_transform_va_arg(&ctx->mir_builder, derived);
         break;
     }
 
     case MIR_INST_GETELEMENTPTR:
     case MIR_INST_GETELEMENTPTR_NUW: {
-        auto gep = container_of(inst, struct GetElementPtrInst, inst);
-        CraneliftValue value = cl_emit_getelementptr(ctx, gep);
+        auto derived = container_of(inst, struct GetElementPtrInst, inst);
+        CraneliftValue value = cl_emit_getelementptr(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
 
     case MIR_INST_EXTRACTVALUE: {
-        auto extract = container_of(inst, struct ExtractValueInst, inst);
-        CraneliftValue value = cl_emit_extractvalue(ctx, extract);
+        auto derived = container_of(inst, struct ExtractValueInst, inst);
+        CraneliftValue value = cl_emit_extractvalue(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
 
     case MIR_INST_INSERTVALUE: {
-        auto insert = container_of(inst, struct InsertValueInst, inst);
-        CraneliftValue value = cl_emit_insertvalue(ctx, insert);
+        auto derived = container_of(inst, struct InsertValueInst, inst);
+        CraneliftValue value = cl_emit_insertvalue(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
 
     case MIR_INST_PTRMASK: {
-        auto ptrmask = container_of(inst, struct PtrMaskInst, inst);
-        CraneliftValue value = cl_emit_ptrmask(ctx, ptrmask);
+        auto derived = container_of(inst, struct PtrMaskInst, inst);
+        CraneliftValue value = cl_emit_ptrmask(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
 
     case MIR_INST_CALL: {
-        auto call = container_of(inst, struct CallInst, inst);
-        cl_emit_call(ctx, call);
+        auto derived = container_of(inst, struct CallInst, inst);
+        cl_emit_call(ctx, derived);
         break;
     }
 
     case MIR_INST_OBJECT_SIZE: {
-        auto object_size = container_of(inst, struct ObjectSizeInst, inst);
-        CraneliftValue value = cl_emit_object_size(ctx, object_size);
+        auto derived = container_of(inst, struct ObjectSizeInst, inst);
+        CraneliftValue value = cl_emit_object_size(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
@@ -2720,15 +2721,15 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     }
 
     case MIR_INST_SELECT: {
-        auto select = container_of(inst, struct SelectInst, inst);
-        CraneliftValue value = cl_emit_select(ctx, select);
+        auto derived = container_of(inst, struct SelectInst, inst);
+        CraneliftValue value = cl_emit_select(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
 
     case MIR_INST_FMULADD: {
-        auto fmuladd = container_of(inst, struct FMulAddInst, inst);
-        CraneliftValue value = cl_emit_fmuladd(ctx, fmuladd);
+        auto derived = container_of(inst, struct FMulAddInst, inst);
+        CraneliftValue value = cl_emit_fmuladd(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }

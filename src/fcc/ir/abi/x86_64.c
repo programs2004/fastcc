@@ -131,8 +131,8 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
         return;
 
     case HIR_TYPE_COMPLEX: {
-        auto complex_ty = container_of(type, struct HirComplexType, type);
-        struct HirType *elem = complex_ty->elem;
+        auto derived = container_of(type, struct HirComplexType, type);
+        struct HirType *elem = derived->elem;
 
         if (type_integer(elem)) {
             if (type->size <= 64) {
@@ -197,7 +197,7 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
         return;
 
     case HIR_TYPE_VECTOR: {
-        auto vector_ty = container_of(type, struct HirVectorType, type);
+        auto derived = container_of(type, struct HirVectorType, type);
         size_t size = type->size;
 
         if (size == 1 || size == 8 || size == 16 || size == 32) {
@@ -208,12 +208,12 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
         }
 
         if (size == 64) {
-            if (vector_ty->num_elems == 1 && type_floating(vector_ty->elem)) {
-                if (vector_ty->elem->kind == HIR_TYPE_F64)
+            if (derived->num_elems == 1 && type_floating(derived->elem)) {
+                if (derived->elem->kind == HIR_TYPE_F64)
                     return;
             }
 
-            if (target_darwin(ctx->module.target) && vector_ty->num_elems == 1 && type_integer(vector_ty->elem)) {
+            if (target_darwin(ctx->module.target) && derived->num_elems == 1 && type_integer(derived->elem)) {
                 *current = X86_INTEGER;
             } else {
                 *current = X86_SSE;
@@ -232,20 +232,20 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
     }
 
     case HIR_TYPE_ARRAY: {
-        auto array_ty = container_of(type, struct HirArrayType, type);
+        auto derived = container_of(type, struct HirArrayType, type);
         if (type->size > 128)
             return;
 
-        size_t alignment = array_ty->elem->alignment * 8;
+        size_t alignment = derived->elem->alignment * 8;
         if (base_offset % alignment)
             return;
 
         *current = X86_NO_CLASS;
-        size_t size = type_sizeof(array_ty->elem) * 8;
+        size_t size = type_sizeof(derived->elem) * 8;
 
-        for (size_t i = 0; i < array_ty->num_elems; i++) {
+        for (size_t i = 0; i < derived->num_elems; i++) {
             enum X86Class field_lo, field_hi;
-            x86_classify(ctx, array_ty->elem, base_offset, &field_lo, &field_hi);
+            x86_classify(ctx, derived->elem, base_offset, &field_lo, &field_hi);
 
             *lo = x86_merge(*lo, field_lo);
             *hi = x86_merge(*hi, field_hi);
@@ -262,16 +262,16 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
     }
 
     case HIR_TYPE_RECORD: {
-        auto record_ty = container_of(type, struct HirRecordType, type);
+        auto derived = container_of(type, struct HirRecordType, type);
 
         size_t size = type->size;
-        if (size > 512 || record_flexible(record_ty))
+        if (size > 512 || record_flexible(derived))
             return;
 
         *current = X86_NO_CLASS;
 
         struct HirFieldInfo *it;
-        list_for_each_entry (it, &record_ty->fields, node) {
+        list_for_each_entry (it, &derived->fields, node) {
             size_t offset = base_offset + it->offset;
             if (it->IsBitField && (it->IsUnnamedBitField || it->size == 0))
                 continue;

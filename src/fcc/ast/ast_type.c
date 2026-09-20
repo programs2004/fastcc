@@ -11,10 +11,10 @@ static inline void type_init(struct Type *type, enum TypeClass kind)
     type->kind = kind;
 }
 
-struct QualType *CreateQualType(struct ASTContext *ctx, struct Type *base, enum typequal quals)
+struct QualType *CreateQualType(struct ASTContext *ctx, struct Type *type, enum typequal quals)
 {
     struct QualType *new = arena_bump(&ctx->arena, sizeof *new);
-    new->base = base;
+    new->base = type;
     new->quals = quals;
     INIT_LIST_HEAD(&new->node);
     return new;
@@ -135,28 +135,28 @@ bool IsCompleteType(struct ASTContext *ctx, struct Type *type)
         return false;
 
     case BuiltinType: {
-        auto type = container_of(canon, struct BuiltinType, type);
-        return type->class != Void;
+        auto derived = container_of(canon, struct BuiltinType, type);
+        return derived->class != Void;
     }
 
     case EnumType: {
-        auto type = container_of(canon, struct EnumType, type);
-        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
+        auto derived = container_of(canon, struct EnumType, type);
+        struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
 
         auto decl = container_of(redecl, struct EnumDecl, redecl);
         return decl->is_definition;
     }
 
     case RecordType: {
-        auto type = container_of(canon, struct RecordType, type);
-        struct RecordDecl *record = type_record_decl(type);
+        auto derived = container_of(canon, struct RecordType, type);
+        struct RecordDecl *record = type_record_decl(derived);
         return record->is_definition;
     }
 
     case ConstantArray:
     case VariableArray: {
-        auto type = container_of(canon, struct IncompleteArrayType, type);
-        return IsCompleteType(ctx, type->elem->base);
+        auto derived = container_of(canon, struct IncompleteArrayType, type);
+        return IsCompleteType(ctx, derived->elem->base);
     }
 
     default:
@@ -187,42 +187,42 @@ bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type)
     }
 }
 
-struct Type *type_desugar(struct Type *base)
+struct Type *type_desugar(struct Type *type)
 {
-    while (base != nullptr) {
-        switch (base->kind) {
+    while (type != nullptr) {
+        switch (type->kind) {
         case ParenType: {
-            auto type = container_of(base, struct ParenType, type);
-            base = type->sub->base;
+            auto derived = container_of(type, struct ParenType, type);
+            type = derived->sub->base;
             continue;
         }
 
         case AutoType: {
-            auto type = container_of(base, struct AutoType, type);
-            base = type->infer->base;
+            auto derived = container_of(type, struct AutoType, type);
+            type = derived->infer->base;
             continue;
         }
 
         case TypedefType: {
-            auto type = container_of(base, struct TypedefType, type);
-            base = type->decl->type->base;
+            auto derived = container_of(type, struct TypedefType, type);
+            type = derived->decl->type->base;
             continue;
         }
 
         case TypeOfType: {
-            auto type = container_of(base, struct TypeOfType, type);
-            base = type->operand->base;
+            auto derived = container_of(type, struct TypeOfType, type);
+            type = derived->operand->base;
             continue;
         }
 
         case TypeOfExprType: {
-            auto type = container_of(base, struct TypeOfExprType, type);
-            base = type->expr->type->base;
+            auto derived = container_of(type, struct TypeOfExprType, type);
+            type = derived->expr->type->base;
             continue;
         }
 
         default:
-            return base;
+            return type;
         }
     }
 
@@ -236,13 +236,13 @@ static inline void type_space(FFILE *ctx, bool empty)
     }
 }
 
-static void type_prefix(FFILE *ctx, struct QualType *base, bool empty)
+static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
 {
-    if (type_kind(base) == PointerType) {
-        auto type = type_container_of(base, struct PointerType);
-        type_prefix(ctx, type->pointee, false);
+    if (type_kind(type) == PointerType) {
+        auto derived = type_container_of(type, struct PointerType);
+        type_prefix(ctx, derived->pointee, false);
 
-        struct Type *canon = type_desugar(type->pointee->base);
+        struct Type *canon = type_desugar(derived->pointee->base);
         if (canon->kind == FunctionProto) {
             fcc_putc(ctx, '(');
         }
@@ -250,50 +250,50 @@ static void type_prefix(FFILE *ctx, struct QualType *base, bool empty)
         bool first = true;
         fcc_putc(ctx, '*');
 
-        if (base->quals & TQ_CONST) {
+        if (type->quals & TQ_CONST) {
             fcc_puts(ctx, "const");
             first = false;
         }
 
-        if (base->quals & TQ_RESTRICT) {
+        if (type->quals & TQ_RESTRICT) {
             fcc_puts(ctx, first ? "restrict" : " restrict");
             first = false;
         }
 
-        if (base->quals & TQ_VOLATILE) {
+        if (type->quals & TQ_VOLATILE) {
             fcc_puts(ctx, first ? "volatile" : " volatile");
         }
 
         return;
     }
 
-    if (base->quals & TQ_CONST) {
+    if (type->quals & TQ_CONST) {
         fcc_puts(ctx, "const ");
     }
 
-    if (base->quals & TQ_RESTRICT) {
+    if (type->quals & TQ_RESTRICT) {
         fcc_puts(ctx, "restrict ");
     }
 
-    if (base->quals & TQ_VOLATILE) {
+    if (type->quals & TQ_VOLATILE) {
         fcc_puts(ctx, "volatile ");
     }
 
-    switch (type_kind(base)) {
+    switch (type_kind(type)) {
     case ErrorType:
         fcc_puts(ctx, "<error type>");
         return;
 
     case AutoType: {
-        auto type = type_container_of(base, struct AutoType);
-        type_prefix(ctx, type->infer, false);
+        auto derived = type_container_of(type, struct AutoType);
+        type_prefix(ctx, derived->infer, false);
         type_space(ctx, empty);
         return;
     }
 
     case BuiltinType: {
-        auto type = type_container_of(base, struct BuiltinType);
-        switch (type->class) {
+        auto derived = type_container_of(type, struct BuiltinType);
+        switch (derived->class) {
         case Void:
             fcc_puts(ctx, "void");
             break;
@@ -364,11 +364,11 @@ static void type_prefix(FFILE *ctx, struct QualType *base, bool empty)
     }
 
     case BitIntType: {
-        auto type = type_container_of(base, struct BitIntType);
-        if (type->is_unsigned) {
-            fcc_putf(ctx, "unsigned _BitInt(%zu)", type->bit_width);
+        auto derived = type_container_of(type, struct BitIntType);
+        if (derived->is_unsigned) {
+            fcc_putf(ctx, "unsigned _BitInt(%zu)", derived->bit_width);
         } else {
-            fcc_putf(ctx, "_BitInt(%zu)", type->bit_width);
+            fcc_putf(ctx, "_BitInt(%zu)", derived->bit_width);
         }
 
         type_space(ctx, empty);
@@ -376,29 +376,29 @@ static void type_prefix(FFILE *ctx, struct QualType *base, bool empty)
     }
 
     case TypeOfType: {
-        auto type = type_container_of(base, struct TypeOfType);
-        fcc_putf(ctx, "%s(%T)", type->is_unqual ? "typeof_unqual" : "typeof", type->operand);
+        auto derived = type_container_of(type, struct TypeOfType);
+        fcc_putf(ctx, "%s(%T)", derived->is_unqual ? "typeof_unqual" : "typeof", derived->operand);
         type_space(ctx, empty);
         return;
     }
 
     case TypeOfExprType: {
-        auto type = type_container_of(base, struct TypeOfExprType);
-        fcc_putf(ctx, type->is_unqual ? "typeof_unqual %E" : "typeof %E", type->expr);
+        auto derived = type_container_of(type, struct TypeOfExprType);
+        fcc_putf(ctx, derived->is_unqual ? "typeof_unqual %E" : "typeof %E", derived->expr);
         type_space(ctx, empty);
         return;
     }
 
     case TypedefType: {
-        auto type = type_container_of(base, struct TypedefType);
-        fcc_putf(ctx, "%S", type->decl->symbol);
+        auto derived = type_container_of(type, struct TypedefType);
+        fcc_putf(ctx, "%S", derived->decl->symbol);
         type_space(ctx, empty);
         return;
     }
 
     case EnumType: {
-        auto type = type_container_of(base, struct EnumType);
-        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
+        auto derived = type_container_of(type, struct EnumType);
+        struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
 
         auto decl = container_of(redecl, struct EnumDecl, redecl);
         struct sv symbol = decl->symbol;
@@ -415,8 +415,8 @@ static void type_prefix(FFILE *ctx, struct QualType *base, bool empty)
     }
 
     case RecordType: {
-        auto type = type_container_of(base, struct RecordType);
-        struct RecordDecl *decl = type_record_decl(type);
+        auto derived = type_container_of(type, struct RecordType);
+        struct RecordDecl *decl = type_record_decl(derived);
 
         struct sv symbol = decl->symbol;
         if (!sv_empty(symbol)) {
@@ -433,9 +433,9 @@ static void type_prefix(FFILE *ctx, struct QualType *base, bool empty)
     }
 
     case ParenType: {
-        auto type = type_container_of(base, struct ParenType);
-        type_prefix(ctx, type->sub, empty);
-        struct Type *canon = type_desugar(type->sub->base);
+        auto derived = type_container_of(type, struct ParenType);
+        type_prefix(ctx, derived->sub, empty);
+        struct Type *canon = type_desugar(derived->sub->base);
         if (!empty && canon->kind != FunctionProto) {
             fcc_putc(ctx, '(');
         }
@@ -443,26 +443,26 @@ static void type_prefix(FFILE *ctx, struct QualType *base, bool empty)
     }
 
     case ConstantArray: {
-        auto type = type_container_of(base, struct ConstantArrayType);
-        type_prefix(ctx, type->elem, empty);
+        auto derived = type_container_of(type, struct ConstantArrayType);
+        type_prefix(ctx, derived->elem, empty);
         return;
     }
 
     case VariableArray: {
-        auto type = type_container_of(base, struct VariableArrayType);
-        type_prefix(ctx, type->elem, empty);
+        auto derived = type_container_of(type, struct VariableArrayType);
+        type_prefix(ctx, derived->elem, empty);
         return;
     }
 
     case IncompleteArray: {
-        auto type = type_container_of(base, struct IncompleteArrayType);
-        type_prefix(ctx, type->elem, empty);
+        auto derived = type_container_of(type, struct IncompleteArrayType);
+        type_prefix(ctx, derived->elem, empty);
         return;
     }
 
     case FunctionProto: {
-        auto type = type_container_of(base, struct FunctionProtoType);
-        type_prefix(ctx, type->return_ty, false);
+        auto derived = type_container_of(type, struct FunctionProtoType);
+        type_prefix(ctx, derived->return_ty, false);
         return;
     }
 
@@ -471,62 +471,62 @@ static void type_prefix(FFILE *ctx, struct QualType *base, bool empty)
     }
 }
 
-static void type_suffix(FFILE *ctx, struct QualType *base, bool empty)
+static void type_suffix(FFILE *ctx, struct QualType *type, bool empty)
 {
-    switch (type_kind(base)) {
+    switch (type_kind(type)) {
     case PointerType: {
-        auto type = type_container_of(base, struct PointerType);
+        auto derived = type_container_of(type, struct PointerType);
 
-        struct Type *canon = type_desugar(type->pointee->base);
+        struct Type *canon = type_desugar(derived->pointee->base);
         if (canon->kind == FunctionProto) {
             fcc_putc(ctx, ')');
         }
-        type_suffix(ctx, type->pointee, false);
+        type_suffix(ctx, derived->pointee, false);
         return;
     }
 
     case ParenType: {
-        auto type = type_container_of(base, struct ParenType);
-        struct Type *canon = type_desugar(type->sub->base);
+        auto derived = type_container_of(type, struct ParenType);
+        struct Type *canon = type_desugar(derived->sub->base);
         if (!empty && canon->kind != FunctionProto) {
             fcc_putc(ctx, ')');
         }
-        type_suffix(ctx, type->sub, empty);
+        type_suffix(ctx, derived->sub, empty);
         return;
     }
 
     case ConstantArray: {
-        auto type = type_container_of(base, struct ConstantArrayType);
-        fcc_putf(ctx, "[%zu]", type->size);
-        type_suffix(ctx, type->elem, empty);
+        auto derived = type_container_of(type, struct ConstantArrayType);
+        fcc_putf(ctx, "[%zu]", derived->size);
+        type_suffix(ctx, derived->elem, empty);
         return;
     }
 
     case VariableArray: {
-        auto type = type_container_of(base, struct VariableArrayType);
-        fcc_putf(ctx, "[%E]", type->size);
-        type_suffix(ctx, type->elem, empty);
+        auto derived = type_container_of(type, struct VariableArrayType);
+        fcc_putf(ctx, "[%E]", derived->size);
+        type_suffix(ctx, derived->elem, empty);
         return;
     }
 
     case IncompleteArray: {
-        auto type = type_container_of(base, struct IncompleteArrayType);
+        auto derived = type_container_of(type, struct IncompleteArrayType);
         fcc_puts(ctx, "[]");
-        type_suffix(ctx, type->elem, empty);
+        type_suffix(ctx, derived->elem, empty);
         return;
     }
 
     case FunctionProto: {
-        auto type = type_container_of(base, struct FunctionProtoType);
+        auto derived = type_container_of(type, struct FunctionProtoType);
 
         bool first = true;
         fcc_putc(ctx, '(');
 
-        if (!type->is_vararg && list_empty(&type->params)) {
+        if (!derived->is_vararg && list_empty(&derived->params)) {
             fcc_puts(ctx, "void");
         } else {
             struct QualType *it;
-            list_for_each_entry (it, &type->params, node) {
+            list_for_each_entry (it, &derived->params, node) {
                 if (!first) {
                     fcc_puts(ctx, ", ");
                 }
@@ -536,13 +536,13 @@ static void type_suffix(FFILE *ctx, struct QualType *base, bool empty)
                 type_suffix(ctx, it, true);
             }
 
-            if (type->is_vararg) {
+            if (derived->is_vararg) {
                 fcc_puts(ctx, first ? "..." : ", ...");
             }
         }
 
         fcc_putc(ctx, ')');
-        type_suffix(ctx, type->return_ty, false);
+        type_suffix(ctx, derived->return_ty, false);
         return;
     }
 
@@ -562,13 +562,13 @@ size_t type_bitsof(struct ASTContext *ctx, struct Type *type)
 {
     struct Type *canon = type_desugar(type);
     if (IsBitIntType(canon)) {
-        auto type = container_of(canon, struct BitIntType, type);
-        return type->bit_width;
+        auto derived = container_of(canon, struct BitIntType, type);
+        return derived->bit_width;
     }
 
     if (IsBuiltinType(canon)) {
-        auto type = container_of(canon, struct BuiltinType, type);
-        switch (type->class) {
+        auto derived = container_of(canon, struct BuiltinType, type);
+        switch (derived->class) {
         case Void:
             return 0;
 
@@ -627,8 +627,8 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
 
     switch (canon->kind) {
     case BuiltinType: {
-        auto type = container_of(canon, struct BuiltinType, type);
-        switch (type->class) {
+        auto derived = container_of(canon, struct BuiltinType, type);
+        switch (derived->class) {
         case Void:
             return 1;
 
@@ -681,16 +681,16 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
     }
 
     case EnumType: {
-        auto type = container_of(canon, struct EnumType, type);
-        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
+        auto derived = container_of(canon, struct EnumType, type);
+        struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
 
         auto decl = container_of(redecl, struct EnumDecl, redecl);
         return type_sizeof(ctx, decl->compatible->base);
     }
 
     case BitIntType: {
-        auto type = container_of(canon, struct BitIntType, type);
-        return ALIGN(type->bit_width, 8) / 8;
+        auto derived = container_of(canon, struct BitIntType, type);
+        return ALIGN(derived->bit_width, 8) / 8;
     }
 
     case PointerType:
@@ -700,16 +700,16 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
         return 1;
 
     case ConstantArray: {
-        auto type = container_of(canon, struct ConstantArrayType, type);
-        return type->size * type_sizeof(ctx, type->elem->base);
+        auto derived = container_of(canon, struct ConstantArrayType, type);
+        return derived->size * type_sizeof(ctx, derived->elem->base);
     }
 
     case IncompleteArray:
         return 0;
 
     case RecordType: {
-        auto type = container_of(canon, struct RecordType, type);
-        struct RecordDecl *record = type_record_decl(type);
+        auto derived = container_of(canon, struct RecordType, type);
+        struct RecordDecl *record = type_record_decl(derived);
         return record->layout ? record->layout->size : 0;
     }
 
@@ -721,51 +721,51 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
     }
 }
 
-size_t type_alignof(struct ASTContext *ctx, struct Type *base)
+size_t type_alignof(struct ASTContext *ctx, struct Type *type)
 {
-    switch (base->kind) {
+    switch (type->kind) {
     case ParenType: {
-        auto paren = container_of(base, struct ParenType, type);
-        return type_alignof(ctx, paren->sub->base);
+        auto derived = container_of(type, struct ParenType, type);
+        return type_alignof(ctx, derived->sub->base);
     }
 
     case AutoType: {
-        auto auto_type = container_of(base, struct AutoType, type);
-        return type_alignof(ctx, auto_type->infer->base);
+        auto derived = container_of(type, struct AutoType, type);
+        return type_alignof(ctx, derived->infer->base);
     }
 
     case TypedefType: {
-        auto typedef_type = container_of(base, struct TypedefType, type);
-        struct AlignedAttr *attr = attrs_max_aligned(&typedef_type->decl->attrs);
+        auto derived = container_of(type, struct TypedefType, type);
+        struct AlignedAttr *attr = attrs_max_aligned(&derived->decl->attrs);
         if (attr && attr->align)
             return attr->align;
 
-        return type_alignof(ctx, typedef_type->decl->type->base);
+        return type_alignof(ctx, derived->decl->type->base);
     }
 
     case TypeOfType: {
-        auto typeof_type = container_of(base, struct TypeOfType, type);
-        return type_alignof(ctx, typeof_type->operand->base);
+        auto derived = container_of(type, struct TypeOfType, type);
+        return type_alignof(ctx, derived->operand->base);
     }
 
     case TypeOfExprType: {
-        auto typeof_type = container_of(base, struct TypeOfExprType, type);
-        return type_alignof(ctx, typeof_type->expr->type->base);
+        auto derived = container_of(type, struct TypeOfExprType, type);
+        return type_alignof(ctx, derived->expr->type->base);
     }
 
     case BuiltinType:
-        return type_sizeof(ctx, base);
+        return type_sizeof(ctx, type);
 
     case EnumType: {
-        auto type = container_of(base, struct EnumType, type);
-        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
+        auto derived = container_of(type, struct EnumType, type);
+        struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
 
         auto decl = container_of(redecl, struct EnumDecl, redecl);
         return type_alignof(ctx, decl->compatible->base);
     }
 
     case BitIntType: {
-        size_t size = type_sizeof(ctx, base);
+        size_t size = type_sizeof(ctx, type);
         assert(size <= 16);
         return roundup_pow_of_two(size);
     }
@@ -777,13 +777,13 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *base)
     case ConstantArray:
     case VariableArray:
     case IncompleteArray: {
-        auto type = container_of(base, struct IncompleteArrayType, type);
-        return type_alignof(ctx, type->elem->base);
+        auto derived = container_of(type, struct IncompleteArrayType, type);
+        return type_alignof(ctx, derived->elem->base);
     }
 
     case RecordType: {
-        auto type = container_of(base, struct RecordType, type);
-        struct RecordDecl *record = type_record_decl(type);
+        auto derived = container_of(type, struct RecordType, type);
+        struct RecordDecl *record = type_record_decl(derived);
         return record->layout ? record->layout->alignment : 1;
     }
 
@@ -800,8 +800,8 @@ struct mpf_type type_float_semantics(struct ASTContext *ctx, struct Type *type)
     struct Type *canon = type_desugar(type);
     assert(IsBuiltinType(canon));
 
-    auto base = container_of(canon, struct BuiltinType, type);
-    switch (base->class) {
+    auto derived = container_of(canon, struct BuiltinType, type);
+    switch (derived->class) {
     case Float16:
         return mpf_f16;
 
@@ -1117,51 +1117,51 @@ struct QualType *type_unqual(struct ASTContext *ctx, struct QualType *type)
     return CreateQualType(ctx, type->base, TQ_NONE);
 }
 
-struct QualType *type_canonical(struct ASTContext *ctx, struct QualType *base)
+struct QualType *type_canonical(struct ASTContext *ctx, struct QualType *type)
 {
-    while (base != nullptr) {
-        if (IsParenType(base->base)) {
-            auto type = type_container_of(base, struct ParenType);
-            base = type_mergequal(ctx, type->sub, base);
+    while (type != nullptr) {
+        if (IsParenType(type->base)) {
+            auto derived = type_container_of(type, struct ParenType);
+            type = type_mergequal(ctx, derived->sub, type);
             continue;
         }
 
-        if (IsAutoType(base->base)) {
-            auto type = type_container_of(base, struct AutoType);
-            base = type_mergequal(ctx, type->infer, base);
+        if (IsAutoType(type->base)) {
+            auto derived = type_container_of(type, struct AutoType);
+            type = type_mergequal(ctx, derived->infer, type);
             continue;
         }
 
-        if (IsTypedefType(base->base)) {
-            auto type = type_container_of(base, struct TypedefType);
-            base = type_mergequal(ctx, type->decl->type, base);
+        if (IsTypedefType(type->base)) {
+            auto derived = type_container_of(type, struct TypedefType);
+            type = type_mergequal(ctx, derived->decl->type, type);
             continue;
         }
 
-        if (IsTypeOfType(base->base)) {
-            auto type = type_container_of(base, struct TypeOfType);
-            struct QualType *operand = type->operand;
-            if (type->is_unqual) {
+        if (IsTypeOfType(type->base)) {
+            auto derived = type_container_of(type, struct TypeOfType);
+            struct QualType *operand = derived->operand;
+            if (derived->is_unqual) {
                 operand = type_unqual(ctx, operand);
             }
-            base = type_mergequal(ctx, operand, base);
+            type = type_mergequal(ctx, operand, type);
             continue;
         }
 
-        if (IsTypeOfExprType(base->base)) {
-            auto type = type_container_of(base, struct TypeOfExprType);
-            struct QualType *expr_ty = type->expr->type;
-            if (type->is_unqual) {
+        if (IsTypeOfExprType(type->base)) {
+            auto derived = type_container_of(type, struct TypeOfExprType);
+            struct QualType *expr_ty = derived->expr->type;
+            if (derived->is_unqual) {
                 expr_ty = type_unqual(ctx, expr_ty);
             }
-            base = type_mergequal(ctx, expr_ty, base);
+            type = type_mergequal(ctx, expr_ty, type);
             continue;
         }
 
         break;
     }
 
-    return base;
+    return type;
 }
 
 struct QualType *type_promotion(struct ASTContext *ctx, struct QualType *type)

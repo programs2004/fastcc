@@ -92,7 +92,7 @@ static inline enum TypeClass type_kind(struct QualType *type)
     return type->base->kind;
 }
 
-struct QualType *CreateQualType(struct ASTContext *ctx, struct Type *base, enum typequal quals);
+struct QualType *CreateQualType(struct ASTContext *ctx, struct Type *type, enum typequal quals);
 
 bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b);
 

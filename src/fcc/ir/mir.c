@@ -106,8 +106,8 @@ size_t mir_type_sizeof(struct MirType *type)
 {
     switch (type->kind) {
     case MIR_TYPE_INTEGER: {
-        auto base = container_of(type, struct MirIntegerType, type);
-        return ALIGN((base->bits + 7) / 8, mir_type_alignof(type));
+        auto derived = container_of(type, struct MirIntegerType, type);
+        return ALIGN((derived->bits + 7) / 8, mir_type_alignof(type));
     }
 
     case MIR_TYPE_F16:
@@ -125,17 +125,17 @@ size_t mir_type_sizeof(struct MirType *type)
         return 16;
 
     case MIR_TYPE_ARRAY: {
-        auto array_ty = container_of(type, struct MirArrayType, type);
-        return array_ty->num_elems * mir_type_sizeof(array_ty->elem);
+        auto derived = container_of(type, struct MirArrayType, type);
+        return derived->num_elems * mir_type_sizeof(derived->elem);
     }
 
     case MIR_TYPE_STRUCT: {
-        auto struct_ty = container_of(type, struct MirStructType, type);
+        auto derived = container_of(type, struct MirStructType, type);
 
         size_t size = 0;
-        for (size_t i = 0; i < struct_ty->num_fields; i++) {
-            struct MirType *field = struct_ty->fields[i];
-            if (!struct_ty->packed) {
+        for (size_t i = 0; i < derived->num_fields; i++) {
+            struct MirType *field = derived->fields[i];
+            if (!derived->packed) {
                 size_t alignment = mir_type_alignof(field);
                 size = ALIGN(size, alignment);
             }
@@ -143,7 +143,7 @@ size_t mir_type_sizeof(struct MirType *type)
             size += mir_type_sizeof(field);
         }
 
-        if (!struct_ty->packed) {
+        if (!derived->packed) {
             size_t alignment = mir_type_alignof(type);
             size = ALIGN(size, alignment);
         }
@@ -152,8 +152,8 @@ size_t mir_type_sizeof(struct MirType *type)
     }
 
     case MIR_TYPE_VECTOR: {
-        auto vector_ty = container_of(type, struct MirVectorType, type);
-        return vector_ty->num_elems * mir_type_sizeof(vector_ty->elem);
+        auto derived = container_of(type, struct MirVectorType, type);
+        return derived->num_elems * mir_type_sizeof(derived->elem);
     }
 
     default:
@@ -165,8 +165,8 @@ size_t mir_type_alignof(struct MirType *type)
 {
     switch (type->kind) {
     case MIR_TYPE_INTEGER: {
-        auto base = container_of(type, struct MirIntegerType, type);
-        size_t size = (base->bits + 7) / 8;
+        auto derived = container_of(type, struct MirIntegerType, type);
+        size_t size = (derived->bits + 7) / 8;
         size_t alignment = roundup_pow_of_two(size);
         return min(alignment, zu(16));
     }
@@ -186,20 +186,21 @@ size_t mir_type_alignof(struct MirType *type)
         return 16;
 
     case MIR_TYPE_ARRAY: {
-        auto array_ty = container_of(type, struct MirArrayType, type);
-        return mir_type_alignof(array_ty->elem);
+        auto derived = container_of(type, struct MirArrayType, type);
+        return mir_type_alignof(derived->elem);
     }
 
     case MIR_TYPE_STRUCT: {
-        auto struct_ty = container_of(type, struct MirStructType, type);
-        if (struct_ty->packed)
+        auto derived = container_of(type, struct MirStructType, type);
+        if (derived->packed)
             return 1;
 
         size_t align = 1;
-        for (size_t i = 0; i < struct_ty->num_fields; i++) {
-            size_t field = mir_type_alignof(struct_ty->fields[i]);
+        for (size_t i = 0; i < derived->num_fields; i++) {
+            size_t field = mir_type_alignof(derived->fields[i]);
             align = max(align, field);
         }
+
         return align;
     }
 
@@ -352,19 +353,19 @@ bool mir_value_is_zero(struct MirValue *value)
         return false;
 
     case MIR_VALUE_FCONST: {
-        auto base = container_of(value, struct MirFloatValue, value);
-        return !mpf_sign(base->number);
+        auto derived = container_of(value, struct MirFloatValue, value);
+        return !mpf_sign(derived->number);
     }
 
     case MIR_VALUE_ICONST: {
-        auto base = container_of(value, struct MirIntegerValue, value);
-        return mpi_usign(base->number) == 0;
+        auto derived = container_of(value, struct MirIntegerValue, value);
+        return mpi_usign(derived->number) == 0;
     }
 
     case MIR_VALUE_STRING: {
-        auto base = container_of(value, struct MirStringValue, value);
-        for (size_t i = 0; i < base->string.size; i++) {
-            if (base->string.data[i] != 0)
+        auto derived = container_of(value, struct MirStringValue, value);
+        for (size_t i = 0; i < derived->string.size; i++) {
+            if (derived->string.data[i] != 0)
                 return false;
         }
 
@@ -372,11 +373,11 @@ bool mir_value_is_zero(struct MirValue *value)
     }
 
     case MIR_VALUE_ARRAY: {
-        auto base = container_of(value, struct MirArrayValue, value);
-        auto type = container_of(value->type, struct MirArrayType, type);
+        auto derived = container_of(value, struct MirArrayValue, value);
+        size_t num_elems = container_of(value->type, struct MirArrayType, type)->num_elems;
 
-        for (size_t i = 0; i < type->num_elems; i++) {
-            if (!mir_value_is_zero(base->elems[i]))
+        for (size_t i = 0; i < num_elems; i++) {
+            if (!mir_value_is_zero(derived->elems[i]))
                 return false;
         }
 
@@ -384,11 +385,11 @@ bool mir_value_is_zero(struct MirValue *value)
     }
 
     case MIR_VALUE_STRUCT: {
-        auto base = container_of(value, struct MirStructValue, value);
-        auto type = container_of(value->type, struct MirStructType, type);
+        auto derived = container_of(value, struct MirStructValue, value);
+        size_t num_fields = container_of(value->type, struct MirStructType, type)->num_fields;
 
-        for (size_t i = 0; i < type->num_fields; i++) {
-            if (!mir_value_is_zero(base->fields[i]))
+        for (size_t i = 0; i < num_fields; i++) {
+            if (!mir_value_is_zero(derived->fields[i]))
                 return false;
         }
 
@@ -586,24 +587,24 @@ static void mir_block_del_pred(struct MirBlock *block, struct MirBlock *pred)
     }
 }
 
-static inline void mir_branch_replace(struct MirInst *base, struct MirBlock *from, struct MirBlock *to)
+static inline void mir_branch_replace(struct MirInst *inst, struct MirBlock *from, struct MirBlock *to)
 {
-    switch (base->kind) {
+    switch (inst->kind) {
     case MIR_INST_BR: {
-        auto inst = container_of(base, struct BrInst, inst);
-        inst->block = to;
+        auto derived = container_of(inst, struct BrInst, inst);
+        derived->block = to;
         return;
     }
 
     case MIR_INST_BRIF: {
-        auto inst = container_of(base, struct BrIfInst, inst);
-        if (inst->true_block == from) {
-            inst->true_block = to;
+        auto derived = container_of(inst, struct BrIfInst, inst);
+        if (derived->true_block == from) {
+            derived->true_block = to;
             return;
         }
 
-        if (inst->false_block == from) {
-            inst->false_block = to;
+        if (derived->false_block == from) {
+            derived->false_block = to;
             return;
         }
 
@@ -611,14 +612,14 @@ static inline void mir_branch_replace(struct MirInst *base, struct MirBlock *fro
     }
 
     case MIR_INST_SWITCH: {
-        auto inst = container_of(base, struct SwitchInst, inst);
-        if (inst->default_block == from) {
-            inst->default_block = to;
+        auto derived = container_of(inst, struct SwitchInst, inst);
+        if (derived->default_block == from) {
+            derived->default_block = to;
             return;
         }
 
         struct SwitchCase *it;
-        list_for_each_entry (it, &inst->cases, node) {
+        list_for_each_entry (it, &derived->cases, node) {
             if (it->block != from)
                 continue;
 
@@ -689,130 +690,130 @@ static inline void mir_replace_inst_values(struct MirValue *values[], size_t num
     }
 }
 
-static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct MirValue *to)
+static void mir_replace_value(struct MirInst *inst, struct MirInst *from, struct MirValue *to)
 {
-    switch (base->kind) {
+    switch (inst->kind) {
     case MIR_INST_LOAD: {
-        auto inst = container_of(base, struct LoadInst, inst);
-        mir_replace_inst_value(&inst->ptr, from, to);
+        auto derived = container_of(inst, struct LoadInst, inst);
+        mir_replace_inst_value(&derived->ptr, from, to);
         break;
     }
 
     case MIR_INST_STORE: {
-        auto inst = container_of(base, struct StoreInst, inst);
-        mir_replace_inst_value(&inst->ptr, from, to);
-        mir_replace_inst_value(&inst->src, from, to);
+        auto derived = container_of(inst, struct StoreInst, inst);
+        mir_replace_inst_value(&derived->ptr, from, to);
+        mir_replace_inst_value(&derived->src, from, to);
         break;
     }
 
     case MIR_INST_BRIF: {
-        auto inst = container_of(base, struct BrIfInst, inst);
-        mir_replace_inst_value(&inst->cond, from, to);
+        auto derived = container_of(inst, struct BrIfInst, inst);
+        mir_replace_inst_value(&derived->cond, from, to);
         break;
     }
 
     case MIR_INST_SWITCH: {
-        auto inst = container_of(base, struct SwitchInst, inst);
-        mir_replace_inst_value(&inst->cond, from, to);
+        auto derived = container_of(inst, struct SwitchInst, inst);
+        mir_replace_inst_value(&derived->cond, from, to);
         break;
     }
 
     case MIR_INST_PHI: {
-        auto inst = container_of(base, struct PhiInst, inst);
+        auto derived = container_of(inst, struct PhiInst, inst);
         struct MirPhiIncoming *it;
-        list_for_each_entry (it, &inst->incomings, node) {
+        list_for_each_entry (it, &derived->incomings, node) {
             mir_replace_inst_value(&it->value, from, to);
         }
         break;
     }
 
     case MIR_INST_RET: {
-        auto inst = container_of(base, struct RetInst, inst);
-        mir_replace_inst_value(&inst->result, from, to);
+        auto derived = container_of(inst, struct RetInst, inst);
+        mir_replace_inst_value(&derived->result, from, to);
         break;
     }
 
     case MIR_INST_ASSUME: {
-        auto inst = container_of(base, struct AssumeInst, inst);
-        mir_replace_inst_value(&inst->cond, from, to);
+        auto derived = container_of(inst, struct AssumeInst, inst);
+        mir_replace_inst_value(&derived->cond, from, to);
         break;
     }
 
     case MIR_INST_MEMCPY:
     case MIR_INST_MEMMOVE: {
-        auto inst = container_of(base, struct MemCpyInst, inst);
-        mir_replace_inst_value(&inst->dest, from, to);
-        mir_replace_inst_value(&inst->src, from, to);
-        mir_replace_inst_value(&inst->len, from, to);
+        auto derived = container_of(inst, struct MemCpyInst, inst);
+        mir_replace_inst_value(&derived->dest, from, to);
+        mir_replace_inst_value(&derived->src, from, to);
+        mir_replace_inst_value(&derived->len, from, to);
         break;
     }
 
     case MIR_INST_MEMSET: {
-        auto inst = container_of(base, struct MemSetInst, inst);
-        mir_replace_inst_value(&inst->dest, from, to);
-        mir_replace_inst_value(&inst->value, from, to);
-        mir_replace_inst_value(&inst->len, from, to);
+        auto derived = container_of(inst, struct MemSetInst, inst);
+        mir_replace_inst_value(&derived->dest, from, to);
+        mir_replace_inst_value(&derived->value, from, to);
+        mir_replace_inst_value(&derived->len, from, to);
         break;
     }
 
     case MIR_INST_VA_START:
     case MIR_INST_VA_END: {
-        auto inst = container_of(base, struct VAInst, inst);
-        mir_replace_inst_value(&inst->ptr, from, to);
+        auto derived = container_of(inst, struct VAInst, inst);
+        mir_replace_inst_value(&derived->ptr, from, to);
         break;
     }
 
     case MIR_INST_VA_COPY: {
-        auto inst = container_of(base, struct VACopyInst, inst);
-        mir_replace_inst_value(&inst->dest, from, to);
-        mir_replace_inst_value(&inst->src, from, to);
+        auto derived = container_of(inst, struct VACopyInst, inst);
+        mir_replace_inst_value(&derived->dest, from, to);
+        mir_replace_inst_value(&derived->src, from, to);
         break;
     }
 
     case MIR_INST_VA_ARG: {
-        auto inst = container_of(base, struct VAArgInst, inst);
-        mir_replace_inst_value(&inst->ptr, from, to);
+        auto derived = container_of(inst, struct VAArgInst, inst);
+        mir_replace_inst_value(&derived->ptr, from, to);
         break;
     }
 
     case MIR_INST_GETELEMENTPTR:
     case MIR_INST_GETELEMENTPTR_NUW: {
-        auto inst = container_of(base, struct GetElementPtrInst, inst);
-        mir_replace_inst_value(&inst->ptr, from, to);
-        mir_replace_inst_values(inst->indices, inst->num_indices, from, to);
+        auto derived = container_of(inst, struct GetElementPtrInst, inst);
+        mir_replace_inst_value(&derived->ptr, from, to);
+        mir_replace_inst_values(derived->indices, derived->num_indices, from, to);
         break;
     }
 
     case MIR_INST_EXTRACTVALUE: {
-        auto inst = container_of(base, struct ExtractValueInst, inst);
-        mir_replace_inst_value(&inst->src, from, to);
+        auto derived = container_of(inst, struct ExtractValueInst, inst);
+        mir_replace_inst_value(&derived->src, from, to);
         break;
     }
 
     case MIR_INST_INSERTVALUE: {
-        auto inst = container_of(base, struct InsertValueInst, inst);
-        mir_replace_inst_value(&inst->dst, from, to);
-        mir_replace_inst_value(&inst->src, from, to);
+        auto derived = container_of(inst, struct InsertValueInst, inst);
+        mir_replace_inst_value(&derived->dst, from, to);
+        mir_replace_inst_value(&derived->src, from, to);
         break;
     }
 
     case MIR_INST_PTRMASK: {
-        auto inst = container_of(base, struct PtrMaskInst, inst);
-        mir_replace_inst_value(&inst->ptr, from, to);
-        mir_replace_inst_value(&inst->mask, from, to);
+        auto derived = container_of(inst, struct PtrMaskInst, inst);
+        mir_replace_inst_value(&derived->ptr, from, to);
+        mir_replace_inst_value(&derived->mask, from, to);
         break;
     }
 
     case MIR_INST_CALL: {
-        auto inst = container_of(base, struct CallInst, inst);
-        mir_replace_inst_value(&inst->callee, from, to);
-        mir_replace_inst_values(inst->args, inst->signature->num_params, from, to);
+        auto derived = container_of(inst, struct CallInst, inst);
+        mir_replace_inst_value(&derived->callee, from, to);
+        mir_replace_inst_values(derived->args, derived->signature->num_params, from, to);
         break;
     }
 
     case MIR_INST_OBJECT_SIZE: {
-        auto inst = container_of(base, struct ObjectSizeInst, inst);
-        mir_replace_inst_value(&inst->ptr, from, to);
+        auto derived = container_of(inst, struct ObjectSizeInst, inst);
+        mir_replace_inst_value(&derived->ptr, from, to);
         break;
     }
 
@@ -875,15 +876,15 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     case MIR_INST_USUB_OVERFLOW:
     case MIR_INST_SMUL_OVERFLOW:
     case MIR_INST_UMUL_OVERFLOW: {
-        auto inst = container_of(base, struct BinaryInst, inst);
-        mir_replace_inst_value(&inst->lhs, from, to);
-        mir_replace_inst_value(&inst->rhs, from, to);
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        mir_replace_inst_value(&derived->lhs, from, to);
+        mir_replace_inst_value(&derived->rhs, from, to);
         break;
     }
 
     case MIR_INST_ISFPCLASS: {
-        auto inst = container_of(base, struct IsFPClassInst, inst);
-        mir_replace_inst_value(&inst->value, from, to);
+        auto derived = container_of(inst, struct IsFPClassInst, inst);
+        mir_replace_inst_value(&derived->value, from, to);
         break;
     }
 
@@ -910,15 +911,15 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     case MIR_INST_BSWAP:
     case MIR_INST_BREV:
     case MIR_INST_IS_CONSTANT: {
-        auto inst = container_of(base, struct UnaryInst, inst);
-        mir_replace_inst_value(&inst->value, from, to);
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        mir_replace_inst_value(&derived->value, from, to);
         break;
     }
 
     case MIR_INST_CTLZ:
     case MIR_INST_CTTZ: {
-        auto inst = container_of(base, struct CountZeroInst, inst);
-        mir_replace_inst_value(&inst->value, from, to);
+        auto derived = container_of(inst, struct CountZeroInst, inst);
+        mir_replace_inst_value(&derived->value, from, to);
         break;
     }
 
@@ -934,24 +935,24 @@ static void mir_replace_value(struct MirInst *base, struct MirInst *from, struct
     case MIR_INST_BITCAST:
     case MIR_INST_PTRTOINT:
     case MIR_INST_INTTOPTR: {
-        auto inst = container_of(base, struct CastInst, inst);
-        mir_replace_inst_value(&inst->value, from, to);
+        auto derived = container_of(inst, struct CastInst, inst);
+        mir_replace_inst_value(&derived->value, from, to);
         break;
     }
 
     case MIR_INST_SELECT: {
-        auto inst = container_of(base, struct SelectInst, inst);
-        mir_replace_inst_value(&inst->cond, from, to);
-        mir_replace_inst_value(&inst->true_value, from, to);
-        mir_replace_inst_value(&inst->false_value, from, to);
+        auto derived = container_of(inst, struct SelectInst, inst);
+        mir_replace_inst_value(&derived->cond, from, to);
+        mir_replace_inst_value(&derived->true_value, from, to);
+        mir_replace_inst_value(&derived->false_value, from, to);
         break;
     }
 
     case MIR_INST_FMULADD: {
-        auto inst = container_of(base, struct FMulAddInst, inst);
-        mir_replace_inst_value(&inst->lhs, from, to);
-        mir_replace_inst_value(&inst->mul, from, to);
-        mir_replace_inst_value(&inst->add, from, to);
+        auto derived = container_of(inst, struct FMulAddInst, inst);
+        mir_replace_inst_value(&derived->lhs, from, to);
+        mir_replace_inst_value(&derived->mul, from, to);
+        mir_replace_inst_value(&derived->add, from, to);
         break;
     }
 
@@ -971,144 +972,148 @@ static void mir_builder_replace_value(struct MirBuilder *ctx, struct MirInst *fr
     }
 }
 
-static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
+static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
 {
-    switch (base->kind) {
+    switch (inst->kind) {
     case MIR_INST_LOAD: {
-        auto inst = container_of(base, struct LoadInst, inst);
-        mir_emit_unuse(inst->ptr);
+        auto derived = container_of(inst, struct LoadInst, inst);
+        mir_emit_unuse(derived->ptr);
         break;
     }
 
     case MIR_INST_STORE: {
-        auto inst = container_of(base, struct StoreInst, inst);
-        mir_emit_unuse(inst->ptr);
-        mir_emit_unuse(inst->src);
+        auto derived = container_of(inst, struct StoreInst, inst);
+        mir_emit_unuse(derived->ptr);
+        mir_emit_unuse(derived->src);
         break;
     }
 
     case MIR_INST_BR: {
-        auto inst = container_of(base, struct BrInst, inst);
-        mir_block_del_pred(inst->block, block);
+        auto derived = container_of(inst, struct BrInst, inst);
+        mir_block_del_pred(derived->block, block);
         break;
     }
 
     case MIR_INST_BRIF: {
-        auto inst = container_of(base, struct BrIfInst, inst);
-        mir_emit_unuse(inst->cond);
-        mir_block_del_pred(inst->true_block, block);
-        mir_block_del_pred(inst->false_block, block);
+        auto derived = container_of(inst, struct BrIfInst, inst);
+        mir_emit_unuse(derived->cond);
+        mir_block_del_pred(derived->true_block, block);
+        mir_block_del_pred(derived->false_block, block);
         break;
     }
 
     case MIR_INST_SWITCH: {
-        auto inst = container_of(base, struct SwitchInst, inst);
-        mir_emit_unuse(inst->cond);
-        mir_block_del_pred(inst->default_block, block);
+        auto derived = container_of(inst, struct SwitchInst, inst);
+
+        mir_emit_unuse(derived->cond);
+        mir_block_del_pred(derived->default_block, block);
 
         struct SwitchCase *it;
-        list_for_each_entry (it, &inst->cases, node) {
+        list_for_each_entry (it, &derived->cases, node) {
             mir_block_del_pred(it->block, block);
         }
+
         break;
     }
 
     case MIR_INST_PHI: {
-        auto inst = container_of(base, struct PhiInst, inst);
+        auto derived = container_of(inst, struct PhiInst, inst);
+
         struct MirPhiIncoming *it;
-        list_for_each_entry (it, &inst->incomings, node) {
+        list_for_each_entry (it, &derived->incomings, node) {
             mir_emit_unuse(it->value);
         }
+
         break;
     }
 
     case MIR_INST_RET: {
-        auto inst = container_of(base, struct RetInst, inst);
-        mir_emit_unuse(inst->result);
+        auto derived = container_of(inst, struct RetInst, inst);
+        mir_emit_unuse(derived->result);
         break;
     }
 
     case MIR_INST_ASSUME: {
-        auto inst = container_of(base, struct AssumeInst, inst);
-        mir_emit_unuse(inst->cond);
+        auto derived = container_of(inst, struct AssumeInst, inst);
+        mir_emit_unuse(derived->cond);
         break;
     }
 
     case MIR_INST_MEMCPY:
     case MIR_INST_MEMMOVE: {
-        auto inst = container_of(base, struct MemCpyInst, inst);
-        mir_emit_unuse(inst->dest);
-        mir_emit_unuse(inst->src);
-        mir_emit_unuse(inst->len);
+        auto derived = container_of(inst, struct MemCpyInst, inst);
+        mir_emit_unuse(derived->dest);
+        mir_emit_unuse(derived->src);
+        mir_emit_unuse(derived->len);
         break;
     }
 
     case MIR_INST_MEMSET: {
-        auto inst = container_of(base, struct MemSetInst, inst);
-        mir_emit_unuse(inst->dest);
-        mir_emit_unuse(inst->value);
-        mir_emit_unuse(inst->len);
+        auto derived = container_of(inst, struct MemSetInst, inst);
+        mir_emit_unuse(derived->dest);
+        mir_emit_unuse(derived->value);
+        mir_emit_unuse(derived->len);
         break;
     }
 
     case MIR_INST_VA_START:
     case MIR_INST_VA_END: {
-        auto inst = container_of(base, struct VAInst, inst);
-        mir_emit_unuse(inst->ptr);
+        auto derived = container_of(inst, struct VAInst, inst);
+        mir_emit_unuse(derived->ptr);
         break;
     }
 
     case MIR_INST_VA_COPY: {
-        auto inst = container_of(base, struct VACopyInst, inst);
-        mir_emit_unuse(inst->dest);
-        mir_emit_unuse(inst->src);
+        auto derived = container_of(inst, struct VACopyInst, inst);
+        mir_emit_unuse(derived->dest);
+        mir_emit_unuse(derived->src);
         break;
     }
 
     case MIR_INST_VA_ARG: {
-        auto inst = container_of(base, struct VAArgInst, inst);
-        mir_emit_unuse(inst->ptr);
+        auto derived = container_of(inst, struct VAArgInst, inst);
+        mir_emit_unuse(derived->ptr);
         break;
     }
 
     case MIR_INST_GETELEMENTPTR:
     case MIR_INST_GETELEMENTPTR_NUW: {
-        auto inst = container_of(base, struct GetElementPtrInst, inst);
-        mir_emit_unuse(inst->ptr);
-        mir_values_unuse(inst->indices, inst->num_indices);
+        auto derived = container_of(inst, struct GetElementPtrInst, inst);
+        mir_emit_unuse(derived->ptr);
+        mir_values_unuse(derived->indices, derived->num_indices);
         break;
     }
 
     case MIR_INST_EXTRACTVALUE: {
-        auto inst = container_of(base, struct ExtractValueInst, inst);
-        mir_emit_unuse(inst->src);
+        auto derived = container_of(inst, struct ExtractValueInst, inst);
+        mir_emit_unuse(derived->src);
         break;
     }
 
     case MIR_INST_INSERTVALUE: {
-        auto inst = container_of(base, struct InsertValueInst, inst);
-        mir_emit_unuse(inst->dst);
-        mir_emit_unuse(inst->src);
+        auto derived = container_of(inst, struct InsertValueInst, inst);
+        mir_emit_unuse(derived->dst);
+        mir_emit_unuse(derived->src);
         break;
     }
 
     case MIR_INST_PTRMASK: {
-        auto inst = container_of(base, struct PtrMaskInst, inst);
-        mir_emit_unuse(inst->ptr);
-        mir_emit_unuse(inst->mask);
+        auto derived = container_of(inst, struct PtrMaskInst, inst);
+        mir_emit_unuse(derived->ptr);
+        mir_emit_unuse(derived->mask);
         break;
     }
 
     case MIR_INST_CALL: {
-        auto inst = container_of(base, struct CallInst, inst);
-        mir_emit_unuse(inst->callee);
-        mir_values_unuse(inst->args, inst->signature->num_params);
+        auto derived = container_of(inst, struct CallInst, inst);
+        mir_emit_unuse(derived->callee);
+        mir_values_unuse(derived->args, derived->signature->num_params);
         break;
     }
 
     case MIR_INST_OBJECT_SIZE: {
-        auto inst = container_of(base, struct ObjectSizeInst, inst);
-        mir_emit_unuse(inst->ptr);
+        auto derived = container_of(inst, struct ObjectSizeInst, inst);
+        mir_emit_unuse(derived->ptr);
         break;
     }
 
@@ -1171,15 +1176,15 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case MIR_INST_USUB_OVERFLOW:
     case MIR_INST_SMUL_OVERFLOW:
     case MIR_INST_UMUL_OVERFLOW: {
-        auto inst = container_of(base, struct BinaryInst, inst);
-        mir_emit_unuse(inst->lhs);
-        mir_emit_unuse(inst->rhs);
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        mir_emit_unuse(derived->lhs);
+        mir_emit_unuse(derived->rhs);
         break;
     }
 
     case MIR_INST_ISFPCLASS: {
-        auto inst = container_of(base, struct IsFPClassInst, inst);
-        mir_emit_unuse(inst->value);
+        auto derived = container_of(inst, struct IsFPClassInst, inst);
+        mir_emit_unuse(derived->value);
         break;
     }
 
@@ -1206,15 +1211,15 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case MIR_INST_BSWAP:
     case MIR_INST_BREV:
     case MIR_INST_IS_CONSTANT: {
-        auto inst = container_of(base, struct UnaryInst, inst);
-        mir_emit_unuse(inst->value);
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        mir_emit_unuse(derived->value);
         break;
     }
 
     case MIR_INST_CTLZ:
     case MIR_INST_CTTZ: {
-        auto inst = container_of(base, struct CountZeroInst, inst);
-        mir_emit_unuse(inst->value);
+        auto derived = container_of(inst, struct CountZeroInst, inst);
+        mir_emit_unuse(derived->value);
         break;
     }
 
@@ -1230,24 +1235,24 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *base)
     case MIR_INST_BITCAST:
     case MIR_INST_PTRTOINT:
     case MIR_INST_INTTOPTR: {
-        auto inst = container_of(base, struct CastInst, inst);
-        mir_emit_unuse(inst->value);
+        auto derived = container_of(inst, struct CastInst, inst);
+        mir_emit_unuse(derived->value);
         break;
     }
 
     case MIR_INST_SELECT: {
-        auto inst = container_of(base, struct SelectInst, inst);
-        mir_emit_unuse(inst->cond);
-        mir_emit_unuse(inst->true_value);
-        mir_emit_unuse(inst->false_value);
+        auto derived = container_of(inst, struct SelectInst, inst);
+        mir_emit_unuse(derived->cond);
+        mir_emit_unuse(derived->true_value);
+        mir_emit_unuse(derived->false_value);
         break;
     }
 
     case MIR_INST_FMULADD: {
-        auto inst = container_of(base, struct FMulAddInst, inst);
-        mir_emit_unuse(inst->lhs);
-        mir_emit_unuse(inst->mul);
-        mir_emit_unuse(inst->add);
+        auto derived = container_of(inst, struct FMulAddInst, inst);
+        mir_emit_unuse(derived->lhs);
+        mir_emit_unuse(derived->mul);
+        mir_emit_unuse(derived->add);
         break;
     }
 
@@ -1392,14 +1397,15 @@ struct MirValue *mir_emit_phi(struct MirBuilder *ctx, struct MirType *type)
 
 void mir_phi_add_incoming(struct MirBuilder *ctx, struct MirValue *phi, struct MirBlock *block, struct MirValue *value)
 {
-    struct MirInst *base = mir_emit_inst(phi);
-    assert(base && base->kind == MIR_INST_PHI);
+    struct MirInst *inst = mir_emit_inst(phi);
 
-    auto inst = container_of(base, struct PhiInst, inst);
+    assert(inst && inst->kind == MIR_INST_PHI);
+    auto derived = container_of(inst, struct PhiInst, inst);
+
     struct MirPhiIncoming *new = arena_bump(&ctx->module->arena, sizeof *new);
     new->block = block;
     mir_emit_use(&new->value, value);
-    list_add_tail(&new->node, &inst->incomings);
+    list_add_tail(&new->node, &derived->incomings);
 }
 
 struct MirInst *mir_emit_atomic_store(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 align,
@@ -1634,15 +1640,15 @@ struct MirValue *mir_emit_getelementptr_nuw(struct MirBuilder *ctx, struct MirTy
 static struct MirType *mir_element_type(struct MirType *type, u64 index)
 {
     if (type->kind == MIR_TYPE_ARRAY) {
-        auto array_ty = container_of(type, struct MirArrayType, type);
-        assert(index < array_ty->num_elems);
-        return array_ty->elem;
+        auto derived = container_of(type, struct MirArrayType, type);
+        assert(index < derived->num_elems);
+        return derived->elem;
     }
 
     if (type->kind == MIR_TYPE_STRUCT) {
-        auto struct_ty = container_of(type, struct MirStructType, type);
-        assert(index < struct_ty->num_fields);
-        return struct_ty->fields[index];
+        auto derived = container_of(type, struct MirStructType, type);
+        assert(index < derived->num_fields);
+        return derived->fields[index];
     }
 
     unreachable();
@@ -1713,20 +1719,20 @@ static bool mir_is_iconst(struct MirValue *value, struct mpi *num)
     if (!mir_type_is_integer(value->type))
         return false;
 
-    auto base = container_of(value->type, struct MirIntegerType, type);
+    auto type = container_of(value->type, struct MirIntegerType, type);
     switch (value->kind) {
     case MIR_VALUE_ZERO:
-        *num = mpi_new(0, 0, base->bits);
+        *num = mpi_new(0, 0, type->bits);
         return true;
 
     case MIR_VALUE_ICONST: {
         *num = container_of(value, struct MirIntegerValue, value)->number;
 
-        if (num->bits > base->bits)
-            *num = mpi_trunc(*num, base->bits);
+        if (num->bits > type->bits)
+            *num = mpi_trunc(*num, type->bits);
 
-        if (num->bits < base->bits)
-            *num = mpi_zext(*num, base->bits);
+        if (num->bits < type->bits)
+            *num = mpi_zext(*num, type->bits);
 
         return true;
     }
@@ -2402,8 +2408,8 @@ struct MirValue *mir_emit_trunc(struct MirBuilder *ctx, struct MirValue *value, 
 {
     struct mpi num;
     if (mir_is_iconst(value, &num)) {
-        auto base = container_of(type, struct MirIntegerType, type);
-        num = mpi_trunc(num, base->bits);
+        auto derived = container_of(type, struct MirIntegerType, type);
+        num = mpi_trunc(num, derived->bits);
         return mir_emit_iconst(ctx->module, type, num);
     }
 
@@ -2414,8 +2420,8 @@ struct MirValue *mir_emit_sext(struct MirBuilder *ctx, struct MirValue *value, s
 {
     struct mpi num;
     if (mir_is_iconst(value, &num)) {
-        auto base = container_of(type, struct MirIntegerType, type);
-        num = mpi_sext(num, base->bits);
+        auto derived = container_of(type, struct MirIntegerType, type);
+        num = mpi_sext(num, derived->bits);
         return mir_emit_iconst(ctx->module, type, num);
     }
 
@@ -2426,8 +2432,8 @@ struct MirValue *mir_emit_zext(struct MirBuilder *ctx, struct MirValue *value, s
 {
     struct mpi num;
     if (mir_is_iconst(value, &num)) {
-        auto base = container_of(type, struct MirIntegerType, type);
-        num = mpi_zext(num, base->bits);
+        auto derived = container_of(type, struct MirIntegerType, type);
+        num = mpi_zext(num, derived->bits);
         return mir_emit_iconst(ctx->module, type, num);
     }
 

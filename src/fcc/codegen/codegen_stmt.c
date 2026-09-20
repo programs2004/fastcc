@@ -284,72 +284,74 @@ static inline void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *s
     hir_emit_br(&ctx->builder, ctx->builder.function->bb_return);
 }
 
-void codegen_stmt(struct codegen *ctx, struct Stmt *base)
+void codegen_stmt(struct codegen *ctx, struct Stmt *stmt)
 {
-    switch (base->kind) {
+    switch (stmt->kind) {
     case NullStmt:
         break;
 
     case AttributedStmt: {
-        auto stmt = container_of(base, struct AttributedStmt, stmt);
-        codegen_stmt(ctx, stmt->Sub);
+        auto derived = container_of(stmt, struct AttributedStmt, stmt);
+        codegen_stmt(ctx, derived->Sub);
         break;
     }
 
     case IfStmt: {
-        auto stmt = container_of(base, struct IfStmt, stmt);
-        codegen_if(ctx, stmt);
+        auto derived = container_of(stmt, struct IfStmt, stmt);
+        codegen_if(ctx, derived);
         break;
     }
 
     case WhileStmt: {
-        auto stmt = container_of(base, struct WhileStmt, stmt);
-        codegen_while(ctx, stmt);
+        auto derived = container_of(stmt, struct WhileStmt, stmt);
+        codegen_while(ctx, derived);
         break;
     }
 
     case DoStmt: {
-        auto stmt = container_of(base, struct DoStmt, stmt);
-        codegen_do(ctx, stmt);
+        auto derived = container_of(stmt, struct DoStmt, stmt);
+        codegen_do(ctx, derived);
         break;
     }
 
     case ForStmt: {
-        auto stmt = container_of(base, struct ForStmt, stmt);
-        codegen_for(ctx, stmt);
+        auto derived = container_of(stmt, struct ForStmt, stmt);
+        codegen_for(ctx, derived);
         break;
     }
 
     case SwitchStmt: {
-        auto stmt = container_of(base, struct SwitchStmt, stmt);
-        codegen_switch(ctx, stmt);
+        auto derived = container_of(stmt, struct SwitchStmt, stmt);
+        codegen_switch(ctx, derived);
         break;
     }
 
     case DeclStmt: {
-        auto stmt = container_of(base, struct DeclStmt, stmt);
-        codegen_decl_stmt(ctx, stmt);
+        auto derived = container_of(stmt, struct DeclStmt, stmt);
+        codegen_decl_stmt(ctx, derived);
         break;
     }
 
     case CompoundStmt: {
-        auto stmt = container_of(base, struct CompoundStmt, stmt);
-        struct Stmt *item;
-        list_for_each_entry (item, &stmt->stmts, node) {
-            codegen_stmt(ctx, item);
+        auto derived = container_of(stmt, struct CompoundStmt, stmt);
+
+        struct Stmt *it;
+        list_for_each_entry (it, &derived->stmts, node) {
+            codegen_stmt(ctx, it);
         }
+
         break;
     }
 
     case ReturnStmt: {
-        auto stmt = container_of(base, struct ReturnStmt, stmt);
-        codegen_return_stmt(ctx, stmt);
+        auto derived = container_of(stmt, struct ReturnStmt, stmt);
+        codegen_return_stmt(ctx, derived);
         break;
     }
 
     case ExprStmt: {
-        auto stmt = container_of(base, struct ExprStmt, stmt);
-        codegen_ignored_expr(ctx, stmt->expr);
+        auto derived = container_of(stmt, struct ExprStmt, stmt);
+        codegen_ignored_expr(ctx, derived->expr);
         break;
     }
 
@@ -366,8 +368,8 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
         break;
 
     case LabelStmt: {
-        auto stmt = container_of(base, struct LabelStmt, stmt);
-        struct LabelDecl *label = stmt->decl;
+        auto derived = container_of(stmt, struct LabelStmt, stmt);
+        struct LabelDecl *label = derived->decl;
 
         struct MirBlock *bb_label = codegen_get_block(ctx, &label->decl);
         if (!bb_label) {
@@ -377,13 +379,13 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
 
         hir_emit_br(&ctx->builder, bb_label);
         hir_builder_append(&ctx->builder, bb_label);
-        codegen_stmt(ctx, stmt->Sub);
+        codegen_stmt(ctx, derived->Sub);
         break;
     }
 
     case GotoStmt: {
-        auto stmt = container_of(base, struct GotoStmt, stmt);
-        struct LabelDecl *label = stmt->target_decl;
+        auto derived = container_of(stmt, struct GotoStmt, stmt);
+        struct LabelDecl *label = derived->target_decl;
 
         struct MirBlock *bb_label = codegen_get_block(ctx, &label->decl);
         if (!bb_label) {
@@ -396,12 +398,12 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
     }
 
     case CaseStmt: {
-        auto stmt = container_of(base, struct CaseStmt, stmt);
+        auto derived = container_of(stmt, struct CaseStmt, stmt);
 
         struct switch_ctx *sw = find_switch(ctx);
         assert(sw && "'case' statement not in switch statement");
 
-        struct CaseStmt *entry = stmt;
+        struct CaseStmt *entry = derived;
         while (entry->Sub->kind == CaseStmt) {
             entry = container_of(entry->Sub, struct CaseStmt, stmt);
         }
@@ -411,27 +413,27 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *base)
             sw->bb_case = hir_block_new(&ctx->builder);
         }
 
-        struct mps value = stmt->Cond_v->value;
+        struct mps value = derived->Cond_v->value;
         hir_switch_add_case(&ctx->builder, sw->inst, value.base, sw->bb_case);
 
-        if (entry == stmt) {
+        if (entry == derived) {
             hir_emit_br(&ctx->builder, sw->bb_case);
             hir_builder_append(&ctx->builder, sw->bb_case);
         }
 
-        codegen_stmt(ctx, stmt->Sub);
+        codegen_stmt(ctx, derived->Sub);
         break;
     }
 
     case DefaultStmt: {
-        auto stmt = container_of(base, struct DefaultStmt, stmt);
+        auto derived = container_of(stmt, struct DefaultStmt, stmt);
 
         struct switch_ctx *sw = find_switch(ctx);
         assert(sw && "'default' statement not in switch statement");
 
         hir_emit_br(&ctx->builder, sw->bb_default);
         hir_builder_append(&ctx->builder, sw->bb_default);
-        codegen_stmt(ctx, stmt->Sub);
+        codegen_stmt(ctx, derived->Sub);
         break;
     }
     }

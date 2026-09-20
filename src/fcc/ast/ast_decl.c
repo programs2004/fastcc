@@ -1580,14 +1580,14 @@ static void record_complete(struct ASTContext *ctx, struct RecordDecl *record)
     struct Decl *it;
     list_for_each_entry (it, &record->fields, node) {
         if (it->kind == RecordDecl) {
-            auto decl = container_of(it, struct RecordDecl, decl);
-            decl->parent = record;
+            auto derived = container_of(it, struct RecordDecl, decl);
+            derived->parent = record;
             continue;
         }
 
         if (it->kind == EnumDecl) {
-            auto decl = container_of(it, struct EnumDecl, decl);
-            decl->parent = record;
+            auto derived = container_of(it, struct EnumDecl, decl);
+            derived->parent = record;
             continue;
         }
 

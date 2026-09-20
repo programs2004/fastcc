@@ -533,27 +533,27 @@ static void ast_dump_flush_attr(struct ASTDumper *ctx, struct Attr *attr)
     };
 
     if (attr->kind == BuiltinAttr) {
-        auto base = container_of(attr, struct BuiltinAttr, attr);
+        auto derived = container_of(attr, struct BuiltinAttr, attr);
         ast_dump_name(ctx, AEC_BLUE, str_attr[attr->kind], attr, attr->Loc);
-        fcc_printf(" Implicit %u\n", base->builtin);
+        fcc_printf(" Implicit %u\n", derived->builtin);
     } else if (attr->kind == AlignedAttr) {
-        auto base = container_of(attr, struct AlignedAttr, attr);
+        auto derived = container_of(attr, struct AlignedAttr, attr);
         ast_dump_name(ctx, AEC_BLUE, str_attr[attr->kind], attr, attr->Loc);
-        fcc_printf(base->gnu ? " aligned" : " alignas");
+        fcc_printf(derived->gnu ? " aligned" : " alignas");
 
-        if (base->type) {
+        if (derived->type) {
             fcc_printf(" ");
-            ast_dump_typename(ctx, base->type);
+            ast_dump_typename(ctx, derived->type);
             fcc_printf("\n");
         } else {
-            assert(base->expr);
+            assert(derived->expr);
             fcc_printf("\n");
-            ast_dump_expr(ctx, base->expr);
+            ast_dump_expr(ctx, derived->expr);
         }
     } else if (attr->kind == MaxFieldAlignmentAttr) {
-        auto base = container_of(attr, struct MaxFieldAlignmentAttr, attr);
+        auto derived = container_of(attr, struct MaxFieldAlignmentAttr, attr);
         ast_dump_name(ctx, AEC_BLUE, str_attr[attr->kind], attr, attr->Loc);
-        fcc_printf(" Implicit %zu\n", base->alignment);
+        fcc_printf(" Implicit %zu\n", derived->alignment);
     } else {
         ast_dump_name(ctx, AEC_BLUE, str_attr[attr->kind], attr, attr->Loc);
         fcc_printf(" ");
@@ -587,256 +587,256 @@ static inline void ast_dump_indirect_field(struct ASTDumper *ctx, struct FieldDe
     fcc_printf("\n");
 }
 
-static void ast_dump_flush_decl(struct ASTDumper *ctx, struct Decl *base)
+static void ast_dump_flush_decl(struct ASTDumper *ctx, struct Decl *decl)
 {
-    switch (base->kind) {
+    switch (decl->kind) {
     case EnumConstantDecl: {
-        auto decl = container_of(base, struct EnumConstantDecl, decl);
-        ast_dump_name(ctx, AEC_GREEN_BOLD, "EnumConstantDecl", base, base->Loc);
+        auto derived = container_of(decl, struct EnumConstantDecl, decl);
+        ast_dump_name(ctx, AEC_GREEN_BOLD, "EnumConstantDecl", derived, derived->Loc);
 
-        if (decl->is_referenced) {
+        if (derived->is_referenced) {
             fcc_printf(" referenced");
         }
 
-        if (!sv_empty(base->symbol)) {
+        if (!sv_empty(derived->symbol)) {
             fcc_printf(" ");
-            report_printf(AEC_CYAN_BOLD, "%S", base->symbol);
+            report_printf(AEC_CYAN_BOLD, "%S", derived->symbol);
         }
 
         fcc_printf(" ");
-        ast_dump_typename_sugar(ctx, decl->type);
+        ast_dump_typename_sugar(ctx, derived->type);
         fcc_printf("\n");
 
-        ast_dump_expr(ctx, decl->expr);
-        ast_dump_attrs(ctx, &decl->attrs);
+        ast_dump_expr(ctx, derived->expr);
+        ast_dump_attrs(ctx, &derived->attrs);
         break;
     }
 
     case EnumDecl: {
-        auto decl = container_of(base, struct EnumDecl, decl);
-        ast_dump_redecl(ctx, "EnumDecl", &decl->redecl);
+        auto derived = container_of(decl, struct EnumDecl, decl);
+        ast_dump_redecl(ctx, "EnumDecl", &derived->redecl);
 
-        if (!sv_empty(base->symbol)) {
+        if (!sv_empty(derived->symbol)) {
             fcc_printf(" ");
-            report_printf(AEC_CYAN_BOLD, "%S", base->symbol);
+            report_printf(AEC_CYAN_BOLD, "%S", derived->symbol);
         }
 
-        if (decl->underlying) {
+        if (derived->underlying) {
             fcc_printf(" ");
-            ast_dump_typename_sugar(ctx, decl->underlying);
+            ast_dump_typename_sugar(ctx, derived->underlying);
         }
 
         fcc_printf("\n");
-        ast_dump_decls(ctx, &decl->enums);
-        ast_dump_attrs(ctx, &decl->attrs);
+        ast_dump_decls(ctx, &derived->enums);
+        ast_dump_attrs(ctx, &derived->attrs);
         break;
     }
 
     case FieldDecl: {
-        auto decl = container_of(base, struct FieldDecl, decl);
-        ast_dump_name(ctx, AEC_GREEN_BOLD, "FieldDecl", base, decl->Loc);
+        auto derived = container_of(decl, struct FieldDecl, decl);
+        ast_dump_name(ctx, AEC_GREEN_BOLD, "FieldDecl", derived, derived->Loc);
 
-        struct QualType *canon = type_canonical(ctx->context, decl->type);
-        bool is_implicit = sv_empty(base->symbol) && IsRecordType(canon->base);
+        struct QualType *canon = type_canonical(ctx->context, derived->type);
+        bool is_implicit = sv_empty(derived->symbol) && IsRecordType(canon->base);
 
         if (is_implicit) {
             fcc_printf(" ");
             report_printf(AEC_CYAN, "implicit");
         }
 
-        if (!sv_empty(base->symbol)) {
+        if (!sv_empty(derived->symbol)) {
             fcc_printf(" ");
-            report_printf(AEC_CYAN_BOLD, "%S", base->symbol);
+            report_printf(AEC_CYAN_BOLD, "%S", derived->symbol);
         }
 
-        if (decl->is_invalid) {
+        if (derived->is_invalid) {
             fcc_printf(" invalid");
         }
 
         fcc_printf(" ");
-        ast_dump_typename(ctx, decl->type);
+        ast_dump_typename(ctx, derived->type);
         fcc_printf("\n");
 
-        ast_dump_expr(ctx, decl->bits);
-        ast_dump_attrs(ctx, &decl->attrs);
+        ast_dump_expr(ctx, derived->bits);
+        ast_dump_attrs(ctx, &derived->attrs);
         break;
     }
 
     case IndirectFieldDecl: {
-        auto decl = container_of(base, struct IndirectFieldDecl, decl);
-        ast_dump_name(ctx, AEC_GREEN_BOLD, "IndirectFieldDecl", base, decl->Loc);
+        auto derived = container_of(decl, struct IndirectFieldDecl, decl);
+        ast_dump_name(ctx, AEC_GREEN_BOLD, "IndirectFieldDecl", derived, derived->Loc);
         fcc_printf(" ");
         report_printf(AEC_CYAN, "implicit");
 
-        if (!sv_empty(base->symbol)) {
+        if (!sv_empty(derived->symbol)) {
             fcc_printf(" ");
-            report_printf(AEC_CYAN_BOLD, "%S", base->symbol);
+            report_printf(AEC_CYAN_BOLD, "%S", derived->symbol);
         }
 
-        if (decl->type) {
+        if (derived->type) {
             fcc_printf(" ");
-            ast_dump_typename(ctx, decl->type);
+            ast_dump_typename(ctx, derived->type);
         }
         fcc_printf("\n");
 
-        for (size_t i = 0; i < decl->num_paths; i++) {
-            bool end = (i + 1 == decl->num_paths);
-            ast_dump_push(ctx, end && list_empty(&decl->attrs));
-            ast_dump_indirect_field(ctx, decl->paths[i], end);
+        for (size_t i = 0; i < derived->num_paths; i++) {
+            bool end = (i + 1 == derived->num_paths);
+            ast_dump_push(ctx, end && list_empty(&derived->attrs));
+            ast_dump_indirect_field(ctx, derived->paths[i], end);
             ast_dump_pop(ctx);
         }
 
-        ast_dump_attrs(ctx, &decl->attrs);
+        ast_dump_attrs(ctx, &derived->attrs);
         break;
     }
 
     case FunctionDecl: {
-        auto decl = container_of(base, struct FunctionDecl, decl);
-        ast_dump_redecl(ctx, "FunctionDecl", &decl->redecl);
+        auto derived = container_of(decl, struct FunctionDecl, decl);
+        ast_dump_redecl(ctx, "FunctionDecl", &derived->redecl);
 
-        if (!sv_empty(base->symbol)) {
+        if (!sv_empty(derived->symbol)) {
             fcc_printf(" ");
-            report_printf(AEC_CYAN_BOLD, "%S", base->symbol);
+            report_printf(AEC_CYAN_BOLD, "%S", derived->symbol);
         }
 
-        if (decl->type) {
+        if (derived->type) {
             fcc_printf(" ");
-            ast_dump_typename_sugar(ctx, decl->type);
+            ast_dump_typename_sugar(ctx, derived->type);
         }
 
-        if (decl->is_extern) {
+        if (derived->is_extern) {
             fcc_printf(" extern");
         }
 
-        if (decl->is_static) {
+        if (derived->is_static) {
             fcc_printf(" static");
         }
 
-        if (decl->is_inline) {
+        if (derived->is_inline) {
             fcc_printf(" inline");
         }
 
         fcc_printf("\n");
-        ast_dump_decls(ctx, &decl->params);
-        ast_dump_stmt(ctx, decl->body);
-        ast_dump_attrs(ctx, &decl->attrs);
+        ast_dump_decls(ctx, &derived->params);
+        ast_dump_stmt(ctx, derived->body);
+        ast_dump_attrs(ctx, &derived->attrs);
         break;
     }
 
     case LabelDecl: {
-        auto decl = container_of(base, struct LabelDecl, decl);
-        ast_dump_decl_name(ctx, "LabelDecl", base, nullptr);
+        auto derived = container_of(decl, struct LabelDecl, decl);
+        ast_dump_decl_name(ctx, "LabelDecl", &derived->decl, nullptr);
         fcc_printf("\n");
-        ast_dump_attrs(ctx, &decl->attrs);
+        ast_dump_attrs(ctx, &derived->attrs);
         break;
     }
 
     case ParmVarDecl: {
-        auto decl = container_of(base, struct ParmVarDecl, decl);
-        struct QualType *canon = type_canonical(ctx->context, decl->type);
+        auto derived = container_of(decl, struct ParmVarDecl, decl);
+        struct QualType *canon = type_canonical(ctx->context, derived->type);
         if (!IsVoidType(canon->base)) {
-            ast_dump_decl_name(ctx, "ParmVarDecl", base, decl->type);
+            ast_dump_decl_name(ctx, "ParmVarDecl", &derived->decl, derived->type);
             fcc_printf("\n");
-            ast_dump_attrs(ctx, &decl->attrs);
+            ast_dump_attrs(ctx, &derived->attrs);
         }
         break;
     }
 
     case RecordDecl: {
-        auto decl = container_of(base, struct RecordDecl, decl);
-        ast_dump_redecl(ctx, "RecordDecl", &decl->redecl);
+        auto derived = container_of(decl, struct RecordDecl, decl);
+        ast_dump_redecl(ctx, "RecordDecl", &derived->redecl);
 
-        if (decl->is_invalid) {
+        if (derived->is_invalid) {
             fcc_printf(" invalid");
         }
 
-        fcc_printf(" %s", decl->is_union ? "union" : "struct");
+        fcc_printf(" %s", derived->is_union ? "union" : "struct");
 
-        if (!sv_empty(decl->symbol)) {
+        if (!sv_empty(derived->symbol)) {
             fcc_printf(" ");
-            report_printf(AEC_CYAN_BOLD, "%S", decl->symbol);
+            report_printf(AEC_CYAN_BOLD, "%S", derived->symbol);
         }
 
-        if (!list_empty(&decl->fields)) {
+        if (!list_empty(&derived->fields)) {
             fcc_printf(" definition");
         }
 
         fcc_printf("\n");
-        ast_dump_attrs(ctx, &decl->attrs);
-        ast_dump_decls(ctx, &decl->fields);
+        ast_dump_attrs(ctx, &derived->attrs);
+        ast_dump_decls(ctx, &derived->fields);
         break;
     }
 
     case StaticAssertDecl: {
-        auto decl = container_of(base, struct StaticAssertDecl, decl);
-        ast_dump_decl_name(ctx, "StaticAssertDecl", base, nullptr);
+        auto derived = container_of(decl, struct StaticAssertDecl, decl);
+        ast_dump_decl_name(ctx, "StaticAssertDecl", &derived->decl, nullptr);
         fcc_printf("\n");
-        ast_dump_expr(ctx, decl->cond);
+        ast_dump_expr(ctx, derived->cond);
 
-        if (decl->message) {
-            ast_dump_expr(ctx, decl->message);
+        if (derived->message) {
+            ast_dump_expr(ctx, derived->message);
         } else {
             ast_dump_null(ctx);
         }
 
-        ast_dump_attrs(ctx, &decl->attrs);
+        ast_dump_attrs(ctx, &derived->attrs);
         break;
     }
 
     case TypedefDecl: {
-        auto decl = container_of(base, struct TypedefDecl, decl);
-        ast_dump_decl_name(ctx, "TypedefDecl", base, decl->type);
+        auto derived = container_of(decl, struct TypedefDecl, decl);
+        ast_dump_decl_name(ctx, "TypedefDecl", &derived->decl, derived->type);
         fcc_printf("\n");
-        ast_dump_type(ctx, decl->type);
-        ast_dump_attrs(ctx, &decl->attrs);
+        ast_dump_type(ctx, derived->type);
+        ast_dump_attrs(ctx, &derived->attrs);
         break;
     }
 
     case VarDecl: {
-        auto decl = container_of(base, struct VarDecl, decl);
-        ast_dump_redecl(ctx, "VarDecl", &decl->redecl);
+        auto derived = container_of(decl, struct VarDecl, decl);
+        ast_dump_redecl(ctx, "VarDecl", &derived->redecl);
 
-        if (decl->is_referenced) {
+        if (derived->is_referenced) {
             fcc_printf(" referenced");
         }
 
-        if (!sv_empty(base->symbol)) {
+        if (!sv_empty(derived->symbol)) {
             fcc_printf(" ");
-            report_printf(AEC_CYAN_BOLD, "%S", base->symbol);
+            report_printf(AEC_CYAN_BOLD, "%S", derived->symbol);
         }
 
-        if (decl->type) {
+        if (derived->type) {
             fcc_printf(" ");
-            ast_dump_typename(ctx, decl->type);
+            ast_dump_typename(ctx, derived->type);
         }
 
-        if (decl->is_extern) {
+        if (derived->is_extern) {
             fcc_printf(" extern");
         }
 
-        if (decl->is_static) {
+        if (derived->is_static) {
             fcc_printf(" static");
         }
 
-        if (decl->is_constexpr) {
+        if (derived->is_constexpr) {
             fcc_printf(" constexpr");
         }
 
-        if (decl->is_nrvo) {
+        if (derived->is_nrvo) {
             fcc_printf(" nrvo");
         }
 
-        if (decl->expr) {
+        if (derived->expr) {
             fcc_printf(" cinit");
         }
         fcc_printf("\n");
 
-        if (decl->value) {
-            ast_dump_value(ctx, decl->value);
+        if (derived->value) {
+            ast_dump_value(ctx, derived->value);
         }
 
-        ast_dump_expr(ctx, decl->expr);
-        ast_dump_attrs(ctx, &decl->attrs);
+        ast_dump_expr(ctx, derived->expr);
+        ast_dump_attrs(ctx, &derived->attrs);
         break;
     }
 
@@ -847,51 +847,51 @@ static void ast_dump_flush_decl(struct ASTDumper *ctx, struct Decl *base)
     ast_dump_flush(ctx, true);
 }
 
-static void ast_dump_flush_assoc(struct ASTDumper *ctx, struct Assoc *base)
+static void ast_dump_flush_assoc(struct ASTDumper *ctx, struct Assoc *assoc)
 {
     ast_dump_indent(ctx);
 
-    if (base->type) {
+    if (assoc->type) {
         fcc_printf("case ");
-        ast_dump_typename(ctx, base->type);
+        ast_dump_typename(ctx, assoc->type);
 
-        if (base->IsSelected) {
+        if (assoc->IsSelected) {
             fcc_printf(" selected");
         }
 
         fcc_printf("\n");
-        ast_dump_type(ctx, base->type);
-        ast_dump_expr(ctx, base->expr);
+        ast_dump_type(ctx, assoc->type);
+        ast_dump_expr(ctx, assoc->expr);
     } else {
         fcc_printf("default");
 
-        if (base->IsSelected) {
+        if (assoc->IsSelected) {
             fcc_printf(" selected");
         }
 
         fcc_printf("\n");
-        ast_dump_expr(ctx, base->expr);
+        ast_dump_expr(ctx, assoc->expr);
     }
 
     ast_dump_flush(ctx, true);
 }
 
-static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
+static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *expr)
 {
-    switch (base->kind) {
+    switch (expr->kind) {
     case RecoveryExpr:
-        ast_dump_expr_name(ctx, "RecoveryExpr", base);
+        ast_dump_expr_name(ctx, "RecoveryExpr", expr);
         report_printf(AEC_RED_BOLD, " contains-errors");
         fcc_printf("\n");
         break;
 
     case OffsetOfExpr: {
-        auto expr = container_of(base, struct OffsetOfExpr, expr);
-        ast_dump_expr_name(ctx, "OffsetOfExpr", base);
+        auto derived = container_of(expr, struct OffsetOfExpr, expr);
+        ast_dump_expr_name(ctx, "OffsetOfExpr", expr);
         fcc_printf("\n");
 
         struct OffsetOfNode *it;
-        list_for_each_entry (it, &expr->nodes, node) {
+        list_for_each_entry (it, &derived->nodes, node) {
             if (it->index) {
                 ast_dump_expr(ctx, it->index);
             }
@@ -900,82 +900,82 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
     }
 
     case NullptrLiteralExpr:
-        ast_dump_expr_name(ctx, "CXXNullPtrLiteralExpr", base);
+        ast_dump_expr_name(ctx, "CXXNullPtrLiteralExpr", expr);
         fcc_printf("\n");
         break;
 
     case IntegerLiteral: {
-        auto expr = container_of(base, struct IntegerLiteral, expr);
-        ast_dump_expr_name(ctx, "IntegerLiteral", base);
-        report_printf(AEC_CYAN_BOLD, " %I\n", expr->value);
+        auto derived = container_of(expr, struct IntegerLiteral, expr);
+        ast_dump_expr_name(ctx, "IntegerLiteral", expr);
+        report_printf(AEC_CYAN_BOLD, " %I\n", derived->value);
         break;
     }
 
     case FloatingLiteral: {
-        auto expr = container_of(base, struct FloatingLiteral, expr);
-        ast_dump_expr_name(ctx, "FloatingLiteral", base);
-        report_printf(AEC_CYAN_BOLD, " %e\n", mpf_to_f64(expr->value));
+        auto derived = container_of(expr, struct FloatingLiteral, expr);
+        ast_dump_expr_name(ctx, "FloatingLiteral", expr);
+        report_printf(AEC_CYAN_BOLD, " %e\n", mpf_to_f64(derived->value));
         break;
     }
 
     case CharacterLiteral: {
-        auto expr = container_of(base, struct CharacterLiteral, expr);
-        ast_dump_expr_name(ctx, "CharacterLiteral", base);
-        report_printf(AEC_CYAN_BOLD, " %d\n", expr->value);
+        auto derived = container_of(expr, struct CharacterLiteral, expr);
+        ast_dump_expr_name(ctx, "CharacterLiteral", expr);
+        report_printf(AEC_CYAN_BOLD, " %d\n", derived->value);
         break;
     }
 
     case StringLiteral: {
-        auto expr = container_of(base, struct StringLiteral, expr);
-        ast_dump_expr_name(ctx, "StringLiteral", base);
-        report_printf(AEC_CYAN_BOLD, " \"%S\"\n", sv_escape(&ctx->arena, expr->value, false));
+        auto derived = container_of(expr, struct StringLiteral, expr);
+        ast_dump_expr_name(ctx, "StringLiteral", expr);
+        report_printf(AEC_CYAN_BOLD, " \"%S\"\n", sv_escape(&ctx->arena, derived->value, false));
         break;
     }
 
     case BoolLiteralExpr: {
-        auto expr = container_of(base, struct BoolLiteral, expr);
-        ast_dump_expr_name(ctx, "CXXBoolLiteralExpr", base);
-        report_printf(AEC_CYAN_BOLD, " %s", expr->value ? "true" : "false");
+        auto derived = container_of(expr, struct BoolLiteral, expr);
+        ast_dump_expr_name(ctx, "CXXBoolLiteralExpr", expr);
+        report_printf(AEC_CYAN_BOLD, " %s", derived->value ? "true" : "false");
         fcc_printf("\n");
         break;
     }
 
     case PredefinedExpr: {
-        auto expr = container_of(base, struct PredefinedExpr, expr);
-        ast_dump_expr_name(ctx, "PredefinedExpr", base);
-        report_printf(AEC_CYAN_BOLD, " \"%S\"\n", expr->value);
+        auto derived = container_of(expr, struct PredefinedExpr, expr);
+        ast_dump_expr_name(ctx, "PredefinedExpr", expr);
+        report_printf(AEC_CYAN_BOLD, " \"%S\"\n", derived->value);
         break;
     }
 
     case ConstantExpr: {
-        auto expr = container_of(base, struct ConstantExpr, expr);
-        ast_dump_expr_name(ctx, "ConstantExpr", base);
+        auto derived = container_of(expr, struct ConstantExpr, expr);
+        ast_dump_expr_name(ctx, "ConstantExpr", expr);
         fcc_printf("\n");
-        ast_dump_value(ctx, expr->value);
-        ast_dump_expr(ctx, expr->sub);
+        ast_dump_value(ctx, derived->value);
+        ast_dump_expr(ctx, derived->sub);
         break;
     }
 
     case ParenExpr: {
-        auto expr = container_of(base, struct ParenExpr, expr);
-        ast_dump_expr_name(ctx, "ParenExpr", base);
+        auto derived = container_of(expr, struct ParenExpr, expr);
+        ast_dump_expr_name(ctx, "ParenExpr", expr);
         fcc_printf("\n");
-        ast_dump_expr(ctx, expr->sub);
+        ast_dump_expr(ctx, derived->sub);
         break;
     }
 
     case StmtExpr: {
-        auto expr = container_of(base, struct StmtExpr, expr);
-        ast_dump_expr_name(ctx, "StmtExpr", base);
+        auto derived = container_of(expr, struct StmtExpr, expr);
+        ast_dump_expr_name(ctx, "StmtExpr", expr);
         fcc_printf("\n");
-        ast_dump_stmt(ctx, &expr->sub->stmt);
+        ast_dump_stmt(ctx, &derived->sub->stmt);
         break;
     }
 
     case DeclRefExpr: {
-        auto expr = container_of(base, struct DeclRefExpr, expr);
-        struct ValueDecl *vdecl = expr->decl;
-        ast_dump_expr_name(ctx, "DeclRefExpr", base);
+        auto derived = container_of(expr, struct DeclRefExpr, expr);
+        struct ValueDecl *vdecl = derived->decl;
+        ast_dump_expr_name(ctx, "DeclRefExpr", expr);
         fcc_printf(" ");
         report_printf(AEC_GREEN_BOLD, "%s", vdecl_str[vdecl->kind]);
         fcc_printf(" ");
@@ -983,28 +983,28 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
         fcc_printf(" ");
         ast_dump_symbol(vdecl->symbol);
         fcc_printf(" ");
-        ast_dump_typename(ctx, expr->type);
+        ast_dump_typename(ctx, derived->type);
         fcc_printf("\n");
         break;
     }
 
     case ImplicitCastExpr: {
-        auto expr = container_of(base, struct CastExpr, expr);
-        ast_dump_expr_name(ctx, "ImplicitCastExpr", base);
+        auto derived = container_of(expr, struct CastExpr, expr);
+        ast_dump_expr_name(ctx, "ImplicitCastExpr", expr);
         fcc_printf(" <");
-        report_printf(AEC_RED, "%s", str_cast[expr->opcode]);
+        report_printf(AEC_RED, "%s", str_cast[derived->opcode]);
         fcc_printf(">\n");
-        ast_dump_expr(ctx, expr->sub);
+        ast_dump_expr(ctx, derived->sub);
         break;
     }
 
     case CStyleCastExpr: {
-        auto expr = container_of(base, struct CastExpr, expr);
-        ast_dump_expr_name(ctx, "CStyleCastExpr", base);
+        auto derived = container_of(expr, struct CastExpr, expr);
+        ast_dump_expr_name(ctx, "CStyleCastExpr", expr);
         fcc_printf(" <");
-        report_printf(AEC_RED, "%s", str_cast[expr->opcode]);
+        report_printf(AEC_RED, "%s", str_cast[derived->opcode]);
         fcc_printf(">\n");
-        ast_dump_expr(ctx, expr->sub);
+        ast_dump_expr(ctx, derived->sub);
         break;
     }
 
@@ -1014,173 +1014,173 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
             [UE_Deref] = "*",    [UE_Plus] = "+",     [UE_Minus] = "-",   [UE_Not] = "~",     [UE_LNot] = "!",
         };
 
-        auto expr = container_of(base, struct UnaryExpr, expr);
-        enum UnaryClass opcode = expr->opcode;
-        ast_dump_expr_name(ctx, "UnaryOperator", base);
+        auto derived = container_of(expr, struct UnaryExpr, expr);
+        enum UnaryClass opcode = derived->opcode;
+        ast_dump_expr_name(ctx, "UnaryOperator", expr);
         fcc_printf(opcode == UE_PostInc || opcode == UE_PostDec ? " postfix" : " prefix");
         fcc_printf(" '%s'\n", str_uniop[opcode]);
-        ast_dump_expr(ctx, expr->sub);
+        ast_dump_expr(ctx, derived->sub);
         break;
     }
 
     case BinaryExpr: {
-        auto expr = container_of(base, struct BinaryExpr, expr);
-        ast_dump_expr_name(ctx, "BinaryOperator", base);
-        fcc_printf(" '%s'\n", str_binop[expr->opcode]);
-        ast_dump_expr(ctx, expr->LHS);
-        ast_dump_expr(ctx, expr->RHS);
+        auto derived = container_of(expr, struct BinaryExpr, expr);
+        ast_dump_expr_name(ctx, "BinaryOperator", expr);
+        fcc_printf(" '%s'\n", str_binop[derived->opcode]);
+        ast_dump_expr(ctx, derived->LHS);
+        ast_dump_expr(ctx, derived->RHS);
         break;
     }
 
     case CompoundAssignExpr: {
-        auto expr = container_of(base, struct CompoundAssignExpr, expr);
-        ast_dump_expr_name(ctx, "CompoundAssignOperator", base);
-        fcc_printf(" '%s'", str_binop[expr->opcode]);
+        auto derived = container_of(expr, struct CompoundAssignExpr, expr);
+        ast_dump_expr_name(ctx, "CompoundAssignOperator", expr);
+        fcc_printf(" '%s'", str_binop[derived->opcode]);
         fcc_printf(" ComputeLHSTy=");
-        ast_dump_typename(ctx, expr->ComputeLHSTy);
+        ast_dump_typename(ctx, derived->ComputeLHSTy);
         fcc_printf(" ComputeResultTy=");
-        ast_dump_typename(ctx, expr->ComputeResultTy);
+        ast_dump_typename(ctx, derived->ComputeResultTy);
         fcc_printf("\n");
-        ast_dump_expr(ctx, expr->LHS);
-        ast_dump_expr(ctx, expr->RHS);
+        ast_dump_expr(ctx, derived->LHS);
+        ast_dump_expr(ctx, derived->RHS);
         break;
     }
 
     case ConditionalExpr: {
-        auto expr = container_of(base, struct ConditionalExpr, expr);
-        ast_dump_expr_name(ctx, "ConditionalOperator", base);
+        auto derived = container_of(expr, struct ConditionalExpr, expr);
+        ast_dump_expr_name(ctx, "ConditionalOperator", expr);
         fcc_printf("\n");
-        ast_dump_expr(ctx, expr->Cond);
-        ast_dump_expr(ctx, expr->LHS);
-        ast_dump_expr(ctx, expr->RHS);
+        ast_dump_expr(ctx, derived->Cond);
+        ast_dump_expr(ctx, derived->LHS);
+        ast_dump_expr(ctx, derived->RHS);
         break;
     }
 
     case BinaryConditionalExpr: {
-        auto expr = container_of(base, struct ConditionalExpr, expr);
-        ast_dump_expr_name(ctx, "BinaryConditionalOperator", base);
+        auto derived = container_of(expr, struct ConditionalExpr, expr);
+        ast_dump_expr_name(ctx, "BinaryConditionalOperator", expr);
         fcc_printf("\n");
-        ast_dump_expr(ctx, expr->Cond);
-        ast_dump_expr(ctx, expr->LHS);
-        ast_dump_expr(ctx, expr->RHS);
+        ast_dump_expr(ctx, derived->Cond);
+        ast_dump_expr(ctx, derived->LHS);
+        ast_dump_expr(ctx, derived->RHS);
         break;
     }
 
     case CallExpr: {
-        auto expr = container_of(base, struct CallExpr, expr);
-        ast_dump_expr_name(ctx, "CallExpr", base);
+        auto derived = container_of(expr, struct CallExpr, expr);
+        ast_dump_expr_name(ctx, "CallExpr", expr);
         fcc_printf("\n");
-        ast_dump_expr(ctx, expr->callee);
-        ast_dump_exprs(ctx, &expr->args);
+        ast_dump_expr(ctx, derived->callee);
+        ast_dump_exprs(ctx, &derived->args);
         break;
     }
 
     case MemberExpr: {
-        auto expr = container_of(base, struct MemberExpr, expr);
-        ast_dump_expr_name(ctx, "MemberExpr", base);
+        auto derived = container_of(expr, struct MemberExpr, expr);
+        ast_dump_expr_name(ctx, "MemberExpr", expr);
 
-        if (!sv_empty(expr->member->symbol)) {
-            fcc_printf(" %s", expr->IsArrow ? "->" : ".");
-            report_printf(AEC_CYAN_BOLD, "%S", expr->member->symbol);
+        if (!sv_empty(derived->member->symbol)) {
+            fcc_printf(" %s", derived->IsArrow ? "->" : ".");
+            report_printf(AEC_CYAN_BOLD, "%S", derived->member->symbol);
         }
 
         fcc_printf(" ");
-        ast_dump_pointer(expr->member);
+        ast_dump_pointer(derived->member);
         fcc_printf("\n");
-        ast_dump_expr(ctx, expr->base);
+        ast_dump_expr(ctx, derived->base);
         break;
     }
 
     case ArraySubscriptExpr: {
-        auto expr = container_of(base, struct ArraySubscriptExpr, expr);
-        ast_dump_expr_name(ctx, "ArraySubscriptExpr", base);
+        auto derived = container_of(expr, struct ArraySubscriptExpr, expr);
+        ast_dump_expr_name(ctx, "ArraySubscriptExpr", expr);
         fcc_printf("\n");
-        ast_dump_expr(ctx, expr->LHS);
-        ast_dump_expr(ctx, expr->RHS);
+        ast_dump_expr(ctx, derived->LHS);
+        ast_dump_expr(ctx, derived->RHS);
         break;
     }
 
     case AtomicExpr: {
-        auto expr = container_of(base, struct AtomicExpr, expr);
-        ast_dump_expr_name(ctx, "AtomicExpr", base);
-        fcc_printf(" %s\n", expr->opcode == AtomicLoad ? "__atomic_load_n" : "__atomic_store_n");
-        ast_dump_expr(ctx, expr->ptr);
-        ast_dump_expr(ctx, expr->order);
-        if (expr->value) {
-            ast_dump_expr(ctx, expr->value);
+        auto derived = container_of(expr, struct AtomicExpr, expr);
+        ast_dump_expr_name(ctx, "AtomicExpr", expr);
+        fcc_printf(" %s\n", derived->opcode == AtomicLoad ? "__atomic_load_n" : "__atomic_store_n");
+        ast_dump_expr(ctx, derived->ptr);
+        ast_dump_expr(ctx, derived->order);
+        if (derived->value) {
+            ast_dump_expr(ctx, derived->value);
         }
         break;
     }
 
     case ImplicitValueInitExpr: {
-        ast_dump_expr_name(ctx, "ImplicitValueInitExpr", base);
+        ast_dump_expr_name(ctx, "ImplicitValueInitExpr", expr);
         fcc_printf("\n");
         break;
     }
 
     case InitListExpr: {
-        auto expr = container_of(base, struct InitListExpr, expr);
-        ast_dump_name(ctx, AEC_MAGENTA_BOLD, "InitListExpr", base, base->Loc);
+        auto derived = container_of(expr, struct InitListExpr, expr);
+        ast_dump_name(ctx, AEC_MAGENTA_BOLD, "InitListExpr", derived, derived->Loc);
         fcc_printf(" ");
-        ast_dump_typename(ctx, base->type);
+        ast_dump_typename(ctx, derived->type);
 
-        if (expr->field) {
+        if (derived->field) {
             fcc_printf(" field ");
             report_printf(AEC_GREEN_BOLD, "Field ");
-            ast_dump_pointer(expr->field);
+            ast_dump_pointer(derived->field);
 
-            if (!sv_empty(expr->field->symbol)) {
+            if (!sv_empty(derived->field->symbol)) {
                 fcc_printf(" ");
-                ast_dump_symbol(expr->field->symbol);
+                ast_dump_symbol(derived->field->symbol);
             }
 
             fcc_printf(" ");
-            ast_dump_typename(ctx, expr->field->type);
+            ast_dump_typename(ctx, derived->field->type);
         }
 
         fcc_printf("\n");
-        ast_dump_exprs(ctx, &expr->inits);
+        ast_dump_exprs(ctx, &derived->inits);
         break;
     }
 
     case CompoundLiteralExpr: {
-        auto expr = container_of(base, struct CompoundLiteralExpr, expr);
-        ast_dump_expr_name(ctx, "CompoundLiteralExpr", base);
+        auto derived = container_of(expr, struct CompoundLiteralExpr, expr);
+        ast_dump_expr_name(ctx, "CompoundLiteralExpr", expr);
         fcc_printf("\n");
-        ast_dump_expr(ctx, &expr->init->expr);
+        ast_dump_expr(ctx, &derived->init->expr);
         break;
     }
 
     case VaArgExpr: {
-        auto expr = container_of(base, struct VaArgExpr, expr);
-        ast_dump_expr_name(ctx, "VAArgExpr", base);
+        auto derived = container_of(expr, struct VaArgExpr, expr);
+        ast_dump_expr_name(ctx, "VAArgExpr", expr);
         fcc_printf("\n");
-        ast_dump_expr(ctx, expr->sub);
+        ast_dump_expr(ctx, derived->sub);
         break;
     }
 
     case UnaryExprOrTypeTraitExpr: {
-        auto expr = container_of(base, struct UnaryExprOrTypeTraitExpr, expr);
-        ast_dump_expr_name(ctx, "UnaryExprOrTypeTraitExpr", base);
-        fcc_printf(" %s", expr->IsSizeof ? "sizeof" : "alignof");
-        if (expr->SubType) {
+        auto derived = container_of(expr, struct UnaryExprOrTypeTraitExpr, expr);
+        ast_dump_expr_name(ctx, "UnaryExprOrTypeTraitExpr", expr);
+        fcc_printf(" %s", derived->IsSizeof ? "sizeof" : "alignof");
+        if (derived->SubType) {
             fcc_printf(" ");
-            ast_dump_typename(ctx, expr->SubType);
+            ast_dump_typename(ctx, derived->SubType);
             fcc_printf("\n");
         } else {
             fcc_printf("\n");
-            ast_dump_expr(ctx, expr->SubExpr);
+            ast_dump_expr(ctx, derived->SubExpr);
         }
         break;
     }
 
     case GenericSelectionExpr: {
-        auto expr = container_of(base, struct GenericExpr, expr);
-        ast_dump_expr_name(ctx, "GenericSelectionExpr", base);
+        auto derived = container_of(expr, struct GenericExpr, expr);
+        ast_dump_expr_name(ctx, "GenericSelectionExpr", expr);
         fcc_printf("\n");
-        ast_dump_expr(ctx, expr->cond);
-        ast_dump_type(ctx, expr->type);
-        ast_dump_assocs(ctx, &expr->assocs);
+        ast_dump_expr(ctx, derived->cond);
+        ast_dump_type(ctx, derived->type);
+        ast_dump_assocs(ctx, &derived->assocs);
         break;
     }
 
@@ -1191,54 +1191,54 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *base)
     ast_dump_flush(ctx, true);
 }
 
-static void ast_dump_flush_stmt(struct ASTDumper *ctx, struct Stmt *base)
+static void ast_dump_flush_stmt(struct ASTDumper *ctx, struct Stmt *stmt)
 {
-    switch (base->kind) {
+    switch (stmt->kind) {
     case NullStmt:
-        ast_dump_stmt_name(ctx, "NullStmt", base);
+        ast_dump_stmt_name(ctx, "NullStmt", stmt);
         fcc_printf("\n");
         break;
 
     case BreakStmt:
-        ast_dump_stmt_name(ctx, "BreakStmt", base);
+        ast_dump_stmt_name(ctx, "BreakStmt", stmt);
         fcc_printf("\n");
         break;
 
     case ContinueStmt:
-        ast_dump_stmt_name(ctx, "ContinueStmt", base);
+        ast_dump_stmt_name(ctx, "ContinueStmt", stmt);
         fcc_printf("\n");
         break;
 
     case AttributedStmt: {
-        auto stmt = container_of(base, struct AttributedStmt, stmt);
-        ast_dump_stmt_name(ctx, "AttributedStmt", base);
+        auto derived = container_of(stmt, struct AttributedStmt, stmt);
+        ast_dump_stmt_name(ctx, "AttributedStmt", stmt);
         fcc_printf("\n");
-        ast_dump_stmt(ctx, stmt->Sub);
-        ast_dump_attrs(ctx, &stmt->attrs);
+        ast_dump_stmt(ctx, derived->Sub);
+        ast_dump_attrs(ctx, &derived->attrs);
         break;
     }
 
     case CompoundStmt: {
-        auto stmt = container_of(base, struct CompoundStmt, stmt);
-        ast_dump_stmt_name(ctx, "CompoundStmt", base);
+        auto derived = container_of(stmt, struct CompoundStmt, stmt);
+        ast_dump_stmt_name(ctx, "CompoundStmt", stmt);
         fcc_printf("\n");
-        ast_dump_stmts(ctx, &stmt->stmts);
+        ast_dump_stmts(ctx, &derived->stmts);
         break;
     }
 
     case DeclStmt: {
-        auto stmt = container_of(base, struct DeclStmt, stmt);
-        ast_dump_stmt_name(ctx, "DeclStmt", base);
+        auto derived = container_of(stmt, struct DeclStmt, stmt);
+        ast_dump_stmt_name(ctx, "DeclStmt", stmt);
         fcc_printf("\n");
-        ast_dump_decls(ctx, &stmt->decls->decls);
+        ast_dump_decls(ctx, &derived->decls->decls);
         break;
     }
 
     case ReturnStmt: {
-        auto stmt = container_of(base, struct ReturnStmt, stmt);
-        ast_dump_stmt_name(ctx, "ReturnStmt", base);
+        auto derived = container_of(stmt, struct ReturnStmt, stmt);
+        ast_dump_stmt_name(ctx, "ReturnStmt", stmt);
 
-        struct VarDecl *nrvo = stmt->nrvo;
+        struct VarDecl *nrvo = derived->nrvo;
         if (nrvo && nrvo->is_nrvo) {
             fcc_printf(" nrvo_candidate(");
             report_printf(AEC_GREEN_BOLD, "Var");
@@ -1252,80 +1252,80 @@ static void ast_dump_flush_stmt(struct ASTDumper *ctx, struct Stmt *base)
         }
 
         fcc_printf("\n");
-        ast_dump_expr(ctx, stmt->result);
+        ast_dump_expr(ctx, derived->result);
         break;
     }
 
     case IfStmt: {
-        auto stmt = container_of(base, struct IfStmt, stmt);
-        ast_dump_stmt_name(ctx, "IfStmt", base);
+        auto derived = container_of(stmt, struct IfStmt, stmt);
+        ast_dump_stmt_name(ctx, "IfStmt", stmt);
         fcc_printf("\n");
-        ast_dump_expr(ctx, stmt->cond);
-        ast_dump_stmt(ctx, stmt->then_stmt);
-        ast_dump_stmt(ctx, stmt->else_stmt);
+        ast_dump_expr(ctx, derived->cond);
+        ast_dump_stmt(ctx, derived->then_stmt);
+        ast_dump_stmt(ctx, derived->else_stmt);
         break;
     }
 
     case WhileStmt: {
-        auto stmt = container_of(base, struct WhileStmt, stmt);
-        ast_dump_stmt_name(ctx, "WhileStmt", base);
+        auto derived = container_of(stmt, struct WhileStmt, stmt);
+        ast_dump_stmt_name(ctx, "WhileStmt", stmt);
         fcc_printf("\n");
-        ast_dump_expr(ctx, stmt->cond);
-        ast_dump_stmt(ctx, stmt->body);
+        ast_dump_expr(ctx, derived->cond);
+        ast_dump_stmt(ctx, derived->body);
         break;
     }
 
     case DoStmt: {
-        auto stmt = container_of(base, struct DoStmt, stmt);
-        ast_dump_stmt_name(ctx, "DoStmt", base);
+        auto derived = container_of(stmt, struct DoStmt, stmt);
+        ast_dump_stmt_name(ctx, "DoStmt", stmt);
         fcc_printf("\n");
-        ast_dump_stmt(ctx, stmt->body);
-        ast_dump_expr(ctx, stmt->cond);
+        ast_dump_stmt(ctx, derived->body);
+        ast_dump_expr(ctx, derived->cond);
         break;
     }
 
     case ForStmt: {
-        auto stmt = container_of(base, struct ForStmt, stmt);
-        ast_dump_stmt_name(ctx, "ForStmt", base);
+        auto derived = container_of(stmt, struct ForStmt, stmt);
+        ast_dump_stmt_name(ctx, "ForStmt", stmt);
         fcc_printf("\n");
-        ast_dump_stmt(ctx, stmt->init);
-        ast_dump_expr(ctx, stmt->cond);
-        ast_dump_expr(ctx, stmt->iter);
-        ast_dump_stmt(ctx, stmt->body);
+        ast_dump_stmt(ctx, derived->init);
+        ast_dump_expr(ctx, derived->cond);
+        ast_dump_expr(ctx, derived->iter);
+        ast_dump_stmt(ctx, derived->body);
         break;
     }
 
     case SwitchStmt: {
-        auto stmt = container_of(base, struct SwitchStmt, stmt);
-        ast_dump_stmt_name(ctx, "SwitchStmt", base);
+        auto derived = container_of(stmt, struct SwitchStmt, stmt);
+        ast_dump_stmt_name(ctx, "SwitchStmt", stmt);
         fcc_printf("\n");
-        ast_dump_expr(ctx, stmt->cond);
-        ast_dump_stmt(ctx, stmt->body);
+        ast_dump_expr(ctx, derived->cond);
+        ast_dump_stmt(ctx, derived->body);
         break;
     }
 
     case CaseStmt: {
-        auto stmt = container_of(base, struct CaseStmt, stmt);
-        ast_dump_stmt_name(ctx, "CaseStmt", base);
+        auto derived = container_of(stmt, struct CaseStmt, stmt);
+        ast_dump_stmt_name(ctx, "CaseStmt", stmt);
         fcc_printf("\n");
-        ast_dump_expr(ctx, stmt->Cond);
-        ast_dump_stmt(ctx, stmt->Sub);
+        ast_dump_expr(ctx, derived->Cond);
+        ast_dump_stmt(ctx, derived->Sub);
         break;
     }
 
     case DefaultStmt: {
-        auto stmt = container_of(base, struct DefaultStmt, stmt);
-        ast_dump_stmt_name(ctx, "DefaultStmt", base);
+        auto derived = container_of(stmt, struct DefaultStmt, stmt);
+        ast_dump_stmt_name(ctx, "DefaultStmt", stmt);
         fcc_printf("\n");
-        ast_dump_stmt(ctx, stmt->Sub);
+        ast_dump_stmt(ctx, derived->Sub);
         break;
     }
 
     case GotoStmt: {
-        auto stmt = container_of(base, struct GotoStmt, stmt);
-        ast_dump_stmt_name(ctx, "GotoStmt", base);
+        auto derived = container_of(stmt, struct GotoStmt, stmt);
+        ast_dump_stmt_name(ctx, "GotoStmt", stmt);
 
-        struct LabelDecl *label = stmt->target_decl;
+        struct LabelDecl *label = derived->target_decl;
         if (!sv_empty(label->symbol)) {
             fcc_printf(" ");
             ast_dump_symbol(label->symbol);
@@ -1338,25 +1338,25 @@ static void ast_dump_flush_stmt(struct ASTDumper *ctx, struct Stmt *base)
     }
 
     case LabelStmt: {
-        auto stmt = container_of(base, struct LabelStmt, stmt);
-        ast_dump_stmt_name(ctx, "LabelStmt", base);
+        auto derived = container_of(stmt, struct LabelStmt, stmt);
+        ast_dump_stmt_name(ctx, "LabelStmt", stmt);
 
-        struct LabelDecl *label = stmt->decl;
+        struct LabelDecl *label = derived->decl;
         if (!sv_empty(label->symbol)) {
             fcc_printf(" ");
             ast_dump_symbol(label->symbol);
         }
 
         fcc_printf("\n");
-        ast_dump_stmt(ctx, stmt->Sub);
+        ast_dump_stmt(ctx, derived->Sub);
         break;
     }
 
     case ExprStmt: {
-        auto stmt = container_of(base, struct ExprStmt, stmt);
-        ast_dump_stmt_name(ctx, "ExprStmt", base);
+        auto derived = container_of(stmt, struct ExprStmt, stmt);
+        ast_dump_stmt_name(ctx, "ExprStmt", stmt);
         fcc_printf("\n");
-        ast_dump_expr(ctx, stmt->expr);
+        ast_dump_expr(ctx, derived->expr);
         break;
     }
     }
@@ -1364,145 +1364,145 @@ static void ast_dump_flush_stmt(struct ASTDumper *ctx, struct Stmt *base)
     ast_dump_flush(ctx, true);
 }
 
-static void ast_dump_flush_type(struct ASTDumper *ctx, struct QualType *base)
+static void ast_dump_flush_type(struct ASTDumper *ctx, struct QualType *type)
 {
-    if (base->quals) {
-        ast_dump_type_name(ctx, "QualType ", base);
-        if (base->quals & TQ_CONST) {
+    if (type->quals) {
+        ast_dump_type_name(ctx, "QualType ", type);
+        if (type->quals & TQ_CONST) {
             fcc_printf(" const");
         }
-        if (base->quals & TQ_RESTRICT) {
+        if (type->quals & TQ_RESTRICT) {
             fcc_printf(" restrict");
         }
-        if (base->quals & TQ_VOLATILE) {
+        if (type->quals & TQ_VOLATILE) {
             fcc_printf(" volatile");
         }
         fcc_printf("\n");
-        ast_dump_type(ctx, type_unqual(ctx->context, base));
+        ast_dump_type(ctx, type_unqual(ctx->context, type));
         ast_dump_flush(ctx, true);
         return;
     }
 
-    switch (type_kind(base)) {
+    switch (type_kind(type)) {
     case ErrorType:
         break;
 
     case BuiltinType:
-        ast_dump_type_name(ctx, "BuiltinType", base);
+        ast_dump_type_name(ctx, "BuiltinType", type);
         fcc_printf("\n");
         break;
 
     case NullptrType:
-        ast_dump_type_name(ctx, "NullptrType", base);
+        ast_dump_type_name(ctx, "NullptrType", type);
         fcc_printf("\n");
         break;
 
     case FunctionProto: {
-        auto type = type_container_of(base, struct FunctionProtoType);
-        ast_dump_type_name(ctx, "FunctionProtoType", base);
+        auto derived = type_container_of(type, struct FunctionProtoType);
+        ast_dump_type_name(ctx, "FunctionProtoType", type);
         fcc_printf("\n");
-        ast_dump_type(ctx, type->return_ty);
-        ast_dump_types(ctx, &type->params);
+        ast_dump_type(ctx, derived->return_ty);
+        ast_dump_types(ctx, &derived->params);
         break;
     }
 
     case TypedefType: {
-        auto type = type_container_of(base, struct TypedefType);
-        ast_dump_type_name(ctx, "TypedefType", base);
+        auto derived = type_container_of(type, struct TypedefType);
+        ast_dump_type_name(ctx, "TypedefType", type);
         report_printf(AEC_CYAN, " sugar");
         fcc_printf("\n");
-        ast_dump_type_declref(ctx, "Typedef", type->decl, type->decl->symbol);
-        ast_dump_type(ctx, type->decl ? type->decl->type : nullptr);
+        ast_dump_type_declref(ctx, "Typedef", derived->decl, derived->decl->symbol);
+        ast_dump_type(ctx, derived->decl ? derived->decl->type : nullptr);
         break;
     }
 
     case TypeOfType: {
-        ast_dump_type_name(ctx, "TypeOfType", base);
+        ast_dump_type_name(ctx, "TypeOfType", type);
         fcc_printf(" sugar");
         fcc_printf("\n");
-        ast_dump_type(ctx, type_canonical(ctx->context, base));
+        ast_dump_type(ctx, type_canonical(ctx->context, type));
         break;
     }
 
     case TypeOfExprType: {
-        auto type = type_container_of(base, struct TypeOfExprType);
-        ast_dump_type_name(ctx, "TypeOfExprType", base);
+        auto derived = type_container_of(type, struct TypeOfExprType);
+        ast_dump_type_name(ctx, "TypeOfExprType", type);
         fcc_printf(" sugar");
         fcc_printf("\n");
-        ast_dump_expr(ctx, type->expr);
-        ast_dump_type(ctx, type_canonical(ctx->context, base));
+        ast_dump_expr(ctx, derived->expr);
+        ast_dump_type(ctx, type_canonical(ctx->context, type));
         break;
     }
 
     case ParenType: {
-        auto type = type_container_of(base, struct ParenType);
-        ast_dump_type_name(ctx, "ParenType", base);
+        auto derived = type_container_of(type, struct ParenType);
+        ast_dump_type_name(ctx, "ParenType", type);
         fcc_printf(" sugar");
         fcc_printf("\n");
-        ast_dump_type(ctx, type->sub);
+        ast_dump_type(ctx, derived->sub);
         break;
     }
 
     case PointerType: {
-        auto type = type_container_of(base, struct PointerType);
-        ast_dump_type_name(ctx, "PointerType", base);
+        auto derived = type_container_of(type, struct PointerType);
+        ast_dump_type_name(ctx, "PointerType", type);
         fcc_printf("\n");
-        ast_dump_type(ctx, type->pointee);
+        ast_dump_type(ctx, derived->pointee);
         break;
     }
 
     case ConstantArray: {
-        auto type = type_container_of(base, struct ConstantArrayType);
-        ast_dump_type_name(ctx, "ConstantArrayType", base);
-        fcc_printf(" %zu", type->size);
+        auto derived = type_container_of(type, struct ConstantArrayType);
+        ast_dump_type_name(ctx, "ConstantArrayType", type);
+        fcc_printf(" %zu", derived->size);
         fcc_printf("\n");
-        ast_dump_type(ctx, type->elem);
+        ast_dump_type(ctx, derived->elem);
         break;
     }
 
     case VariableArray: {
-        auto type = type_container_of(base, struct VariableArrayType);
-        ast_dump_type_name(ctx, "VariableArrayType", base);
+        auto derived = type_container_of(type, struct VariableArrayType);
+        ast_dump_type_name(ctx, "VariableArrayType", type);
         fcc_printf("\n");
-        ast_dump_expr(ctx, type->size);
-        ast_dump_type(ctx, type->elem);
+        ast_dump_expr(ctx, derived->size);
+        ast_dump_type(ctx, derived->elem);
         break;
     }
 
     case IncompleteArray: {
-        auto type = type_container_of(base, struct IncompleteArrayType);
-        ast_dump_type_name(ctx, "IncompleteArrayType", base);
+        auto derived = type_container_of(type, struct IncompleteArrayType);
+        ast_dump_type_name(ctx, "IncompleteArrayType", type);
         fcc_printf("\n");
-        ast_dump_type(ctx, type->elem);
+        ast_dump_type(ctx, derived->elem);
         break;
     }
 
     case RecordType: {
-        auto type = type_container_of(base, struct RecordType);
-        ast_dump_type_name(ctx, "RecordType", base);
+        auto derived = type_container_of(type, struct RecordType);
+        ast_dump_type_name(ctx, "RecordType", type);
         fcc_printf("\n");
-        ast_dump_type_declref(ctx, "Record", type->decl, type->decl->symbol);
+        ast_dump_type_declref(ctx, "Record", derived->decl, derived->decl->symbol);
         break;
     }
 
     case EnumType: {
-        auto type = type_container_of(base, struct EnumType);
-        ast_dump_type_name(ctx, "EnumType", base);
+        auto derived = type_container_of(type, struct EnumType);
+        ast_dump_type_name(ctx, "EnumType", type);
         fcc_printf("\n");
-        ast_dump_type_declref(ctx, "Enum", type->decl, type->decl->symbol);
+        ast_dump_type_declref(ctx, "Enum", derived->decl, derived->decl->symbol);
         break;
     }
 
     case AutoType: {
-        auto type = type_container_of(base, struct AutoType);
-        ast_dump_type_name(ctx, "AutoType", base);
+        auto derived = type_container_of(type, struct AutoType);
+        ast_dump_type_name(ctx, "AutoType", type);
         fcc_printf("\n");
-        ast_dump_type(ctx, type->infer);
+        ast_dump_type(ctx, derived->infer);
         break;
     }
 
     case BitIntType: {
-        ast_dump_type_name(ctx, "BitIntType", base);
+        ast_dump_type_name(ctx, "BitIntType", type);
         fcc_printf("\n");
         break;
     }
@@ -1511,27 +1511,27 @@ static void ast_dump_flush_type(struct ASTDumper *ctx, struct QualType *base)
     ast_dump_flush(ctx, true);
 }
 
-static void ast_dump_apvalue(struct APValue *base)
+static void ast_dump_apvalue(struct APValue *value)
 {
     while (true) {
-        switch (base->kind) {
+        switch (value->kind) {
         case APV_Int: {
-            auto value = container_of(base, struct APInt, base);
+            auto derived = container_of(value, struct APInt, base);
             report_printf(AEC_CYAN, "Int ");
-            report_printf(AEC_CYAN_BOLD, "%I", value->value);
+            report_printf(AEC_CYAN_BOLD, "%I", derived->value);
             return;
         }
 
         case APV_Float: {
-            auto value = container_of(base, struct APFloat, base);
+            auto derived = container_of(value, struct APFloat, base);
             report_printf(AEC_CYAN, "Float ");
-            report_printf(AEC_CYAN_BOLD, "%e", mpf_to_f64(value->value));
+            report_printf(AEC_CYAN_BOLD, "%e", mpf_to_f64(derived->value));
             return;
         }
 
         case APV_Array: {
-            auto value = container_of(base, struct APArray, base);
-            report_printf(AEC_CYAN, "Array size=%zu", list_count_nodes(&value->elems));
+            auto derived = container_of(value, struct APArray, base);
+            report_printf(AEC_CYAN, "Array size=%zu", list_count_nodes(&derived->elems));
             return;
         }
 
@@ -1540,19 +1540,19 @@ static void ast_dump_apvalue(struct APValue *base)
             return;
 
         case APV_Union: {
-            auto value = container_of(base, struct APUnion, base);
+            auto derived = container_of(value, struct APUnion, base);
             report_printf(AEC_CYAN, "Union");
 
-            if (!sv_empty(value->field->symbol)) {
+            if (!sv_empty(derived->field->symbol)) {
                 fcc_printf(" .");
-                report_printf(AEC_CYAN_BOLD, "%S", value->field->symbol);
+                report_printf(AEC_CYAN_BOLD, "%S", derived->field->symbol);
             }
 
-            if (!value->value)
+            if (!derived->value)
                 return;
 
             fcc_printf(" ");
-            base = value->value;
+            value = derived->value;
             continue;
         }
 
@@ -1562,9 +1562,9 @@ static void ast_dump_apvalue(struct APValue *base)
             return;
 
         case APV_LValue: {
-            auto value = container_of(base, struct APLValue, base);
-            report_printf(AEC_CYAN, "LValue Base=%sDecl ", vdecl_str[value->symbol->kind]);
-            ast_dump_pointer(value->symbol);
+            auto derived = container_of(value, struct APLValue, base);
+            report_printf(AEC_CYAN, "LValue Base=%sDecl ", vdecl_str[derived->symbol->kind]);
+            ast_dump_pointer(derived->symbol);
             return;
         }
 

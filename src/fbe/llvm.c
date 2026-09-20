@@ -240,8 +240,8 @@ static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type)
 
     switch (type->kind) {
     case MIR_TYPE_INTEGER: {
-        auto base = container_of(type, struct MirIntegerType, type);
-        return LLVMIntTypeInContext(ctx->context, base->bits);
+        auto derived = container_of(type, struct MirIntegerType, type);
+        return LLVMIntTypeInContext(ctx->context, derived->bits);
     }
 
     case MIR_TYPE_F16:
@@ -263,18 +263,18 @@ static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type)
         return LLVMPointerTypeInContext(ctx->context, 0);
 
     case MIR_TYPE_ARRAY: {
-        auto array_ty = container_of(type, struct MirArrayType, type);
-        return LLVMArrayType2(llvm_type(ctx, array_ty->elem), array_ty->num_elems);
+        auto derived = container_of(type, struct MirArrayType, type);
+        return LLVMArrayType2(llvm_type(ctx, derived->elem), derived->num_elems);
     }
 
     case MIR_TYPE_STRUCT: {
-        auto struct_ty = container_of(type, struct MirStructType, type);
-        return llvm_struct_type(ctx, struct_ty);
+        auto derived = container_of(type, struct MirStructType, type);
+        return llvm_struct_type(ctx, derived);
     }
 
     case MIR_TYPE_VECTOR: {
-        auto vector_ty = container_of(type, struct MirVectorType, type);
-        return LLVMVectorType(llvm_type(ctx, vector_ty->elem), vector_ty->num_elems);
+        auto derived = container_of(type, struct MirVectorType, type);
+        return LLVMVectorType(llvm_type(ctx, derived->elem), derived->num_elems);
     }
 
     default:
@@ -293,56 +293,56 @@ static LLVMValueRef llvm_mpi(LLVMTypeRef type, struct mpi value)
     return LLVMConstIntOfArbitraryPrecision(type, num_words, words);
 }
 
-static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *base)
+static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
 {
-    switch (base->kind) {
+    switch (value->kind) {
     case MIR_VALUE_ZERO: {
-        LLVMTypeRef type = llvm_type(ctx, base->type);
+        LLVMTypeRef type = llvm_type(ctx, value->type);
         return LLVMConstNull(type);
     }
 
     case MIR_VALUE_POISON:
-        return LLVMGetPoison(llvm_type(ctx, base->type));
+        return LLVMGetPoison(llvm_type(ctx, value->type));
 
     case MIR_VALUE_GLOBAL: {
-        auto value = container_of(base, struct MirGlobalValue, value);
-        LLVMValueRef global = ptr_entry_lookup(&ctx->globals, value->global);
-        if (value->offset == 0)
+        auto derived = container_of(value, struct MirGlobalValue, value);
+        LLVMValueRef global = ptr_entry_lookup(&ctx->globals, derived->global);
+        if (derived->offset == 0)
             return global;
 
-        LLVMValueRef indices = LLVMConstInt(LLVMInt64TypeInContext(ctx->context), value->offset, true);
+        LLVMValueRef indices = LLVMConstInt(LLVMInt64TypeInContext(ctx->context), derived->offset, true);
         return LLVMConstGEP2(LLVMInt8TypeInContext(ctx->context), global, &indices, 1);
     }
 
     case MIR_VALUE_FUNCTION: {
-        auto value = container_of(base, struct MirFunctionValue, value);
-        return ptr_entry_lookup(&ctx->functions, value->function);
+        auto derived = container_of(value, struct MirFunctionValue, value);
+        return ptr_entry_lookup(&ctx->functions, derived->function);
     }
 
     case MIR_VALUE_STRING: {
-        auto string = container_of(base, struct MirStringValue, value);
-        return LLVMConstStringInContext2(ctx->context, string->string.data, string->string.size, false);
+        auto derived = container_of(value, struct MirStringValue, value);
+        return LLVMConstStringInContext2(ctx->context, derived->string.data, derived->string.size, false);
     }
 
     case MIR_VALUE_ICONST: {
-        auto value = container_of(base, struct MirIntegerValue, value);
-        LLVMTypeRef type = llvm_type(ctx, base->type);
+        auto derived = container_of(value, struct MirIntegerValue, value);
+        LLVMTypeRef type = llvm_type(ctx, derived->type);
 
-        if (base->type->kind == MIR_TYPE_PTR) {
+        if (derived->type->kind == MIR_TYPE_PTR) {
             LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(ctx->context);
-            LLVMValueRef integer = llvm_mpi(ty_i64, value->number);
+            LLVMValueRef integer = llvm_mpi(ty_i64, derived->number);
             return LLVMConstIntToPtr(integer, type);
         }
 
-        return llvm_mpi(type, value->number);
+        return llvm_mpi(type, derived->number);
     }
 
     case MIR_VALUE_FCONST: {
-        auto value = container_of(base, struct MirFloatValue, value);
-        LLVMTypeRef type = llvm_type(ctx, base->type);
+        auto derived = container_of(value, struct MirFloatValue, value);
+        LLVMTypeRef type = llvm_type(ctx, derived->type);
 
         size_t bits;
-        switch (base->type->kind) {
+        switch (derived->type->kind) {
         case MIR_TYPE_F16:
             bits = 16;
             break;
@@ -363,48 +363,46 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *base)
         }
 
         u64 words[2] = {};
-        mpf_memcpy(words, value->number);
+        mpf_memcpy(words, derived->number);
 
         LLVMTypeRef integer = LLVMIntTypeInContext(ctx->context, bits);
         return LLVMConstBitCast(LLVMConstIntOfArbitraryPrecision(integer, bits <= 64 ? 1 : 2, words), type);
     }
 
     case MIR_VALUE_ARRAY: {
-        auto value = container_of(base, struct MirArrayValue, value);
-        auto array_ty = container_of(value->type, struct MirArrayType, type);
+        auto derived = container_of(value, struct MirArrayValue, value);
 
-        size_t num_elems = array_ty->num_elems;
+        size_t num_elems = container_of(derived->type, struct MirArrayType, type)->num_elems;
         LLVMValueRef *elems = arena_bump(&ctx->arena, num_elems * sizeof(*elems));
         for (size_t i = 0; i < num_elems; i++) {
-            elems[i] = llvm_value(ctx, value->elems[i]);
+            elems[i] = llvm_value(ctx, derived->elems[i]);
         }
 
-        LLVMTypeRef type = llvm_type(ctx, array_ty->elem);
+        LLVMTypeRef type = llvm_type(ctx, container_of(derived->type, struct MirArrayType, type)->elem);
         return LLVMConstArray(type, elems, num_elems);
     }
 
     case MIR_VALUE_STRUCT: {
-        auto value = container_of(base, struct MirStructValue, value);
-        auto struct_ty = container_of(value->type, struct MirStructType, type);
+        auto derived = container_of(value, struct MirStructValue, value);
 
-        size_t num_fields = struct_ty->num_fields;
+        size_t num_fields = container_of(derived->type, struct MirStructType, type)->num_fields;
         LLVMValueRef *fields = arena_bump(&ctx->arena, num_fields * sizeof(*fields));
         for (size_t i = 0; i < num_fields; i++) {
-            fields[i] = llvm_value(ctx, value->fields[i]);
+            fields[i] = llvm_value(ctx, derived->fields[i]);
         }
 
-        LLVMTypeRef type = llvm_type(ctx, base->type);
+        LLVMTypeRef type = llvm_type(ctx, derived->type);
         return LLVMConstNamedStruct(type, fields, num_fields);
     }
 
     case MIR_VALUE_INST: {
-        auto value = container_of(base, struct MirInstValue, value);
-        return ptr_entry_lookup(&ctx->values, value->inst);
+        auto derived = container_of(value, struct MirInstValue, value);
+        return ptr_entry_lookup(&ctx->values, derived->inst);
     }
 
     case MIR_VALUE_PARAM: {
-        auto value = container_of(base, struct MirParamValue, value);
-        return ptr_entry_lookup(&ctx->values, value);
+        auto derived = container_of(value, struct MirParamValue, value);
+        return ptr_entry_lookup(&ctx->values, derived);
     }
     }
 }
@@ -1159,8 +1157,8 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 {
     switch (inst->kind) {
     case MIR_INST_ALLOCA: {
-        auto alloca = container_of(inst, struct AllocaInst, inst);
-        return llvm_build_alloca(ctx, alloca->mem_type, alloca->align);
+        auto derived = container_of(inst, struct AllocaInst, inst);
+        return llvm_build_alloca(ctx, derived->mem_type, derived->align);
     }
 
     case MIR_INST_LOAD:

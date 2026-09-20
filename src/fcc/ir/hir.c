@@ -533,16 +533,16 @@ static struct MirType *type_convert(struct HirModule *ctx, struct HirType *type)
 {
     switch (type->kind) {
     case HIR_TYPE_ARRAY: {
-        auto base = container_of(type, struct HirArrayType, type);
-        return hir_array_convert(ctx, base);
+        auto derived = container_of(type, struct HirArrayType, type);
+        return hir_array_convert(ctx, derived);
     }
 
     case HIR_TYPE_BOOL:
         return mir_type_i8();
 
     case HIR_TYPE_COMPLEX: {
-        auto base = container_of(type, struct HirComplexType, type);
-        return hir_complex_convert(ctx, base);
+        auto derived = container_of(type, struct HirComplexType, type);
+        return hir_complex_convert(ctx, derived);
     }
 
     case HIR_TYPE_F16:
@@ -564,30 +564,30 @@ static struct MirType *type_convert(struct HirModule *ctx, struct HirType *type)
         unreachable();
 
     case HIR_TYPE_INTEGER: {
-        auto base = container_of(type, struct HirIntegerType, type);
-        return type_convert_integer(ctx, base);
+        auto derived = container_of(type, struct HirIntegerType, type);
+        return type_convert_integer(ctx, derived);
     }
 
     case HIR_TYPE_POINTER:
         return mir_type_ptr();
 
     case HIR_TYPE_RECORD: {
-        auto base = container_of(type, struct HirRecordType, type);
-        if (!base->IsUnion) {
+        auto derived = container_of(type, struct HirRecordType, type);
+        if (!derived->IsUnion) {
             size_t *indexes;
-            return &type_convert_struct(ctx, base, &indexes)->type;
+            return &type_convert_struct(ctx, derived, &indexes)->type;
         }
 
-        if (list_empty(&base->fields))
+        if (list_empty(&derived->fields))
             return &mir_type_struct(&ctx->module, nullptr, 0, false)->type;
 
-        struct HirFieldInfo *field = type_largest_field(base);
-        return type_convert_union(ctx, base, field->type);
+        struct HirFieldInfo *field = type_largest_field(derived);
+        return type_convert_union(ctx, derived, field->type);
     }
 
     case HIR_TYPE_VECTOR: {
-        auto base = container_of(type, struct HirVectorType, type);
-        return hir_vector_convert(ctx, base);
+        auto derived = container_of(type, struct HirVectorType, type);
+        return hir_vector_convert(ctx, derived);
     }
 
     case HIR_TYPE_VOID:
