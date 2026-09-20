@@ -4110,6 +4110,31 @@ static bool CheckBuiltinExpectWithProbability(struct ASTContext *ctx, struct Exp
     return true;
 }
 
+static bool CheckBuiltinObjectSize(struct ASTContext *ctx, struct Expr *expr, enum BuiltinFunctionClass builtin)
+{
+    const char *name = (builtin == BuiltinObjectSize ? "__builtin_object_size" : "__builtin_dynamic_object_size");
+
+    struct QualType *canon = type_canonical(ctx, expr->type);
+    if (!IsIntegerType(canon->base)) {
+        report_error(ctx->report, expr->Loc, "argument to '%s' must be a constant integer", name);
+        return false;
+    }
+
+    struct APValue *value = eval_expr(ctx, expr);
+    if (!IsAPInt(value)) {
+        report_error(ctx->report, expr->Loc, "argument to '%s' must be a constant integer", name);
+        return false;
+    }
+
+    auto ivalue = container_of(value, struct APInt, base);
+    if (mps_sign(ivalue->value) < 0 || mps_bits(ivalue->value) > 2) {
+        report_error(ctx->report, expr->Loc, "argument value %I is outside the valid range [0, 3]", ivalue->value);
+        return false;
+    }
+
+    return true;
+}
+
 struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee, struct list_head *args)
 {
     if (IsErrorExpr(callee))
@@ -4128,8 +4153,9 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         return CreateRecoveryExpr(ctx, Loc);
     }
 
+    enum BuiltinFunctionClass builtin = expr_builtin_function(callee);
     if (proto->is_vararg) {
-        switch (expr_builtin_function(callee)) {
+        switch (builtin) {
         case BuiltinAddOverflow:
             return CreateBuiltinOverflow(ctx, Loc, callee, proto, args);
         case BuiltinAssumeAligned:
@@ -4274,9 +4300,22 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
             decayed = TryImplicitConversion(ctx, decayed, promoted);
         }
 
-        if (expr_builtin_function(callee) == BuiltinExpectWithProbability) {
-            if (i == 3 && !CheckBuiltinExpectWithProbability(ctx, decayed))
-                return CreateRecoveryExpr(ctx, Loc);
+        switch (builtin) {
+        case BuiltinExpectWithProbability:
+            if (i != 3 || CheckBuiltinExpectWithProbability(ctx, decayed))
+                break;
+
+            return CreateRecoveryExpr(ctx, Loc);
+
+        case BuiltinObjectSize:
+        case BuiltinDynamicObjectSize:
+            if (i != 2 || CheckBuiltinObjectSize(ctx, it, builtin))
+                break;
+
+            return CreateRecoveryExpr(ctx, Loc);
+
+        default:
+            break;
         }
 
         list_add_tail(&decayed->node, &new->args);
@@ -5974,14 +6013,14 @@ static struct APValue *eval_builtin_object_size(struct ASTContext *ctx, struct C
     u64 mode = mps_to_i64(ival->value);
     assert(mode <= 3);
 
+    size_t size = expr_object_size(ctx, ptr);
+    if (size > 0)
+        return apint_u64(ctx, expr->type->base, size);
+
     if (mode == 3)
         return apint_u64(ctx, expr->type->base, 0);
 
-    size_t size = expr_object_size(ctx, ptr);
-    if (size == 0)
-        return CreateAPInvalid(ctx);
-
-    return apint_u64(ctx, expr->type->base, size);
+    return CreateAPInvalid(ctx);
 }
 
 static struct APValue *eval_builtin_parity(struct ASTContext *ctx, struct CallExpr *expr)
@@ -6674,6 +6713,9 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
     case BuiltinCtz:
         return eval_builtin_ctz(ctx, expr);
+
+    case BuiltinDynamicObjectSize:
+        return eval_builtin_object_size(ctx, expr);
 
     case BuiltinExpect:
     case BuiltinExpectWithProbability: {

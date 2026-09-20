@@ -2028,7 +2028,7 @@ static struct HirValue codegen_builtin_mul_overflow(struct codegen *ctx, struct 
     return overflow;
 }
 
-static struct HirValue codegen_builtin_object_size(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue codegen_builtin_object_size(struct codegen *ctx, struct CallExpr *expr, bool dynamic)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -2036,15 +2036,15 @@ static struct HirValue codegen_builtin_object_size(struct codegen *ctx, struct C
     struct APInt *ival = EvalIntegerExpr(ctx->ast, arg2);
     assert(mps_to_i64(ival->value) <= 3);
 
-    if (mps_to_i64(ival->value) == 3)
-        return hir_emit_iconst(ctx->module, hir_type_i64(), mpi(0));
-
     size_t size = expr_object_size(ctx->ast, arg1);
     if (size > 0)
         return hir_emit_iconst(ctx->module, hir_type_i64(), mpi(size));
 
+    if (mps_to_i64(ival->value) == 3)
+        return hir_emit_iconst(ctx->module, hir_type_i64(), mpi(0));
+
     struct HirValue ptr = codegen_scalar_expr(ctx, arg1);
-    return hir_emit_objsize(&ctx->builder, ptr, mps_to_i64(ival->value) & 2, false);
+    return hir_emit_objsize(&ctx->builder, ptr, mps_to_i64(ival->value) & 2, dynamic);
 }
 
 static struct HirValue codegen_builtin_parity(struct codegen *ctx, struct CallExpr *expr)
@@ -2477,6 +2477,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_count_zero(ctx, expr, false);
         return true;
 
+    case BuiltinDynamicObjectSize:
+        *result = codegen_builtin_object_size(ctx, expr, true);
+        return true;
+
     case BuiltinExpect:
     case BuiltinExpectWithProbability: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
@@ -2644,7 +2648,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return codegen_builtin_fconst(ctx, expr, result);
 
     case BuiltinObjectSize:
-        *result = codegen_builtin_object_size(ctx, expr);
+        *result = codegen_builtin_object_size(ctx, expr, false);
         return true;
 
     case BuiltinParity:

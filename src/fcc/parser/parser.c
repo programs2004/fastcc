@@ -476,6 +476,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_ctzl"), Int, false, 1, ULong);
     builtin_fn_proto(ctx, sv("__builtin_ctzll"), Int, false, 1, ULongLong);
     builtin_fn_proto(ctx, sv("__builtin_ctzs"), Int, false, 1, UShort);
+    builtin_fn_proto(ctx, sv("__builtin_dynamic_object_size"), Size, false, 2, ConstVoidPtr, Int);
     builtin_fn_proto(ctx, sv("__builtin_expect"), Long, false, 2, Long, Long);
     builtin_fn_proto(ctx, sv("__builtin_expect_with_probability"), Long, false, 3, Long, Long, Double);
     builtin_fn_proto(ctx, sv("__builtin_fabs"), Double, false, 1, Double);

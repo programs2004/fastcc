@@ -531,6 +531,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         !sv_strcmp(symbol, sv("__builtin_ctzg")))
         return BuiltinCtz;
 
+    if (!sv_strcmp(symbol, sv("__builtin_dynamic_object_size")))
+        return BuiltinDynamicObjectSize;
+
     if (!sv_strcmp(symbol, sv("__builtin_expect")))
         return BuiltinExpect;
 

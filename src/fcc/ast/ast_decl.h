@@ -58,6 +58,7 @@ struct BuiltinAttr {
         BuiltinCos,
         BuiltinCosh,
         BuiltinCtz,
+        BuiltinDynamicObjectSize,
         BuiltinExpect,
         BuiltinExpectWithProbability,
         BuiltinFabs,
