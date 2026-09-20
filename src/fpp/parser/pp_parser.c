@@ -1424,6 +1424,18 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_usubll_overflow")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_wcschr")) || !sv_strcmp(name, sv("wcschr")) ||
+        !sv_strcmp(name, sv("__builtin_wcscmp")) || !sv_strcmp(name, sv("wcscmp")) ||
+        !sv_strcmp(name, sv("__builtin_wcslen")) || !sv_strcmp(name, sv("wcslen")) ||
+        !sv_strcmp(name, sv("__builtin_wcsncmp")) || !sv_strcmp(name, sv("wcsncmp")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_wmemchr")) || !sv_strcmp(name, sv("wmemchr")) ||
+        !sv_strcmp(name, sv("__builtin_wmemcmp")) || !sv_strcmp(name, sv("wmemcmp")) ||
+        !sv_strcmp(name, sv("__builtin_wmemcpy")) || !sv_strcmp(name, sv("wmemcpy")) ||
+        !sv_strcmp(name, sv("__builtin_wmemmove")) || !sv_strcmp(name, sv("wmemmove")))
+        return sv("1");
+
     return sv("0");
 }
 

@@ -125,6 +125,14 @@ struct BuiltinAttr {
         BuiltinUnreachable,
         BuiltinVaCopy,
         BuiltinVaEnd,
+        BuiltinWcschr,
+        BuiltinWcscmp,
+        BuiltinWcslen,
+        BuiltinWcsncmp,
+        BuiltinWmemchr,
+        BuiltinWmemcmp,
+        BuiltinWmemcpy,
+        BuiltinWmemmove,
     } builtin;
 };
 

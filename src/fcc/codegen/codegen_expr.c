@@ -580,12 +580,25 @@ static struct HirValue codegen_decl_addr(struct codegen *ctx, struct ValueDecl *
 
 static struct HirValue codegen_string_literal(struct codegen *ctx, struct sv val, size_t offset)
 {
-    static size_t num_strings;
-    const char *sym = fcc_aprintf(&ctx->arena, ".str.%zu", num_strings++);
-
     struct HirValue init = hir_emit_string(ctx->module, val);
-    struct HirGlobal *global = hir_module_global(ctx->module, sym, init.type, init, MIR_LINKAGE_LOCAL, true, false);
+    struct HirGlobal *global = hir_module_global(ctx->module, ".str", init.type, init, MIR_LINKAGE_LOCAL, true, false);
     return hir_emit_global(ctx->module, global, offset);
+}
+
+static struct HirValue codegen_wide_string_literal(struct codegen *ctx, struct sv val, size_t offset)
+{
+    struct HirType *type = codegen_type(ctx, GetWCharType(ctx->ast)->base);
+
+    struct HirValue *elems = arena_bump(&ctx->arena, val.size * sizeof(*elems));
+    for (size_t i = 0; i < val.size; i++) {
+        elems[i] = hir_emit_iconst(ctx->module, type, mpi(val.data[i]));
+    }
+
+    struct HirType *array_ty = hir_type_array(ctx->module, type, val.size + 1);
+    struct HirValue array = hir_emit_array(ctx->module, array_ty, elems, val.size);
+
+    struct HirGlobal *global = hir_module_global(ctx->module, ".str", array_ty, array, MIR_LINKAGE_LOCAL, true, false);
+    return hir_emit_global(ctx->module, global, offset * (type->size / 8));
 }
 
 struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *base)
@@ -618,7 +631,16 @@ struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *base)
     case StringLiteral:
     case PredefinedExpr: {
         auto expr = container_of(base, struct StringLiteral, expr);
-        return lvalue_new(codegen_string_literal(ctx, expr->value, 0), nullptr);
+        struct QualType *element = GetElementType(ctx->ast, base->type);
+
+        struct HirValue addr;
+        if (IsCharType(element->base)) {
+            addr = codegen_string_literal(ctx, expr->value, 0);
+        } else {
+            addr = codegen_wide_string_literal(ctx, expr->value, 0);
+        }
+
+        return lvalue_new(addr, nullptr);
     }
 
     case DeclRefExpr: {
@@ -2499,7 +2521,13 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BuiltinStrchr:
     case BuiltinStrcmp:
     case BuiltinStrlen:
-    case BuiltinStrncmp: {
+    case BuiltinStrncmp:
+    case BuiltinWcschr:
+    case BuiltinWcscmp:
+    case BuiltinWcslen:
+    case BuiltinWcsncmp:
+    case BuiltinWmemchr:
+    case BuiltinWmemcmp: {
         struct APValue *value = eval_expr(ctx->ast, &expr->expr);
         if (!IsAPConst(value))
             return false;
@@ -2685,6 +2713,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = (struct HirValue){};
         return true;
     }
+
+    case BuiltinWmemcpy:
+    case BuiltinWmemmove:
+        return false;
     }
 }
 
@@ -3081,6 +3113,11 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
     case APV_String: {
         auto value = container_of(base, struct APString, base);
         return codegen_string_literal(ctx, value->value, value->offset);
+    }
+
+    case APV_WideString: {
+        auto value = container_of(base, struct APWideString, base);
+        return codegen_wide_string_literal(ctx, value->value, value->offset);
     }
 
     case APV_Array: {

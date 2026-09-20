@@ -712,9 +712,15 @@ struct Expr *parse_primary_expr(struct parser *ctx)
         lexer_advance(ctx->lexer);
         return parse_number(ctx, tt.Loc, tt.lexeme);
 
-    case StringToken:
+    case StringToken: {
         lexer_advance(ctx->lexer);
-        return CreateStringLiteral(ctx->ast, tt.Loc, sv_string_literal(tt.lexeme));
+
+        struct sv value = sv_string_literal(tt.lexeme);
+        if (tt.lexeme.data[0] == 'L')
+            return CreateWideStringLiteral(ctx->ast, tt.Loc, value);
+
+        return CreateStringLiteral(ctx->ast, tt.Loc, value);
+    }
 
     case IdentToken: {
         lexer_advance(ctx->lexer);

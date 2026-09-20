@@ -332,6 +332,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     struct QualType *Bool = GetBoolType(ctx->ast);
     struct QualType *Char = GetCharType(ctx->ast);
     struct QualType *UChar = GetUCharType(ctx->ast);
+    struct QualType *WChar = GetWCharType(ctx->ast);
     struct QualType *UShort = GetUShortType(ctx->ast);
     struct QualType *Int = GetIntType(ctx->ast);
     struct QualType *UInt = GetUIntType(ctx->ast);
@@ -350,6 +351,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
 
     struct QualType *CharPtr = CreatePointerType(ctx->ast, Char);
     struct QualType *UCharPtr = CreatePointerType(ctx->ast, UChar);
+    struct QualType *WCharPtr = CreatePointerType(ctx->ast, WChar);
     struct QualType *VoidPtr = CreatePointerType(ctx->ast, Void);
     struct QualType *FloatPtr = CreatePointerType(ctx->ast, Float);
     struct QualType *DoublePtr = CreatePointerType(ctx->ast, Double);
@@ -358,8 +360,10 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     struct QualType *Float128Ptr = CreatePointerType(ctx->ast, Float128);
 
     struct QualType *ConstChar = CreateQualType(ctx->ast, Char->base, TQ_CONST);
+    struct QualType *ConstWChar = CreateQualType(ctx->ast, WChar->base, TQ_CONST);
     struct QualType *ConstVoid = CreateQualType(ctx->ast, Void->base, TQ_CONST);
     struct QualType *ConstCharPtr = CreatePointerType(ctx->ast, ConstChar);
+    struct QualType *ConstWCharPtr = CreatePointerType(ctx->ast, ConstWChar);
     struct QualType *ConstVoidPtr = CreatePointerType(ctx->ast, ConstVoid);
 
     builtin_fn_proto(ctx, sv("__atomic_load_n"), VoidPtr, true, 1, ConstVoidPtr);
@@ -636,6 +640,14 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_va_arg"), Void, true, 1, VaList);
     builtin_fn_proto(ctx, sv("__builtin_va_copy"), Void, false, 2, VaList, VaList);
     builtin_fn_proto(ctx, sv("__builtin_va_end"), Void, false, 1, VaList);
+    builtin_fn_proto(ctx, sv("__builtin_wcschr"), WCharPtr, false, 2, ConstWCharPtr, WChar);
+    builtin_fn_proto(ctx, sv("__builtin_wcscmp"), Int, false, 2, ConstWCharPtr, ConstWCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_wcslen"), Size, false, 1, ConstWCharPtr);
+    builtin_fn_proto(ctx, sv("__builtin_wcsncmp"), Int, false, 3, ConstWCharPtr, ConstWCharPtr, Size);
+    builtin_fn_proto(ctx, sv("__builtin_wmemchr"), WCharPtr, false, 3, ConstWCharPtr, WChar, Size);
+    builtin_fn_proto(ctx, sv("__builtin_wmemcmp"), Int, false, 3, ConstWCharPtr, ConstWCharPtr, Size);
+    builtin_fn_proto(ctx, sv("__builtin_wmemcpy"), WCharPtr, false, 3, WCharPtr, ConstWCharPtr, Size);
+    builtin_fn_proto(ctx, sv("__builtin_wmemmove"), WCharPtr, false, 3, WCharPtr, ConstWCharPtr, Size);
     builtin_fn_proto(ctx, sv("__sync_synchronize"), Void, false, 0);
 
     builtin_fn_proto(ctx, sv("__builtin_stdc_bit_ceil"), UInt, true, 0);

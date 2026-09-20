@@ -179,6 +179,8 @@ static inline bool IsStringLiteralExpr(struct Expr *expr)
 
 struct Expr *CreateStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct sv value);
 
+struct Expr *CreateWideStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct sv value);
+
 struct PredefinedExpr {
     union {
         struct Expr;
@@ -600,6 +602,7 @@ struct APValue {
         APV_Int,
         APV_Float,
         APV_String,
+        APV_WideString,
         APV_Array,
         APV_Struct,
         APV_Union,
@@ -676,6 +679,23 @@ static inline bool IsAPString(struct APValue *value)
 }
 
 struct APValue *CreateAPString(struct ASTContext *ctx, struct sv value, size_t offset);
+
+struct APWideString {
+    union {
+        struct APValue;
+        struct APValue base;
+    };
+
+    size_t offset;
+    struct sv value;
+};
+
+static inline bool IsAPWideString(struct APValue *value)
+{
+    return value->kind == APV_WideString;
+}
+
+struct APValue *CreateAPWideString(struct ASTContext *ctx, struct sv value, size_t offset);
 
 struct APArray {
     union {

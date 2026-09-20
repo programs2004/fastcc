@@ -1429,6 +1429,11 @@ struct QualType *GetSizeType(struct ASTContext *ctx)
     return CreateTypedefType(ctx, typedef_decl);
 }
 
+struct QualType *GetWCharType(struct ASTContext *ctx)
+{
+    return target_aarch64(ctx->target) ? GetUIntType(ctx) : GetIntType(ctx);
+}
+
 static inline struct QualType *GetVaListTagTypeSysvAmd64(struct ASTContext *ctx)
 {
     LIST_HEAD(attrs);

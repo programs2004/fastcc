@@ -792,6 +792,30 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_va_end")))
         return BuiltinVaEnd;
 
+    if (!sv_strcmp(symbol, sv("__builtin_wcschr")))
+        return BuiltinWcschr;
+
+    if (!sv_strcmp(symbol, sv("__builtin_wcscmp")))
+        return BuiltinWcscmp;
+
+    if (!sv_strcmp(symbol, sv("__builtin_wcslen")))
+        return BuiltinWcslen;
+
+    if (!sv_strcmp(symbol, sv("__builtin_wcsncmp")))
+        return BuiltinWcsncmp;
+
+    if (!sv_strcmp(symbol, sv("__builtin_wmemchr")))
+        return BuiltinWmemchr;
+
+    if (!sv_strcmp(symbol, sv("__builtin_wmemcmp")))
+        return BuiltinWmemcmp;
+
+    if (!sv_strcmp(symbol, sv("__builtin_wmemcpy")))
+        return BuiltinWmemcpy;
+
+    if (!sv_strcmp(symbol, sv("__builtin_wmemmove")))
+        return BuiltinWmemmove;
+
     if (!sv_strcmp(symbol, sv("__sync_synchronize")))
         return BuiltinSyncSynchronize;
 
@@ -902,6 +926,30 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
 
         if (!sv_strcmp(symbol, sv("strncmp")))
             return BuiltinStrncmp;
+
+        if (!sv_strcmp(symbol, sv("wcschr")))
+            return BuiltinWcschr;
+
+        if (!sv_strcmp(symbol, sv("wcscmp")))
+            return BuiltinWcscmp;
+
+        if (!sv_strcmp(symbol, sv("wcslen")))
+            return BuiltinWcslen;
+
+        if (!sv_strcmp(symbol, sv("wcsncmp")))
+            return BuiltinWcsncmp;
+
+        if (!sv_strcmp(symbol, sv("wmemchr")))
+            return BuiltinWmemchr;
+
+        if (!sv_strcmp(symbol, sv("wmemcmp")))
+            return BuiltinWmemcmp;
+
+        if (!sv_strcmp(symbol, sv("wmemcpy")))
+            return BuiltinWmemcpy;
+
+        if (!sv_strcmp(symbol, sv("wmemmove")))
+            return BuiltinWmemmove;
     }
 
     return BuiltinNone;

@@ -212,6 +212,8 @@ struct BuiltinType {
 
 struct QualType *GetSizeType(struct ASTContext *ctx);
 
+struct QualType *GetWCharType(struct ASTContext *ctx);
+
 struct QualType *GetVaListType(struct ASTContext *ctx);
 
 struct QualType *GetIntPtrType(struct ASTContext *ctx);

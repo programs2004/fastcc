@@ -1557,6 +1557,7 @@ static void ast_dump_apvalue(struct APValue *base)
         }
 
         case APV_String:
+        case APV_WideString:
             report_printf(AEC_CYAN, "LValue Base=StringLiteral");
             return;
 

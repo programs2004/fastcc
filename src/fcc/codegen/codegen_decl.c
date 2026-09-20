@@ -340,6 +340,30 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin_tanhf128")))
         return "tanhf128";
 
+    if (!sv_strcmp(symbol, sv("__builtin_wcschr")))
+        return "wcschr";
+
+    if (!sv_strcmp(symbol, sv("__builtin_wcscmp")))
+        return "wcscmp";
+
+    if (!sv_strcmp(symbol, sv("__builtin_wcslen")))
+        return "wcslen";
+
+    if (!sv_strcmp(symbol, sv("__builtin_wcsncmp")))
+        return "wcsncmp";
+
+    if (!sv_strcmp(symbol, sv("__builtin_wmemchr")))
+        return "wmemchr";
+
+    if (!sv_strcmp(symbol, sv("__builtin_wmemcmp")))
+        return "wmemcmp";
+
+    if (!sv_strcmp(symbol, sv("__builtin_wmemcpy")))
+        return "wmemcpy";
+
+    if (!sv_strcmp(symbol, sv("__builtin_wmemmove")))
+        return "wmemmove";
+
     return nullptr;
 }
 
