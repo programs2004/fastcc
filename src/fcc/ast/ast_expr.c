@@ -3441,6 +3441,93 @@ static struct Expr *CreateBuiltinOverflow(struct ASTContext *ctx, struct SrcLoc 
     return &new->expr;
 }
 
+static struct Expr *CreateBuiltinAssumeAligned(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                               struct FunctionProtoType *proto, struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args < 2) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 3) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected at most 3, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    arg1 = FunctionArrayLValueConversion(ctx, arg1);
+    arg2 = FunctionArrayLValueConversion(ctx, arg2);
+
+    struct QualType *canon = type_canonical(ctx, arg1->type);
+    if (!IsPointerType(canon->base)) {
+        report_error(ctx->report, arg1->Loc, "non-pointer argument to '__builtin_assume_aligned' is not allowed");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    canon = type_canonical(ctx, arg2->type);
+    if (!IsIntegerType(canon->base)) {
+        report_error(ctx->report, arg2->Loc, "argument to '__builtin_assume_aligned' must be a constant integer");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct APValue *alignment = eval_expr(ctx, arg2);
+    if (!IsAPInt(alignment)) {
+        report_error(ctx->report, arg2->Loc, "argument to '__builtin_assume_aligned' must be a constant integer");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto ival = container_of(alignment, struct APInt, base);
+    if (mps_sign(ival->value) <= 0 || mps_sign(mps_and(ival->value, mps_dec(ival->value)))) {
+        report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct QualType *param = proto_next(ctx, nullptr, proto);
+    arg1 = TryImplicitConversion(ctx, arg1, param);
+
+    param = proto_next(ctx, param, proto);
+    arg2 = TryImplicitConversion(ctx, arg2, param);
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+
+    list_add_tail(&arg1->node, &new->args);
+    list_add_tail(&arg2->node, &new->args);
+
+    if (!list_is_head(&arg3->node, args)) {
+        arg3 = FunctionArrayLValueConversion(ctx, arg3);
+
+        struct QualType *size = GetSizeType(ctx);
+        if (!IsAssignmentCompatible(ctx, arg3, size)) {
+            struct QualType *src = type_canonical(ctx, arg3->type);
+            struct QualType *dst = type_canonical(ctx, size);
+
+            if (IsPointerType(src->base)) {
+                report_error(ctx->report, arg3->Loc,
+                             "incompatible pointer to integer conversion passing '%T' to parameter of type '%T'",
+                             arg3->type, dst);
+                return CreateRecoveryExpr(ctx, Loc);
+            }
+
+            report_error(ctx->report, arg3->Loc, "passing '%T' to parameter of incompatible type '%T'", arg3->type,
+                         dst);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        arg3 = TryImplicitConversion(ctx, arg3, size);
+        list_add_tail(&arg3->node, &new->args);
+    }
+
+    return &new->expr;
+}
+
 static struct Expr *CreateBuiltinBitreverse(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
                                             struct list_head *args)
 {
@@ -3610,10 +3697,9 @@ static struct Expr *CreateBuiltinFpclassify(struct ASTContext *ctx, struct SrcLo
                 report_error(ctx->report, it->Loc,
                              "incompatible pointer to integer conversion passing '%T' to parameter of type 'int'",
                              decayed->type);
-                return CreateRecoveryExpr(ctx, Loc);
+            } else {
+                report_error(ctx->report, it->Loc, "passing '%T' to parameter of incompatible type 'int'", it->type);
             }
-
-            report_error(ctx->report, it->Loc, "passing '%T' to parameter of incompatible type 'int'", it->type);
             return CreateRecoveryExpr(ctx, Loc);
         }
 
@@ -4023,6 +4109,8 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         switch (expr_builtin_function(callee)) {
         case BuiltinAddOverflow:
             return CreateBuiltinOverflow(ctx, Loc, callee, proto, args);
+        case BuiltinAssumeAligned:
+            return CreateBuiltinAssumeAligned(ctx, Loc, callee, proto, args);
         case BuiltinBitreverse:
             return CreateBuiltinBitreverse(ctx, Loc, callee, args);
         case BuiltinBswap:
@@ -4132,6 +4220,7 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
             if (!IsAssignmentCompatible(ctx, decayed, param)) {
                 struct QualType *dst = type_canonical(ctx, param);
                 struct QualType *src = type_canonical(ctx, decayed->type);
+
                 if (IsPointerType(src->base) && IsIntegerType(dst->base)) {
                     report_error(ctx->report, decayed->Loc,
                                  "incompatible pointer to integer conversion passing '%T' to parameter of type '%T'",
@@ -4141,9 +4230,10 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
                                  "incompatible integer to pointer conversion passing '%T' to parameter of type '%T'",
                                  decayed->type, param);
                 } else {
-                    report_error(ctx->report, decayed->Loc,
-                                 "incompatible argument type '%T' for parameter of type '%T'", decayed->type, param);
+                    report_error(ctx->report, decayed->Loc, "passing '%T' to parameter of incompatible type '%T'",
+                                 decayed->type, param);
                 }
+
                 return CreateRecoveryExpr(ctx, Loc);
             }
 

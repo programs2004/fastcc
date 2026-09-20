@@ -1191,6 +1191,12 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin_assume")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_assume_aligned")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_assume_separate_storage")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_bitreverse8")) || !sv_strcmp(name, sv("__builtin_bitreverse16")) ||
         !sv_strcmp(name, sv("__builtin_bitreverse32")) || !sv_strcmp(name, sv("__builtin_bitreverse64")) ||
         !sv_strcmp(name, sv("__builtin_bitreverseg")))

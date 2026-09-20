@@ -1513,6 +1513,17 @@ struct MirInst *hir_emit_assume(struct HirBuilder *ctx, struct HirValue cond)
     return mir_emit_assume(&ctx->builder, cond.value);
 }
 
+struct MirInst *hir_emit_assume_aligned(struct HirBuilder *ctx, struct HirValue ptr, struct mpi alignment,
+                                        struct HirValue offset)
+{
+    return mir_emit_assume_aligned(&ctx->builder, ptr.value, alignment, offset.value);
+}
+
+struct MirInst *hir_emit_assume_separate_storage(struct HirBuilder *ctx, struct HirValue ptr1, struct HirValue ptr2)
+{
+    return mir_emit_assume_separate_storage(&ctx->builder, ptr1.value, ptr2.value);
+}
+
 struct MirInst *hir_emit_br(struct HirBuilder *ctx, struct MirBlock *block)
 {
     if (block_terminated(ctx))

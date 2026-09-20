@@ -1465,6 +1465,35 @@ static struct HirValue codegen_builtin_asin(struct codegen *ctx, struct CallExpr
     return hir_emit_asin(&ctx->builder, value);
 }
 
+static struct HirValue codegen_builtin_assume_aligned(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct HirValue ptr = codegen_scalar_expr(ctx, arg1);
+    struct APInt *alignment = EvalIntegerExpr(ctx->ast, arg2);
+
+    struct HirValue offset = {};
+    if (!list_is_head(&arg3->node, &expr->args)) {
+        offset = codegen_scalar_expr(ctx, arg3);
+    }
+
+    hir_emit_assume_aligned(&ctx->builder, ptr, alignment->value.base, offset);
+    return ptr;
+}
+
+static struct HirValue codegen_builtin_assume_separate_storage(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirValue ptr1 = codegen_scalar_expr(ctx, arg1);
+    struct HirValue ptr2 = codegen_scalar_expr(ctx, arg2);
+    hir_emit_assume_separate_storage(&ctx->builder, ptr1, ptr2);
+    return (struct HirValue){};
+}
+
 static struct HirValue codegen_builtin_atan(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
@@ -2354,6 +2383,14 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = (struct HirValue){};
         return true;
     }
+
+    case BuiltinAssumeAligned:
+        *result = codegen_builtin_assume_aligned(ctx, expr);
+        return true;
+
+    case BuiltinAssumeSeparateStorage:
+        *result = codegen_builtin_assume_separate_storage(ctx, expr);
+        return true;
 
     case BuiltinAtan:
         *result = codegen_builtin_atan(ctx, expr);

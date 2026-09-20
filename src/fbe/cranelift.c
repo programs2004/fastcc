@@ -2631,6 +2631,8 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
 
     case MIR_INST_ASSUME:
+    case MIR_INST_ASSUME_ALIGNED:
+    case MIR_INST_ASSUME_SEPARATE_STORAGE:
         break;
 
     case MIR_INST_MEMCPY: {

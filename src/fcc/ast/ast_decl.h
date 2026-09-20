@@ -39,6 +39,8 @@ struct BuiltinAttr {
         BuiltinAsin,
         BuiltinAsinh,
         BuiltinAssume,
+        BuiltinAssumeAligned,
+        BuiltinAssumeSeparateStorage,
         BuiltinAtan,
         BuiltinAtan2,
         BuiltinAtanh,

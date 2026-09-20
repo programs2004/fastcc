@@ -589,6 +589,58 @@ static LLVMValueRef llvm_emit_assume(struct LLVMBuilder *ctx, struct AssumeInst 
     return llvm_build_intrinsic(ctx, "llvm.assume", nullptr, 0, &condition, 1);
 }
 
+static LLVMValueRef llvm_emit_assume_aligned(struct LLVMBuilder *ctx, struct AssumeAlignedInst *inst)
+{
+    LLVMContextRef context = ctx->module->context;
+    LLVMTypeRef type_i1 = LLVMInt1TypeInContext(context);
+    LLVMTypeRef type_i64 = LLVMInt64TypeInContext(context);
+
+    LLVMValueRef args[3] = {
+        llvm_value(ctx->module, inst->ptr),
+        LLVMConstInt(type_i64, mpi_to_u64(inst->alignment), false),
+    };
+
+    unsigned num_args = 2;
+    if (inst->offset) {
+        args[num_args++] = llvm_value(ctx->module, inst->offset);
+    }
+
+    unsigned id = LLVMLookupIntrinsicID("llvm.assume", strlen("llvm.assume"));
+    LLVMTypeRef type = LLVMIntrinsicGetType(context, id, nullptr, 0);
+    LLVMValueRef function = LLVMGetIntrinsicDeclaration(ctx->module->module, id, nullptr, 0);
+
+    LLVMValueRef condition = LLVMConstInt(type_i1, 1, false);
+    LLVMOperandBundleRef bundle = LLVMCreateOperandBundle("align", strlen("align"), args, num_args);
+
+    LLVMValueRef result = LLVMBuildCallWithOperandBundles(ctx->builder, type, function, &condition, 1, &bundle, 1, "");
+    LLVMDisposeOperandBundle(bundle);
+
+    return result;
+}
+
+static LLVMValueRef llvm_emit_assume_separate_storage(struct LLVMBuilder *ctx, struct AssumeSeparateStorageInst *inst)
+{
+    LLVMContextRef context = ctx->module->context;
+    LLVMTypeRef type_i1 = LLVMInt1TypeInContext(context);
+
+    LLVMValueRef args[2] = {
+        llvm_value(ctx->module, inst->ptr1),
+        llvm_value(ctx->module, inst->ptr2),
+    };
+
+    unsigned id = LLVMLookupIntrinsicID("llvm.assume", strlen("llvm.assume"));
+    LLVMTypeRef type = LLVMIntrinsicGetType(context, id, nullptr, 0);
+    LLVMValueRef function = LLVMGetIntrinsicDeclaration(ctx->module->module, id, nullptr, 0);
+
+    LLVMValueRef condition = LLVMConstInt(type_i1, 1, false);
+    LLVMOperandBundleRef bundle = LLVMCreateOperandBundle("separate_storage", strlen("separate_storage"), args, 2);
+
+    LLVMValueRef result = LLVMBuildCallWithOperandBundles(ctx->builder, type, function, &condition, 1, &bundle, 1, "");
+    LLVMDisposeOperandBundle(bundle);
+
+    return result;
+}
+
 static LLVMValueRef llvm_emit_fence(struct LLVMBuilder *ctx)
 {
     return LLVMBuildFence(ctx->builder, LLVMAtomicOrderingSequentiallyConsistent, false, "");
@@ -1190,6 +1242,12 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 
     case MIR_INST_ASSUME:
         return llvm_emit_assume(ctx, container_of(inst, struct AssumeInst, inst));
+
+    case MIR_INST_ASSUME_ALIGNED:
+        return llvm_emit_assume_aligned(ctx, container_of(inst, struct AssumeAlignedInst, inst));
+
+    case MIR_INST_ASSUME_SEPARATE_STORAGE:
+        return llvm_emit_assume_separate_storage(ctx, container_of(inst, struct AssumeSeparateStorageInst, inst));
 
     case MIR_INST_MEMCPY:
         return llvm_emit_memcpy(ctx, container_of(inst, struct MemCpyInst, inst));

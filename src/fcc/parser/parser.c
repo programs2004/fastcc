@@ -362,9 +362,11 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     struct QualType *ConstChar = CreateQualType(ctx->ast, Char->base, TQ_CONST);
     struct QualType *ConstWChar = CreateQualType(ctx->ast, WChar->base, TQ_CONST);
     struct QualType *ConstVoid = CreateQualType(ctx->ast, Void->base, TQ_CONST);
+    struct QualType *ConstVolatileVoid = CreateQualType(ctx->ast, Void->base, TQ_CONST | TQ_VOLATILE);
     struct QualType *ConstCharPtr = CreatePointerType(ctx->ast, ConstChar);
     struct QualType *ConstWCharPtr = CreatePointerType(ctx->ast, ConstWChar);
     struct QualType *ConstVoidPtr = CreatePointerType(ctx->ast, ConstVoid);
+    struct QualType *ConstVolatileVoidPtr = CreatePointerType(ctx->ast, ConstVolatileVoid);
 
     builtin_fn_proto(ctx, sv("__atomic_load_n"), VoidPtr, true, 1, ConstVoidPtr);
     builtin_fn_proto(ctx, sv("__atomic_store_n"), Void, true, 1, VoidPtr);
@@ -414,6 +416,9 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_asinhl"), LongDouble, false, 1, LongDouble);
     builtin_fn_proto(ctx, sv("__builtin_asinl"), LongDouble, false, 1, LongDouble);
     builtin_fn_proto(ctx, sv("__builtin_assume"), Void, false, 1, Bool);
+    builtin_fn_proto(ctx, sv("__builtin_assume_aligned"), VoidPtr, true, 2, ConstVoidPtr, Size);
+    builtin_fn_proto(ctx, sv("__builtin_assume_separate_storage"), Void, false, 2, ConstVolatileVoidPtr,
+                     ConstVolatileVoidPtr);
     builtin_fn_proto(ctx, sv("__builtin_atan"), Double, false, 1, Double);
     builtin_fn_proto(ctx, sv("__builtin_atan2"), Double, false, 2, Double, Double);
     builtin_fn_proto(ctx, sv("__builtin_atan2f"), Float, false, 2, Float, Float);

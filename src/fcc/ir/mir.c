@@ -739,6 +739,20 @@ static void mir_replace_value(struct MirInst *inst, struct MirInst *from, struct
         break;
     }
 
+    case MIR_INST_ASSUME_ALIGNED: {
+        auto derived = container_of(inst, struct AssumeAlignedInst, inst);
+        mir_replace_inst_value(&derived->ptr, from, to);
+        mir_replace_inst_value(&derived->offset, from, to);
+        break;
+    }
+
+    case MIR_INST_ASSUME_SEPARATE_STORAGE: {
+        auto derived = container_of(inst, struct AssumeSeparateStorageInst, inst);
+        mir_replace_inst_value(&derived->ptr1, from, to);
+        mir_replace_inst_value(&derived->ptr2, from, to);
+        break;
+    }
+
     case MIR_INST_MEMCPY:
     case MIR_INST_MEMMOVE: {
         auto derived = container_of(inst, struct MemCpyInst, inst);
@@ -1039,6 +1053,20 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
         break;
     }
 
+    case MIR_INST_ASSUME_ALIGNED: {
+        auto derived = container_of(inst, struct AssumeAlignedInst, inst);
+        mir_emit_unuse(derived->ptr);
+        mir_emit_unuse(derived->offset);
+        break;
+    }
+
+    case MIR_INST_ASSUME_SEPARATE_STORAGE: {
+        auto derived = container_of(inst, struct AssumeSeparateStorageInst, inst);
+        mir_emit_unuse(derived->ptr1);
+        mir_emit_unuse(derived->ptr2);
+        break;
+    }
+
     case MIR_INST_MEMCPY:
     case MIR_INST_MEMMOVE: {
         auto derived = container_of(inst, struct MemCpyInst, inst);
@@ -1312,6 +1340,32 @@ struct MirInst *mir_emit_assume(struct MirBuilder *ctx, struct MirValue *cond)
     struct AssumeInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(ctx, &new->inst, MIR_INST_ASSUME);
     mir_emit_use(&new->cond, cond);
+    return &new->inst;
+}
+
+struct MirInst *mir_emit_assume_aligned(struct MirBuilder *ctx, struct MirValue *ptr, struct mpi alignment,
+                                        struct MirValue *offset)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct AssumeAlignedInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(ctx, &new->inst, MIR_INST_ASSUME_ALIGNED);
+    new->alignment = alignment;
+    mir_emit_use(&new->ptr, ptr);
+    mir_emit_use(&new->offset, offset);
+    return &new->inst;
+}
+
+struct MirInst *mir_emit_assume_separate_storage(struct MirBuilder *ctx, struct MirValue *ptr1, struct MirValue *ptr2)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct AssumeSeparateStorageInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(ctx, &new->inst, MIR_INST_ASSUME_SEPARATE_STORAGE);
+    mir_emit_use(&new->ptr1, ptr1);
+    mir_emit_use(&new->ptr2, ptr2);
     return &new->inst;
 }
 

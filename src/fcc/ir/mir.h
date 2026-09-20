@@ -342,6 +342,8 @@ struct MirInst {
         MIR_INST_FENCE,
         MIR_INST_UNREACHABLE,
         MIR_INST_ASSUME,
+        MIR_INST_ASSUME_ALIGNED,
+        MIR_INST_ASSUME_SEPARATE_STORAGE,
         MIR_INST_BR,
         MIR_INST_BRIF,
         MIR_INST_SWITCH,
@@ -481,6 +483,32 @@ struct AssumeInst {
 };
 
 struct MirInst *mir_emit_assume(struct MirBuilder *ctx, struct MirValue *cond);
+
+struct AssumeAlignedInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    struct MirValue *ptr;
+    struct mpi alignment;
+    struct MirValue *offset;
+};
+
+struct MirInst *mir_emit_assume_aligned(struct MirBuilder *ctx, struct MirValue *ptr, struct mpi alignment,
+                                        struct MirValue *offset);
+
+struct AssumeSeparateStorageInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    struct MirValue *ptr1;
+    struct MirValue *ptr2;
+};
+
+struct MirInst *mir_emit_assume_separate_storage(struct MirBuilder *ctx, struct MirValue *ptr1, struct MirValue *ptr2);
 
 struct BrInst {
     union {
