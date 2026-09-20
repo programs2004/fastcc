@@ -11,17 +11,39 @@
 // RUN: clang -std=c23 -target x86_64-apple-darwin -S -emit-llvm -o %t.x86_64-darwin.clang.ll %s
 // RUN: llvm-diff %t.x86_64-darwin.fcc.ll %t.x86_64-darwin.clang.ll
 
-void *assume_aligned_pointer(void *ptr)
+long side(void);
+
+static_assert(__builtin_expect(1, side()) == 1);
+static_assert(__builtin_expect(0, side()) == 0);
+static_assert(__builtin_expect_with_probability(1, side(), 0.75) == 1);
+static_assert(__builtin_expect_with_probability(0, side(), 1) == 0);
+
+long expect_long(long value, long expected)
 {
-    return __builtin_assume_aligned(ptr, 16);
+    return __builtin_expect(value, expected);
 }
 
-void *assume_aligned_offset(void *ptr, long offset)
+int expect_int(int value, int expected)
 {
-    return __builtin_assume_aligned(ptr, 32, offset);
+    return __builtin_expect(value, expected);
 }
 
-int *assume_aligned_integer_pointer(int *ptr)
+long expect_side_effect(long value)
 {
-    return __builtin_assume_aligned(ptr, 64);
+    return __builtin_expect(value, side());
+}
+
+long expect_with_probability(long value, long expected)
+{
+    return __builtin_expect_with_probability(value, expected, 0.75);
+}
+
+int expect_with_probability_int(int value, int expected)
+{
+    return __builtin_expect_with_probability(value, expected, 1);
+}
+
+long expect_with_probability_side_effect(long value)
+{
+    return __builtin_expect_with_probability(value, side(), 0.75);
 }

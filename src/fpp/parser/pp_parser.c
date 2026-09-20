@@ -569,7 +569,6 @@ static inline void pp_parser_init_macro(struct pp_parser *ctx)
         }
     }
 
-    predefine_fn_macro(ctx, sv("__builtin_expect"), sv("0"));
     predefine_fn_macro(ctx, sv("__has_attribute"), sv("0"));
     predefine_fn_macro(ctx, sv("__has_feature"), sv("0"));
 
@@ -1188,13 +1187,8 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_sub_overflow")))
         return sv("1");
 
-    if (!sv_strcmp(name, sv("__builtin_assume")))
-        return sv("1");
-
-    if (!sv_strcmp(name, sv("__builtin_assume_aligned")))
-        return sv("1");
-
-    if (!sv_strcmp(name, sv("__builtin_assume_separate_storage")))
+    if (!sv_strcmp(name, sv("__builtin_assume")) || !sv_strcmp(name, sv("__builtin_assume_aligned")) ||
+        !sv_strcmp(name, sv("__builtin_assume_separate_storage")))
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_bitreverse8")) || !sv_strcmp(name, sv("__builtin_bitreverse16")) ||
@@ -1224,6 +1218,9 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin_ctzs")) || !sv_strcmp(name, sv("__builtin_ctz")) ||
         !sv_strcmp(name, sv("__builtin_ctzl")) || !sv_strcmp(name, sv("__builtin_ctzll")) ||
         !sv_strcmp(name, sv("__builtin_ctzg")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_expect")) || !sv_strcmp(name, sv("__builtin_expect_with_probability")))
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_copysignf")) || !sv_strcmp(name, sv("__builtin_copysign")) ||

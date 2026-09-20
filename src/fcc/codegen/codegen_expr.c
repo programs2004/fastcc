@@ -2477,6 +2477,15 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_count_zero(ctx, expr, false);
         return true;
 
+    case BuiltinExpect:
+    case BuiltinExpectWithProbability: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+        *result = codegen_scalar_expr(ctx, arg1);
+        codegen_scalar_expr(ctx, arg2);
+        return true;
+    }
+
     case BuiltinFabs: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue value = codegen_scalar_expr(ctx, arg);

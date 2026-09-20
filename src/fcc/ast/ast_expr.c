@@ -4087,6 +4087,29 @@ static struct Expr *CreateBuiltinConstantP(struct ASTContext *ctx, struct SrcLoc
     return &new->expr;
 }
 
+static bool CheckBuiltinExpectWithProbability(struct ASTContext *ctx, struct Expr *expr)
+{
+    struct APValue *value = eval_expr(ctx, expr);
+    if (!IsAPFloat(value)) {
+        report_error(
+            ctx->report, expr->Loc,
+            "probability argument to __builtin_expect_with_probability must be constant floating-point expression");
+        return false;
+    }
+
+    struct mpf zero = mpf_zero(false, mpf_f64);
+    struct mpf one = mps_to_mpf(mps_one(mpf_f64.mantissas), mpf_f64);
+
+    auto fvalue = container_of(value, struct APFloat, base);
+    if (!mpf_oge(fvalue->value, zero) || !mpf_ole(fvalue->value, one)) {
+        report_error(ctx->report, expr->Loc,
+                     "probability argument to __builtin_expect_with_probability is outside the range [0.0, 1.0]");
+        return false;
+    }
+
+    return true;
+}
+
 struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee, struct list_head *args)
 {
     if (IsErrorExpr(callee))
@@ -4200,7 +4223,11 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         return CreateRecoveryExpr(ctx, Loc);
     }
 
-    LIST_HEAD(casted);
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
 
     size_t i = 0;
     struct QualType *param = nullptr;
@@ -4243,17 +4270,17 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
             if (IsBuiltinClass(promoted->base, Float)) {
                 promoted = GetDoubleType(ctx);
             }
+
             decayed = TryImplicitConversion(ctx, decayed, promoted);
         }
 
-        list_add_tail(&decayed->node, &casted);
+        if (expr_builtin_function(callee) == BuiltinExpectWithProbability) {
+            if (i == 3 && !CheckBuiltinExpectWithProbability(ctx, decayed))
+                return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        list_add_tail(&decayed->node, &new->args);
     }
-
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
-
-    new->callee = callee;
-    list_cut_before(&new->args, &casted, &casted);
 
     return &new->expr;
 }
@@ -6647,6 +6674,12 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
     case BuiltinCtz:
         return eval_builtin_ctz(ctx, expr);
+
+    case BuiltinExpect:
+    case BuiltinExpectWithProbability: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+        return eval_expr(ctx, arg);
+    }
 
     case BuiltinFabs:
         return eval_builtin_fabs(ctx, expr);

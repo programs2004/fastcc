@@ -58,6 +58,8 @@ struct BuiltinAttr {
         BuiltinCos,
         BuiltinCosh,
         BuiltinCtz,
+        BuiltinExpect,
+        BuiltinExpectWithProbability,
         BuiltinFabs,
         BuiltinFfs,
         BuiltinFloor,

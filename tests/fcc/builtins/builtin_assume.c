@@ -22,3 +22,28 @@ int assume_bool(int n)
     __builtin_assume(n != 0);
     return n;
 }
+
+void *assume_aligned_pointer(void *ptr)
+{
+    return __builtin_assume_aligned(ptr, 16);
+}
+
+void *assume_aligned_offset(void *ptr, long offset)
+{
+    return __builtin_assume_aligned(ptr, 32, offset);
+}
+
+int *assume_aligned_integer_pointer(int *ptr)
+{
+    return __builtin_assume_aligned(ptr, 64);
+}
+
+void assume_separate_storage(void *lhs, void *rhs)
+{
+    __builtin_assume_separate_storage(lhs, rhs);
+}
+
+void assume_separate_storage_typed(int *lhs, const double *rhs)
+{
+    __builtin_assume_separate_storage(lhs, rhs);
+}
