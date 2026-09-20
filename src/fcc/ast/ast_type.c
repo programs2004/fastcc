@@ -136,7 +136,7 @@ bool IsCompleteType(struct ASTContext *ctx, struct Type *type)
 
     case BuiltinType: {
         auto type = container_of(canon, struct BuiltinType, type);
-        return type->bkind != Void;
+        return type->class != Void;
     }
 
     case EnumType: {
@@ -293,7 +293,7 @@ static void type_prefix(FFILE *ctx, struct QualType *base, bool empty)
 
     case BuiltinType: {
         auto type = type_container_of(base, struct BuiltinType);
-        switch (type->bkind) {
+        switch (type->class) {
         case Void:
             fcc_puts(ctx, "void");
             break;
@@ -568,7 +568,7 @@ size_t type_bitsof(struct ASTContext *ctx, struct Type *type)
 
     if (IsBuiltinType(canon)) {
         auto type = container_of(canon, struct BuiltinType, type);
-        switch (type->bkind) {
+        switch (type->class) {
         case Void:
             return 0;
 
@@ -628,7 +628,7 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
     switch (canon->kind) {
     case BuiltinType: {
         auto type = container_of(canon, struct BuiltinType, type);
-        switch (type->bkind) {
+        switch (type->class) {
         case Void:
             return 1;
 
@@ -801,7 +801,7 @@ struct mpf_type type_float_semantics(struct ASTContext *ctx, struct Type *type)
     assert(IsBuiltinType(canon));
 
     auto base = container_of(canon, struct BuiltinType, type);
-    switch (base->bkind) {
+    switch (base->class) {
     case Float16:
         return mpf_f16;
 
@@ -920,7 +920,7 @@ bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b)
     case BuiltinType: {
         auto ta = container_of(a, struct BuiltinType, type);
         auto tb = container_of(b, struct BuiltinType, type);
-        return ta->bkind == tb->bkind;
+        return ta->class == tb->class;
     }
 
     case BitIntType: {
@@ -1199,7 +1199,7 @@ struct QualType *UsualUnaryConversions(struct ASTContext *ctx, struct QualType *
         return canon;
 
     auto builtin = type_container_of(canon, struct BuiltinType);
-    switch (builtin->bkind) {
+    switch (builtin->class) {
     case Bool:
     case Char:
     case SChar:
@@ -1225,7 +1225,7 @@ static int GetRealRank(struct ASTContext *ctx, struct Type *type)
     assert(IsBuiltinType(canon));
     auto builtin = container_of(canon, struct BuiltinType, type);
 
-    switch (builtin->bkind) {
+    switch (builtin->class) {
     case Float16:
         return 1;
     case Float:
@@ -1257,7 +1257,7 @@ static int GetIntegerRank(struct ASTContext *ctx, struct Type *type)
     assert(IsBuiltinType(canon));
 
     auto builtin = container_of(canon, struct BuiltinType, type);
-    switch (builtin->bkind) {
+    switch (builtin->class) {
     case Bool:
         return 1;
 
@@ -1546,11 +1546,11 @@ struct QualType *GetPtrdiffType(struct ASTContext *ctx)
     return CreateTypedefType(ctx, typedef_decl);
 }
 
-struct QualType *CreateBuiltinType(struct ASTContext *ctx, enum BuiltinClass bkind)
+struct QualType *CreateBuiltinType(struct ASTContext *ctx, enum BuiltinClass class)
 {
     struct BuiltinType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, BuiltinType);
-    new->bkind = bkind;
+    new->class = class;
     return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 

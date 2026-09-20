@@ -2398,6 +2398,12 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
+    case BuiltinClassifyType: {
+        struct APValue *value = eval_expr(ctx->ast, &expr->expr);
+        *result = codegen_constexpr_as(ctx, value, expr->type);
+        return true;
+    }
+
     case BuiltinClrsb:
         *result = codegen_builtin_count_signbit(ctx, expr);
         return true;

@@ -207,7 +207,7 @@ struct BuiltinType {
         Float16,
         Float128,
         Nullptr,
-    } bkind;
+    } class;
 };
 
 struct QualType *GetSizeType(struct ASTContext *ctx);
@@ -222,18 +222,18 @@ struct QualType *GetUIntPtrType(struct ASTContext *ctx);
 
 struct QualType *GetPtrdiffType(struct ASTContext *ctx);
 
-struct QualType *CreateBuiltinType(struct ASTContext *ctx, enum BuiltinClass bkind);
+struct QualType *CreateBuiltinType(struct ASTContext *ctx, enum BuiltinClass class);
 
 static inline bool IsBuiltinType(struct Type *type)
 {
     return type->kind == BuiltinType;
 }
 
-static inline bool IsBuiltinClass(struct Type *type, enum BuiltinClass bkind)
+static inline bool IsBuiltinClass(struct Type *type, enum BuiltinClass class)
 {
     if (IsBuiltinType(type)) {
         auto builtin = container_of(type, struct BuiltinType, type);
-        return builtin->bkind == bkind;
+        return builtin->class == class;
     }
     return false;
 }

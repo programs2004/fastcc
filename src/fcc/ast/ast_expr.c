@@ -3947,6 +3947,33 @@ static struct Expr *CreateBuiltinStdcHasSingleBit(struct ASTContext *ctx, struct
     return &new->expr;
 }
 
+static struct Expr *CreateBuiltinClassifyType(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                              struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args == 0) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+    arg = FunctionArrayLValueConversion(ctx, arg);
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, GetIntType(ctx), CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&arg->node, &new->args);
+
+    return &new->expr;
+}
+
 static struct Expr *CreateBuiltinConstantP(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
                                            struct list_head *args)
 {
@@ -4000,6 +4027,8 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
             return CreateBuiltinBitreverse(ctx, Loc, callee, args);
         case BuiltinBswap:
             return CreateBuiltinBswap(ctx, Loc, callee, args);
+        case BuiltinClassifyType:
+            return CreateBuiltinClassifyType(ctx, Loc, callee, args);
         case BuiltinClz:
         case BuiltinCtz:
             return CreateBuiltinCountZero(ctx, Loc, callee, proto, args);
@@ -5075,6 +5104,73 @@ static struct APValue *eval_builtin_nan(struct ASTContext *ctx, struct CallExpr 
     return CreateAPFloat(ctx, signaling ? mpf_nans(false, semantics, payload) : mpf_nan(false, semantics, payload));
 }
 
+static struct mpi eval_builtin_classify_type(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct QualType *canon = type_canonical(ctx, arg->type);
+
+    switch (canon->base->kind) {
+    case EnumType:
+        return mpi(1);
+
+    case BuiltinType: {
+        auto type = container_of(canon->base, struct BuiltinType, type);
+
+        switch (type->class) {
+        case Void:
+            return mpi(0);
+
+        case Char:
+        case SChar:
+        case Short:
+        case Int:
+        case Long:
+        case LongLong:
+        case UChar:
+        case UShort:
+        case UInt:
+        case ULong:
+        case ULongLong:
+        case Int128:
+        case UInt128:
+            return mpi(1);
+
+        case Bool:
+            return mpi(4);
+
+        case Float:
+        case Double:
+        case LongDouble:
+        case Float16:
+        case Float128:
+            return mpi(8);
+
+        default:
+            return mpi(-1);
+        }
+    }
+
+    case ConstantArray:
+    case VariableArray:
+    case IncompleteArray:
+    case FunctionProto:
+    case PointerType:
+        return mpi(5);
+
+    case RecordType: {
+        auto type = type_container_of(canon, struct RecordType);
+        auto record = type_record_decl(type);
+        return mpi(record->is_union ? 13 : 12);
+    }
+
+    case BitIntType:
+        return mpi(18);
+
+    default:
+        return mpi(-1);
+    }
+}
+
 static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *expr)
 {
     enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
@@ -5133,6 +5229,11 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
         auto fval = container_of(value, struct APFloat, base);
         return CreateAPFloat(ctx, mpf_convert(mpf_ceil(fval->value), type_float_semantics(ctx, expr->type->base)));
+    }
+
+    case BuiltinClassifyType: {
+        struct mpi value = eval_builtin_classify_type(ctx, expr);
+        return apint_mpi(ctx, expr->type->base, value);
     }
 
     case BuiltinClrsb: {

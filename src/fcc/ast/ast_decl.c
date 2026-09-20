@@ -505,6 +505,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         !sv_strcmp(symbol, sv("__builtin_ceilf128")))
         return BuiltinCeil;
 
+    if (!sv_strcmp(symbol, sv("__builtin_classify_type")))
+        return BuiltinClassifyType;
+
     if (!sv_strcmp(symbol, sv("__builtin_clrsb")) || !sv_strcmp(symbol, sv("__builtin_clrsbl")) ||
         !sv_strcmp(symbol, sv("__builtin_clrsbll")))
         return BuiltinClrsb;

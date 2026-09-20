@@ -48,6 +48,7 @@ struct BuiltinAttr {
         BuiltinBswap,
         BuiltinC23VaStart,
         BuiltinCeil,
+        BuiltinClassifyType,
         BuiltinClrsb,
         BuiltinClz,
         BuiltinConstantP,

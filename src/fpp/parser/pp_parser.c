@@ -1200,6 +1200,9 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_bswap64")) || !sv_strcmp(name, sv("__builtin_bswapg")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_classify_type")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_clrsb")) || !sv_strcmp(name, sv("__builtin_clrsbl")) ||
         !sv_strcmp(name, sv("__builtin_clrsbll")))
         return sv("1");

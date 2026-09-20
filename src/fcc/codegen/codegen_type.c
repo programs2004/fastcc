@@ -4,7 +4,7 @@
 
 static struct HirType *codegen_builtin_type(struct codegen *ctx, struct BuiltinType *type)
 {
-    switch (type->bkind) {
+    switch (type->class) {
     case Void:
         return hir_type_void();
 

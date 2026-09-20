@@ -441,6 +441,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_ceil"), Double, false, 1, Double);
     builtin_fn_proto(ctx, sv("__builtin_ceilf128"), Float128, false, 1, Float128);
     builtin_fn_proto(ctx, sv("__builtin_ceilf16"), Float16, false, 1, Float16);
+    builtin_fn_proto(ctx, sv("__builtin_classify_type"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_clrsb"), Int, false, 1, Int);
     builtin_fn_proto(ctx, sv("__builtin_clrsbl"), Int, false, 1, Long);
     builtin_fn_proto(ctx, sv("__builtin_clrsbll"), Int, false, 1, LongLong);
