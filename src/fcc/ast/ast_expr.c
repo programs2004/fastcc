@@ -3441,6 +3441,36 @@ static struct Expr *CreateBuiltinOverflow(struct ASTContext *ctx, struct SrcLoc 
     return &new->expr;
 }
 
+static struct Expr *CreateBuiltinAddressof(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                           struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args == 0) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+    struct QualType *type = CheckAddrOfExpr(ctx, Loc, &arg);
+
+    if (!type)
+        return CreateRecoveryExpr(ctx, Loc);
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, type, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&arg->node, &new->args);
+
+    return &new->expr;
+}
+
 static struct Expr *CreateBuiltinAssumeAligned(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
                                                struct FunctionProtoType *proto, struct list_head *args)
 {
@@ -3706,6 +3736,72 @@ static struct Expr *CreateBuiltinFpclassify(struct ASTContext *ctx, struct SrcLo
         decayed = TryImplicitConversion(ctx, decayed, GetIntType(ctx));
         list_add_tail(&decayed->node, &new->args);
     }
+
+    return &new->expr;
+}
+
+static struct Expr *CreateBuiltinInvoke(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *,
+                                        struct list_head *args)
+{
+    if (list_empty(args)) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected at least 1, have 0");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto callee = list_first_entry(args, struct Expr, node);
+    list_del_init(&callee->node);
+
+    return CreateCallExpr(ctx, Loc, callee, args);
+}
+
+static struct Expr *CreateBuiltinLaunder(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                         struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args < 1) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+    arg = FunctionArrayLValueConversion(ctx, arg);
+
+    struct QualType *canon = type_canonical(ctx, arg->type);
+    if (!IsPointerType(canon->base)) {
+        report_error(ctx->report, arg->Loc, "non-pointer argument to '__builtin_launder' is not allowed");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct QualType *pointee = GetPointeeType(ctx, canon);
+    struct QualType *unqual = type_unqual(ctx, pointee);
+
+    canon = type_canonical(ctx, unqual);
+    if (IsVoidType(canon->base)) {
+        report_error(ctx->report, arg->Loc, "void pointer argument to '__builtin_launder' is not allowed");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (IsFunctionProtoType(canon->base)) {
+        report_error(ctx->report, arg->Loc, "function pointer argument to '__builtin_launder' is not allowed");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (!IsCompleteType(ctx, canon->base)) {
+        report_error(ctx->report, arg->Loc, "incomplete type '%T' where a complete type is required", unqual);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, arg->type, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&arg->node, &new->args);
 
     return &new->expr;
 }
@@ -4154,10 +4250,15 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
     }
 
     enum BuiltinFunctionClass builtin = expr_builtin_function(callee);
+    if (builtin == BuiltinLaunder)
+        return CreateBuiltinLaunder(ctx, Loc, callee, args);
+
     if (proto->is_vararg) {
         switch (builtin) {
         case BuiltinAddOverflow:
             return CreateBuiltinOverflow(ctx, Loc, callee, proto, args);
+        case BuiltinAddressof:
+            return CreateBuiltinAddressof(ctx, Loc, callee, args);
         case BuiltinAssumeAligned:
             return CreateBuiltinAssumeAligned(ctx, Loc, callee, proto, args);
         case BuiltinBitreverse:
@@ -4173,6 +4274,8 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
             return CreateBuiltinConstantP(ctx, Loc, callee, args);
         case BuiltinFpclassify:
             return CreateBuiltinFpclassify(ctx, Loc, callee, proto, args);
+        case BuiltinInvoke:
+            return CreateBuiltinInvoke(ctx, Loc, callee, args);
         case BuiltinIsfinite:
             return CreateBuiltinFloatClassification(ctx, Loc, callee, proto, args);
         case BuiltinIsfpclass:
@@ -6682,6 +6785,11 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
     case BuiltinAbs:
         return eval_builtin_abs(ctx, expr);
 
+    case BuiltinAddressof: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+        return eval_lvalue_address(ctx, arg);
+    }
+
     case BuiltinBitreverse:
         return eval_builtin_bitreverse(ctx, expr);
 
@@ -6796,6 +6904,11 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
     case BuiltinIszero:
         return eval_builtin_iszero(ctx, expr);
+
+    case BuiltinLaunder: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+        return eval_expr(ctx, arg);
+    }
 
     case BuiltinMemchr:
         return eval_builtin_memchr(ctx, expr);

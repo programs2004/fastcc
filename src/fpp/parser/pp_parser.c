@@ -1187,6 +1187,9 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_sub_overflow")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_addressof")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_assume")) || !sv_strcmp(name, sv("__builtin_assume_aligned")) ||
         !sv_strcmp(name, sv("__builtin_assume_separate_storage")))
         return sv("1");
@@ -1271,6 +1274,9 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_inff128")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_invoke")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_isfinite")) || !sv_strcmp(name, sv("__builtin_isinf")) ||
         !sv_strcmp(name, sv("__builtin_isinf_sign")) || !sv_strcmp(name, sv("__builtin_isnan")) ||
         !sv_strcmp(name, sv("__builtin_isnormal")) || !sv_strcmp(name, sv("__builtin_isfpclass")) ||
@@ -1281,6 +1287,9 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin_isgreater")) || !sv_strcmp(name, sv("__builtin_isgreaterequal")) ||
         !sv_strcmp(name, sv("__builtin_isless")) || !sv_strcmp(name, sv("__builtin_islessequal")) ||
         !sv_strcmp(name, sv("__builtin_islessgreater")) || !sv_strcmp(name, sv("__builtin_isunordered")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_launder")))
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_signbitf")) || !sv_strcmp(name, sv("__builtin_signbit")) ||

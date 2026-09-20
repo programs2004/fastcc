@@ -406,6 +406,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
                      CreatePointerType(ctx->ast, ULongLong));
     builtin_fn_proto(ctx, sv("__builtin_addcs"), UShort, false, 4, UShort, UShort, UShort,
                      CreatePointerType(ctx->ast, UShort));
+    builtin_fn_proto(ctx, sv("__builtin_addressof"), VoidPtr, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_asin"), Double, false, 1, Double);
     builtin_fn_proto(ctx, sv("__builtin_asinf"), Float, false, 1, Float);
     builtin_fn_proto(ctx, sv("__builtin_asinf128"), Float128, false, 1, Float128);
@@ -523,6 +524,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_inff128"), Float128, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_inff16"), Float16, false, 0);
     builtin_fn_proto(ctx, sv("__builtin_infl"), LongDouble, false, 0);
+    builtin_fn_proto(ctx, sv("__builtin_invoke"), Void, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_isfinite"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_isfpclass"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_isgreater"), Int, true, 0);
@@ -538,6 +540,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_issubnormal"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_isunordered"), Int, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_iszero"), Int, true, 0);
+    builtin_fn_proto(ctx, sv("__builtin_launder"), VoidPtr, false, 1, VoidPtr);
     builtin_fn_proto(ctx, sv("__builtin_labs"), Long, false, 1, Long);
     builtin_fn_proto(ctx, sv("__builtin_llabs"), LongLong, false, 1, LongLong);
     builtin_fn_proto(ctx, sv("__builtin_memchr"), VoidPtr, false, 3, ConstVoidPtr, Int, Size);

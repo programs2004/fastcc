@@ -2369,6 +2369,12 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_add_overflow(ctx, expr);
         return true;
 
+    case BuiltinAddressof: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+        *result = codegen_lvalue(ctx, arg).addr;
+        return true;
+    }
+
     case BuiltinAsin:
         *result = codegen_builtin_asin(ctx, expr);
         return true;
@@ -2554,6 +2560,9 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BuiltinInf:
         return codegen_builtin_fconst(ctx, expr, result);
 
+    case BuiltinInvoke:
+        unreachable();
+
     case BuiltinIsfinite:
         *result = codegen_builtin_isfinite(ctx, expr);
         return true;
@@ -2598,6 +2607,12 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BuiltinIszero:
         *result = codegen_builtin_iszero(ctx, expr);
         return true;
+
+    case BuiltinLaunder: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+        *result = codegen_scalar_expr(ctx, arg);
+        return true;
+    }
 
     case BuiltinMemchr:
     case BuiltinMemcmp:
