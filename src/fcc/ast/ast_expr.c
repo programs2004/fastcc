@@ -5171,1137 +5171,535 @@ static struct mpi eval_builtin_classify_type(struct ASTContext *ctx, struct Call
     }
 }
 
-static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *expr)
+static struct APValue *eval_builtin_abs(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
-    if (builtin == BuiltinNone)
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
         return CreateAPInvalid(ctx);
 
-    switch (builtin) {
-    case BuiltinAbs: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
+    auto ival = container_of(value, struct APInt, base);
+    struct mps result = mps_abs(ival->value);
 
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        struct mps result = mps_abs(ival->value);
-
-        if (mps_sign(ival->value) < 0 && mps_eq(result, ival->value))
-            return CreateAPInvalid(ctx);
-
-        return CreateAPInt(ctx, result);
-    }
-
-    case BuiltinBitreverse: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        bool sign = IsSignedIntegerOrEnumerationType(ctx, expr->type->base);
-        struct mps result = mps_new(mpi_bitreverse(ival->value.base), sign);
-        return CreateAPInt(ctx, result);
-    }
-
-    case BuiltinBswap: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        bool sign = IsSignedIntegerOrEnumerationType(ctx, expr->type->base);
-        struct mps result = mps_new(mpi_bswap(ival->value.base), sign);
-        return CreateAPInt(ctx, result);
-    }
-
-    case BuiltinCeil: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_convert(mpf_ceil(fval->value), type_float_semantics(ctx, expr->type->base)));
-    }
-
-    case BuiltinClassifyType: {
-        struct mpi value = eval_builtin_classify_type(ctx, expr);
-        return apint_mpi(ctx, expr->type->base, value);
-    }
-
-    case BuiltinClrsb: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        return apint_mpi(ctx, expr->type->base, mpi_clrsb(ival->value.base));
-    }
-
-    case BuiltinClz: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *value = eval_expr(ctx, arg1);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        struct APValue *fallback = nullptr;
-        if (!list_is_singular(&expr->args)) {
-            fallback = eval_expr(ctx, arg2);
-            if (!IsAPInt(fallback))
-                return CreateAPInvalid(ctx);
-        }
-
-        auto ival = container_of(value, struct APInt, base);
-        if (!mpi_usign(ival->value.base))
-            return fallback ?: CreateAPInvalid(ctx);
-
-        return apint_mpi(ctx, expr->type->base, mpi_clz(ival->value.base));
-    }
-
-    case BuiltinConstantP: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct APValue *value = eval_expr(ctx, arg);
-        return apint_u64(ctx, expr->type->base, IsAPConst(value) && !IsAPLValue(value));
-    }
-
-    case BuiltinCopysign: {
-        if (IsBuiltinClass(expr->type->base, Float16))
-            return CreateAPInvalid(ctx);
-
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *LHS = eval_expr(ctx, arg1);
-        if (!IsAPFloat(LHS))
-            return CreateAPInvalid(ctx);
-
-        struct APValue *RHS = eval_expr(ctx, arg2);
-        if (!IsAPFloat(RHS))
-            return CreateAPInvalid(ctx);
-
-        auto fLHS = container_of(LHS, struct APFloat, base);
-        auto fRHS = container_of(RHS, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_copysign(fLHS->value, fRHS->value));
-    }
-
-    case BuiltinCtz: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *value = eval_expr(ctx, arg1);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        struct APValue *fallback = nullptr;
-        if (!list_is_singular(&expr->args)) {
-            fallback = eval_expr(ctx, arg2);
-            if (!IsAPInt(fallback))
-                return CreateAPInvalid(ctx);
-        }
-
-        auto ival = container_of(value, struct APInt, base);
-        if (!mpi_usign(ival->value.base))
-            return fallback ?: CreateAPInvalid(ctx);
-
-        return apint_mpi(ctx, expr->type->base, mpi_ctz(ival->value.base));
-    }
-
-    case BuiltinFabs: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_convert(mpf_abs(fval->value), type_float_semantics(ctx, expr->type->base)));
-    }
-
-    case BuiltinFfs: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        if (!mpi_usign(ival->value.base))
-            return apint_u64(ctx, expr->type->base, 0);
-
-        return apint_mpi(ctx, expr->type->base, mpi_add_imm(mpi_ctz(ival->value.base), 1));
-    }
-
-    case BuiltinFloor: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_convert(mpf_floor(fval->value), type_float_semantics(ctx, expr->type->base)));
-    }
-
-    case BuiltinFmax: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *LHS = eval_expr(ctx, arg1);
-        if (!IsAPFloat(LHS))
-            return CreateAPInvalid(ctx);
-
-        struct APValue *RHS = eval_expr(ctx, arg2);
-        if (!IsAPFloat(RHS))
-            return CreateAPInvalid(ctx);
-
-        auto fLHS = container_of(LHS, struct APFloat, base);
-        auto fRHS = container_of(RHS, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_maximum(fLHS->value, fRHS->value));
-    }
-
-    case BuiltinFmaximumNum: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *LHS = eval_expr(ctx, arg1);
-        if (!IsAPFloat(LHS))
-            return CreateAPInvalid(ctx);
-
-        struct APValue *RHS = eval_expr(ctx, arg2);
-        if (!IsAPFloat(RHS))
-            return CreateAPInvalid(ctx);
-
-        auto fLHS = container_of(LHS, struct APFloat, base);
-        auto fRHS = container_of(RHS, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_maxnum(fLHS->value, fRHS->value));
-    }
-
-    case BuiltinFmin: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *LHS = eval_expr(ctx, arg1);
-        if (!IsAPFloat(LHS))
-            return CreateAPInvalid(ctx);
-
-        struct APValue *RHS = eval_expr(ctx, arg2);
-        if (!IsAPFloat(RHS))
-            return CreateAPInvalid(ctx);
-
-        auto fLHS = container_of(LHS, struct APFloat, base);
-        auto fRHS = container_of(RHS, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_minimum(fLHS->value, fRHS->value));
-    }
-
-    case BuiltinFminimumNum: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *LHS = eval_expr(ctx, arg1);
-        if (!IsAPFloat(LHS))
-            return CreateAPInvalid(ctx);
-
-        struct APValue *RHS = eval_expr(ctx, arg2);
-        if (!IsAPFloat(RHS))
-            return CreateAPInvalid(ctx);
-
-        auto fLHS = container_of(LHS, struct APFloat, base);
-        auto fRHS = container_of(RHS, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_minnum(fLHS->value, fRHS->value));
-    }
-
-    case BuiltinFpclassify: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *classes[5];
-        for (size_t i = 0; i < 5; i++) {
-            classes[i] = eval_expr(ctx, arg);
-            if (!IsAPInt(classes[i]))
-                return CreateAPInvalid(ctx);
-
-            arg = list_next_entry(arg, node);
-        }
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        if (mpf_isnan(fval->value))
-            return classes[0];
-
-        if (mpf_isinf(fval->value))
-            return classes[1];
-
-        if (mpf_isnormal(fval->value))
-            return classes[2];
-
-        if (mpf_issubnormal(fval->value))
-            return classes[3];
-
-        return classes[4];
-    }
-
-    case BuiltinInf: {
-        struct mpf_type semantics = type_float_semantics(ctx, expr->type->base);
-        return CreateAPFloat(ctx, mpf_inf(false, semantics));
-    }
-
-    case BuiltinIsfinite: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        return apint_u64(ctx, expr->type->base, mpf_isfinite(fval->value));
-    }
-
-    case BuiltinIsfpclass: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *value = eval_expr(ctx, arg1);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        struct APValue *mask = eval_expr(ctx, arg2);
-        if (!IsAPInt(mask))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        auto imask = container_of(mask, struct APInt, base);
-        return apint_u64(ctx, expr->type->base, mpf_isfpclass(fval->value, mps_to_i64(imask->value)));
-    }
-
-    case BuiltinIsgreater:
-    case BuiltinIsgreaterequal:
-    case BuiltinIsless:
-    case BuiltinIslessequal:
-    case BuiltinIslessgreater:
-    case BuiltinIsunordered: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *LHS = eval_expr(ctx, arg1);
-        if (!IsAPFloat(LHS))
-            return CreateAPInvalid(ctx);
-
-        struct APValue *RHS = eval_expr(ctx, arg2);
-        if (!IsAPFloat(RHS))
-            return CreateAPInvalid(ctx);
-
-        auto fLHS = container_of(LHS, struct APFloat, base);
-        auto fRHS = container_of(RHS, struct APFloat, base);
-
-        bool result;
-        switch (builtin) {
-        case BuiltinIsgreater:
-            result = mpf_ogt(fLHS->value, fRHS->value);
-            break;
-        case BuiltinIsgreaterequal:
-            result = mpf_oge(fLHS->value, fRHS->value);
-            break;
-        case BuiltinIsless:
-            result = mpf_olt(fLHS->value, fRHS->value);
-            break;
-        case BuiltinIslessequal:
-            result = mpf_ole(fLHS->value, fRHS->value);
-            break;
-        case BuiltinIslessgreater:
-            result = mpf_one(fLHS->value, fRHS->value);
-            break;
-        case BuiltinIsunordered:
-            result = mpf_uno(fLHS->value, fRHS->value);
-            break;
-        default:
-            unreachable();
-        }
-
-        return apint_u64(ctx, expr->type->base, result);
-    }
-
-    case BuiltinIsinf: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        return apint_u64(ctx, expr->type->base, mpf_isinf(fval->value));
-    }
-
-    case BuiltinIsinfSign: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-
-        int sign = 0;
-        if (mpf_isinf(fval->value)) {
-            sign = mpf_signbit(fval->value) ? -1 : 1;
-        }
-
-        return apint_u64(ctx, expr->type->base, sign);
-    }
-
-    case BuiltinIsnan: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        return apint_u64(ctx, expr->type->base, mpf_isnan(fval->value));
-    }
-
-    case BuiltinIsnormal: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        return apint_u64(ctx, expr->type->base, mpf_isnormal(fval->value));
-    }
-
-    case BuiltinIssignaling: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        return apint_u64(ctx, expr->type->base, mpf_issignaling(fval->value));
-    }
-
-    case BuiltinIssubnormal: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        return apint_u64(ctx, expr->type->base, mpf_issubnormal(fval->value));
-    }
-
-    case BuiltinIszero: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
-
-        auto fval = container_of(value, struct APFloat, base);
-        return apint_u64(ctx, expr->type->base, mpf_iszero(fval->value));
-    }
-
-    case BuiltinMemchr: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-        auto arg3 = list_next_entry(arg2, node);
-
-        struct APValue *ptr = eval_expr(ctx, arg1);
-        struct APValue *chr = eval_expr(ctx, arg2);
-        struct APValue *len = eval_expr(ctx, arg3);
-
-        if (IsAPInvalid(ptr) || !IsAPInt(chr) || !IsAPInt(len))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(len, struct APInt, base);
-        size_t size = mpi_to_u64(ival->value.base);
-
-        if (!size)
-            return apint_u64(ctx, expr->type->base, 0);
-
-        if (IsAPString(ptr)) {
-            auto string = container_of(ptr, struct APString, base);
-            struct sv sv = sv_slice(string->value, string->offset, string->value.size);
-
-            if (size > sv.size + 1)
-                return CreateAPInvalid(ctx);
-
-            auto ivalue = container_of(chr, struct APInt, base);
-            unsigned char target = mps_to_i64(ivalue->value);
-
-            for (size_t i = 0; i < size; i++) {
-                unsigned char byte = i < sv.size ? sv.data[i] : 0;
-
-                if (byte == target)
-                    return CreateAPString(ctx, sv, i);
-            }
-
-            return apint_u64(ctx, expr->type->base, 0);
-        }
-
+    if (mps_sign(ival->value) < 0 && mps_eq(result, ival->value))
         return CreateAPInvalid(ctx);
-    }
 
-    case BuiltinMemcmp: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-        auto arg3 = list_next_entry(arg2, node);
+    return CreateAPInt(ctx, result);
+}
 
-        struct APValue *lhs = eval_expr(ctx, arg1);
-        struct APValue *rhs = eval_expr(ctx, arg2);
-        struct APValue *len = eval_expr(ctx, arg3);
+static struct APValue *eval_builtin_bitreverse(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-        if (IsAPInvalid(lhs) || IsAPInvalid(rhs) || !IsAPInt(len))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(len, struct APInt, base);
-        size_t size = mpi_to_u64(ival->value.base);
-
-        if (!size)
-            return apint_mpi(ctx, expr->type->base, mpi(0));
-
-        if (IsAPString(lhs) && IsAPString(rhs)) {
-            auto lhs_string = container_of(lhs, struct APString, base);
-            auto rhs_string = container_of(rhs, struct APString, base);
-
-            struct sv lhs_value = sv_slice(lhs_string->value, lhs_string->offset, lhs_string->value.size);
-            struct sv rhs_value = sv_slice(rhs_string->value, rhs_string->offset, rhs_string->value.size);
-
-            if (size > lhs_value.size + 1 || size > rhs_value.size + 1)
-                return CreateAPInvalid(ctx);
-
-            for (size_t i = 0; i < size; i++) {
-                unsigned char lhs_byte = i < lhs_value.size ? lhs_value.data[i] : 0;
-                unsigned char rhs_byte = i < rhs_value.size ? rhs_value.data[i] : 0;
-
-                if (lhs_byte != rhs_byte)
-                    return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
-            }
-
-            return apint_mpi(ctx, expr->type->base, mpi(0));
-        }
-
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
         return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    bool sign = IsSignedIntegerOrEnumerationType(ctx, expr->type->base);
+    struct mps result = mps_new(mpi_bitreverse(ival->value.base), sign);
+    return CreateAPInt(ctx, result);
+}
+
+static struct APValue *eval_builtin_bswap(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    bool sign = IsSignedIntegerOrEnumerationType(ctx, expr->type->base);
+    struct mps result = mps_new(mpi_bswap(ival->value.base), sign);
+    return CreateAPInt(ctx, result);
+}
+
+static struct APValue *eval_builtin_ceil(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
+
+    auto fval = container_of(value, struct APFloat, base);
+    return CreateAPFloat(ctx, mpf_convert(mpf_ceil(fval->value), type_float_semantics(ctx, expr->type->base)));
+}
+
+static struct APValue *eval_builtin_clrsb(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    return apint_mpi(ctx, expr->type->base, mpi_clrsb(ival->value.base));
+}
+
+static struct APValue *eval_builtin_clz(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *value = eval_expr(ctx, arg1);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *fallback = nullptr;
+    if (!list_is_singular(&expr->args)) {
+        fallback = eval_expr(ctx, arg2);
+        if (!IsAPInt(fallback))
+            return CreateAPInvalid(ctx);
     }
 
-    case BuiltinMemcpy:
-    case BuiltinMemmove:
-    case BuiltinWmemcpy:
-    case BuiltinWmemmove: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-        auto arg3 = list_next_entry(arg2, node);
+    auto ival = container_of(value, struct APInt, base);
+    if (!mpi_usign(ival->value.base))
+        return fallback ?: CreateAPInvalid(ctx);
 
-        struct APValue *dst = eval_expr(ctx, arg1);
-        struct APValue *src = eval_expr(ctx, arg2);
-        struct APValue *len = eval_expr(ctx, arg3);
+    return apint_mpi(ctx, expr->type->base, mpi_clz(ival->value.base));
+}
 
-        if (IsAPInvalid(dst) || IsAPInvalid(src) || !IsAPInt(len))
+static struct APValue *eval_builtin_copysign(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (IsBuiltinClass(expr->type->base, Float16))
+        return CreateAPInvalid(ctx);
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *LHS = eval_expr(ctx, arg1);
+    if (!IsAPFloat(LHS))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *RHS = eval_expr(ctx, arg2);
+    if (!IsAPFloat(RHS))
+        return CreateAPInvalid(ctx);
+
+    auto fLHS = container_of(LHS, struct APFloat, base);
+    auto fRHS = container_of(RHS, struct APFloat, base);
+    return CreateAPFloat(ctx, mpf_copysign(fLHS->value, fRHS->value));
+}
+
+static struct APValue *eval_builtin_ctz(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *value = eval_expr(ctx, arg1);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *fallback = nullptr;
+    if (!list_is_singular(&expr->args)) {
+        fallback = eval_expr(ctx, arg2);
+        if (!IsAPInt(fallback))
             return CreateAPInvalid(ctx);
-
-        auto ival = container_of(len, struct APInt, base);
-        if (mps_sign(ival->value))
-            return CreateAPInvalid(ctx);
-
-        return dst;
     }
 
-    case BuiltinNan:
-        return eval_builtin_nan(ctx, expr, false);
+    auto ival = container_of(value, struct APInt, base);
+    if (!mpi_usign(ival->value.base))
+        return fallback ?: CreateAPInvalid(ctx);
 
-    case BuiltinNans:
-        return eval_builtin_nan(ctx, expr, true);
+    return apint_mpi(ctx, expr->type->base, mpi_ctz(ival->value.base));
+}
 
-    case BuiltinObjectSize: {
-        auto ptr = list_first_entry(&expr->args, struct Expr, node);
-        auto type = list_next_entry(ptr, node);
+static struct APValue *eval_builtin_fabs(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-        struct APValue *value = eval_expr(ctx, type);
-        if (!IsAPInt(value))
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
+
+    auto fval = container_of(value, struct APFloat, base);
+    return CreateAPFloat(ctx, mpf_convert(mpf_abs(fval->value), type_float_semantics(ctx, expr->type->base)));
+}
+
+static struct APValue *eval_builtin_ffs(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    if (!mpi_usign(ival->value.base))
+        return apint_u64(ctx, expr->type->base, 0);
+
+    return apint_mpi(ctx, expr->type->base, mpi_add_imm(mpi_ctz(ival->value.base), 1));
+}
+
+static struct APValue *eval_builtin_floor(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
+
+    auto fval = container_of(value, struct APFloat, base);
+    return CreateAPFloat(ctx, mpf_convert(mpf_floor(fval->value), type_float_semantics(ctx, expr->type->base)));
+}
+
+static struct APValue *eval_builtin_fmax(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *LHS = eval_expr(ctx, arg1);
+    if (!IsAPFloat(LHS))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *RHS = eval_expr(ctx, arg2);
+    if (!IsAPFloat(RHS))
+        return CreateAPInvalid(ctx);
+
+    auto fLHS = container_of(LHS, struct APFloat, base);
+    auto fRHS = container_of(RHS, struct APFloat, base);
+    return CreateAPFloat(ctx, mpf_maximum(fLHS->value, fRHS->value));
+}
+
+static struct APValue *eval_builtin_fmaximum_num(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *LHS = eval_expr(ctx, arg1);
+    if (!IsAPFloat(LHS))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *RHS = eval_expr(ctx, arg2);
+    if (!IsAPFloat(RHS))
+        return CreateAPInvalid(ctx);
+
+    auto fLHS = container_of(LHS, struct APFloat, base);
+    auto fRHS = container_of(RHS, struct APFloat, base);
+    return CreateAPFloat(ctx, mpf_maxnum(fLHS->value, fRHS->value));
+}
+
+static struct APValue *eval_builtin_fmin(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *LHS = eval_expr(ctx, arg1);
+    if (!IsAPFloat(LHS))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *RHS = eval_expr(ctx, arg2);
+    if (!IsAPFloat(RHS))
+        return CreateAPInvalid(ctx);
+
+    auto fLHS = container_of(LHS, struct APFloat, base);
+    auto fRHS = container_of(RHS, struct APFloat, base);
+    return CreateAPFloat(ctx, mpf_minimum(fLHS->value, fRHS->value));
+}
+
+static struct APValue *eval_builtin_fminimum_num(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *LHS = eval_expr(ctx, arg1);
+    if (!IsAPFloat(LHS))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *RHS = eval_expr(ctx, arg2);
+    if (!IsAPFloat(RHS))
+        return CreateAPInvalid(ctx);
+
+    auto fLHS = container_of(LHS, struct APFloat, base);
+    auto fRHS = container_of(RHS, struct APFloat, base);
+    return CreateAPFloat(ctx, mpf_minnum(fLHS->value, fRHS->value));
+}
+
+static struct APValue *eval_builtin_fpclassify(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *classes[5];
+    for (size_t i = 0; i < 5; i++) {
+        classes[i] = eval_expr(ctx, arg);
+        if (!IsAPInt(classes[i]))
             return CreateAPInvalid(ctx);
 
-        auto ival = container_of(value, struct APInt, base);
-        u64 mode = mps_to_i64(ival->value);
-        assert(mode <= 3);
-
-        if (mode == 3)
-            return apint_u64(ctx, expr->type->base, 0);
-
-        size_t size = expr_object_size(ctx, ptr);
-        if (size == 0)
-            return CreateAPInvalid(ctx);
-
-        return apint_u64(ctx, expr->type->base, size);
+        arg = list_next_entry(arg, node);
     }
 
-    case BuiltinParity: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
 
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
+    auto fval = container_of(value, struct APFloat, base);
+    if (mpf_isnan(fval->value))
+        return classes[0];
 
-        auto ival = container_of(value, struct APInt, base);
-        return apint_mpi(ctx, expr->type->base, mpi_and_imm(mpi_popcount(ival->value.base), 1));
+    if (mpf_isinf(fval->value))
+        return classes[1];
+
+    if (mpf_isnormal(fval->value))
+        return classes[2];
+
+    if (mpf_issubnormal(fval->value))
+        return classes[3];
+
+    return classes[4];
+}
+
+static struct APValue *eval_builtin_isfinite(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
+
+    auto fval = container_of(value, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_isfinite(fval->value));
+}
+
+static struct APValue *eval_builtin_isfpclass(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *value = eval_expr(ctx, arg1);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *mask = eval_expr(ctx, arg2);
+    if (!IsAPInt(mask))
+        return CreateAPInvalid(ctx);
+
+    auto fval = container_of(value, struct APFloat, base);
+    auto imask = container_of(mask, struct APInt, base);
+    return apint_u64(ctx, expr->type->base, mpf_isfpclass(fval->value, mps_to_i64(imask->value)));
+}
+
+static struct APValue *eval_builtin_isgreater(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *LHS = eval_expr(ctx, arg1);
+    if (!IsAPFloat(LHS))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *RHS = eval_expr(ctx, arg2);
+    if (!IsAPFloat(RHS))
+        return CreateAPInvalid(ctx);
+
+    auto fLHS = container_of(LHS, struct APFloat, base);
+    auto fRHS = container_of(RHS, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_ogt(fLHS->value, fRHS->value));
+}
+
+static struct APValue *eval_builtin_isgreaterequal(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *LHS = eval_expr(ctx, arg1);
+    if (!IsAPFloat(LHS))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *RHS = eval_expr(ctx, arg2);
+    if (!IsAPFloat(RHS))
+        return CreateAPInvalid(ctx);
+
+    auto fLHS = container_of(LHS, struct APFloat, base);
+    auto fRHS = container_of(RHS, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_oge(fLHS->value, fRHS->value));
+}
+
+static struct APValue *eval_builtin_isless(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *LHS = eval_expr(ctx, arg1);
+    if (!IsAPFloat(LHS))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *RHS = eval_expr(ctx, arg2);
+    if (!IsAPFloat(RHS))
+        return CreateAPInvalid(ctx);
+
+    auto fLHS = container_of(LHS, struct APFloat, base);
+    auto fRHS = container_of(RHS, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_olt(fLHS->value, fRHS->value));
+}
+
+static struct APValue *eval_builtin_islessequal(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *LHS = eval_expr(ctx, arg1);
+    if (!IsAPFloat(LHS))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *RHS = eval_expr(ctx, arg2);
+    if (!IsAPFloat(RHS))
+        return CreateAPInvalid(ctx);
+
+    auto fLHS = container_of(LHS, struct APFloat, base);
+    auto fRHS = container_of(RHS, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_ole(fLHS->value, fRHS->value));
+}
+
+static struct APValue *eval_builtin_islessgreater(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *LHS = eval_expr(ctx, arg1);
+    if (!IsAPFloat(LHS))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *RHS = eval_expr(ctx, arg2);
+    if (!IsAPFloat(RHS))
+        return CreateAPInvalid(ctx);
+
+    auto fLHS = container_of(LHS, struct APFloat, base);
+    auto fRHS = container_of(RHS, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_one(fLHS->value, fRHS->value));
+}
+
+static struct APValue *eval_builtin_isunordered(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *LHS = eval_expr(ctx, arg1);
+    if (!IsAPFloat(LHS))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *RHS = eval_expr(ctx, arg2);
+    if (!IsAPFloat(RHS))
+        return CreateAPInvalid(ctx);
+
+    auto fLHS = container_of(LHS, struct APFloat, base);
+    auto fRHS = container_of(RHS, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_uno(fLHS->value, fRHS->value));
+}
+
+static struct APValue *eval_builtin_isinf(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
+
+    auto fval = container_of(value, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_isinf(fval->value));
+}
+
+static struct APValue *eval_builtin_isinf_sign(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
+
+    auto fval = container_of(value, struct APFloat, base);
+
+    int sign = 0;
+    if (mpf_isinf(fval->value)) {
+        sign = mpf_signbit(fval->value) ? -1 : 1;
     }
 
-    case BuiltinPopcount: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
+    return apint_u64(ctx, expr->type->base, sign);
+}
 
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
+static struct APValue *eval_builtin_isnan(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-        auto ival = container_of(value, struct APInt, base);
-        return apint_mpi(ctx, expr->type->base, mpi_popcount(ival->value.base));
-    }
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
 
-    case BuiltinRotateLeft: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
+    auto fval = container_of(value, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_isnan(fval->value));
+}
 
-        struct APValue *value = eval_expr(ctx, arg1);
-        struct APValue *amount = eval_expr(ctx, arg2);
+static struct APValue *eval_builtin_isnormal(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-        if (!IsAPInt(value) || !IsAPInt(amount))
-            return CreateAPInvalid(ctx);
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
 
-        auto ivalue = container_of(value, struct APInt, base);
-        auto iamount = container_of(amount, struct APInt, base);
+    auto fval = container_of(value, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_isnormal(fval->value));
+}
 
-        struct mpi input = ivalue->value.base;
-        struct mpi shift = iamount->value.base;
+static struct APValue *eval_builtin_issignaling(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-        if (shift.bits < input.bits)
-            shift = mpi_zext(shift, input.bits);
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
 
-        if (shift.bits > input.bits)
-            shift = mpi_trunc(shift, input.bits);
+    auto fval = container_of(value, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_issignaling(fval->value));
+}
 
-        return apint_mpi(ctx, expr->type->base, mpi_rotl(input, shift));
-    }
+static struct APValue *eval_builtin_issubnormal(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-    case BuiltinRotateRight: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
 
-        struct APValue *value = eval_expr(ctx, arg1);
-        struct APValue *amount = eval_expr(ctx, arg2);
+    auto fval = container_of(value, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_issubnormal(fval->value));
+}
 
-        if (!IsAPInt(value) || !IsAPInt(amount))
-            return CreateAPInvalid(ctx);
+static struct APValue *eval_builtin_iszero(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-        auto ivalue = container_of(value, struct APInt, base);
-        auto iamount = container_of(amount, struct APInt, base);
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
 
-        struct mpi input = ivalue->value.base;
-        struct mpi shift = iamount->value.base;
+    auto fval = container_of(value, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_iszero(fval->value));
+}
 
-        if (shift.bits < input.bits)
-            shift = mpi_zext(shift, input.bits);
+static struct APValue *eval_builtin_memchr(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
 
-        if (shift.bits > input.bits)
-            shift = mpi_trunc(shift, input.bits);
+    struct APValue *ptr = eval_expr(ctx, arg1);
+    struct APValue *chr = eval_expr(ctx, arg2);
+    struct APValue *len = eval_expr(ctx, arg3);
 
-        return apint_mpi(ctx, expr->type->base, mpi_rotr(input, shift));
-    }
+    if (IsAPInvalid(ptr) || !IsAPInt(chr) || !IsAPInt(len))
+        return CreateAPInvalid(ctx);
 
-    case BuiltinSignbit: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
+    auto ival = container_of(len, struct APInt, base);
+    size_t size = mpi_to_u64(ival->value.base);
 
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPFloat(value))
-            return CreateAPInvalid(ctx);
+    if (!size)
+        return apint_u64(ctx, expr->type->base, 0);
 
-        auto fval = container_of(value, struct APFloat, base);
-        return apint_u64(ctx, expr->type->base, mpf_signbit(fval->value));
-    }
-
-    case BuiltinStdcBitCeil: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        struct mpi input = ival->value.base;
-
-        struct mpi one = mpi_one(input.bits);
-        if (mpi_ule(input, one))
-            return apint_mpi(ctx, expr->type->base, one);
-
-        struct mpi shift = mpi_neg(mpi_sub_imm(mpi_clz(mpi_dec(input)), input.bits));
-        return apint_mpi(ctx, expr->type->base, mpi_shl(one, shift));
-    }
-
-    case BuiltinStdcBitFloor: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        struct mpi input = ival->value.base;
-
-        if (!mpi_usign(input))
-            return apint_mpi(ctx, expr->type->base, mpi_zero(input.bits));
-
-        struct mpi one = mpi_one(input.bits);
-        struct mpi shift = mpi_neg(mpi_sub_imm(mpi_clz(input), input.bits - 1));
-        return apint_mpi(ctx, expr->type->base, mpi_shl(one, shift));
-    }
-
-    case BuiltinStdcBitWidth: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        struct mpi input = ival->value.base;
-        return apint_mpi(ctx, expr->type->base, mpi_neg(mpi_sub_imm(mpi_clz(input), input.bits)));
-    }
-
-    case BuiltinStdcCountOnes: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        return apint_mpi(ctx, expr->type->base, mpi_popcount(ival->value.base));
-    }
-
-    case BuiltinStdcCountZeros: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        struct mpi input = ival->value.base;
-        return apint_mpi(ctx, expr->type->base, mpi_neg(mpi_sub_imm(mpi_popcount(input), input.bits)));
-    }
-
-    case BuiltinStdcFirstLeadingOne: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        struct mpi input = ival->value.base;
-
-        struct mpi result;
-        if (!mpi_usign(input))
-            result = mpi_zero(input.bits);
-        else
-            result = mpi_inc(mpi_clz(input));
-
-        return apint_mpi(ctx, expr->type->base, result);
-    }
-
-    case BuiltinStdcFirstLeadingZero: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        struct mpi input = mpi_not(ival->value.base);
-
-        struct mpi result;
-        if (!mpi_usign(input))
-            result = mpi_zero(input.bits);
-        else
-            result = mpi_inc(mpi_clz(input));
-
-        return apint_mpi(ctx, expr->type->base, result);
-    }
-
-    case BuiltinStdcFirstTrailingOne: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        struct mpi input = ival->value.base;
-
-        struct mpi result;
-        if (!mpi_usign(input))
-            result = mpi_zero(input.bits);
-        else
-            result = mpi_inc(mpi_ctz(input));
-
-        return apint_mpi(ctx, expr->type->base, result);
-    }
-
-    case BuiltinStdcFirstTrailingZero: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        struct mpi input = mpi_not(ival->value.base);
-
-        struct mpi result;
-        if (!mpi_usign(input))
-            result = mpi_zero(input.bits);
-        else
-            result = mpi_inc(mpi_ctz(input));
-
-        return apint_mpi(ctx, expr->type->base, result);
-    }
-
-    case BuiltinStdcHasSingleBit: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        struct mpi one = mpi_one(ival->value.bits);
-        return apint_u64(ctx, expr->type->base, mpi_ueq(mpi_popcount(ival->value.base), one));
-    }
-
-    case BuiltinStdcLeadingOnes: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        return apint_mpi(ctx, expr->type->base, mpi_clz(mpi_not(ival->value.base)));
-    }
-
-    case BuiltinStdcLeadingZeros: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        return apint_mpi(ctx, expr->type->base, mpi_clz(ival->value.base));
-    }
-
-    case BuiltinStdcTrailingOnes: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        return apint_mpi(ctx, expr->type->base, mpi_ctz(mpi_not(ival->value.base)));
-    }
-
-    case BuiltinStdcTrailingZeros: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPInt(value))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(value, struct APInt, base);
-        return apint_mpi(ctx, expr->type->base, mpi_ctz(ival->value.base));
-    }
-
-    case BuiltinStrchr: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *ptr = eval_expr(ctx, arg1);
-        struct APValue *chr = eval_expr(ctx, arg2);
-
-        if (!IsAPString(ptr) || !IsAPInt(chr))
-            return CreateAPInvalid(ctx);
-
+    if (IsAPString(ptr)) {
         auto string = container_of(ptr, struct APString, base);
-        struct sv sv = sv_slice(string->value, string->offset, string->value.size);
-
-        auto ivalue = container_of(chr, struct APInt, base);
-        unsigned char target = mps_to_i64(ivalue->value);
-
-        for (size_t i = 0; i <= sv.size; i++) {
-            unsigned char byte = i < sv.size ? sv.data[i] : 0;
-
-            if (byte == target)
-                return CreateAPString(ctx, sv, i);
-
-            if (byte == '\0')
-                return apint_u64(ctx, expr->type->base, 0);
-        }
-    }
-
-    case BuiltinStrcmp: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *lhs = eval_expr(ctx, arg1);
-        struct APValue *rhs = eval_expr(ctx, arg2);
-
-        if (!IsAPString(lhs) || !IsAPString(rhs))
-            return CreateAPInvalid(ctx);
-
-        auto lhs_string = container_of(lhs, struct APString, base);
-        auto rhs_string = container_of(rhs, struct APString, base);
-
-        struct sv lhs_value = sv_slice(lhs_string->value, lhs_string->offset, lhs_string->value.size);
-        struct sv rhs_value = sv_slice(rhs_string->value, rhs_string->offset, rhs_string->value.size);
-
-        size_t lhs_length = lhs_value.size;
-        size_t rhs_length = rhs_value.size;
-
-        size_t length = max(lhs_length, rhs_length);
-        for (size_t i = 0; i <= length; i++) {
-            unsigned char lhs_byte = i < lhs_length ? lhs_value.data[i] : 0;
-            unsigned char rhs_byte = i < rhs_length ? rhs_value.data[i] : 0;
-
-            if (lhs_byte != rhs_byte)
-                return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
-
-            if (lhs_byte == '\0')
-                return apint_mpi(ctx, expr->type->base, mpi(0));
-        }
-    }
-
-    case BuiltinStrlen: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPString(value))
-            return CreateAPInvalid(ctx);
-
-        auto string = container_of(value, struct APString, base);
-        struct sv sv = sv_slice(string->value, string->offset, string->value.size);
-
-        for (size_t i = 0; i < sv.size; i++) {
-            if (sv.data[i] == '\0')
-                return apint_u64(ctx, expr->type->base, i);
-        }
-
-        return apint_u64(ctx, expr->type->base, sv.size);
-    }
-
-    case BuiltinStrncmp: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-        auto arg3 = list_next_entry(arg2, node);
-
-        struct APValue *lhs = eval_expr(ctx, arg1);
-        struct APValue *rhs = eval_expr(ctx, arg2);
-        struct APValue *len = eval_expr(ctx, arg3);
-
-        if (IsAPInvalid(lhs) || IsAPInvalid(rhs) || !IsAPInt(len))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(len, struct APInt, base);
-        size_t size = mps_to_i64(ival->value);
-
-        if (size == 0)
-            return apint_mpi(ctx, expr->type->base, mpi(0));
-
-        if (!IsAPString(lhs) || !IsAPString(rhs))
-            return CreateAPInvalid(ctx);
-
-        auto lhs_string = container_of(lhs, struct APString, base);
-        auto rhs_string = container_of(rhs, struct APString, base);
-
-        struct sv lhs_value = sv_slice(lhs_string->value, lhs_string->offset, lhs_string->value.size);
-        struct sv rhs_value = sv_slice(rhs_string->value, rhs_string->offset, rhs_string->value.size);
-
-        size_t lhs_length = lhs_value.size;
-        size_t rhs_length = rhs_value.size;
-
-        if (size > lhs_length + 1 || size > rhs_length + 1)
-            return CreateAPInvalid(ctx);
-
-        for (size_t i = 0; i < size; i++) {
-            unsigned char lhs_byte = i < lhs_length ? lhs_value.data[i] : 0;
-            unsigned char rhs_byte = i < rhs_length ? rhs_value.data[i] : 0;
-
-            if (lhs_byte != rhs_byte)
-                return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
-
-            if (lhs_byte == '\0')
-                return apint_mpi(ctx, expr->type->base, mpi(0));
-        }
-
-        return apint_mpi(ctx, expr->type->base, mpi(0));
-    }
-
-    case BuiltinWcschr: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *ptr = eval_expr(ctx, arg1);
-        struct APValue *chr = eval_expr(ctx, arg2);
-
-        if (!IsAPWideString(ptr) || !IsAPInt(chr))
-            return CreateAPInvalid(ctx);
-
-        auto string = container_of(ptr, struct APWideString, base);
-        struct sv sv = sv_slice(string->value, string->offset, string->value.size);
-
-        auto ivalue = container_of(chr, struct APInt, base);
-        unsigned char target = mps_to_i64(ivalue->value);
-
-        for (size_t i = 0; i <= sv.size; i++) {
-            unsigned char byte = i < sv.size ? sv.data[i] : 0;
-
-            if (byte == target)
-                return CreateAPWideString(ctx, sv, i);
-
-            if (byte == '\0')
-                return apint_u64(ctx, expr->type->base, 0);
-        }
-    }
-
-    case BuiltinWcscmp: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-
-        struct APValue *lhs = eval_expr(ctx, arg1);
-        struct APValue *rhs = eval_expr(ctx, arg2);
-
-        if (!IsAPWideString(lhs) || !IsAPWideString(rhs))
-            return CreateAPInvalid(ctx);
-
-        auto lhs_string = container_of(lhs, struct APWideString, base);
-        auto rhs_string = container_of(rhs, struct APWideString, base);
-
-        struct sv lhs_value = sv_slice(lhs_string->value, lhs_string->offset, lhs_string->value.size);
-        struct sv rhs_value = sv_slice(rhs_string->value, rhs_string->offset, rhs_string->value.size);
-
-        size_t lhs_length = lhs_value.size;
-        size_t rhs_length = rhs_value.size;
-
-        size_t length = max(lhs_length, rhs_length);
-        for (size_t i = 0; i <= length; i++) {
-            unsigned char lhs_byte = i < lhs_length ? lhs_value.data[i] : 0;
-            unsigned char rhs_byte = i < rhs_length ? rhs_value.data[i] : 0;
-
-            if (lhs_byte != rhs_byte)
-                return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
-
-            if (lhs_byte == '\0')
-                return apint_mpi(ctx, expr->type->base, mpi(0));
-        }
-    }
-
-    case BuiltinWcslen: {
-        auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-        struct APValue *value = eval_expr(ctx, arg);
-        if (!IsAPWideString(value))
-            return CreateAPInvalid(ctx);
-
-        auto string = container_of(value, struct APWideString, base);
-        struct sv sv = sv_slice(string->value, string->offset, string->value.size);
-
-        for (size_t i = 0; i < sv.size; i++) {
-            if (sv.data[i] == '\0')
-                return apint_u64(ctx, expr->type->base, i);
-        }
-
-        return apint_u64(ctx, expr->type->base, sv.size);
-    }
-
-    case BuiltinWcsncmp: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-        auto arg3 = list_next_entry(arg2, node);
-
-        struct APValue *lhs = eval_expr(ctx, arg1);
-        struct APValue *rhs = eval_expr(ctx, arg2);
-        struct APValue *len = eval_expr(ctx, arg3);
-
-        if (IsAPInvalid(lhs) || IsAPInvalid(rhs) || !IsAPInt(len))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(len, struct APInt, base);
-        size_t size = mps_to_i64(ival->value);
-
-        if (!size)
-            return apint_mpi(ctx, expr->type->base, mpi(0));
-
-        if (!IsAPWideString(lhs) || !IsAPWideString(rhs))
-            return CreateAPInvalid(ctx);
-
-        auto lhs_string = container_of(lhs, struct APWideString, base);
-        auto rhs_string = container_of(rhs, struct APWideString, base);
-
-        struct sv lhs_value = sv_slice(lhs_string->value, lhs_string->offset, lhs_string->value.size);
-        struct sv rhs_value = sv_slice(rhs_string->value, rhs_string->offset, rhs_string->value.size);
-
-        if (size > lhs_value.size + 1 || size > rhs_value.size + 1)
-            return CreateAPInvalid(ctx);
-
-        for (size_t i = 0; i < size; i++) {
-            unsigned char lhs_byte = i < lhs_value.size ? lhs_value.data[i] : 0;
-            unsigned char rhs_byte = i < rhs_value.size ? rhs_value.data[i] : 0;
-
-            if (lhs_byte != rhs_byte)
-                return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
-
-            if (lhs_byte == '\0')
-                return apint_mpi(ctx, expr->type->base, mpi(0));
-        }
-
-        return apint_mpi(ctx, expr->type->base, mpi(0));
-    }
-
-    case BuiltinWmemchr: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-        auto arg3 = list_next_entry(arg2, node);
-
-        struct APValue *ptr = eval_expr(ctx, arg1);
-        struct APValue *chr = eval_expr(ctx, arg2);
-        struct APValue *len = eval_expr(ctx, arg3);
-
-        if (IsAPInvalid(ptr) || !IsAPInt(chr) || !IsAPInt(len))
-            return CreateAPInvalid(ctx);
-
-        auto ival = container_of(len, struct APInt, base);
-        size_t size = mpi_to_u64(ival->value.base);
-
-        if (!size)
-            return apint_u64(ctx, expr->type->base, 0);
-
-        if (!IsAPWideString(ptr))
-            return CreateAPInvalid(ctx);
-
-        auto string = container_of(ptr, struct APWideString, base);
         struct sv sv = sv_slice(string->value, string->offset, string->value.size);
 
         if (size > sv.size + 1)
@@ -6314,35 +5712,37 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
             unsigned char byte = i < sv.size ? sv.data[i] : 0;
 
             if (byte == target)
-                return CreateAPWideString(ctx, sv, i);
+                return CreateAPString(ctx, sv, i);
         }
 
         return apint_u64(ctx, expr->type->base, 0);
     }
 
-    case BuiltinWmemcmp: {
-        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-        auto arg2 = list_next_entry(arg1, node);
-        auto arg3 = list_next_entry(arg2, node);
+    return CreateAPInvalid(ctx);
+}
 
-        struct APValue *lhs = eval_expr(ctx, arg1);
-        struct APValue *rhs = eval_expr(ctx, arg2);
-        struct APValue *len = eval_expr(ctx, arg3);
+static struct APValue *eval_builtin_memcmp(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
 
-        if (IsAPInvalid(lhs) || IsAPInvalid(rhs) || !IsAPInt(len))
-            return CreateAPInvalid(ctx);
+    struct APValue *lhs = eval_expr(ctx, arg1);
+    struct APValue *rhs = eval_expr(ctx, arg2);
+    struct APValue *len = eval_expr(ctx, arg3);
 
-        auto ival = container_of(len, struct APInt, base);
-        size_t size = mpi_to_u64(ival->value.base);
+    if (IsAPInvalid(lhs) || IsAPInvalid(rhs) || !IsAPInt(len))
+        return CreateAPInvalid(ctx);
 
-        if (!size)
-            return apint_mpi(ctx, expr->type->base, mpi(0));
+    auto ival = container_of(len, struct APInt, base);
+    size_t size = mpi_to_u64(ival->value.base);
 
-        if (!IsAPWideString(lhs) || !IsAPWideString(rhs))
-            return CreateAPInvalid(ctx);
+    if (!size)
+        return apint_mpi(ctx, expr->type->base, mpi(0));
 
-        auto lhs_string = container_of(lhs, struct APWideString, base);
-        auto rhs_string = container_of(rhs, struct APWideString, base);
+    if (IsAPString(lhs) && IsAPString(rhs)) {
+        auto lhs_string = container_of(lhs, struct APString, base);
+        auto rhs_string = container_of(rhs, struct APString, base);
 
         struct sv lhs_value = sv_slice(lhs_string->value, lhs_string->offset, lhs_string->value.size);
         struct sv rhs_value = sv_slice(rhs_string->value, rhs_string->offset, rhs_string->value.size);
@@ -6360,6 +5760,991 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
         return apint_mpi(ctx, expr->type->base, mpi(0));
     }
+
+    return CreateAPInvalid(ctx);
+}
+
+static struct APValue *eval_builtin_memcpy(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct APValue *dst = eval_expr(ctx, arg1);
+    struct APValue *src = eval_expr(ctx, arg2);
+    struct APValue *len = eval_expr(ctx, arg3);
+
+    if (IsAPInvalid(dst) || IsAPInvalid(src) || !IsAPInt(len))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(len, struct APInt, base);
+    if (mps_sign(ival->value))
+        return CreateAPInvalid(ctx);
+
+    return dst;
+}
+
+static struct APValue *eval_builtin_memmove(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct APValue *dst = eval_expr(ctx, arg1);
+    struct APValue *src = eval_expr(ctx, arg2);
+    struct APValue *len = eval_expr(ctx, arg3);
+
+    if (IsAPInvalid(dst) || IsAPInvalid(src) || !IsAPInt(len))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(len, struct APInt, base);
+    if (mps_sign(ival->value))
+        return CreateAPInvalid(ctx);
+
+    return dst;
+}
+
+static struct APValue *eval_builtin_wmemcpy(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct APValue *dst = eval_expr(ctx, arg1);
+    struct APValue *src = eval_expr(ctx, arg2);
+    struct APValue *len = eval_expr(ctx, arg3);
+
+    if (IsAPInvalid(dst) || IsAPInvalid(src) || !IsAPInt(len))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(len, struct APInt, base);
+    if (mps_sign(ival->value))
+        return CreateAPInvalid(ctx);
+
+    return dst;
+}
+
+static struct APValue *eval_builtin_wmemmove(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct APValue *dst = eval_expr(ctx, arg1);
+    struct APValue *src = eval_expr(ctx, arg2);
+    struct APValue *len = eval_expr(ctx, arg3);
+
+    if (IsAPInvalid(dst) || IsAPInvalid(src) || !IsAPInt(len))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(len, struct APInt, base);
+    if (mps_sign(ival->value))
+        return CreateAPInvalid(ctx);
+
+    return dst;
+}
+
+static struct APValue *eval_builtin_object_size(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto type = list_next_entry(ptr, node);
+
+    struct APValue *value = eval_expr(ctx, type);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    u64 mode = mps_to_i64(ival->value);
+    assert(mode <= 3);
+
+    if (mode == 3)
+        return apint_u64(ctx, expr->type->base, 0);
+
+    size_t size = expr_object_size(ctx, ptr);
+    if (size == 0)
+        return CreateAPInvalid(ctx);
+
+    return apint_u64(ctx, expr->type->base, size);
+}
+
+static struct APValue *eval_builtin_parity(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    return apint_mpi(ctx, expr->type->base, mpi_and_imm(mpi_popcount(ival->value.base), 1));
+}
+
+static struct APValue *eval_builtin_popcount(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    return apint_mpi(ctx, expr->type->base, mpi_popcount(ival->value.base));
+}
+
+static struct APValue *eval_builtin_rotate_left(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *value = eval_expr(ctx, arg1);
+    struct APValue *amount = eval_expr(ctx, arg2);
+
+    if (!IsAPInt(value) || !IsAPInt(amount))
+        return CreateAPInvalid(ctx);
+
+    auto ivalue = container_of(value, struct APInt, base);
+    auto iamount = container_of(amount, struct APInt, base);
+
+    struct mpi input = ivalue->value.base;
+    struct mpi shift = iamount->value.base;
+
+    if (shift.bits < input.bits)
+        shift = mpi_zext(shift, input.bits);
+
+    if (shift.bits > input.bits)
+        shift = mpi_trunc(shift, input.bits);
+
+    return apint_mpi(ctx, expr->type->base, mpi_rotl(input, shift));
+}
+
+static struct APValue *eval_builtin_rotate_right(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *value = eval_expr(ctx, arg1);
+    struct APValue *amount = eval_expr(ctx, arg2);
+
+    if (!IsAPInt(value) || !IsAPInt(amount))
+        return CreateAPInvalid(ctx);
+
+    auto ivalue = container_of(value, struct APInt, base);
+    auto iamount = container_of(amount, struct APInt, base);
+
+    struct mpi input = ivalue->value.base;
+    struct mpi shift = iamount->value.base;
+
+    if (shift.bits < input.bits)
+        shift = mpi_zext(shift, input.bits);
+
+    if (shift.bits > input.bits)
+        shift = mpi_trunc(shift, input.bits);
+
+    return apint_mpi(ctx, expr->type->base, mpi_rotr(input, shift));
+}
+
+static struct APValue *eval_builtin_signbit(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPFloat(value))
+        return CreateAPInvalid(ctx);
+
+    auto fval = container_of(value, struct APFloat, base);
+    return apint_u64(ctx, expr->type->base, mpf_signbit(fval->value));
+}
+
+static struct APValue *eval_builtin_stdc_bit_ceil(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    struct mpi input = ival->value.base;
+
+    struct mpi one = mpi_one(input.bits);
+    if (mpi_ule(input, one))
+        return apint_mpi(ctx, expr->type->base, one);
+
+    struct mpi shift = mpi_neg(mpi_sub_imm(mpi_clz(mpi_dec(input)), input.bits));
+    return apint_mpi(ctx, expr->type->base, mpi_shl(one, shift));
+}
+
+static struct APValue *eval_builtin_stdc_bit_floor(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    struct mpi input = ival->value.base;
+
+    if (!mpi_usign(input))
+        return apint_mpi(ctx, expr->type->base, mpi_zero(input.bits));
+
+    struct mpi one = mpi_one(input.bits);
+    struct mpi shift = mpi_neg(mpi_sub_imm(mpi_clz(input), input.bits - 1));
+    return apint_mpi(ctx, expr->type->base, mpi_shl(one, shift));
+}
+
+static struct APValue *eval_builtin_stdc_bit_width(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    struct mpi input = ival->value.base;
+    return apint_mpi(ctx, expr->type->base, mpi_neg(mpi_sub_imm(mpi_clz(input), input.bits)));
+}
+
+static struct APValue *eval_builtin_stdc_count_ones(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    return apint_mpi(ctx, expr->type->base, mpi_popcount(ival->value.base));
+}
+
+static struct APValue *eval_builtin_stdc_count_zeros(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    struct mpi input = ival->value.base;
+    return apint_mpi(ctx, expr->type->base, mpi_neg(mpi_sub_imm(mpi_popcount(input), input.bits)));
+}
+
+static struct APValue *eval_builtin_stdc_first_leading_one(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    struct mpi input = ival->value.base;
+
+    struct mpi result;
+    if (!mpi_usign(input))
+        result = mpi_zero(input.bits);
+    else
+        result = mpi_inc(mpi_clz(input));
+
+    return apint_mpi(ctx, expr->type->base, result);
+}
+
+static struct APValue *eval_builtin_stdc_first_leading_zero(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    struct mpi input = mpi_not(ival->value.base);
+
+    struct mpi result;
+    if (!mpi_usign(input))
+        result = mpi_zero(input.bits);
+    else
+        result = mpi_inc(mpi_clz(input));
+
+    return apint_mpi(ctx, expr->type->base, result);
+}
+
+static struct APValue *eval_builtin_stdc_first_trailing_one(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    struct mpi input = ival->value.base;
+
+    struct mpi result;
+    if (!mpi_usign(input))
+        result = mpi_zero(input.bits);
+    else
+        result = mpi_inc(mpi_ctz(input));
+
+    return apint_mpi(ctx, expr->type->base, result);
+}
+
+static struct APValue *eval_builtin_stdc_first_trailing_zero(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    struct mpi input = mpi_not(ival->value.base);
+
+    struct mpi result;
+    if (!mpi_usign(input))
+        result = mpi_zero(input.bits);
+    else
+        result = mpi_inc(mpi_ctz(input));
+
+    return apint_mpi(ctx, expr->type->base, result);
+}
+
+static struct APValue *eval_builtin_stdc_has_single_bit(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    struct mpi one = mpi_one(ival->value.bits);
+    return apint_u64(ctx, expr->type->base, mpi_ueq(mpi_popcount(ival->value.base), one));
+}
+
+static struct APValue *eval_builtin_stdc_leading_ones(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    return apint_mpi(ctx, expr->type->base, mpi_clz(mpi_not(ival->value.base)));
+}
+
+static struct APValue *eval_builtin_stdc_leading_zeros(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    return apint_mpi(ctx, expr->type->base, mpi_clz(ival->value.base));
+}
+
+static struct APValue *eval_builtin_stdc_trailing_ones(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    return apint_mpi(ctx, expr->type->base, mpi_ctz(mpi_not(ival->value.base)));
+}
+
+static struct APValue *eval_builtin_stdc_trailing_zeros(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    return apint_mpi(ctx, expr->type->base, mpi_ctz(ival->value.base));
+}
+
+static struct APValue *eval_builtin_strchr(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *ptr = eval_expr(ctx, arg1);
+    struct APValue *chr = eval_expr(ctx, arg2);
+
+    if (!IsAPString(ptr) || !IsAPInt(chr))
+        return CreateAPInvalid(ctx);
+
+    auto string = container_of(ptr, struct APString, base);
+    struct sv sv = sv_slice(string->value, string->offset, string->value.size);
+
+    auto ivalue = container_of(chr, struct APInt, base);
+    unsigned char target = mps_to_i64(ivalue->value);
+
+    for (size_t i = 0; i <= sv.size; i++) {
+        unsigned char byte = i < sv.size ? sv.data[i] : 0;
+
+        if (byte == target)
+            return CreateAPString(ctx, sv, i);
+
+        if (byte == '\0')
+            return apint_u64(ctx, expr->type->base, 0);
+    }
+
+    return apint_u64(ctx, expr->type->base, 0);
+}
+
+static struct APValue *eval_builtin_strcmp(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *lhs = eval_expr(ctx, arg1);
+    struct APValue *rhs = eval_expr(ctx, arg2);
+
+    if (!IsAPString(lhs) || !IsAPString(rhs))
+        return CreateAPInvalid(ctx);
+
+    auto lhs_string = container_of(lhs, struct APString, base);
+    auto rhs_string = container_of(rhs, struct APString, base);
+
+    struct sv lhs_value = sv_slice(lhs_string->value, lhs_string->offset, lhs_string->value.size);
+    struct sv rhs_value = sv_slice(rhs_string->value, rhs_string->offset, rhs_string->value.size);
+
+    size_t lhs_length = lhs_value.size;
+    size_t rhs_length = rhs_value.size;
+
+    size_t length = max(lhs_length, rhs_length);
+    for (size_t i = 0; i <= length; i++) {
+        unsigned char lhs_byte = i < lhs_length ? lhs_value.data[i] : 0;
+        unsigned char rhs_byte = i < rhs_length ? rhs_value.data[i] : 0;
+
+        if (lhs_byte != rhs_byte)
+            return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
+
+        if (lhs_byte == '\0')
+            return apint_mpi(ctx, expr->type->base, mpi(0));
+    }
+
+    return apint_mpi(ctx, expr->type->base, mpi(0));
+}
+
+static struct APValue *eval_builtin_strlen(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPString(value))
+        return CreateAPInvalid(ctx);
+
+    auto string = container_of(value, struct APString, base);
+    struct sv sv = sv_slice(string->value, string->offset, string->value.size);
+
+    for (size_t i = 0; i < sv.size; i++) {
+        if (sv.data[i] == '\0')
+            return apint_u64(ctx, expr->type->base, i);
+    }
+
+    return apint_u64(ctx, expr->type->base, sv.size);
+}
+
+static struct APValue *eval_builtin_strncmp(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct APValue *lhs = eval_expr(ctx, arg1);
+    struct APValue *rhs = eval_expr(ctx, arg2);
+    struct APValue *len = eval_expr(ctx, arg3);
+
+    if (IsAPInvalid(lhs) || IsAPInvalid(rhs) || !IsAPInt(len))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(len, struct APInt, base);
+    size_t size = mps_to_i64(ival->value);
+
+    if (size == 0)
+        return apint_mpi(ctx, expr->type->base, mpi(0));
+
+    if (!IsAPString(lhs) || !IsAPString(rhs))
+        return CreateAPInvalid(ctx);
+
+    auto lhs_string = container_of(lhs, struct APString, base);
+    auto rhs_string = container_of(rhs, struct APString, base);
+
+    struct sv lhs_value = sv_slice(lhs_string->value, lhs_string->offset, lhs_string->value.size);
+    struct sv rhs_value = sv_slice(rhs_string->value, rhs_string->offset, rhs_string->value.size);
+
+    size_t lhs_length = lhs_value.size;
+    size_t rhs_length = rhs_value.size;
+
+    if (size > lhs_length + 1 || size > rhs_length + 1)
+        return CreateAPInvalid(ctx);
+
+    for (size_t i = 0; i < size; i++) {
+        unsigned char lhs_byte = i < lhs_length ? lhs_value.data[i] : 0;
+        unsigned char rhs_byte = i < rhs_length ? rhs_value.data[i] : 0;
+
+        if (lhs_byte != rhs_byte)
+            return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
+
+        if (lhs_byte == '\0')
+            return apint_mpi(ctx, expr->type->base, mpi(0));
+    }
+
+    return apint_mpi(ctx, expr->type->base, mpi(0));
+}
+
+static struct APValue *eval_builtin_wcschr(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *ptr = eval_expr(ctx, arg1);
+    struct APValue *chr = eval_expr(ctx, arg2);
+
+    if (!IsAPWideString(ptr) || !IsAPInt(chr))
+        return CreateAPInvalid(ctx);
+
+    auto string = container_of(ptr, struct APWideString, base);
+    struct sv sv = sv_slice(string->value, string->offset, string->value.size);
+
+    auto ivalue = container_of(chr, struct APInt, base);
+    unsigned char target = mps_to_i64(ivalue->value);
+
+    for (size_t i = 0; i <= sv.size; i++) {
+        unsigned char byte = i < sv.size ? sv.data[i] : 0;
+
+        if (byte == target)
+            return CreateAPWideString(ctx, sv, i);
+
+        if (byte == '\0')
+            return apint_u64(ctx, expr->type->base, 0);
+    }
+
+    return apint_u64(ctx, expr->type->base, 0);
+}
+
+static struct APValue *eval_builtin_wcscmp(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *lhs = eval_expr(ctx, arg1);
+    struct APValue *rhs = eval_expr(ctx, arg2);
+
+    if (!IsAPWideString(lhs) || !IsAPWideString(rhs))
+        return CreateAPInvalid(ctx);
+
+    auto lhs_string = container_of(lhs, struct APWideString, base);
+    auto rhs_string = container_of(rhs, struct APWideString, base);
+
+    struct sv lhs_value = sv_slice(lhs_string->value, lhs_string->offset, lhs_string->value.size);
+    struct sv rhs_value = sv_slice(rhs_string->value, rhs_string->offset, rhs_string->value.size);
+
+    size_t lhs_length = lhs_value.size;
+    size_t rhs_length = rhs_value.size;
+
+    size_t length = max(lhs_length, rhs_length);
+    for (size_t i = 0; i <= length; i++) {
+        unsigned char lhs_byte = i < lhs_length ? lhs_value.data[i] : 0;
+        unsigned char rhs_byte = i < rhs_length ? rhs_value.data[i] : 0;
+
+        if (lhs_byte != rhs_byte)
+            return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
+
+        if (lhs_byte == '\0')
+            return apint_mpi(ctx, expr->type->base, mpi(0));
+    }
+
+    return apint_mpi(ctx, expr->type->base, mpi(0));
+}
+
+static struct APValue *eval_builtin_wcslen(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPWideString(value))
+        return CreateAPInvalid(ctx);
+
+    auto string = container_of(value, struct APWideString, base);
+    struct sv sv = sv_slice(string->value, string->offset, string->value.size);
+
+    for (size_t i = 0; i < sv.size; i++) {
+        if (sv.data[i] == '\0')
+            return apint_u64(ctx, expr->type->base, i);
+    }
+
+    return apint_u64(ctx, expr->type->base, sv.size);
+}
+
+static struct APValue *eval_builtin_wcsncmp(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct APValue *lhs = eval_expr(ctx, arg1);
+    struct APValue *rhs = eval_expr(ctx, arg2);
+    struct APValue *len = eval_expr(ctx, arg3);
+
+    if (IsAPInvalid(lhs) || IsAPInvalid(rhs) || !IsAPInt(len))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(len, struct APInt, base);
+    size_t size = mps_to_i64(ival->value);
+
+    if (!size)
+        return apint_mpi(ctx, expr->type->base, mpi(0));
+
+    if (!IsAPWideString(lhs) || !IsAPWideString(rhs))
+        return CreateAPInvalid(ctx);
+
+    auto lhs_string = container_of(lhs, struct APWideString, base);
+    auto rhs_string = container_of(rhs, struct APWideString, base);
+
+    struct sv lhs_value = sv_slice(lhs_string->value, lhs_string->offset, lhs_string->value.size);
+    struct sv rhs_value = sv_slice(rhs_string->value, rhs_string->offset, rhs_string->value.size);
+
+    if (size > lhs_value.size + 1 || size > rhs_value.size + 1)
+        return CreateAPInvalid(ctx);
+
+    for (size_t i = 0; i < size; i++) {
+        unsigned char lhs_byte = i < lhs_value.size ? lhs_value.data[i] : 0;
+        unsigned char rhs_byte = i < rhs_value.size ? rhs_value.data[i] : 0;
+
+        if (lhs_byte != rhs_byte)
+            return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
+
+        if (lhs_byte == '\0')
+            return apint_mpi(ctx, expr->type->base, mpi(0));
+    }
+
+    return apint_mpi(ctx, expr->type->base, mpi(0));
+}
+
+static struct APValue *eval_builtin_wmemchr(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct APValue *ptr = eval_expr(ctx, arg1);
+    struct APValue *chr = eval_expr(ctx, arg2);
+    struct APValue *len = eval_expr(ctx, arg3);
+
+    if (IsAPInvalid(ptr) || !IsAPInt(chr) || !IsAPInt(len))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(len, struct APInt, base);
+    size_t size = mpi_to_u64(ival->value.base);
+
+    if (!size)
+        return apint_u64(ctx, expr->type->base, 0);
+
+    if (!IsAPWideString(ptr))
+        return CreateAPInvalid(ctx);
+
+    auto string = container_of(ptr, struct APWideString, base);
+    struct sv sv = sv_slice(string->value, string->offset, string->value.size);
+
+    if (size > sv.size + 1)
+        return CreateAPInvalid(ctx);
+
+    auto ivalue = container_of(chr, struct APInt, base);
+    unsigned char target = mps_to_i64(ivalue->value);
+
+    for (size_t i = 0; i < size; i++) {
+        unsigned char byte = i < sv.size ? sv.data[i] : 0;
+
+        if (byte == target)
+            return CreateAPWideString(ctx, sv, i);
+    }
+
+    return apint_u64(ctx, expr->type->base, 0);
+}
+
+static struct APValue *eval_builtin_wmemcmp(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct APValue *lhs = eval_expr(ctx, arg1);
+    struct APValue *rhs = eval_expr(ctx, arg2);
+    struct APValue *len = eval_expr(ctx, arg3);
+
+    if (IsAPInvalid(lhs) || IsAPInvalid(rhs) || !IsAPInt(len))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(len, struct APInt, base);
+    size_t size = mpi_to_u64(ival->value.base);
+
+    if (!size)
+        return apint_mpi(ctx, expr->type->base, mpi(0));
+
+    if (!IsAPWideString(lhs) || !IsAPWideString(rhs))
+        return CreateAPInvalid(ctx);
+
+    auto lhs_string = container_of(lhs, struct APWideString, base);
+    auto rhs_string = container_of(rhs, struct APWideString, base);
+
+    struct sv lhs_value = sv_slice(lhs_string->value, lhs_string->offset, lhs_string->value.size);
+    struct sv rhs_value = sv_slice(rhs_string->value, rhs_string->offset, rhs_string->value.size);
+
+    if (size > lhs_value.size + 1 || size > rhs_value.size + 1)
+        return CreateAPInvalid(ctx);
+
+    for (size_t i = 0; i < size; i++) {
+        unsigned char lhs_byte = i < lhs_value.size ? lhs_value.data[i] : 0;
+        unsigned char rhs_byte = i < rhs_value.size ? rhs_value.data[i] : 0;
+
+        if (lhs_byte != rhs_byte)
+            return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
+    }
+
+    return apint_mpi(ctx, expr->type->base, mpi(0));
+}
+
+static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
+    if (builtin == BuiltinNone)
+        return CreateAPInvalid(ctx);
+
+    switch (builtin) {
+    case BuiltinAbs:
+        return eval_builtin_abs(ctx, expr);
+
+    case BuiltinBitreverse:
+        return eval_builtin_bitreverse(ctx, expr);
+
+    case BuiltinBswap:
+        return eval_builtin_bswap(ctx, expr);
+
+    case BuiltinCeil:
+        return eval_builtin_ceil(ctx, expr);
+
+    case BuiltinClassifyType: {
+        struct mpi value = eval_builtin_classify_type(ctx, expr);
+        return apint_mpi(ctx, expr->type->base, value);
+    }
+
+    case BuiltinClrsb:
+        return eval_builtin_clrsb(ctx, expr);
+
+    case BuiltinClz:
+        return eval_builtin_clz(ctx, expr);
+
+    case BuiltinConstantP: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+        struct APValue *value = eval_expr(ctx, arg);
+        return apint_u64(ctx, expr->type->base, IsAPConst(value) && !IsAPLValue(value));
+    }
+
+    case BuiltinCopysign:
+        return eval_builtin_copysign(ctx, expr);
+
+    case BuiltinCtz:
+        return eval_builtin_ctz(ctx, expr);
+
+    case BuiltinFabs:
+        return eval_builtin_fabs(ctx, expr);
+
+    case BuiltinFfs:
+        return eval_builtin_ffs(ctx, expr);
+
+    case BuiltinFloor:
+        return eval_builtin_floor(ctx, expr);
+
+    case BuiltinFmax:
+        return eval_builtin_fmax(ctx, expr);
+
+    case BuiltinFmaximumNum:
+        return eval_builtin_fmaximum_num(ctx, expr);
+
+    case BuiltinFmin:
+        return eval_builtin_fmin(ctx, expr);
+
+    case BuiltinFminimumNum:
+        return eval_builtin_fminimum_num(ctx, expr);
+
+    case BuiltinFpclassify:
+        return eval_builtin_fpclassify(ctx, expr);
+
+    case BuiltinInf: {
+        struct mpf_type semantics = type_float_semantics(ctx, expr->type->base);
+        return CreateAPFloat(ctx, mpf_inf(false, semantics));
+    }
+
+    case BuiltinIsfinite:
+        return eval_builtin_isfinite(ctx, expr);
+
+    case BuiltinIsfpclass:
+        return eval_builtin_isfpclass(ctx, expr);
+
+    case BuiltinIsgreater:
+        return eval_builtin_isgreater(ctx, expr);
+
+    case BuiltinIsgreaterequal:
+        return eval_builtin_isgreaterequal(ctx, expr);
+
+    case BuiltinIsless:
+        return eval_builtin_isless(ctx, expr);
+
+    case BuiltinIslessequal:
+        return eval_builtin_islessequal(ctx, expr);
+
+    case BuiltinIslessgreater:
+        return eval_builtin_islessgreater(ctx, expr);
+
+    case BuiltinIsunordered:
+        return eval_builtin_isunordered(ctx, expr);
+
+    case BuiltinIsinf:
+        return eval_builtin_isinf(ctx, expr);
+
+    case BuiltinIsinfSign:
+        return eval_builtin_isinf_sign(ctx, expr);
+
+    case BuiltinIsnan:
+        return eval_builtin_isnan(ctx, expr);
+
+    case BuiltinIsnormal:
+        return eval_builtin_isnormal(ctx, expr);
+
+    case BuiltinIssignaling:
+        return eval_builtin_issignaling(ctx, expr);
+
+    case BuiltinIssubnormal:
+        return eval_builtin_issubnormal(ctx, expr);
+
+    case BuiltinIszero:
+        return eval_builtin_iszero(ctx, expr);
+
+    case BuiltinMemchr:
+        return eval_builtin_memchr(ctx, expr);
+
+    case BuiltinMemcmp:
+        return eval_builtin_memcmp(ctx, expr);
+
+    case BuiltinMemcpy:
+        return eval_builtin_memcpy(ctx, expr);
+
+    case BuiltinMemmove:
+        return eval_builtin_memmove(ctx, expr);
+
+    case BuiltinWmemcpy:
+        return eval_builtin_wmemcpy(ctx, expr);
+
+    case BuiltinWmemmove:
+        return eval_builtin_wmemmove(ctx, expr);
+
+    case BuiltinNan:
+        return eval_builtin_nan(ctx, expr, false);
+
+    case BuiltinNans:
+        return eval_builtin_nan(ctx, expr, true);
+
+    case BuiltinObjectSize:
+        return eval_builtin_object_size(ctx, expr);
+
+    case BuiltinParity:
+        return eval_builtin_parity(ctx, expr);
+
+    case BuiltinPopcount:
+        return eval_builtin_popcount(ctx, expr);
+
+    case BuiltinRotateLeft:
+        return eval_builtin_rotate_left(ctx, expr);
+
+    case BuiltinRotateRight:
+        return eval_builtin_rotate_right(ctx, expr);
+
+    case BuiltinSignbit:
+        return eval_builtin_signbit(ctx, expr);
+
+    case BuiltinStdcBitCeil:
+        return eval_builtin_stdc_bit_ceil(ctx, expr);
+
+    case BuiltinStdcBitFloor:
+        return eval_builtin_stdc_bit_floor(ctx, expr);
+
+    case BuiltinStdcBitWidth:
+        return eval_builtin_stdc_bit_width(ctx, expr);
+
+    case BuiltinStdcCountOnes:
+        return eval_builtin_stdc_count_ones(ctx, expr);
+
+    case BuiltinStdcCountZeros:
+        return eval_builtin_stdc_count_zeros(ctx, expr);
+
+    case BuiltinStdcFirstLeadingOne:
+        return eval_builtin_stdc_first_leading_one(ctx, expr);
+
+    case BuiltinStdcFirstLeadingZero:
+        return eval_builtin_stdc_first_leading_zero(ctx, expr);
+
+    case BuiltinStdcFirstTrailingOne:
+        return eval_builtin_stdc_first_trailing_one(ctx, expr);
+
+    case BuiltinStdcFirstTrailingZero:
+        return eval_builtin_stdc_first_trailing_zero(ctx, expr);
+
+    case BuiltinStdcHasSingleBit:
+        return eval_builtin_stdc_has_single_bit(ctx, expr);
+
+    case BuiltinStdcLeadingOnes:
+        return eval_builtin_stdc_leading_ones(ctx, expr);
+
+    case BuiltinStdcLeadingZeros:
+        return eval_builtin_stdc_leading_zeros(ctx, expr);
+
+    case BuiltinStdcTrailingOnes:
+        return eval_builtin_stdc_trailing_ones(ctx, expr);
+
+    case BuiltinStdcTrailingZeros:
+        return eval_builtin_stdc_trailing_zeros(ctx, expr);
+
+    case BuiltinStrchr:
+        return eval_builtin_strchr(ctx, expr);
+
+    case BuiltinStrcmp:
+        return eval_builtin_strcmp(ctx, expr);
+
+    case BuiltinStrlen:
+        return eval_builtin_strlen(ctx, expr);
+
+    case BuiltinStrncmp:
+        return eval_builtin_strncmp(ctx, expr);
+
+    case BuiltinWcschr:
+        return eval_builtin_wcschr(ctx, expr);
+
+    case BuiltinWcscmp:
+        return eval_builtin_wcscmp(ctx, expr);
+
+    case BuiltinWcslen:
+        return eval_builtin_wcslen(ctx, expr);
+
+    case BuiltinWcsncmp:
+        return eval_builtin_wcsncmp(ctx, expr);
+
+    case BuiltinWmemchr:
+        return eval_builtin_wmemchr(ctx, expr);
+
+    case BuiltinWmemcmp:
+        return eval_builtin_wmemcmp(ctx, expr);
 
     default:
         return CreateAPInvalid(ctx);
