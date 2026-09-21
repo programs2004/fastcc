@@ -2834,6 +2834,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_object_size(ctx, expr, false);
         return true;
 
+    case BuiltinOperatorDelete:
+    case BuiltinOperatorNew:
+        unreachable();
+
     case BuiltinParity:
         *result = codegen_builtin_parity(ctx, expr);
         return true;

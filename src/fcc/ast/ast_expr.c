@@ -4590,6 +4590,12 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         return CreateBuiltinEhReturnDataRegno(ctx, Loc, callee, proto, args);
     case BuiltinLaunder:
         return CreateBuiltinLaunder(ctx, Loc, callee, args);
+    case BuiltinOperatorDelete:
+        report_error(ctx->report, callee->Loc, "'__builtin_operator_delete' is only available in C++");
+        return CreateRecoveryExpr(ctx, Loc);
+    case BuiltinOperatorNew:
+        report_error(ctx->report, callee->Loc, "'__builtin_operator_new' is only available in C++");
+        return CreateRecoveryExpr(ctx, Loc);
     default:
         break;
     }

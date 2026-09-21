@@ -110,6 +110,8 @@ struct BuiltinAttr {
         BuiltinNan,
         BuiltinNans,
         BuiltinObjectSize,
+        BuiltinOperatorDelete,
+        BuiltinOperatorNew,
         BuiltinParity,
         BuiltinPopcount,
         BuiltinRotateLeft,

@@ -569,6 +569,8 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_nansf16"), Float16, false, 1, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_nansl"), LongDouble, false, 1, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_object_size"), Size, false, 2, ConstVoidPtr, Int);
+    builtin_fn_proto(ctx, sv("__builtin_operator_delete"), Void, false, 1, VoidPtr);
+    builtin_fn_proto(ctx, sv("__builtin_operator_new"), VoidPtr, false, 1, Size);
     builtin_fn_proto(ctx, sv("__builtin_parity"), Int, false, 1, UInt);
     builtin_fn_proto(ctx, sv("__builtin_parityl"), Int, false, 1, ULong);
     builtin_fn_proto(ctx, sv("__builtin_parityll"), Int, false, 1, ULongLong);

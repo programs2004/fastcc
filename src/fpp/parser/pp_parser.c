@@ -1343,6 +1343,9 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin_object_size")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_operator_new")) || !sv_strcmp(name, sv("__builtin_operator_delete")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_parity")) || !sv_strcmp(name, sv("__builtin_parityl")) ||
         !sv_strcmp(name, sv("__builtin_parityll")))
         return sv("1");

@@ -703,6 +703,12 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_object_size")))
         return BuiltinObjectSize;
 
+    if (!sv_strcmp(symbol, sv("__builtin_operator_delete")))
+        return BuiltinOperatorDelete;
+
+    if (!sv_strcmp(symbol, sv("__builtin_operator_new")))
+        return BuiltinOperatorNew;
+
     if (!sv_strcmp(symbol, sv("__builtin_parity")) || !sv_strcmp(symbol, sv("__builtin_parityl")) ||
         !sv_strcmp(symbol, sv("__builtin_parityll")))
         return BuiltinParity;
