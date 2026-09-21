@@ -2642,6 +2642,12 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_object_size(ctx, expr, true);
         return true;
 
+    case BuiltinEhReturnDataRegno: {
+        struct APValue *value = eval_expr(ctx->ast, &expr->expr);
+        *result = codegen_constexpr_as(ctx, value, expr->type);
+        return true;
+    }
+
     case BuiltinExpect:
     case BuiltinExpectWithProbability: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);

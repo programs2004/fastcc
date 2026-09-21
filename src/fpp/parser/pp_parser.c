@@ -1242,6 +1242,9 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin_dynamic_object_size")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_eh_return_data_regno")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_expect")) || !sv_strcmp(name, sv("__builtin_expect_with_probability")))
         return sv("1");
 

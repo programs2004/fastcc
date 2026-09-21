@@ -3680,6 +3680,49 @@ static struct Expr *CreateBuiltinArithmeticFence(struct ASTContext *ctx, struct 
     return &new->expr;
 }
 
+static struct Expr *CreateBuiltinEhReturnDataRegno(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                                   struct FunctionProtoType *proto, struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args < 1) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+
+    struct QualType *canon = type_canonical(ctx, arg->type);
+    if (!IsIntegerType(canon->base)) {
+        report_error(ctx->report, arg->Loc, "argument to '__builtin_eh_return_data_regno' must be a constant integer");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value)) {
+        report_error(ctx->report, arg->Loc, "argument to '__builtin_eh_return_data_regno' must be a constant integer");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    arg = FunctionArrayLValueConversion(ctx, arg);
+
+    struct QualType *param = proto_next(ctx, nullptr, proto);
+    arg = TryImplicitConversion(ctx, arg, param);
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&arg->node, &new->args);
+
+    return &new->expr;
+}
+
 static struct Expr *CreateBuiltinAssumeAligned(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
                                                struct FunctionProtoType *proto, struct list_head *args)
 {
@@ -4540,11 +4583,16 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
     }
 
     enum BuiltinFunctionClass builtin = expr_builtin_function(callee);
-    if (builtin == BuiltinArithmeticFence)
+    switch (builtin) {
+    case BuiltinArithmeticFence:
         return CreateBuiltinArithmeticFence(ctx, Loc, callee, args);
-
-    if (builtin == BuiltinLaunder)
+    case BuiltinEhReturnDataRegno:
+        return CreateBuiltinEhReturnDataRegno(ctx, Loc, callee, proto, args);
+    case BuiltinLaunder:
         return CreateBuiltinLaunder(ctx, Loc, callee, args);
+    default:
+        break;
+    }
 
     if (proto->is_vararg) {
         switch (builtin) {
@@ -6062,6 +6110,20 @@ static struct APValue *eval_builtin_ctz(struct ASTContext *ctx, struct CallExpr 
     return apint_mpi(ctx, expr->type->base, mpi_ctz(ival->value.base));
 }
 
+static struct APValue *eval_builtin_eh_return_data_regno(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ivalue = container_of(value, struct APInt, base);
+    u64 result = mps_to_i64(ivalue->value);
+
+    return apint_mpi(ctx, expr->type->base, mpi(result < 2 ? result : -1));
+}
+
 static struct APValue *eval_builtin_fabs(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -7346,6 +7408,9 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
     case BuiltinDynamicObjectSize:
         return eval_builtin_object_size(ctx, expr);
+
+    case BuiltinEhReturnDataRegno:
+        return eval_builtin_eh_return_data_regno(ctx, expr);
 
     case BuiltinExpect:
     case BuiltinExpectWithProbability: {
