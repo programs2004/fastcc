@@ -2517,6 +2517,12 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_align_up(ctx, expr);
         return true;
 
+    case BuiltinArithmeticFence: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+        *result = codegen_scalar_expr(ctx, arg);
+        return true;
+    }
+
     case BuiltinAsin:
         *result = codegen_builtin_asin(ctx, expr);
         return true;

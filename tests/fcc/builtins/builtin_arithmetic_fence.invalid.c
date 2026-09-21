@@ -1,0 +1,25 @@
+// RUN: not %cc -std=c23 -fsyntax-only %s 2>&1 | FileCheck %s --implicit-check-not="error:" --implicit-check-not="warning:"
+
+void arithmetic_fence_too_few(void)
+{
+    // CHECK: error: too few arguments to function call, expected 1, have 0
+    __arithmetic_fence();
+}
+
+void arithmetic_fence_too_many(float value)
+{
+    // CHECK: error: too many arguments to function call, expected 1, have 2
+    __arithmetic_fence(value, value);
+}
+
+void arithmetic_fence_integer(int value)
+{
+    // CHECK: error: invalid operand of type 'int' where floating, complex or a vector of such types is required
+    __arithmetic_fence(value);
+}
+
+void arithmetic_fence_pointer(void *value)
+{
+    // CHECK: error: invalid operand of type 'void *' where floating, complex or a vector of such types is required
+    __arithmetic_fence(value);
+}

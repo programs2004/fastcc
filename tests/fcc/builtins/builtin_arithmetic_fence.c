@@ -1,0 +1,37 @@
+// RUN: %cc -std=c23 -target aarch64-unknown-linux-gnu -S -emit-llvm -o %t.aarch64-linux.fcc.ll %s
+// RUN: clang -std=c23 -target aarch64-unknown-linux-gnu -S -emit-llvm -o %t.aarch64-linux.clang.ll %s
+// RUN: llvm-diff %t.aarch64-linux.fcc.ll %t.aarch64-linux.clang.ll
+// RUN: %cc -std=c23 -target aarch64-apple-darwin -S -emit-llvm -o %t.aarch64-darwin.fcc.ll %s
+// RUN: clang -std=c23 -target aarch64-apple-darwin -S -emit-llvm -o %t.aarch64-darwin.clang.ll %s
+// RUN: llvm-diff %t.aarch64-darwin.fcc.ll %t.aarch64-darwin.clang.ll
+// RUN: %cc -std=c23 -target x86_64-unknown-linux-gnu -S -emit-llvm -o %t.x86_64-linux.fcc.ll %s
+// RUN: clang -std=c23 -target x86_64-unknown-linux-gnu -S -emit-llvm -o %t.x86_64-linux.clang.ll %s
+// RUN: llvm-diff %t.x86_64-linux.fcc.ll %t.x86_64-linux.clang.ll
+// RUN: %cc -std=c23 -target x86_64-apple-darwin -S -emit-llvm -o %t.x86_64-darwin.fcc.ll %s
+// RUN: clang -std=c23 -target x86_64-apple-darwin -S -emit-llvm -o %t.x86_64-darwin.clang.ll %s
+// RUN: llvm-diff %t.x86_64-darwin.fcc.ll %t.x86_64-darwin.clang.ll
+
+static_assert(__arithmetic_fence(1.0f) == 1.0f);
+static_assert(__arithmetic_fence(1.0) == 1.0);
+static_assert(__arithmetic_fence(1.0L) == 1.0L);
+static_assert(__arithmetic_fence((_Float16)1.0f) == (_Float16)1.0f);
+
+float arithmetic_fence_float(float value, float other)
+{
+    return __arithmetic_fence(value + other);
+}
+
+double arithmetic_fence_double(double value)
+{
+    return __arithmetic_fence(value);
+}
+
+long double arithmetic_fence_long_double(long double value)
+{
+    return __arithmetic_fence(value);
+}
+
+_Float16 arithmetic_fence_float16(_Float16 value)
+{
+    return __arithmetic_fence(value);
+}

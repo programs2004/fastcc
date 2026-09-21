@@ -39,6 +39,7 @@ struct BuiltinAttr {
         BuiltinAddressof,
         BuiltinAlignDown,
         BuiltinAlignUp,
+        BuiltinArithmeticFence,
         BuiltinAsin,
         BuiltinAsinh,
         BuiltinAssume,

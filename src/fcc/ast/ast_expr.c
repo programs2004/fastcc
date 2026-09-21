@@ -3645,6 +3645,41 @@ static struct Expr *CreateBuiltinAlignUp(struct ASTContext *ctx, struct SrcLoc L
     return &new->expr;
 }
 
+static struct Expr *CreateBuiltinArithmeticFence(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                                 struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args < 1) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 1) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg = list_first_entry(args, struct Expr, node);
+    arg = FunctionArrayLValueConversion(ctx, arg);
+
+    struct QualType *canon = type_canonical(ctx, arg->type);
+    if (!IsFloatingType(canon->base)) {
+        report_error(ctx->report, arg->Loc,
+                     "invalid operand of type '%T' where floating, complex or a vector of such types is required",
+                     arg->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, arg->type, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&arg->node, &new->args);
+
+    return &new->expr;
+}
+
 static struct Expr *CreateBuiltinAssumeAligned(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
                                                struct FunctionProtoType *proto, struct list_head *args)
 {
@@ -4505,6 +4540,9 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
     }
 
     enum BuiltinFunctionClass builtin = expr_builtin_function(callee);
+    if (builtin == BuiltinArithmeticFence)
+        return CreateBuiltinArithmeticFence(ctx, Loc, callee, args);
+
     if (builtin == BuiltinLaunder)
         return CreateBuiltinLaunder(ctx, Loc, callee, args);
 
@@ -7253,6 +7291,11 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
     case BuiltinAlignUp:
         return eval_builtin_align_up(ctx, expr);
+
+    case BuiltinArithmeticFence: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+        return eval_expr(ctx, arg);
+    }
 
     case BuiltinAtomicAlwaysLockFree:
         return eval_builtin_atomic_always_lock_free(ctx, expr);

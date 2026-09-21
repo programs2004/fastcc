@@ -412,6 +412,9 @@ static void diagnose_main_signature(struct ASTContext *ctx, struct FunctionDecl 
 
 static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct sv symbol, struct QualType *type)
 {
+    if (!sv_strcmp(symbol, sv("__arithmetic_fence")))
+        return BuiltinArithmeticFence;
+
     if (!sv_strcmp(symbol, sv("__atomic_load_n")))
         return BuiltinAtomicLoad;
 

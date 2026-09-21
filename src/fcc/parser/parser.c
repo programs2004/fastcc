@@ -368,6 +368,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     struct QualType *ConstVoidPtr = CreatePointerType(ctx->ast, ConstVoid);
     struct QualType *ConstVolatileVoidPtr = CreatePointerType(ctx->ast, ConstVolatileVoid);
 
+    builtin_fn_proto(ctx, sv("__arithmetic_fence"), Void, true, 0);
     builtin_fn_proto(ctx, sv("__atomic_always_lock_free"), Bool, false, 2, Size, ConstVolatileVoidPtr);
     builtin_fn_proto(ctx, sv("__atomic_is_lock_free"), Bool, false, 2, Size, ConstVolatileVoidPtr);
     builtin_fn_proto(ctx, sv("__atomic_load_n"), VoidPtr, true, 1, ConstVoidPtr);
