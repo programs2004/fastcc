@@ -1455,6 +1455,76 @@ static struct HirValue codegen_builtin_add_overflow(struct codegen *ctx, struct 
     return overflow;
 }
 
+static struct HirValue codegen_builtin_align_down(struct codegen *ctx, struct CallExpr *expr)
+{
+    struct APValue *constant = eval_expr(ctx->ast, &expr->expr);
+    if (IsAPInt(constant))
+        return codegen_constexpr_as(ctx, constant, expr->type);
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirValue value = codegen_scalar_expr(ctx, arg1);
+    struct HirValue alignment = codegen_scalar_expr(ctx, arg2);
+    struct HirType *result_ty = value.type;
+
+    struct HirType *type = hir_type_u64();
+    if (type_integer(result_ty)) {
+        auto integer = container_of(result_ty, struct HirIntegerType, type);
+        type = hir_type_integer(ctx->module, result_ty->size, result_ty->alignment, integer->IsBitInt, false);
+        value = hir_emit_integral(&ctx->builder, value, type);
+    }
+
+    alignment = hir_emit_integral(&ctx->builder, alignment, type);
+    struct HirValue one = hir_emit_iconst(ctx->module, type, mpi(1));
+    struct HirValue offset = hir_emit_sub(&ctx->builder, alignment, one);
+    struct HirValue mask = hir_emit_not(&ctx->builder, offset);
+
+    if (type_pointer(result_ty))
+        return hir_emit_ptrmask(&ctx->builder, value, mask);
+
+    value = hir_emit_and(&ctx->builder, value, mask);
+    return hir_emit_integral(&ctx->builder, value, result_ty);
+}
+
+static struct HirValue codegen_builtin_align_up(struct codegen *ctx, struct CallExpr *expr)
+{
+    struct APValue *constant = eval_expr(ctx->ast, &expr->expr);
+    if (IsAPInt(constant))
+        return codegen_constexpr_as(ctx, constant, expr->type);
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirValue value = codegen_scalar_expr(ctx, arg1);
+    struct HirValue alignment = codegen_scalar_expr(ctx, arg2);
+    struct HirType *result_ty = value.type;
+
+    struct HirType *type = hir_type_u64();
+    if (type_integer(result_ty)) {
+        auto integer = container_of(result_ty, struct HirIntegerType, type);
+        type = hir_type_integer(ctx->module, result_ty->size, result_ty->alignment, integer->IsBitInt, false);
+        value = hir_emit_integral(&ctx->builder, value, type);
+    }
+
+    alignment = hir_emit_integral(&ctx->builder, alignment, type);
+    struct HirValue one = hir_emit_iconst(ctx->module, type, mpi(1));
+    struct HirValue offset = hir_emit_sub(&ctx->builder, alignment, one);
+
+    if (type_pointer(result_ty)) {
+        value = hir_emit_bitcast(&ctx->builder, value, hir_type_pointer(ctx->module, hir_type_i8()));
+        value = hir_emit_ptr_stride(&ctx->builder, value, offset);
+        struct HirValue mask = hir_emit_not(&ctx->builder, offset);
+        value = hir_emit_ptrmask(&ctx->builder, value, mask);
+        return hir_emit_bitcast(&ctx->builder, value, result_ty);
+    }
+
+    value = hir_emit_add(&ctx->builder, value, offset);
+    struct HirValue mask = hir_emit_not(&ctx->builder, offset);
+    value = hir_emit_and(&ctx->builder, value, mask);
+    return hir_emit_integral(&ctx->builder, value, result_ty);
+}
+
 static struct HirValue codegen_builtin_asin(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
@@ -1763,6 +1833,37 @@ static bool codegen_builtin_fconst(struct codegen *ctx, struct CallExpr *expr, s
     auto number = container_of(value, struct APFloat, base);
     *result = codegen_fconst(ctx, expr->type->base, number->value);
     return true;
+}
+
+static struct HirValue codegen_builtin_is_aligned(struct codegen *ctx, struct CallExpr *expr)
+{
+    struct APValue *constant = eval_expr(ctx->ast, &expr->expr);
+    if (IsAPInt(constant))
+        return codegen_constexpr_as(ctx, constant, expr->type);
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirValue value = codegen_scalar_expr(ctx, arg1);
+    struct HirValue alignment = codegen_scalar_expr(ctx, arg2);
+
+    struct HirValue mask;
+    if (type_pointer(value.type)) {
+        alignment = hir_emit_integral(&ctx->builder, alignment, hir_type_u64());
+        mask = hir_emit_sub(&ctx->builder, alignment, hir_emit_iconst(ctx->module, hir_type_u64(), mpi(1)));
+        value = hir_emit_ptr_to_int(&ctx->builder, value, hir_type_u64());
+    } else {
+        auto integer = container_of(value.type, struct HirIntegerType, type);
+        struct HirType *type =
+            hir_type_integer(ctx->module, value.type->size, value.type->alignment, integer->IsBitInt, false);
+
+        alignment = hir_emit_integral(&ctx->builder, alignment, type);
+        mask = hir_emit_sub(&ctx->builder, alignment, hir_emit_iconst(ctx->module, type, mpi(1)));
+        value = hir_emit_integral(&ctx->builder, value, type);
+    }
+
+    struct HirValue result = hir_emit_and(&ctx->builder, value, mask);
+    return hir_emit_eq(&ctx->builder, result, hir_emit_zero(ctx->module, result.type));
 }
 
 static struct HirValue codegen_builtin_isfinite(struct codegen *ctx, struct CallExpr *expr)
@@ -2375,6 +2476,14 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
+    case BuiltinAlignDown:
+        *result = codegen_builtin_align_down(ctx, expr);
+        return true;
+
+    case BuiltinAlignUp:
+        *result = codegen_builtin_align_up(ctx, expr);
+        return true;
+
     case BuiltinAsin:
         *result = codegen_builtin_asin(ctx, expr);
         return true;
@@ -2565,6 +2674,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BuiltinInvoke:
         unreachable();
+
+    case BuiltinIsAligned:
+        *result = codegen_builtin_is_aligned(ctx, expr);
+        return true;
 
     case BuiltinIsfinite:
         *result = codegen_builtin_isfinite(ctx, expr);

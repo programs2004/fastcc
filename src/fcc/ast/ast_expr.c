@@ -3471,6 +3471,168 @@ static struct Expr *CreateBuiltinAddressof(struct ASTContext *ctx, struct SrcLoc
     return &new->expr;
 }
 
+static struct Expr *CreateBuiltinAlignDown(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                           struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args < 2) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 2) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct QualType *operand = arg1->type;
+    arg1 = FunctionArrayLValueConversion(ctx, arg1);
+    arg2 = FunctionArrayLValueConversion(ctx, arg2);
+
+    struct Type *canon = type_desugar(arg1->type->base);
+    if (IsPointerType(canon)) {
+        struct QualType *pointee = GetPointeeType(ctx, arg1->type);
+
+        struct Type *canon = type_desugar(pointee->base);
+        if (IsFunctionProtoType(canon)) {
+            report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
+                         operand);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+    } else if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
+        report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
+                     operand);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    canon = type_desugar(arg2->type->base);
+    if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
+        report_error(ctx->report, arg2->Loc, "used type '%T' where integer is required", arg2->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct APValue *alignment = eval_expr(ctx, arg2);
+    if (IsAPInt(alignment)) {
+        auto ivalue = container_of(alignment, struct APInt, base);
+        if (mps_sign(ivalue->value) <= 0) {
+            report_error(ctx->report, arg2->Loc, "requested alignment must be 1 or greater");
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        size_t bits = type_bitsof(ctx, canon);
+        size_t width = max(bits, zu(ivalue->value.bits));
+
+        struct mps value = mps_signed(mps_resize(ivalue->value, width), false);
+        struct mps maximum = mps_shl_imm(mps_one(width), bits - 1);
+
+        if (mps_gt(value, maximum)) {
+            report_error(ctx->report, arg2->Loc, "requested alignment must be %I or smaller", maximum);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        if (mps_sign(mps_and(value, mps_dec(value)))) {
+            report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+    }
+
+    arg2 = TryImplicitConversion(ctx, arg2, GetSizeType(ctx));
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, arg1->type, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&arg1->node, &new->args);
+    list_add_tail(&arg2->node, &new->args);
+
+    return &new->expr;
+}
+
+static struct Expr *CreateBuiltinAlignUp(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                         struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args < 2) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 2) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct QualType *operand = arg1->type;
+    arg1 = FunctionArrayLValueConversion(ctx, arg1);
+    arg2 = FunctionArrayLValueConversion(ctx, arg2);
+
+    struct Type *canon = type_desugar(arg1->type->base);
+    if (IsPointerType(canon)) {
+        struct QualType *pointee = GetPointeeType(ctx, arg1->type);
+
+        struct Type *canon = type_desugar(pointee->base);
+        if (IsFunctionProtoType(canon)) {
+            report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
+                         operand);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+    } else if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
+        report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
+                     operand);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    canon = type_desugar(arg2->type->base);
+    if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
+        report_error(ctx->report, arg2->Loc, "used type '%T' where integer is required", arg2->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct APValue *alignment = eval_expr(ctx, arg2);
+    if (IsAPInt(alignment)) {
+        auto ivalue = container_of(alignment, struct APInt, base);
+        if (mps_sign(ivalue->value) <= 0) {
+            report_error(ctx->report, arg2->Loc, "requested alignment must be 1 or greater");
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        size_t bits = type_bitsof(ctx, canon);
+        size_t width = max(bits, zu(ivalue->value.bits));
+
+        struct mps value = mps_signed(mps_resize(ivalue->value, width), false);
+        struct mps maximum = mps_shl_imm(mps_one(width), bits - 1);
+
+        if (mps_gt(value, maximum)) {
+            report_error(ctx->report, arg2->Loc, "requested alignment must be %I or smaller", maximum);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        if (mps_sign(mps_and(value, mps_dec(value)))) {
+            report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+    }
+
+    arg2 = TryImplicitConversion(ctx, arg2, GetSizeType(ctx));
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, arg1->type, CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&arg1->node, &new->args);
+    list_add_tail(&arg2->node, &new->args);
+
+    return &new->expr;
+}
+
 static struct Expr *CreateBuiltinAssumeAligned(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
                                                struct FunctionProtoType *proto, struct list_head *args)
 {
@@ -3752,6 +3914,87 @@ static struct Expr *CreateBuiltinInvoke(struct ASTContext *ctx, struct SrcLoc Lo
     list_del_init(&callee->node);
 
     return CreateCallExpr(ctx, Loc, callee, args);
+}
+
+static struct Expr *CreateBuiltinIsAligned(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
+                                           struct list_head *args)
+{
+    size_t num_args = list_count_nodes(args);
+    if (num_args < 2) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    if (num_args > 2) {
+        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct QualType *operand = arg1->type;
+    arg1 = FunctionArrayLValueConversion(ctx, arg1);
+    arg2 = FunctionArrayLValueConversion(ctx, arg2);
+
+    struct Type *canon = type_desugar(arg1->type->base);
+    if (IsPointerType(canon)) {
+        struct QualType *pointee = GetPointeeType(ctx, arg1->type);
+
+        struct Type *canon = type_desugar(pointee->base);
+        if (IsFunctionProtoType(canon)) {
+            report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
+                         operand);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+    } else if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
+        report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
+                     operand);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    canon = type_desugar(arg2->type->base);
+    if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
+        report_error(ctx->report, arg2->Loc, "used type '%T' where integer is required", arg2->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct APValue *alignment = eval_expr(ctx, arg2);
+    if (IsAPInt(alignment)) {
+        auto ivalue = container_of(alignment, struct APInt, base);
+        if (mps_sign(ivalue->value) <= 0) {
+            report_error(ctx->report, arg2->Loc, "requested alignment must be 1 or greater");
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        size_t bits = type_bitsof(ctx, canon);
+        size_t width = max(bits, zu(ivalue->value.bits));
+
+        struct mps value = mps_signed(mps_resize(ivalue->value, width), false);
+        struct mps maximum = mps_shl_imm(mps_one(width), bits - 1);
+
+        if (mps_gt(value, maximum)) {
+            report_error(ctx->report, arg2->Loc, "requested alignment must be %I or smaller", maximum);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        if (mps_sign(mps_and(value, mps_dec(value)))) {
+            report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+    }
+
+    arg2 = TryImplicitConversion(ctx, arg2, GetSizeType(ctx));
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, GetBoolType(ctx), CallExpr, false, false, false);
+
+    new->callee = callee;
+    INIT_LIST_HEAD(&new->args);
+    list_add_tail(&arg1->node, &new->args);
+    list_add_tail(&arg2->node, &new->args);
+
+    return &new->expr;
 }
 
 static struct Expr *CreateBuiltinLaunder(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
@@ -4259,6 +4502,10 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
             return CreateBuiltinOverflow(ctx, Loc, callee, proto, args);
         case BuiltinAddressof:
             return CreateBuiltinAddressof(ctx, Loc, callee, args);
+        case BuiltinAlignDown:
+            return CreateBuiltinAlignDown(ctx, Loc, callee, args);
+        case BuiltinAlignUp:
+            return CreateBuiltinAlignUp(ctx, Loc, callee, args);
         case BuiltinAssumeAligned:
             return CreateBuiltinAssumeAligned(ctx, Loc, callee, proto, args);
         case BuiltinBitreverse:
@@ -4276,6 +4523,8 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
             return CreateBuiltinFpclassify(ctx, Loc, callee, proto, args);
         case BuiltinInvoke:
             return CreateBuiltinInvoke(ctx, Loc, callee, args);
+        case BuiltinIsAligned:
+            return CreateBuiltinIsAligned(ctx, Loc, callee, args);
         case BuiltinIsfinite:
             return CreateBuiltinFloatClassification(ctx, Loc, callee, proto, args);
         case BuiltinIsfpclass:
@@ -4550,11 +4799,14 @@ bool IntegerValueEquals(struct APInt *a, struct APInt *b)
     return mpi_ueq(lhs.base, rhs.base);
 }
 
+static inline struct APValue *apint_mps(struct ASTContext *ctx, struct Type *type, struct mps value)
+{
+    return CreateAPInt(ctx, apint_cast(ctx, value, type));
+}
+
 static inline struct APValue *apint_mpi(struct ASTContext *ctx, struct Type *type, struct mpi value)
 {
-    struct Type *canon = type_desugar(type);
-    struct mpi bits = mpi_new(value.hi, value.lo, type_bitsof(ctx, canon));
-    return CreateAPInt(ctx, mps_new(bits, IsSignedIntegerOrEnumerationType(ctx, canon)));
+    return apint_mps(ctx, type, mps_new(value, false));
 }
 
 static inline struct APValue *apint_u64(struct ASTContext *ctx, struct Type *type, u64 value)
@@ -5445,6 +5697,82 @@ static struct APValue *eval_builtin_abs(struct ASTContext *ctx, struct CallExpr 
         return CreateAPInvalid(ctx);
 
     return CreateAPInt(ctx, result);
+}
+
+static struct APValue *eval_builtin_align_down(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct QualType *canon = type_canonical(ctx, arg1->type);
+    if (!IsIntegerType(canon->base) || IsBoolType(canon->base) || IsEnumType(canon->base))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *value = eval_expr(ctx, arg1);
+    struct APValue *alignment = eval_expr(ctx, arg2);
+
+    if (!IsAPInt(value) || !IsAPInt(alignment))
+        return CreateAPInvalid(ctx);
+
+    auto a = container_of(value, struct APInt, base);
+    auto b = container_of(alignment, struct APInt, base);
+
+    struct mps input = a->value;
+    struct mps amount = mps_signed(mps_resize(b->value, input.bits), input.sign);
+
+    struct mps result = mps_and(input, mps_not(mps_dec(amount)));
+    return apint_mps(ctx, expr->type->base, result);
+}
+
+static struct APValue *eval_builtin_align_up(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct QualType *canon = type_canonical(ctx, arg1->type);
+    if (!IsIntegerType(canon->base) || IsBoolType(canon->base) || IsEnumType(canon->base))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *value = eval_expr(ctx, arg1);
+    struct APValue *alignment = eval_expr(ctx, arg2);
+
+    if (!IsAPInt(value) || !IsAPInt(alignment))
+        return CreateAPInvalid(ctx);
+
+    auto a = container_of(value, struct APInt, base);
+    auto b = container_of(alignment, struct APInt, base);
+
+    struct mps input = a->value;
+    struct mps amount = mps_signed(mps_resize(b->value, input.bits), input.sign);
+
+    struct mps offset = mps_dec(amount);
+    struct mps result = mps_and(mps_add(input, offset), mps_not(offset));
+    return apint_mps(ctx, expr->type->base, result);
+}
+
+static struct APValue *eval_builtin_is_aligned(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct QualType *canon = type_canonical(ctx, arg1->type);
+    if (!IsIntegerType(canon->base) || IsBoolType(canon->base) || IsEnumType(canon->base))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *value = eval_expr(ctx, arg1);
+    struct APValue *alignment = eval_expr(ctx, arg2);
+
+    if (!IsAPInt(value) || !IsAPInt(alignment))
+        return CreateAPInvalid(ctx);
+
+    auto a = container_of(value, struct APInt, base);
+    auto b = container_of(alignment, struct APInt, base);
+
+    struct mps input = a->value;
+    struct mps amount = mps_signed(mps_resize(b->value, input.bits), input.sign);
+
+    struct mps result = mps_and(input, mps_dec(amount));
+    return apint_u64(ctx, expr->type->base, !mps_sign(result));
 }
 
 static struct APValue *eval_builtin_bitreverse(struct ASTContext *ctx, struct CallExpr *expr)
@@ -6790,6 +7118,12 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return eval_lvalue_address(ctx, arg);
     }
 
+    case BuiltinAlignDown:
+        return eval_builtin_align_down(ctx, expr);
+
+    case BuiltinAlignUp:
+        return eval_builtin_align_up(ctx, expr);
+
     case BuiltinBcmp:
         return eval_builtin_memcmp(ctx, expr);
 
@@ -6865,6 +7199,9 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         struct mpf_type semantics = type_float_semantics(ctx, expr->type->base);
         return CreateAPFloat(ctx, mpf_inf(false, semantics));
     }
+
+    case BuiltinIsAligned:
+        return eval_builtin_is_aligned(ctx, expr);
 
     case BuiltinIsfinite:
         return eval_builtin_isfinite(ctx, expr);

@@ -28,8 +28,8 @@ int read_second(void)
     return s.second;
 }
 
-_Static_assert((&s)->first == 11);
-_Static_assert((&s)->second == 53);
+static_assert((&s)->first == 11);
+static_assert((&s)->second == 53);
 
 int read_first_arrow(void)
 {

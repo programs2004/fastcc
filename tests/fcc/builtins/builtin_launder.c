@@ -17,8 +17,8 @@ struct Pair {
 
 static int global;
 
-_Static_assert(__builtin_launder((int *)0) == (int *)0);
-_Static_assert(__builtin_launder((int *)1) == (int *)1);
+static_assert(__builtin_launder((int *)0) == (int *)0);
+static_assert(__builtin_launder((int *)1) == (int *)1);
 
 int *launder_pointer(int *ptr)
 {

@@ -451,6 +451,12 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_addressof")))
         return BuiltinAddressof;
 
+    if (!sv_strcmp(symbol, sv("__builtin_align_down")))
+        return BuiltinAlignDown;
+
+    if (!sv_strcmp(symbol, sv("__builtin_align_up")))
+        return BuiltinAlignUp;
+
     if (!sv_strcmp(symbol, sv("__builtin_asinf")) || !sv_strcmp(symbol, sv("__builtin_asin")) ||
         !sv_strcmp(symbol, sv("__builtin_asinl")) || !sv_strcmp(symbol, sv("__builtin_asinf16")) ||
         !sv_strcmp(symbol, sv("__builtin_asinf128")))
@@ -595,6 +601,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
 
     if (!sv_strcmp(symbol, sv("__builtin_invoke")))
         return BuiltinInvoke;
+
+    if (!sv_strcmp(symbol, sv("__builtin_is_aligned")))
+        return BuiltinIsAligned;
 
     if (!sv_strcmp(symbol, sv("__builtin_fpclassify")))
         return BuiltinFpclassify;

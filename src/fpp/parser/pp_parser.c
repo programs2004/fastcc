@@ -1190,6 +1190,9 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin_addressof")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_align_down")) || !sv_strcmp(name, sv("__builtin_align_up")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_assume")) || !sv_strcmp(name, sv("__builtin_assume_aligned")) ||
         !sv_strcmp(name, sv("__builtin_assume_separate_storage")))
         return sv("1");
@@ -1281,6 +1284,9 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_invoke")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_is_aligned")))
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_isfinite")) || !sv_strcmp(name, sv("__builtin_isinf")) ||
