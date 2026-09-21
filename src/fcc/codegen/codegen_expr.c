@@ -318,17 +318,10 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
     struct QualType *canon = type_canonical(ctx->ast, expr->type);
     assert(IsAggregateType(canon->base));
 
-    expr = expr_unsugar(expr);
+    expr = expr_unsugar_cast(expr);
     codegen_try_init(ctx, expr, dst);
 
     switch (expr->kind) {
-    case CStyleCastExpr:
-    case ImplicitCastExpr: {
-        auto derived = container_of(expr, struct CastExpr, expr);
-        codegen_aggregate_expr(ctx, derived->sub, dst);
-        return;
-    }
-
     case CompoundLiteralExpr: {
         auto derived = container_of(expr, struct CompoundLiteralExpr, expr);
         if (dst->potentially_aliased) {
@@ -2442,6 +2435,46 @@ static struct HirValue codegen_builtin_tanh(struct codegen *ctx, struct CallExpr
     return hir_emit_tanh(&ctx->builder, value);
 }
 
+static struct HirFunction *codegen_atomic_is_lock_free_function(struct codegen *ctx)
+{
+    const char *name = "__atomic_is_lock_free";
+
+    struct HirFunction *function = codegen_get_function(ctx, name);
+    if (function)
+        return function;
+
+    struct HirType *params[] = {
+        codegen_type(ctx, GetSizeType(ctx->ast)->base),
+        hir_type_pointer(ctx->module, hir_type_void()),
+    };
+
+    struct HirType *type = hir_type_function(ctx->module, hir_type_bool(), params, 2, false);
+    auto derived = container_of(type, struct HirFunctionType, type);
+
+    function = hir_module_function(ctx->module, derived, name, MIR_LINKAGE_IMPORT, false, false);
+    codegen_put_function(ctx, name, function);
+
+    return function;
+}
+
+static struct HirValue codegen_builtin_c11_atomic_is_lock_free(struct codegen *ctx, struct CallExpr *expr)
+{
+    struct APValue *value = eval_expr(ctx->ast, &expr->expr);
+    if (IsAPConst(value))
+        return codegen_constexpr_as(ctx, value, expr->type);
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct HirValue size = codegen_scalar_expr(ctx, arg);
+
+    struct HirValue null = hir_emit_zero(ctx->module, hir_type_pointer(ctx->module, hir_type_void()));
+    struct HirValue callee = hir_emit_function(ctx->module, codegen_atomic_is_lock_free_function(ctx));
+
+    bool lvalue[] = {false, false};
+    struct HirValue args[] = {size, null};
+
+    return hir_emit_call(&ctx->builder, callee, args, lvalue, 2, (struct HirValue){});
+}
+
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
 {
     switch (codegen_builtin_function(expr)) {
@@ -2537,6 +2570,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = hir_emit_byte_swap(&ctx->builder, value);
         return true;
     }
+
+    case BuiltinC11AtomicIsLockFree:
+        *result = codegen_builtin_c11_atomic_is_lock_free(ctx, expr);
+        return true;
 
     case BuiltinC23VaStart: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -2730,6 +2767,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
+    case BuiltinAtomicAlwaysLockFree:
+    case BuiltinAtomicIsLockFree:
     case BuiltinBcmp:
     case BuiltinMemchr:
     case BuiltinMemcmp:

@@ -69,6 +69,8 @@ void expr_format(FFILE *ctx, va_list *arg);
 
 struct Expr *expr_unsugar(struct Expr *expr);
 
+struct Expr *expr_unsugar_cast(struct Expr *expr);
+
 struct Expr *expr_dup(struct ASTContext *ctx, struct Expr *expr);
 
 bool expr_zero(struct ASTContext *ctx, struct Expr *expr);

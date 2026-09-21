@@ -418,6 +418,12 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__atomic_store_n")))
         return BuiltinAtomicStore;
 
+    if (!sv_strcmp(symbol, sv("__atomic_always_lock_free")))
+        return BuiltinAtomicAlwaysLockFree;
+
+    if (!sv_strcmp(symbol, sv("__atomic_is_lock_free")))
+        return BuiltinAtomicIsLockFree;
+
     if (!sv_strcmp(symbol, sv("__builtin___memcpy_chk")))
         return BuiltinMemcpyChk;
 
@@ -860,6 +866,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
 
     if (!sv_strcmp(symbol, sv("__builtin_wmemmove")))
         return BuiltinWmemmove;
+
+    if (!sv_strcmp(symbol, sv("__c11_atomic_is_lock_free")))
+        return BuiltinC11AtomicIsLockFree;
 
     if (!sv_strcmp(symbol, sv("__sync_synchronize")))
         return BuiltinSyncSynchronize;

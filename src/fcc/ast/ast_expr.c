@@ -480,6 +480,18 @@ struct Expr *expr_unsugar(struct Expr *expr)
     }
 }
 
+struct Expr *expr_unsugar_cast(struct Expr *expr)
+{
+    while (true) {
+        expr = expr_unsugar(expr);
+        if (expr->kind != CStyleCastExpr && expr->kind != ImplicitCastExpr)
+            return expr;
+
+        auto cast = container_of(expr, struct CastExpr, expr);
+        expr = cast->sub;
+    }
+}
+
 static size_t expr_sizeof(struct Expr *expr)
 {
     switch (expr->kind) {
@@ -5682,6 +5694,124 @@ static struct mpi eval_builtin_classify_type(struct ASTContext *ctx, struct Call
     }
 }
 
+static bool atomic_size_is_lock_free(struct ASTContext *ctx, size_t size)
+{
+    switch (size) {
+    case 0:
+    case 1:
+    case 2:
+    case 4:
+    case 8:
+        return true;
+
+    case 16:
+        return target_aarch64(ctx->target) || target_darwin(ctx->target);
+
+    default:
+        return false;
+    }
+}
+
+static struct APValue *eval_builtin_atomic_always_lock_free(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *value = eval_expr(ctx, arg1);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    if (mps_sign(ival->value) < 0 || mps_bits(ival->value) > 7)
+        return CreateAPInvalid(ctx);
+
+    size_t size = mps_to_i64(ival->value);
+    struct APValue *ptr = eval_expr(ctx, arg2);
+    if (IsAPInt(ptr) && IsAPZero(ptr))
+        return apint_u64(ctx, expr->type->base, atomic_size_is_lock_free(ctx, size));
+
+    arg2 = expr_unsugar_cast(arg2);
+
+    struct QualType *canon = type_canonical(ctx, arg2->type);
+    if (!IsPointerType(canon->base))
+        return CreateAPInvalid(ctx);
+
+    struct QualType *pointee = GetPointeeType(ctx, canon);
+    size_t alignment = type_alignof(ctx, pointee->base);
+
+    if (IsAPLValue(ptr)) {
+        auto lvalue = container_of(ptr, struct APLValue, base);
+        if (lvalue->offset % alignment) {
+            alignment = 1;
+        }
+    }
+
+    if (alignment < size)
+        return apint_mpi(ctx, expr->type->base, mpi(0));
+
+    return apint_u64(ctx, expr->type->base, atomic_size_is_lock_free(ctx, size));
+}
+
+static struct APValue *eval_builtin_atomic_is_lock_free(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *value = eval_expr(ctx, arg1);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    if (mps_sign(ival->value) < 0 || mps_bits(ival->value) > 7)
+        return CreateAPInvalid(ctx);
+
+    size_t size = mps_to_i64(ival->value);
+    if (!atomic_size_is_lock_free(ctx, size))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *ptr = eval_expr(ctx, arg2);
+    if (IsAPInt(ptr) && IsAPZero(ptr))
+        return apint_u64(ctx, expr->type->base, true);
+
+    arg2 = expr_unsugar_cast(arg2);
+
+    struct QualType *canon = type_canonical(ctx, arg2->type);
+    if (!IsPointerType(canon->base))
+        return CreateAPInvalid(ctx);
+
+    size_t alignment = type_alignof(ctx, GetPointeeType(ctx, canon)->base);
+    if (IsAPLValue(ptr)) {
+        auto lvalue = container_of(ptr, struct APLValue, base);
+        if (lvalue->offset % alignment) {
+            alignment = 1;
+        }
+    }
+
+    if (alignment < size)
+        return CreateAPInvalid(ctx);
+
+    return apint_u64(ctx, expr->type->base, true);
+}
+
+static struct APValue *eval_builtin_c11_atomic_is_lock_free(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg);
+    if (!IsAPInt(value))
+        return CreateAPInvalid(ctx);
+
+    auto ival = container_of(value, struct APInt, base);
+    if (mps_sign(ival->value) < 0 || mps_bits(ival->value) > 7)
+        return CreateAPInvalid(ctx);
+
+    size_t size = mps_to_i64(ival->value);
+    if (!atomic_size_is_lock_free(ctx, size))
+        return CreateAPInvalid(ctx);
+
+    return apint_u64(ctx, expr->type->base, true);
+}
+
 static struct APValue *eval_builtin_abs(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -7124,6 +7254,12 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
     case BuiltinAlignUp:
         return eval_builtin_align_up(ctx, expr);
 
+    case BuiltinAtomicAlwaysLockFree:
+        return eval_builtin_atomic_always_lock_free(ctx, expr);
+
+    case BuiltinAtomicIsLockFree:
+        return eval_builtin_atomic_is_lock_free(ctx, expr);
+
     case BuiltinBcmp:
         return eval_builtin_memcmp(ctx, expr);
 
@@ -7132,6 +7268,9 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
     case BuiltinBswap:
         return eval_builtin_bswap(ctx, expr);
+
+    case BuiltinC11AtomicIsLockFree:
+        return eval_builtin_c11_atomic_is_lock_free(ctx, expr);
 
     case BuiltinCharMemchr:
         return eval_builtin_memchr(ctx, expr);

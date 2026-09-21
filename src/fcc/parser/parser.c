@@ -368,6 +368,8 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     struct QualType *ConstVoidPtr = CreatePointerType(ctx->ast, ConstVoid);
     struct QualType *ConstVolatileVoidPtr = CreatePointerType(ctx->ast, ConstVolatileVoid);
 
+    builtin_fn_proto(ctx, sv("__atomic_always_lock_free"), Bool, false, 2, Size, ConstVolatileVoidPtr);
+    builtin_fn_proto(ctx, sv("__atomic_is_lock_free"), Bool, false, 2, Size, ConstVolatileVoidPtr);
     builtin_fn_proto(ctx, sv("__atomic_load_n"), VoidPtr, true, 1, ConstVoidPtr);
     builtin_fn_proto(ctx, sv("__atomic_store_n"), Void, true, 1, VoidPtr);
     builtin_fn_proto(ctx, sv("__builtin___memccpy_chk"), VoidPtr, false, 5, VoidPtr, ConstVoidPtr, Int, Size, Size);
@@ -666,6 +668,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_wmemcmp"), Int, false, 3, ConstWCharPtr, ConstWCharPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_wmemcpy"), WCharPtr, false, 3, WCharPtr, ConstWCharPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_wmemmove"), WCharPtr, false, 3, WCharPtr, ConstWCharPtr, Size);
+    builtin_fn_proto(ctx, sv("__c11_atomic_is_lock_free"), Bool, false, 1, Size);
     builtin_fn_proto(ctx, sv("__sync_synchronize"), Void, false, 0);
 
     builtin_fn_proto(ctx, sv("__builtin_stdc_bit_ceil"), UInt, true, 0);

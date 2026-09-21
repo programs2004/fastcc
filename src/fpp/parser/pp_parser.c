@@ -1174,6 +1174,10 @@ static inline struct sv sv_timestamp(struct arena *ctx, time_t *time)
 
 struct sv pp_parser_has_constexpr_builtin(struct sv name)
 {
+    if (!sv_strcmp(name, sv("__atomic_always_lock_free")) || !sv_strcmp(name, sv("__atomic_is_lock_free")) ||
+        !sv_strcmp(name, sv("__c11_atomic_is_lock_free")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_abs")) || !sv_strcmp(name, sv("__builtin_labs")) ||
         !sv_strcmp(name, sv("__builtin_llabs")))
         return sv("1");
