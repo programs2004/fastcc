@@ -483,6 +483,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_assume_separate_storage")))
         return BuiltinAssumeSeparateStorage;
 
+    if (!sv_strcmp(symbol, sv("__builtin_bcmp")))
+        return BuiltinBcmp;
+
     if (!sv_strcmp(symbol, sv("__builtin_bitreverse8")) || !sv_strcmp(symbol, sv("__builtin_bitreverse16")) ||
         !sv_strcmp(symbol, sv("__builtin_bitreverse32")) || !sv_strcmp(symbol, sv("__builtin_bitreverse64")) ||
         !sv_strcmp(symbol, sv("__builtin_bitreverseg")))
@@ -494,6 +497,9 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
 
     if (!sv_strcmp(symbol, sv("__builtin_c23_va_start")))
         return BuiltinC23VaStart;
+
+    if (!sv_strcmp(symbol, sv("__builtin_char_memchr")))
+        return BuiltinCharMemchr;
 
     if (!sv_strcmp(symbol, sv("__builtin_cosf")) || !sv_strcmp(symbol, sv("__builtin_cos")) ||
         !sv_strcmp(symbol, sv("__builtin_cosl")) || !sv_strcmp(symbol, sv("__builtin_cosf16")) ||

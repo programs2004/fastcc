@@ -19,6 +19,11 @@ void *memcpy(void *, const void *, size_t);
 void *memmove(void *, const void *, size_t);
 void *memset(void *, int, size_t);
 
+static_assert(__builtin_bcmp("abc", "abc", 3) == 0);
+static_assert(__builtin_bcmp("abc", "abd", 3) != 0);
+static_assert(__builtin_bcmp("abc", "abd", 1) == 0);
+static_assert(__builtin_bcmp(nullptr, nullptr, 0) == 0);
+
 static_assert(__builtin_memchr("abc", 'b', 3) != nullptr);
 static_assert(memchr("abc", 'b', 3) != nullptr);
 static_assert(__builtin_memchr("abc", 'z', 3) == nullptr);
@@ -34,6 +39,11 @@ static_assert(memcmp("abd", "abc", 3) == 1);
 static_assert(__builtin_memcmp("abc", "abd", 1) == 0);
 static_assert(memcmp(nullptr, nullptr, 0) == 0);
 
+static_assert(__builtin_char_memchr("abc", 'b', 3) != nullptr);
+static_assert(__builtin_char_memchr("abc", 'z', 3) == nullptr);
+static_assert(__builtin_char_memchr("abc", 0, 4) != nullptr);
+static_assert(__builtin_char_memchr("abc", 'a', 0) == nullptr);
+
 static_assert(__builtin_memcpy(nullptr, nullptr, 0) == nullptr);
 static_assert(memcpy(nullptr, nullptr, 0) == nullptr);
 static_assert(__builtin_memmove(nullptr, nullptr, 0) == nullptr);
@@ -41,6 +51,7 @@ static_assert(memmove(nullptr, nullptr, 0) == nullptr);
 
 const void *memchr_builtin_constant = __builtin_memchr("abc", 'b', 3);
 const void *memchr_implicit_constant = memchr("abc", 'b', 3);
+char *char_memchr_builtin_constant = __builtin_char_memchr("abc", 'b', 3);
 
 void *memchr_builtin(const void *value, int character, size_t size)
 {
@@ -70,6 +81,21 @@ int memcmp_builtin_constant(void)
 int memcmp_implicit_constant(void)
 {
     return memcmp("abc", "abd", 3);
+}
+
+int bcmp_builtin(const void *lhs, const void *rhs, size_t size)
+{
+    return __builtin_bcmp(lhs, rhs, size);
+}
+
+int bcmp_builtin_constant(void)
+{
+    return __builtin_bcmp("abc", "abd", 3);
+}
+
+char *char_memchr_builtin(const char *value, int character, size_t size)
+{
+    return __builtin_char_memchr(value, character, size);
 }
 
 void *memcpy_builtin(void *dst, const void *src, size_t size)

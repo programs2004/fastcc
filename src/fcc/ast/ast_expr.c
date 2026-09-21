@@ -6790,11 +6790,17 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return eval_lvalue_address(ctx, arg);
     }
 
+    case BuiltinBcmp:
+        return eval_builtin_memcmp(ctx, expr);
+
     case BuiltinBitreverse:
         return eval_builtin_bitreverse(ctx, expr);
 
     case BuiltinBswap:
         return eval_builtin_bswap(ctx, expr);
+
+    case BuiltinCharMemchr:
+        return eval_builtin_memchr(ctx, expr);
 
     case BuiltinCeil:
         return eval_builtin_ceil(ctx, expr);

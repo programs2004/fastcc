@@ -199,6 +199,12 @@ static const char *codegen_builtin_function_name(struct sv symbol)
     if (!sv_strcmp(symbol, sv("__builtin_coshf128")))
         return "coshf128";
 
+    if (!sv_strcmp(symbol, sv("__builtin_bcmp")))
+        return "bcmp";
+
+    if (!sv_strcmp(symbol, sv("__builtin_char_memchr")))
+        return "memchr";
+
     if (!sv_strcmp(symbol, sv("__builtin_memchr")))
         return "memchr";
 

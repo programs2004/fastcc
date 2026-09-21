@@ -1194,6 +1194,9 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_assume_separate_storage")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_bcmp")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_bitreverse8")) || !sv_strcmp(name, sv("__builtin_bitreverse16")) ||
         !sv_strcmp(name, sv("__builtin_bitreverse32")) || !sv_strcmp(name, sv("__builtin_bitreverse64")) ||
         !sv_strcmp(name, sv("__builtin_bitreverseg")))
@@ -1208,6 +1211,9 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
 
     if (!sv_strcmp(name, sv("__builtin_clrsb")) || !sv_strcmp(name, sv("__builtin_clrsbl")) ||
         !sv_strcmp(name, sv("__builtin_clrsbll")))
+        return sv("1");
+
+    if (!sv_strcmp(name, sv("__builtin_char_memchr")))
         return sv("1");
 
     if (!sv_strcmp(name, sv("__builtin_clzs")) || !sv_strcmp(name, sv("__builtin_clz")) ||

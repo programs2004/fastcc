@@ -2437,6 +2437,9 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
+    case BuiltinCharMemchr:
+        return false;
+
     case BuiltinCeil: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue value = codegen_scalar_expr(ctx, arg);
@@ -2614,6 +2617,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
+    case BuiltinBcmp:
     case BuiltinMemchr:
     case BuiltinMemcmp:
     case BuiltinStrchr:
