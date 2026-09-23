@@ -100,6 +100,14 @@ struct mps mps_min(struct mps a, struct mps b);
 
 struct mps mps_max(struct mps a, struct mps b);
 
+struct mps mps_add_sat(struct mps a, struct mps b);
+
+struct mps mps_add_sat_imm(struct mps a, u64 imm);
+
+struct mps mps_sub_sat(struct mps a, struct mps b);
+
+struct mps mps_sub_sat_imm(struct mps a, u64 imm);
+
 struct mps mps_add_ov(struct mps a, struct mps b, bool *overflow);
 
 struct mps mps_add_ov_imm(struct mps a, u64 imm, bool *overflow);

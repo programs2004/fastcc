@@ -298,6 +298,28 @@ struct mps mps_max(struct mps a, struct mps b)
     return mps_gt(a, b) ? a : b;
 }
 
+struct mps mps_add_sat(struct mps a, struct mps b)
+{
+    mps_assert(a, b);
+    return mps_new(a.sign ? mpi_sadd_sat(a.base, b.base) : mpi_uadd_sat(a.base, b.base), a.sign);
+}
+
+struct mps mps_add_sat_imm(struct mps a, u64 imm)
+{
+    return mps_new(a.sign ? mpi_sadd_sat_imm(a.base, imm) : mpi_uadd_sat_imm(a.base, imm), a.sign);
+}
+
+struct mps mps_sub_sat(struct mps a, struct mps b)
+{
+    mps_assert(a, b);
+    return mps_new(a.sign ? mpi_ssub_sat(a.base, b.base) : mpi_usub_sat(a.base, b.base), a.sign);
+}
+
+struct mps mps_sub_sat_imm(struct mps a, u64 imm)
+{
+    return mps_new(a.sign ? mpi_ssub_sat_imm(a.base, imm) : mpi_usub_sat_imm(a.base, imm), a.sign);
+}
+
 struct mps mps_add_ov(struct mps a, struct mps b, bool *overflow)
 {
     mps_assert(a, b);

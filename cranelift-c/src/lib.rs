@@ -896,6 +896,114 @@ pub extern "C" fn cranelift_iadd_imm(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_band_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().band_imm_s(l, i)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_bor_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().bor_imm_s(l, i)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_bxor_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().bxor_imm_s(l, i)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_ishl_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().ishl_imm_s(l, i)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_ushr_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().ushr_imm_s(l, i)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_sshr_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().sshr_imm_s(l, i)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_rotl_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().rotl_imm_s(l, i)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_rotr_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().rotr_imm_s(l, i)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_sdiv_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().sdiv_imm_s(l, i)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_srem_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().srem_imm_s(l, i)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_udiv_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().udiv_imm_u(l, i)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_urem_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().urem_imm_u(l, i)) }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_sadd_overflow(
     builder: *mut CraneliftBuilder,
     lhs: CraneliftValue,
@@ -1066,6 +1174,42 @@ pub extern "C" fn cranelift_urem(
     rhs: CraneliftValue,
 ) -> CraneliftValue {
     unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().urem(l, r)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_smax(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+) -> CraneliftValue {
+    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().smax(l, r)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_smin(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+) -> CraneliftValue {
+    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().smin(l, r)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_umax(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+) -> CraneliftValue {
+    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().umax(l, r)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_umin(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+) -> CraneliftValue {
+    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().umin(l, r)) }
 }
 
 #[unsafe(no_mangle)]
@@ -1314,6 +1458,25 @@ pub extern "C" fn cranelift_fdiv(
     rhs: CraneliftValue,
 ) -> CraneliftValue {
     unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().fdiv(l, r)) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_fma(
+    builder: *mut CraneliftBuilder,
+    value: CraneliftValue,
+    mul: CraneliftValue,
+    add: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .fma(
+                Value::from_u32(value),
+                Value::from_u32(mul),
+                Value::from_u32(add),
+            )
+            .as_u32()
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -2115,6 +2278,115 @@ pub extern "C" fn cranelift_fcmp_ule(
     rhs: CraneliftValue,
 ) -> CraneliftValue {
     unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::UnorderedOrLessThanOrEqual) }
+}
+
+#[inline]
+unsafe fn emit_icmp_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+    cc: IntCC,
+    signed: bool,
+) -> CraneliftValue {
+    unsafe {
+        let builder = builder_mut(builder);
+        let lhs = Value::from_u32(lhs);
+        if signed {
+            builder.ins().icmp_imm_s(cc, lhs, imm).as_u32()
+        } else {
+            builder.ins().icmp_imm_u(cc, lhs, imm).as_u32()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_icmp_eq_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::Equal, true) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_icmp_ne_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::NotEqual, true) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_icmp_sgt_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::SignedGreaterThan, true) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_icmp_sge_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::SignedGreaterThanOrEqual, true) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_icmp_slt_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::SignedLessThan, true) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_icmp_sle_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::SignedLessThanOrEqual, true) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_icmp_ugt_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::UnsignedGreaterThan, false) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_icmp_uge_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::UnsignedGreaterThanOrEqual, false) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_icmp_ult_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::UnsignedLessThan, false) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_icmp_ule_imm(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    imm: i64,
+) -> CraneliftValue {
+    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::UnsignedLessThanOrEqual, false) }
 }
 
 #[unsafe(no_mangle)]

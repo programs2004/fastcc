@@ -1880,9 +1880,9 @@ struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr
     return hir_value(inst, hir_type_pointer(module, type));
 }
 
-struct HirValue hir_emit_abs(struct HirBuilder *ctx, struct HirValue value)
+struct HirValue hir_emit_abs(struct HirBuilder *ctx, struct HirValue value, bool poison)
 {
-    return hir_value(mir_emit_abs(&ctx->builder, value.value), value.type);
+    return hir_value(mir_emit_abs(&ctx->builder, value.value, poison), value.type);
 }
 
 struct HirValue hir_emit_fabs(struct HirBuilder *ctx, struct HirValue value)
@@ -2051,6 +2051,49 @@ struct HirValue hir_emit_fminimum(struct HirBuilder *ctx, struct HirValue lhs, s
 struct HirValue hir_emit_fmaximum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     return hir_value(mir_emit_fmaximum(&ctx->builder, lhs.value, rhs.value), lhs.type);
+}
+
+struct HirValue hir_emit_max(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    struct MirValue *inst;
+    if (type_floating(lhs.type)) {
+        inst = mir_emit_fmaximum(&ctx->builder, lhs.value, rhs.value);
+    } else if (type_signed(lhs.type)) {
+        inst = mir_emit_smax(&ctx->builder, lhs.value, rhs.value);
+    } else {
+        inst = mir_emit_umax(&ctx->builder, lhs.value, rhs.value);
+    }
+
+    return hir_value(inst, lhs.type);
+}
+
+struct HirValue hir_emit_min(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    struct MirValue *inst;
+    if (type_floating(lhs.type)) {
+        inst = mir_emit_fminimum(&ctx->builder, lhs.value, rhs.value);
+    } else if (type_signed(lhs.type)) {
+        inst = mir_emit_smin(&ctx->builder, lhs.value, rhs.value);
+    } else {
+        inst = mir_emit_umin(&ctx->builder, lhs.value, rhs.value);
+    }
+
+    return hir_value(inst, lhs.type);
+}
+
+struct HirValue hir_emit_fma(struct HirBuilder *ctx, struct HirValue value, struct HirValue mul, struct HirValue add)
+{
+    return hir_value(mir_emit_fma(&ctx->builder, value.value, mul.value, add.value), value.type);
+}
+
+struct HirValue hir_emit_fshl(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirValue amount)
+{
+    return hir_value(mir_emit_fshl(&ctx->builder, lhs.value, rhs.value, amount.value), lhs.type);
+}
+
+struct HirValue hir_emit_fshr(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirValue amount)
+{
+    return hir_value(mir_emit_fshr(&ctx->builder, lhs.value, rhs.value, amount.value), lhs.type);
 }
 
 struct HirValue hir_emit_fcopysign(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
@@ -2398,6 +2441,45 @@ struct HirValue hir_emit_uno(struct HirBuilder *ctx, struct HirValue lhs, struct
 {
     assert(type_floating(lhs.type) && type_floating(rhs.type));
     return hir_value(mir_emit_fcmp_uno(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
+}
+
+struct HirValue hir_emit_clmul(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    return hir_value(mir_emit_clmul(&ctx->builder, lhs.value, rhs.value), lhs.type);
+}
+
+struct HirValue hir_emit_pext(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    return hir_value(mir_emit_pext(&ctx->builder, lhs.value, rhs.value), lhs.type);
+}
+
+struct HirValue hir_emit_pdep(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    return hir_value(mir_emit_pdep(&ctx->builder, lhs.value, rhs.value), lhs.type);
+}
+
+struct HirValue hir_emit_add_sat(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    struct MirValue *inst;
+    if (type_signed(lhs.type)) {
+        inst = mir_emit_sadd_sat(&ctx->builder, lhs.value, rhs.value);
+    } else {
+        inst = mir_emit_uadd_sat(&ctx->builder, lhs.value, rhs.value);
+    }
+
+    return hir_value(inst, lhs.type);
+}
+
+struct HirValue hir_emit_sub_sat(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    struct MirValue *inst;
+    if (type_signed(lhs.type)) {
+        inst = mir_emit_ssub_sat(&ctx->builder, lhs.value, rhs.value);
+    } else {
+        inst = mir_emit_usub_sat(&ctx->builder, lhs.value, rhs.value);
+    }
+
+    return hir_value(inst, lhs.type);
 }
 
 struct HirValue hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs,

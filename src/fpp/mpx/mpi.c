@@ -148,6 +148,26 @@ struct mpi mpi_zero(u8 bits)
     return mpi_new(0, 0, bits);
 }
 
+struct mpi mpi_smax_value(u8 bits)
+{
+    return mpi_not(mpi_smin_value(bits));
+}
+
+struct mpi mpi_smin_value(u8 bits)
+{
+    return mpi_shl_imm(mpi_one(bits), bits - 1);
+}
+
+struct mpi mpi_umax_value(u8 bits)
+{
+    return mpi_not(mpi_umin_value(bits));
+}
+
+struct mpi mpi_umin_value(u8 bits)
+{
+    return mpi_zero(bits);
+}
+
 u64 mpi_to_u64(struct mpi n)
 {
     return n.lo;
@@ -526,6 +546,65 @@ struct mpi mpi_srem_imm(struct mpi a, u64 imm)
     return mpi_srem(a, mpi_new(0, imm, a.bits));
 }
 
+struct mpi mpi_clmul(struct mpi a, struct mpi b)
+{
+    mpi_assert(a, b);
+
+    struct mpi result = mpi_zero(a.bits);
+    for (int i = 0; i < a.bits; i++) {
+        if (mpi_usign(mpi_and_imm(mpi_ushr_imm(b, i), 1))) {
+            result = mpi_xor(result, mpi_shl_imm(a, i));
+        }
+    }
+
+    return result;
+}
+
+struct mpi mpi_clmul_imm(struct mpi a, u64 imm)
+{
+    return mpi_clmul(a, mpi_new(0, imm, a.bits));
+}
+
+struct mpi mpi_pext(struct mpi a, struct mpi b)
+{
+    mpi_assert(a, b);
+
+    struct mpi result = mpi_zero(a.bits);
+    for (u8 i = 0, j = 0; i < a.bits; i++) {
+        if (!mpi_usign(mpi_and_imm(mpi_ushr_imm(b, i), 1)))
+            continue;
+
+        result = mpi_or(result, mpi_shl_imm(mpi_and_imm(mpi_ushr_imm(a, i), 1), j++));
+    }
+
+    return result;
+}
+
+struct mpi mpi_pext_imm(struct mpi a, u64 imm)
+{
+    return mpi_pext(a, mpi_new(0, imm, a.bits));
+}
+
+struct mpi mpi_pdep(struct mpi a, struct mpi b)
+{
+    mpi_assert(a, b);
+
+    struct mpi result = mpi_zero(a.bits);
+    for (u8 i = 0, j = 0; i < a.bits; i++) {
+        if (!mpi_usign(mpi_and_imm(mpi_ushr_imm(b, i), 1)))
+            continue;
+
+        result = mpi_or(result, mpi_shl_imm(mpi_and_imm(mpi_ushr_imm(a, j++), 1), i));
+    }
+
+    return result;
+}
+
+struct mpi mpi_pdep_imm(struct mpi a, u64 imm)
+{
+    return mpi_pdep(a, mpi_new(0, imm, a.bits));
+}
+
 struct mpi mpi_and(struct mpi a, struct mpi b)
 {
     mpi_assert(a, b);
@@ -651,6 +730,94 @@ struct mpi mpi_smax(struct mpi a, struct mpi b)
     return mpi_sgt(a, b) ? a : b;
 }
 
+struct mpi mpi_uadd_sat(struct mpi a, struct mpi b)
+{
+    bool overflow;
+    struct mpi result = mpi_uadd_ov(a, b, &overflow);
+
+    return overflow ? mpi_umax_value(a.bits) : result;
+}
+
+struct mpi mpi_uadd_sat_imm(struct mpi a, u64 imm)
+{
+    return mpi_uadd_sat(a, mpi_new(0, imm, a.bits));
+}
+
+struct mpi mpi_sadd_sat(struct mpi a, struct mpi b)
+{
+    bool overflow;
+    struct mpi result = mpi_sadd_ov(a, b, &overflow);
+
+    if (!overflow)
+        return result;
+
+    return mpi_ssign(a) < 0 ? mpi_smin_value(a.bits) : mpi_smax_value(a.bits);
+}
+
+struct mpi mpi_sadd_sat_imm(struct mpi a, u64 imm)
+{
+    return mpi_sadd_sat(a, mpi_new(0, imm, a.bits));
+}
+
+struct mpi mpi_usub_sat(struct mpi a, struct mpi b)
+{
+    bool overflow;
+    struct mpi result = mpi_usub_ov(a, b, &overflow);
+
+    return overflow ? mpi_umin_value(a.bits) : result;
+}
+
+struct mpi mpi_usub_sat_imm(struct mpi a, u64 imm)
+{
+    return mpi_usub_sat(a, mpi_new(0, imm, a.bits));
+}
+
+struct mpi mpi_ssub_sat(struct mpi a, struct mpi b)
+{
+    bool overflow;
+    struct mpi result = mpi_ssub_ov(a, b, &overflow);
+
+    if (!overflow)
+        return result;
+
+    return mpi_ssign(a) < 0 ? mpi_smin_value(a.bits) : mpi_smax_value(a.bits);
+}
+
+struct mpi mpi_ssub_sat_imm(struct mpi a, u64 imm)
+{
+    return mpi_ssub_sat(a, mpi_new(0, imm, a.bits));
+}
+
+struct mpi mpi_fshl(struct mpi a, struct mpi b, struct mpi c)
+{
+    mpi_assert(a, b);
+    mpi_assert(a, c);
+    return mpi_fshl_imm(a, b, mpi_to_u64(mpi_urem_imm(c, a.bits)));
+}
+
+struct mpi mpi_fshl_imm(struct mpi a, struct mpi b, u8 imm)
+{
+    mpi_assert(a, b);
+
+    u8 shift = imm % a.bits;
+    return shift > 0 ? mpi_or(mpi_shl_imm(a, shift), mpi_ushr_imm(b, a.bits - shift)) : a;
+}
+
+struct mpi mpi_fshr(struct mpi a, struct mpi b, struct mpi c)
+{
+    mpi_assert(a, b);
+    mpi_assert(a, c);
+    return mpi_fshr_imm(a, b, mpi_to_u64(mpi_urem_imm(c, a.bits)));
+}
+
+struct mpi mpi_fshr_imm(struct mpi a, struct mpi b, u8 imm)
+{
+    mpi_assert(a, b);
+
+    u8 shift = imm % a.bits;
+    return shift > 0 ? mpi_or(mpi_shl_imm(a, a.bits - shift), mpi_ushr_imm(b, shift)) : b;
+}
+
 struct mpi mpi_uadd_ov(struct mpi a, struct mpi b, bool *overflow)
 {
     struct mpi result = mpi_add(a, b);
@@ -726,7 +893,7 @@ struct mpi mpi_smul_ov(struct mpi a, struct mpi b, bool *overflow)
     struct mpi magnitude = mpi_umul_ov(abs_a, abs_b, &unsigned_overflow);
 
     bool negative = mpi_ssign(a) * mpi_ssign(b) < 0;
-    struct mpi limit = mpi_shl_imm(mpi_one(a.bits), a.bits - 1);
+    struct mpi limit = mpi_smin_value(a.bits);
 
     *overflow = unsigned_overflow || (negative ? mpi_ugt(magnitude, limit) : mpi_uge(magnitude, limit));
     return result;

@@ -1245,6 +1245,16 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
     if (!sv_strcmp(name, sv("__builtin_eh_return_data_regno")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_elementwise_abs")) || !sv_strcmp(name, sv("__builtin_elementwise_bitreverse")) ||
+        !sv_strcmp(name, sv("__builtin_elementwise_max")) || !sv_strcmp(name, sv("__builtin_elementwise_min")) ||
+        !sv_strcmp(name, sv("__builtin_elementwise_fma")) || !sv_strcmp(name, sv("__builtin_elementwise_popcount")) ||
+        !sv_strcmp(name, sv("__builtin_elementwise_add_sat")) ||
+        !sv_strcmp(name, sv("__builtin_elementwise_sub_sat")) || !sv_strcmp(name, sv("__builtin_elementwise_fshl")) ||
+        !sv_strcmp(name, sv("__builtin_elementwise_fshr")) || !sv_strcmp(name, sv("__builtin_elementwise_clmul")) ||
+        !sv_strcmp(name, sv("__builtin_elementwise_pext")) || !sv_strcmp(name, sv("__builtin_elementwise_pdep")) ||
+        !sv_strcmp(name, sv("__builtin_elementwise_clzg")) || !sv_strcmp(name, sv("__builtin_elementwise_ctzg")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_expect")) || !sv_strcmp(name, sv("__builtin_expect_with_probability")))
         return sv("1");
 

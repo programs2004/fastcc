@@ -391,6 +391,8 @@ struct MirInst {
         MIR_INST_IS_CONSTANT,
         MIR_INST_ROTL,
         MIR_INST_ROTR,
+        MIR_INST_FSHL,
+        MIR_INST_FSHR,
         MIR_INST_FADD,
         MIR_INST_FSUB,
         MIR_INST_FMUL,
@@ -412,6 +414,13 @@ struct MirInst {
         MIR_INST_UDIV,
         MIR_INST_SREM,
         MIR_INST_UREM,
+        MIR_INST_SMAX,
+        MIR_INST_SMIN,
+        MIR_INST_UMAX,
+        MIR_INST_UMIN,
+        MIR_INST_CLMUL,
+        MIR_INST_PEXT,
+        MIR_INST_PDEP,
         MIR_INST_AND,
         MIR_INST_OR,
         MIR_INST_XOR,
@@ -442,6 +451,10 @@ struct MirInst {
         MIR_INST_ICMP_UGE,
         MIR_INST_ICMP_ULT,
         MIR_INST_ICMP_ULE,
+        MIR_INST_SADD_SAT,
+        MIR_INST_UADD_SAT,
+        MIR_INST_SSUB_SAT,
+        MIR_INST_USUB_SAT,
         MIR_INST_SADD_OVERFLOW,
         MIR_INST_UADD_OVERFLOW,
         MIR_INST_SSUB_OVERFLOW,
@@ -465,6 +478,7 @@ struct MirInst {
         MIR_INST_SELECT,
         MIR_INST_PTRMASK,
         MIR_INST_FMULADD,
+        MIR_INST_FMA,
     } kind;
     struct list_head node;
 };
@@ -786,8 +800,6 @@ struct MirValue *mir_emit_cos(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_cosh(struct MirBuilder *ctx, struct MirValue *value);
 
-struct MirValue *mir_emit_abs(struct MirBuilder *ctx, struct MirValue *value);
-
 struct MirValue *mir_emit_fabs(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_ceil(struct MirBuilder *ctx, struct MirValue *value);
@@ -823,6 +835,18 @@ struct MirValue *mir_emit_is_constant(struct MirBuilder *ctx, struct MirValue *v
 struct MirValue *mir_emit_rotl(struct MirBuilder *ctx, struct MirValue *value, struct MirValue *amount);
 
 struct MirValue *mir_emit_rotr(struct MirBuilder *ctx, struct MirValue *value, struct MirValue *amount);
+
+struct AbsInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    bool poison;
+    struct MirValue *value;
+};
+
+struct MirValue *mir_emit_abs(struct MirBuilder *ctx, struct MirValue *value, bool poison);
 
 struct CountZeroInst {
     union {
@@ -894,6 +918,14 @@ struct MirValue *mir_emit_mul(struct MirBuilder *ctx, struct MirValue *lhs, stru
 
 struct MirValue *mir_emit_mul_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+struct MirValue *mir_emit_sadd_sat(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_uadd_sat(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_ssub_sat(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_usub_sat(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
 struct MirValue *mir_emit_sadd_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_uadd_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
@@ -915,6 +947,20 @@ struct MirValue *mir_emit_udiv(struct MirBuilder *ctx, struct MirValue *lhs, str
 struct MirValue *mir_emit_srem(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_urem(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_smax(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_smin(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_umax(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_umin(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_clmul(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_pext(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_pdep(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_and(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
@@ -1074,7 +1120,27 @@ struct FMulAddInst {
     struct MirValue *add;
 };
 
+struct MirValue *mir_emit_fma(struct MirBuilder *ctx, struct MirValue *value, struct MirValue *mul,
+                              struct MirValue *add);
+
 struct MirValue *mir_emit_fmuladd(struct MirBuilder *ctx, struct MirValue *value, struct MirValue *mul,
                                   struct MirValue *add);
+
+struct FunnelShiftInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    struct MirValue *lhs;
+    struct MirValue *rhs;
+    struct MirValue *amount;
+};
+
+struct MirValue *mir_emit_fshl(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs,
+                               struct MirValue *amount);
+
+struct MirValue *mir_emit_fshr(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs,
+                               struct MirValue *amount);
 
 #endif

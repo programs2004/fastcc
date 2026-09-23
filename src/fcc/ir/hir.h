@@ -375,7 +375,7 @@ struct HirValue hir_emit_cos(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_cosh(struct HirBuilder *ctx, struct HirValue value);
 
-struct HirValue hir_emit_abs(struct HirBuilder *ctx, struct HirValue value);
+struct HirValue hir_emit_abs(struct HirBuilder *ctx, struct HirValue value, bool poison);
 
 struct HirValue hir_emit_fabs(struct HirBuilder *ctx, struct HirValue value);
 
@@ -418,6 +418,16 @@ struct HirValue hir_emit_fminnum(struct HirBuilder *ctx, struct HirValue lhs, st
 struct HirValue hir_emit_fmaximum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
 struct HirValue hir_emit_fminimum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_max(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_min(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_fma(struct HirBuilder *ctx, struct HirValue value, struct HirValue mul, struct HirValue add);
+
+struct HirValue hir_emit_fshl(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirValue amount);
+
+struct HirValue hir_emit_fshr(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirValue amount);
 
 struct HirValue hir_emit_fcopysign(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
@@ -480,6 +490,16 @@ struct HirValue hir_emit_ult(struct HirBuilder *ctx, struct HirValue lhs, struct
 struct HirValue hir_emit_ule(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
 struct HirValue hir_emit_uno(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_clmul(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_pext(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_pdep(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_add_sat(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_sub_sat(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
 struct HirValue hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs,
                                       struct HirValue *overflow);

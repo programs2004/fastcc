@@ -746,11 +746,11 @@ static LLVMValueRef llvm_emit_unary(struct LLVMBuilder *ctx, struct UnaryInst *i
     }
 }
 
-static LLVMValueRef llvm_emit_abs(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+static LLVMValueRef llvm_emit_abs(struct LLVMBuilder *ctx, struct AbsInst *inst)
 {
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
     LLVMTypeRef type = LLVMTypeOf(value);
-    LLVMValueRef poison = LLVMConstInt(LLVMInt1TypeInContext(ctx->module->context), 1, false);
+    LLVMValueRef poison = LLVMConstInt(LLVMInt1TypeInContext(ctx->module->context), inst->poison, false);
     LLVMValueRef args[2] = {value, poison};
     return llvm_build_intrinsic(ctx, "llvm.abs", &type, 1, args, 2);
 }
@@ -855,10 +855,84 @@ static LLVMValueRef llvm_emit_atan2(struct LLVMBuilder *ctx, struct BinaryInst *
     return llvm_build_intrinsic(ctx, "llvm.atan2", &type, 1, args, 2);
 }
 
+static LLVMValueRef llvm_emit_pext(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+{
+    LLVMValueRef args[2] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->rhs),
+    };
+
+    LLVMTypeRef type = LLVMTypeOf(args[0]);
+    return llvm_build_intrinsic(ctx, "llvm.pext", &type, 1, args, 2);
+}
+
+static LLVMValueRef llvm_emit_pdep(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+{
+    LLVMValueRef args[2] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->rhs),
+    };
+
+    LLVMTypeRef type = LLVMTypeOf(args[0]);
+    return llvm_build_intrinsic(ctx, "llvm.pdep", &type, 1, args, 2);
+}
+
+static LLVMValueRef llvm_emit_clmul(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+{
+    LLVMValueRef args[2] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->rhs),
+    };
+
+    LLVMTypeRef type = LLVMTypeOf(args[0]);
+    return llvm_build_intrinsic(ctx, "llvm.clmul", &type, 1, args, 2);
+}
+
+static LLVMValueRef llvm_emit_saturate(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+{
+    const char *name;
+    switch (inst->kind) {
+    case MIR_INST_SADD_SAT:
+        name = "llvm.sadd.sat";
+        break;
+    case MIR_INST_UADD_SAT:
+        name = "llvm.uadd.sat";
+        break;
+    case MIR_INST_SSUB_SAT:
+        name = "llvm.ssub.sat";
+        break;
+    case MIR_INST_USUB_SAT:
+        name = "llvm.usub.sat";
+        break;
+    default:
+        unreachable();
+    }
+
+    LLVMValueRef args[2] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->rhs),
+    };
+
+    LLVMTypeRef type = LLVMTypeOf(args[0]);
+    return llvm_build_intrinsic(ctx, name, &type, 1, args, 2);
+}
+
 static LLVMValueRef llvm_emit_minmax(struct LLVMBuilder *ctx, struct BinaryInst *inst)
 {
     const char *name;
     switch (inst->kind) {
+    case MIR_INST_SMAX:
+        name = "llvm.smax";
+        break;
+    case MIR_INST_SMIN:
+        name = "llvm.smin";
+        break;
+    case MIR_INST_UMAX:
+        name = "llvm.umax";
+        break;
+    case MIR_INST_UMIN:
+        name = "llvm.umin";
+        break;
     case MIR_INST_FMAXIMUM:
         name = "llvm.maxnum";
         break;
@@ -912,6 +986,30 @@ static LLVMValueRef llvm_emit_is_constant(struct LLVMBuilder *ctx, struct UnaryI
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
     LLVMTypeRef type = LLVMTypeOf(value);
     return llvm_build_intrinsic(ctx, "llvm.is.constant", &type, 1, &value, 1);
+}
+
+static LLVMValueRef llvm_emit_funnel_shift_left(struct LLVMBuilder *ctx, struct FunnelShiftInst *inst)
+{
+    LLVMValueRef args[3] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->rhs),
+        llvm_value(ctx->module, inst->amount),
+    };
+
+    LLVMTypeRef type = LLVMTypeOf(args[0]);
+    return llvm_build_intrinsic(ctx, "llvm.fshl", &type, 1, args, 3);
+}
+
+static LLVMValueRef llvm_emit_funnel_shift_right(struct LLVMBuilder *ctx, struct FunnelShiftInst *inst)
+{
+    LLVMValueRef args[3] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->rhs),
+        llvm_value(ctx->module, inst->amount),
+    };
+
+    LLVMTypeRef type = LLVMTypeOf(args[0]);
+    return llvm_build_intrinsic(ctx, "llvm.fshr", &type, 1, args, 3);
 }
 
 static LLVMValueRef llvm_emit_count_zero(struct LLVMBuilder *ctx, struct CountZeroInst *inst)
@@ -981,10 +1079,14 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return LLVMBuildBinOp(ctx->builder, LLVMFMul, lhs, rhs, "");
     case MIR_INST_FDIV:
         return LLVMBuildBinOp(ctx->builder, LLVMFDiv, lhs, rhs, "");
-    case MIR_INST_FMAXNUM:
-    case MIR_INST_FMINNUM:
     case MIR_INST_FMAXIMUM:
+    case MIR_INST_FMAXNUM:
     case MIR_INST_FMINIMUM:
+    case MIR_INST_FMINNUM:
+    case MIR_INST_SMAX:
+    case MIR_INST_SMIN:
+    case MIR_INST_UMAX:
+    case MIR_INST_UMIN:
         return llvm_emit_minmax(ctx, inst);
     case MIR_INST_FCOPYSIGN:
         return llvm_emit_copysign(ctx, inst);
@@ -1074,6 +1176,21 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return LLVMBuildICmp(ctx->builder, LLVMIntULT, lhs, rhs, "");
     case MIR_INST_ICMP_ULE:
         return LLVMBuildICmp(ctx->builder, LLVMIntULE, lhs, rhs, "");
+
+    case MIR_INST_SADD_SAT:
+    case MIR_INST_UADD_SAT:
+    case MIR_INST_SSUB_SAT:
+    case MIR_INST_USUB_SAT:
+        return llvm_emit_saturate(ctx, inst);
+
+    case MIR_INST_CLMUL:
+        return llvm_emit_clmul(ctx, inst);
+
+    case MIR_INST_PEXT:
+        return llvm_emit_pext(ctx, inst);
+
+    case MIR_INST_PDEP:
+        return llvm_emit_pdep(ctx, inst);
 
     default:
         unreachable();
@@ -1193,6 +1310,18 @@ static LLVMValueRef llvm_emit_ptrmask(struct LLVMBuilder *ctx, struct PtrMaskIns
     return llvm_build_intrinsic(ctx, "llvm.ptrmask", types, 2, args, 2);
 }
 
+static LLVMValueRef llvm_emit_fma(struct LLVMBuilder *ctx, struct FMulAddInst *inst)
+{
+    LLVMValueRef args[3] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->mul),
+        llvm_value(ctx->module, inst->add),
+    };
+
+    LLVMTypeRef type = LLVMTypeOf(args[0]);
+    return llvm_build_intrinsic(ctx, "llvm.fma", &type, 1, args, 3);
+}
+
 static LLVMValueRef llvm_emit_fmuladd(struct LLVMBuilder *ctx, struct FMulAddInst *inst)
 {
     LLVMValueRef args[3] = {
@@ -1309,6 +1438,10 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_UDIV:
     case MIR_INST_SREM:
     case MIR_INST_UREM:
+    case MIR_INST_SMAX:
+    case MIR_INST_SMIN:
+    case MIR_INST_UMAX:
+    case MIR_INST_UMIN:
     case MIR_INST_AND:
     case MIR_INST_OR:
     case MIR_INST_XOR:
@@ -1338,6 +1471,13 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_ICMP_UGE:
     case MIR_INST_ICMP_ULT:
     case MIR_INST_ICMP_ULE:
+    case MIR_INST_SADD_SAT:
+    case MIR_INST_UADD_SAT:
+    case MIR_INST_SSUB_SAT:
+    case MIR_INST_USUB_SAT:
+    case MIR_INST_CLMUL:
+    case MIR_INST_PEXT:
+    case MIR_INST_PDEP:
         return llvm_emit_binary(ctx, container_of(inst, struct BinaryInst, inst));
 
     case MIR_INST_ISFPCLASS:
@@ -1361,7 +1501,7 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
         return llvm_emit_unary(ctx, container_of(inst, struct UnaryInst, inst));
 
     case MIR_INST_ABS:
-        return llvm_emit_abs(ctx, container_of(inst, struct UnaryInst, inst));
+        return llvm_emit_abs(ctx, container_of(inst, struct AbsInst, inst));
 
     case MIR_INST_FABS:
         return llvm_emit_fabs(ctx, container_of(inst, struct UnaryInst, inst));
@@ -1424,6 +1564,12 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_CTTZ:
         return llvm_emit_count_zero(ctx, container_of(inst, struct CountZeroInst, inst));
 
+    case MIR_INST_FSHL:
+        return llvm_emit_funnel_shift_left(ctx, container_of(inst, struct FunnelShiftInst, inst));
+
+    case MIR_INST_FSHR:
+        return llvm_emit_funnel_shift_right(ctx, container_of(inst, struct FunnelShiftInst, inst));
+
     case MIR_INST_TRUNC:
     case MIR_INST_SEXT:
     case MIR_INST_ZEXT:
@@ -1440,6 +1586,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 
     case MIR_INST_SELECT:
         return llvm_emit_select(ctx, container_of(inst, struct SelectInst, inst));
+
+    case MIR_INST_FMA:
+        return llvm_emit_fma(ctx, container_of(inst, struct FMulAddInst, inst));
 
     case MIR_INST_FMULADD:
         return llvm_emit_fmuladd(ctx, container_of(inst, struct FMulAddInst, inst));

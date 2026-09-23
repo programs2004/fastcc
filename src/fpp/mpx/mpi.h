@@ -18,6 +18,14 @@ struct mpi mpi_one(u8 bits);
 
 struct mpi mpi_zero(u8 bits);
 
+struct mpi mpi_smax_value(u8 bits);
+
+struct mpi mpi_smin_value(u8 bits);
+
+struct mpi mpi_umax_value(u8 bits);
+
+struct mpi mpi_umin_value(u8 bits);
+
 u64 mpi_to_u64(struct mpi n);
 
 int mpi_bits(struct mpi n);
@@ -112,6 +120,18 @@ struct mpi mpi_srem(struct mpi a, struct mpi b);
 
 struct mpi mpi_srem_imm(struct mpi a, u64 imm);
 
+struct mpi mpi_clmul(struct mpi a, struct mpi b);
+
+struct mpi mpi_clmul_imm(struct mpi a, u64 imm);
+
+struct mpi mpi_pext(struct mpi a, struct mpi b);
+
+struct mpi mpi_pext_imm(struct mpi a, u64 imm);
+
+struct mpi mpi_pdep(struct mpi a, struct mpi b);
+
+struct mpi mpi_pdep_imm(struct mpi a, u64 imm);
+
 struct mpi mpi_and(struct mpi a, struct mpi b);
 
 struct mpi mpi_and_imm(struct mpi a, u64 imm);
@@ -151,6 +171,30 @@ struct mpi mpi_smin(struct mpi a, struct mpi b);
 struct mpi mpi_umax(struct mpi a, struct mpi b);
 
 struct mpi mpi_smax(struct mpi a, struct mpi b);
+
+struct mpi mpi_uadd_sat(struct mpi a, struct mpi b);
+
+struct mpi mpi_uadd_sat_imm(struct mpi a, u64 imm);
+
+struct mpi mpi_sadd_sat(struct mpi a, struct mpi b);
+
+struct mpi mpi_sadd_sat_imm(struct mpi a, u64 imm);
+
+struct mpi mpi_usub_sat(struct mpi a, struct mpi b);
+
+struct mpi mpi_usub_sat_imm(struct mpi a, u64 imm);
+
+struct mpi mpi_ssub_sat(struct mpi a, struct mpi b);
+
+struct mpi mpi_ssub_sat_imm(struct mpi a, u64 imm);
+
+struct mpi mpi_fshl(struct mpi a, struct mpi b, struct mpi c);
+
+struct mpi mpi_fshl_imm(struct mpi a, struct mpi b, u8 imm);
+
+struct mpi mpi_fshr(struct mpi a, struct mpi b, struct mpi c);
+
+struct mpi mpi_fshr_imm(struct mpi a, struct mpi b, u8 imm);
 
 struct mpi mpi_uadd_ov(struct mpi a, struct mpi b, bool *overflow);
 

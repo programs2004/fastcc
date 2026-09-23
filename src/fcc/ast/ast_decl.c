@@ -561,6 +561,51 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_eh_return_data_regno")))
         return BuiltinEhReturnDataRegno;
 
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_abs")))
+        return BuiltinElementwiseAbs;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_add_sat")))
+        return BuiltinElementwiseAddSat;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_bitreverse")))
+        return BuiltinElementwiseBitreverse;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_clmul")))
+        return BuiltinElementwiseClmul;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_clzg")))
+        return BuiltinElementwiseClz;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_ctzg")))
+        return BuiltinElementwiseCtz;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_fma")))
+        return BuiltinElementwiseFma;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_fshl")))
+        return BuiltinElementwiseFshl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_fshr")))
+        return BuiltinElementwiseFshr;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_max")))
+        return BuiltinElementwiseMax;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_min")))
+        return BuiltinElementwiseMin;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_pdep")))
+        return BuiltinElementwisePdep;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_pext")))
+        return BuiltinElementwisePext;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_popcount")))
+        return BuiltinElementwisePopcount;
+
+    if (!sv_strcmp(symbol, sv("__builtin_elementwise_sub_sat")))
+        return BuiltinElementwiseSubSat;
+
     if (!sv_strcmp(symbol, sv("__builtin_expect")))
         return BuiltinExpect;
 

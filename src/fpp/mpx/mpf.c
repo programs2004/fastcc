@@ -17,7 +17,7 @@ static struct mpi mpf_payload(struct mpf n, u8 mantissa)
 
 static struct mpi mpf_special_exponent(struct mpf_type type)
 {
-    return mpi_shl_imm(mpi_one(type.exponents), type.exponents - 1);
+    return mpi_smin_value(type.exponents);
 }
 
 static struct mpi mpf_subnormal_exponent(struct mpf_type type)
@@ -138,7 +138,7 @@ struct mpf mpf_convert(struct mpf n, struct mpf_type type)
     }
 
     if (exponent.bits > type.exponents) {
-        struct mpi maximum = mpi_sext(mpi_not(mpf_special_exponent(type)), exponent.bits);
+        struct mpi maximum = mpi_sext(mpi_smax_value(type.exponents), exponent.bits);
         struct mpi minimum = mpi_sext(mpf_subnormal_exponent(type), exponent.bits);
 
         if (mpi_sgt(exponent, maximum))
@@ -611,6 +611,43 @@ struct mpf mpf_copysign(struct mpf a, struct mpf b)
 {
     a.sign = b.sign;
     return a;
+}
+
+struct mpf mpf_fma(struct mpf a, struct mpf b, struct mpf c)
+{
+    mpf_assert(a, b);
+    mpf_assert(a, c);
+
+    u8 E = a.exponent.bits;
+    u8 M = a.mantissa.bits;
+    struct mpf_type type = {E, M};
+
+    if (mpf_isnan(a) || mpf_isnan(b) || mpf_isnan(c))
+        return mpf_nan(false, type, mpi_zero(M));
+
+    bool sign = a.sign ^ b.sign;
+    if (mpf_isinf(a) || mpf_isinf(b)) {
+        if (mpf_iszero(a) || mpf_iszero(b))
+            return mpf_nan(false, type, mpi_zero(M));
+
+        if (mpf_isinf(c) && c.sign != sign)
+            return mpf_nan(false, type, mpi_zero(M));
+
+        return mpf_inf(sign, type);
+    }
+
+    if (mpf_isinf(c))
+        return c;
+
+    if (mpf_iszero(a) || mpf_iszero(b))
+        return mpf_iszero(c) ? mpf_zero(sign & c.sign, type) : c;
+
+    struct mpf_type wide = {E + 2, M * 2};
+    struct mpi mantissa = mpi_mul(mpi_zext(a.mantissa, wide.mantissas), mpi_zext(b.mantissa, wide.mantissas));
+    struct mpi exponent = mpi_add(mpi_sext(a.exponent, wide.exponents), mpi_sext(b.exponent, wide.exponents));
+
+    struct mpf product = mpf_new(sign, mpi_inc(exponent), mantissa);
+    return mpf_convert(mpf_add(product, mpf_convert(c, wide)), type);
 }
 
 struct mpf mpf_trunc(struct mpf n)
