@@ -392,13 +392,13 @@ static void classify_va_arg(struct HirType *type, struct ArgInfo *abi, size_t *n
 static inline struct HirValue imm32(struct HirBuilder *ctx, u32 imm)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    return hir_emit_iconst(module, hir_type_i32(), mpi(imm));
+    return hir_emit_iconst(module, hir_type_i32(), u64_to_mpi(imm));
 }
 
 static inline struct HirValue imm64(struct HirBuilder *ctx, u64 imm)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    return hir_emit_iconst(module, hir_type_i64(), mpi(imm));
+    return hir_emit_iconst(module, hir_type_i64(), u64_to_mpi(imm));
 }
 
 static struct HirValue emit_ptradd(struct HirBuilder *ctx, struct HirValue addr, struct HirValue offset)

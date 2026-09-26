@@ -37,6 +37,18 @@ struct { int : 1; };
 int n;
 struct { int a : n; };
 
+// CHECK: error: bit-field 'a' has negative width (-1)
+struct { int a : -1; } g_negative_width;
+
+// CHECK: error: anonymous bit-field has negative width (-1)
+struct { int : -1; } g_negative_anonymous_width;
+
+// CHECK: error: bit-field 'a' is too wide (18446744073709551616 bits)
+struct { unsigned _BitInt(128) a : ((unsigned __int128)1 << 64); } g_wide_bit_field;
+
+// CHECK: error: anonymous bit-field is too wide (18446744073709551616 bits)
+struct { unsigned _BitInt(128) : ((unsigned __int128)1 << 64); } g_wide_anonymous_bit_field;
+
 // CHECK: error: named bit-field 'a' has zero width
 struct { int a : 0; };
 

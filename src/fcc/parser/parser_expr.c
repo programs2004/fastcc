@@ -337,10 +337,10 @@ static struct QualType *from_integer_suffix(struct parser *ctx, enum IntegerSuff
         return select_integer_type(ctx, value, 1, ULongLongTy);
 
     case IS_WB:
-        return CreateBitintType(ctx->ast, mps_bits(value) + 1, false);
+        return CreateBitintType(ctx->ast, mps_log2(value) + 2, false);
 
     case IS_UWB:
-        return CreateBitintType(ctx->ast, mps_bits(value), true);
+        return CreateBitintType(ctx->ast, mps_log2(value) + 1, true);
 
     default:
         return CreateErrorType(ctx->ast);

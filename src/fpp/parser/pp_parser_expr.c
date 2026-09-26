@@ -27,19 +27,13 @@ static struct mps pp_parser_multiplicative(struct pp_parser *ctx, struct pp_toke
 
 static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token, bool eval);
 
-static inline struct mps pp_mps_new(u64 value)
-{
-    struct mpi bits = mpi_new(0, value, INTMAX_WIDTH);
-    return mps_new(bits, true);
-}
-
 static inline void pp_mps_promote(struct mps *a, struct mps *b)
 {
     bool sign = a->sign && b->sign;
     *a = mps_signed(*a, sign);
     *b = mps_signed(*b, sign);
-    *a = mps_resize(*a, INTMAX_WIDTH);
-    *b = mps_resize(*b, INTMAX_WIDTH);
+    *a = mps_extend(*a, INTMAX_WIDTH);
+    *b = mps_extend(*b, INTMAX_WIDTH);
 }
 
 bool parse_integer_suffix(struct sv string, enum IntegerSuffix *kind)
@@ -119,7 +113,7 @@ static struct mps pp_parser_conditional(struct pp_parser *ctx, struct pp_token *
 
     if (!pp_token_is(token, PP_COLON)) {
         report_error(ctx->report, token->Loc, "expected ':'");
-        return pp_mps_new(0);
+        return s64_to_mps(0);
     }
 
     struct mps false_expr = pp_parser_conditional(ctx, token, eval && !is_true);
@@ -133,7 +127,7 @@ static struct mps pp_parser_logical_or(struct pp_parser *ctx, struct pp_token *t
     struct mps lhs = pp_parser_logical_and(ctx, token, eval);
     while (pp_token_is(token, PP_PIPE_PIPE)) {
         struct mps rhs = pp_parser_logical_and(ctx, token, eval && (mps_sign(lhs) == 0));
-        lhs = pp_mps_new(mps_sign(lhs) != 0 || mps_sign(rhs) != 0);
+        lhs = s64_to_mps(mps_sign(lhs) != 0 || mps_sign(rhs) != 0);
     }
     return lhs;
 }
@@ -143,7 +137,7 @@ static struct mps pp_parser_logical_and(struct pp_parser *ctx, struct pp_token *
     struct mps lhs = pp_parser_bitwise_or(ctx, token, eval);
     while (pp_token_is(token, PP_AMP_AMP)) {
         struct mps rhs = pp_parser_bitwise_or(ctx, token, eval && (mps_sign(lhs) != 0));
-        lhs = pp_mps_new(mps_sign(lhs) != 0 && mps_sign(rhs) != 0);
+        lhs = s64_to_mps(mps_sign(lhs) != 0 && mps_sign(rhs) != 0);
     }
     return lhs;
 }
@@ -188,11 +182,11 @@ static struct mps pp_parser_equality(struct pp_parser *ctx, struct pp_token *tok
         if (pp_token_is(token, PP_EQUAL_EQUAL)) {
             struct mps rhs = pp_parser_relational(ctx, token, eval);
             pp_mps_promote(&lhs, &rhs);
-            lhs = pp_mps_new(mps_eq(lhs, rhs));
+            lhs = s64_to_mps(mps_eq(lhs, rhs));
         } else if (pp_token_is(token, PP_EXCL_EQUAL)) {
             struct mps rhs = pp_parser_relational(ctx, token, eval);
             pp_mps_promote(&lhs, &rhs);
-            lhs = pp_mps_new(mps_ne(lhs, rhs));
+            lhs = s64_to_mps(mps_ne(lhs, rhs));
         } else {
             return lhs;
         }
@@ -206,19 +200,19 @@ static struct mps pp_parser_relational(struct pp_parser *ctx, struct pp_token *t
         if (pp_token_is(token, PP_LESS)) {
             struct mps rhs = pp_parser_shift(ctx, token, eval);
             pp_mps_promote(&lhs, &rhs);
-            lhs = pp_mps_new(mps_lt(lhs, rhs));
+            lhs = s64_to_mps(mps_lt(lhs, rhs));
         } else if (pp_token_is(token, PP_GREATER)) {
             struct mps rhs = pp_parser_shift(ctx, token, eval);
             pp_mps_promote(&lhs, &rhs);
-            lhs = pp_mps_new(mps_gt(lhs, rhs));
+            lhs = s64_to_mps(mps_gt(lhs, rhs));
         } else if (pp_token_is(token, PP_LESS_EQUAL)) {
             struct mps rhs = pp_parser_shift(ctx, token, eval);
             pp_mps_promote(&lhs, &rhs);
-            lhs = pp_mps_new(mps_le(lhs, rhs));
+            lhs = s64_to_mps(mps_le(lhs, rhs));
         } else if (pp_token_is(token, PP_GREATER_EQUAL)) {
             struct mps rhs = pp_parser_shift(ctx, token, eval);
             pp_mps_promote(&lhs, &rhs);
-            lhs = pp_mps_new(mps_ge(lhs, rhs));
+            lhs = s64_to_mps(mps_ge(lhs, rhs));
         } else {
             return lhs;
         }
@@ -314,24 +308,24 @@ static inline struct mps pp_parser_number(struct pp_parser *ctx, struct pp_token
 
     if (pp_number_is_float(suffix)) {
         report_error(ctx->report, token->Loc, "floating point literal in preprocessor expression");
-        return pp_mps_new(0);
+        return s64_to_mps(0);
     }
 
     enum IntegerSuffix kind = IS_None;
     if (!parse_integer_suffix(suffix, &kind)) {
         report_error(ctx->report, token->Loc, "invalid suffix '%S' on integer constant", suffix);
-        return pp_mps_new(0);
+        return s64_to_mps(0);
     }
 
-    bool is_unsigned = (kind & IS_U) || mps_to_i64(value) > INTMAX_MAX;
+    bool is_unsigned = (kind & IS_U) || mps_gt_imm_u(value, INTMAX_MAX);
     value = mps_signed(value, !is_unsigned);
-    return mps_resize(value, INTMAX_WIDTH);
+    return mps_reduce(value, INTMAX_WIDTH);
 }
 
 static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token, bool eval)
 {
     if (!pp_parser_expand(ctx, token))
-        return pp_mps_new(0);
+        return s64_to_mps(0);
 
     switch (token->kind) {
     case PP_PLUS:
@@ -341,7 +335,7 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
         return mps_neg(pp_parser_unary(ctx, token, eval));
 
     case PP_EXCL:
-        return pp_mps_new(!mps_sign(pp_parser_unary(ctx, token, eval)));
+        return s64_to_mps(!mps_sign(pp_parser_unary(ctx, token, eval)));
 
     case PP_TILDE:
         return mps_not(pp_parser_unary(ctx, token, eval));
@@ -350,7 +344,7 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
         if (!pp_parser_lex(ctx, token) || pp_token_is(token, PP_EOL)) {
             report_error(ctx->report, token->Loc, "macro name missing");
             pp_parser_skip(ctx, token);
-            return pp_mps_new(0);
+            return s64_to_mps(0);
         }
 
         bool has_paren = false;
@@ -359,25 +353,25 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
             if (!pp_parser_lex(ctx, token) || pp_token_is(token, PP_EOL)) {
                 report_error(ctx->report, token->Loc, "macro name missing");
                 pp_parser_skip(ctx, token);
-                return pp_mps_new(0);
+                return s64_to_mps(0);
             }
         }
 
         if (!pp_token_is(token, PP_IDENT)) {
             report_error(ctx->report, token->Loc, "macro name must be an identifier");
             pp_parser_skip(ctx, token);
-            return pp_mps_new(0);
+            return s64_to_mps(0);
         }
 
         bool result = macro_get(&ctx->macros, token->lexeme);
         if (has_paren && (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN))) {
             report_error(ctx->report, token->Loc, "missing ')' after 'defined'");
             pp_parser_skip(ctx, token);
-            return pp_mps_new(0);
+            return s64_to_mps(0);
         }
 
         pp_parser_expand(ctx, token);
-        return pp_mps_new(result);
+        return s64_to_mps(result);
     }
 
     case PP_MACRO_HAS_INCLUDE:
@@ -386,7 +380,7 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
         if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
             report_error(ctx->report, token->Loc, "missing '(' after '__has_include'");
             pp_parser_skip(ctx, token);
-            return pp_mps_new(0);
+            return s64_to_mps(0);
         }
 
         bool is_system;
@@ -394,32 +388,32 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
 
         if (!pp_parser_header(ctx, token, &filename, &is_system)) {
             pp_parser_skip(ctx, token);
-            return pp_mps_new(0);
+            return s64_to_mps(0);
         }
 
         if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
             report_error(ctx->report, token->Loc, "missing ')' after '__has_include'");
             pp_parser_skip(ctx, token);
-            return pp_mps_new(0);
+            return s64_to_mps(0);
         }
 
         if (sv_empty(filename)) {
             report_error(ctx->report, token->Loc, "empty filename");
             pp_parser_skip(ctx, token);
-            return pp_mps_new(0);
+            return s64_to_mps(0);
         }
 
         pp_parser_expand(ctx, token);
 
         const char *found = source_map_fullpath(ctx->source_map, filename, token->Loc, is_system, is_include_next);
-        return pp_mps_new(found != nullptr);
+        return s64_to_mps(found != nullptr);
     }
 
     case PP_MACRO_HAS_EMBED: {
         if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
             report_error(ctx->report, token->Loc, "missing '(' after '__has_embed'");
             pp_parser_skip(ctx, token);
-            return pp_mps_new(0);
+            return s64_to_mps(0);
         }
 
         bool is_system;
@@ -427,43 +421,43 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
 
         if (!pp_parser_header(ctx, token, &filename, &is_system)) {
             pp_parser_skip(ctx, token);
-            return pp_mps_new(0);
+            return s64_to_mps(0);
         }
 
         struct pp_embed_params params;
         pp_embed_params_init(&params);
 
         if (!pp_parser_embed_params(ctx, token, &params))
-            return pp_mps_new(0);
+            return s64_to_mps(0);
 
         if (!pp_token_is(token, PP_R_PAREN)) {
             report_error(ctx->report, token->Loc, "missing ')' after '__has_embed'");
             pp_parser_skip(ctx, token);
-            return pp_mps_new(0);
+            return s64_to_mps(0);
         }
 
         if (sv_empty(filename)) {
             report_error(ctx->report, token->Loc, "empty filename");
             pp_parser_skip(ctx, token);
-            return pp_mps_new(0);
+            return s64_to_mps(0);
         }
 
         pp_parser_expand(ctx, token);
 
         const char *path = source_map_fullpath(ctx->source_map, filename, token->Loc, is_system, false);
         if (!path)
-            return pp_mps_new(__STDC_EMBED_NOT_FOUND__);
+            return s64_to_mps(__STDC_EMBED_NOT_FOUND__);
 
         size_t num_bytes = params.has_limit ? params.num_limits : zu(-1);
         struct source *source = source_from_binary(ctx->source_map, path, num_bytes);
 
         if (!source)
-            return pp_mps_new(__STDC_EMBED_NOT_FOUND__);
+            return s64_to_mps(__STDC_EMBED_NOT_FOUND__);
 
         if (!source->num_bytes)
-            return pp_mps_new(__STDC_EMBED_EMPTY__);
+            return s64_to_mps(__STDC_EMBED_EMPTY__);
 
-        return pp_mps_new(__STDC_EMBED_FOUND__);
+        return s64_to_mps(__STDC_EMBED_FOUND__);
     }
 
     case PP_NUMBER: {
@@ -474,14 +468,14 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
 
     case PP_FALSE:
         pp_parser_expand(ctx, token);
-        return pp_mps_new(0);
+        return s64_to_mps(0);
 
     case PP_TRUE:
         pp_parser_expand(ctx, token);
-        return pp_mps_new(1);
+        return s64_to_mps(1);
 
     case PP_CHAR: {
-        struct mps expr = pp_mps_new(sv_strtoc(token->lexeme));
+        struct mps expr = s64_to_mps(sv_strtoc(token->lexeme));
         pp_parser_expand(ctx, token);
         return expr;
     }
@@ -491,7 +485,7 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
         if (!pp_token_is(token, PP_R_PAREN)) {
             report_error(ctx->report, token->Loc, "expected ')'");
             pp_parser_skip(ctx, token);
-            return pp_mps_new(0);
+            return s64_to_mps(0);
         }
 
         pp_parser_expand(ctx, token);
@@ -501,16 +495,16 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
     case PP_R_PAREN:
         report_error(ctx->report, token->Loc, "expected value in expression");
         pp_parser_skip(ctx, token);
-        return pp_mps_new(0);
+        return s64_to_mps(0);
 
     default:
         if (!pp_token_is(token, PP_IDENT)) {
             report_error(ctx->report, token->Loc, "invalid token at start of a preprocessor expression");
             pp_parser_skip(ctx, token);
-            return pp_mps_new(0);
+            return s64_to_mps(0);
         }
 
         pp_parser_expand(ctx, token);
-        return pp_mps_new(0);
+        return s64_to_mps(0);
     }
 }

@@ -291,7 +291,8 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
             new->Cond_v = EvalIntegerExpr(ctx, new->Cond);
 
             if (new->Cond_v && switch_lookup(scope, new->Cond_v)) {
-                report_error(ctx->report, Loc, "duplicate case value '%I'", new->Cond_v->value);
+                struct mps value = new->Cond_v->value;
+                report_error(ctx->report, Loc, "duplicate case value '%I'", value);
             }
         }
 

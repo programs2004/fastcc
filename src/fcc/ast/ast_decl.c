@@ -139,8 +139,19 @@ struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, st
     }
 
     auto ival = container_of(val, struct APInt, base);
-    size_t align = mps_to_i64(ival->value);
+    if (mps_sign(ival->value) < 0) {
+        new->is_invalid = true;
+        report_error(ctx->report, Loc, "requested alignment is not a power of 2");
+        return &new->attr;
+    }
 
+    if (zu(mps_log2(ival->value)) >= sizeof(size_t) * 8) {
+        new->is_invalid = true;
+        report_error(ctx->report, Loc, "requested alignment must be 4294967296 bytes or smaller");
+        return &new->attr;
+    }
+
+    size_t align = mps_to_u64(ival->value);
     if (align > 0 && !ispow2(align)) {
         new->is_invalid = true;
         report_error(ctx->report, Loc, "requested alignment is not a power of 2");
@@ -1446,9 +1457,9 @@ static inline void enum_required_bits(struct list_head *enums, size_t *positive_
 
         struct mps value = item->value->value;
         if (mps_sign(value) > 0) {
-            *positive_bits = max(*positive_bits, zu(mps_bits(value)));
+            *positive_bits = max(*positive_bits, zu(mps_log2(value) + 1));
         } else if (mps_sign(value) < 0) {
-            *negative_bits = max(*negative_bits, zu(mps_bits(value)));
+            *negative_bits = max(*negative_bits, zu(mps_log2(mps_not(value)) + 2));
         }
     }
 }
@@ -1527,9 +1538,14 @@ static inline void enum_complete(struct ASTContext *ctx, struct SrcLoc Loc, stru
         }
 
         if (item->value) {
-            struct APInt *ival = item->value;
-            ival->value = mps_resize(ival->value, bits);
-            ival->value = mps_signed(ival->value, is_signed);
+            struct mps ivalue = item->value->value;
+            if (ivalue.size > bits)
+                ivalue = mps_reduce(ivalue, bits);
+
+            if (ivalue.size < bits)
+                ivalue = mps_extend(ivalue, bits);
+
+            item->value->value = mps_signed(ivalue, is_signed);
         }
     }
 }
@@ -1568,10 +1584,10 @@ struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, s
     } else {
         struct mps value;
         if (prev) {
-            value = mps_resize(prev->value->value, 128);
-            value = mps_inc(value);
+            value = mps_extend(prev->value->value, 128);
+            value = mps_add_imm_u(value, 1);
         } else {
-            value = mps_new(mpi_new(0, 0, 128), true);
+            value = mps_new(mpi_umin_new(128), true);
         }
 
         struct APValue *ival = CreateAPInt(ctx, value);
@@ -1648,7 +1664,7 @@ static void record_layout(struct ASTContext *ctx, struct RecordDecl *record)
             size += field_size;
         } else {
             struct APInt *ival = EvalIntegerExpr(ctx, field->bits);
-            size_t width = mps_to_i64(ival->value);
+            size_t width = mps_to_u64(ival->value);
 
             size_t start = ALIGN_DOWN(size, field_alignment * 8);
             size_t available = start + field_size - size;
@@ -1980,15 +1996,34 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
             return &new->decl;
         }
 
-        size_t bits = mps_to_i64(ival->value);
-        size_t max_bits = type_bitsof(ctx, canon->base);
+        if (mps_sign(ival->value) < 0) {
+            new->is_invalid = true;
+            if (sv_empty(symbol)) {
+                report_error(ctx->report, Loc, "anonymous bit-field has negative width (%I)", ival->value);
+            } else {
+                report_error(ctx->report, Loc, "bit-field '%S' has negative width (%I)", symbol, ival->value);
+            }
+            return &new->decl;
+        }
 
+        if (zu(mps_log2(ival->value)) >= sizeof(size_t) * 8) {
+            new->is_invalid = true;
+            if (sv_empty(symbol)) {
+                report_error(ctx->report, Loc, "anonymous bit-field is too wide (%I bits)", ival->value);
+            } else {
+                report_error(ctx->report, Loc, "bit-field '%S' is too wide (%I bits)", symbol, ival->value);
+            }
+            return &new->decl;
+        }
+
+        size_t bits = mps_to_u64(ival->value);
         if (bits == 0 && !sv_empty(symbol)) {
             new->is_invalid = true;
             report_error(ctx->report, Loc, "named bit-field '%S' has zero width", symbol);
         }
 
-        if (bits > max_bits) {
+        size_t max_bits = type_bitsof(ctx, canon->base);
+        if (mps_gt_imm_u(ival->value, max_bits)) {
             new->is_invalid = true;
             if (sv_empty(symbol)) {
                 report_error(ctx->report, Loc,

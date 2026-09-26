@@ -15,7 +15,13 @@ int main(void)
     alignas(1) int d;
 
     // CHECK: error: requested alignment is not a power of 2
+    alignas(-1) int negative;
+
+    // CHECK: error: requested alignment is not a power of 2
     alignas(3) int e;
+
+    // CHECK: error: requested alignment must be 4294967296 bytes or smaller
+    alignas(((unsigned __int128)1 << 64)) int oversized;
 
     // CHECK: error: 'alignas' attribute only applies to variables, data members and tag types
     typedef alignas(8) int f;

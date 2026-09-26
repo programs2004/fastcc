@@ -746,7 +746,7 @@ static LLVMValueRef llvm_emit_unary(struct LLVMBuilder *ctx, struct UnaryInst *i
     }
 }
 
-static LLVMValueRef llvm_emit_abs(struct LLVMBuilder *ctx, struct AbsInst *inst)
+static LLVMValueRef llvm_emit_abs(struct LLVMBuilder *ctx, struct IAbsInst *inst)
 {
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
     LLVMTypeRef type = LLVMTypeOf(value);
@@ -1014,7 +1014,7 @@ static LLVMValueRef llvm_emit_funnel_shift_right(struct LLVMBuilder *ctx, struct
 
 static LLVMValueRef llvm_emit_count_zero(struct LLVMBuilder *ctx, struct CountZeroInst *inst)
 {
-    const char *name = (inst->kind == MIR_INST_CTLZ) ? "llvm.ctlz" : "llvm.cttz";
+    const char *name = (inst->kind == MIR_INST_CLZ) ? "llvm.ctlz" : "llvm.cttz";
 
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
     LLVMValueRef args[2] = {
@@ -1092,19 +1092,19 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return llvm_emit_copysign(ctx, inst);
     case MIR_INST_ATAN2:
         return llvm_emit_atan2(ctx, inst);
-    case MIR_INST_ADD:
+    case MIR_INST_IADD:
         return LLVMBuildBinOp(ctx->builder, LLVMAdd, lhs, rhs, "");
-    case MIR_INST_ADD_NSW:
+    case MIR_INST_IADD_NSW:
         return LLVMBuildNSWAdd(ctx->builder, lhs, rhs, "");
-    case MIR_INST_SUB:
+    case MIR_INST_ISUB:
         return LLVMBuildBinOp(ctx->builder, LLVMSub, lhs, rhs, "");
-    case MIR_INST_SUB_NUW:
+    case MIR_INST_ISUB_NUW:
         return LLVMBuildNUWSub(ctx->builder, lhs, rhs, "");
-    case MIR_INST_SUB_NSW:
+    case MIR_INST_ISUB_NSW:
         return LLVMBuildNSWSub(ctx->builder, lhs, rhs, "");
-    case MIR_INST_MUL:
+    case MIR_INST_IMUL:
         return LLVMBuildBinOp(ctx->builder, LLVMMul, lhs, rhs, "");
-    case MIR_INST_MUL_NSW:
+    case MIR_INST_IMUL_NSW:
         return LLVMBuildNSWMul(ctx->builder, lhs, rhs, "");
     case MIR_INST_SDIV:
         return LLVMBuildBinOp(ctx->builder, LLVMSDiv, lhs, rhs, "");
@@ -1116,17 +1116,17 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return LLVMBuildBinOp(ctx->builder, LLVMSRem, lhs, rhs, "");
     case MIR_INST_UREM:
         return LLVMBuildBinOp(ctx->builder, LLVMURem, lhs, rhs, "");
-    case MIR_INST_AND:
+    case MIR_INST_BAND:
         return LLVMBuildBinOp(ctx->builder, LLVMAnd, lhs, rhs, "");
-    case MIR_INST_OR:
+    case MIR_INST_BOR:
         return LLVMBuildBinOp(ctx->builder, LLVMOr, lhs, rhs, "");
-    case MIR_INST_XOR:
+    case MIR_INST_BXOR:
         return LLVMBuildBinOp(ctx->builder, LLVMXor, lhs, rhs, "");
-    case MIR_INST_SHL:
+    case MIR_INST_ISHL:
         return LLVMBuildBinOp(ctx->builder, LLVMShl, lhs, rhs, "");
-    case MIR_INST_LSHR:
+    case MIR_INST_USHR:
         return LLVMBuildBinOp(ctx->builder, LLVMLShr, lhs, rhs, "");
-    case MIR_INST_ASHR:
+    case MIR_INST_SSHR:
         return LLVMBuildBinOp(ctx->builder, LLVMAShr, lhs, rhs, "");
 
     case MIR_INST_FCMP_OEQ:
@@ -1239,11 +1239,11 @@ static LLVMValueRef llvm_emit_cast(struct LLVMBuilder *ctx, struct CastInst *ins
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
 
     switch (inst->kind) {
-    case MIR_INST_TRUNC:
+    case MIR_INST_IREDUCE:
         return LLVMBuildTrunc(ctx->builder, value, type, "");
-    case MIR_INST_SEXT:
+    case MIR_INST_SEXTEND:
         return LLVMBuildSExt(ctx->builder, value, type, "");
-    case MIR_INST_ZEXT:
+    case MIR_INST_UEXTEND:
         return LLVMBuildZExt(ctx->builder, value, type, "");
     case MIR_INST_SITOFP:
         return LLVMBuildSIToFP(ctx->builder, value, type, "");
@@ -1426,13 +1426,13 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_FMINIMUM:
     case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
-    case MIR_INST_ADD:
-    case MIR_INST_ADD_NSW:
-    case MIR_INST_SUB:
-    case MIR_INST_SUB_NUW:
-    case MIR_INST_SUB_NSW:
-    case MIR_INST_MUL:
-    case MIR_INST_MUL_NSW:
+    case MIR_INST_IADD:
+    case MIR_INST_IADD_NSW:
+    case MIR_INST_ISUB:
+    case MIR_INST_ISUB_NUW:
+    case MIR_INST_ISUB_NSW:
+    case MIR_INST_IMUL:
+    case MIR_INST_IMUL_NSW:
     case MIR_INST_SDIV:
     case MIR_INST_SDIV_EXACT:
     case MIR_INST_UDIV:
@@ -1442,12 +1442,12 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_SMIN:
     case MIR_INST_UMAX:
     case MIR_INST_UMIN:
-    case MIR_INST_AND:
-    case MIR_INST_OR:
-    case MIR_INST_XOR:
-    case MIR_INST_SHL:
-    case MIR_INST_LSHR:
-    case MIR_INST_ASHR:
+    case MIR_INST_BAND:
+    case MIR_INST_BOR:
+    case MIR_INST_BXOR:
+    case MIR_INST_ISHL:
+    case MIR_INST_USHR:
+    case MIR_INST_SSHR:
     case MIR_INST_FCMP_OEQ:
     case MIR_INST_FCMP_ONE:
     case MIR_INST_FCMP_UNO:
@@ -1500,8 +1500,8 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_BNOT:
         return llvm_emit_unary(ctx, container_of(inst, struct UnaryInst, inst));
 
-    case MIR_INST_ABS:
-        return llvm_emit_abs(ctx, container_of(inst, struct AbsInst, inst));
+    case MIR_INST_IABS:
+        return llvm_emit_abs(ctx, container_of(inst, struct IAbsInst, inst));
 
     case MIR_INST_FABS:
         return llvm_emit_fabs(ctx, container_of(inst, struct UnaryInst, inst));
@@ -1548,10 +1548,10 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_BSWAP:
         return llvm_emit_bswap(ctx, container_of(inst, struct UnaryInst, inst));
 
-    case MIR_INST_BREV:
+    case MIR_INST_BITREV:
         return llvm_emit_bitreverse(ctx, container_of(inst, struct UnaryInst, inst));
 
-    case MIR_INST_CTPOP:
+    case MIR_INST_POPCNT:
         return llvm_emit_ctpop(ctx, container_of(inst, struct UnaryInst, inst));
 
     case MIR_INST_ROTL:
@@ -1560,8 +1560,8 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_ROTR:
         return llvm_emit_rotate_right(ctx, container_of(inst, struct BinaryInst, inst));
 
-    case MIR_INST_CTLZ:
-    case MIR_INST_CTTZ:
+    case MIR_INST_CLZ:
+    case MIR_INST_CTZ:
         return llvm_emit_count_zero(ctx, container_of(inst, struct CountZeroInst, inst));
 
     case MIR_INST_FSHL:
@@ -1570,9 +1570,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_FSHR:
         return llvm_emit_funnel_shift_right(ctx, container_of(inst, struct FunnelShiftInst, inst));
 
-    case MIR_INST_TRUNC:
-    case MIR_INST_SEXT:
-    case MIR_INST_ZEXT:
+    case MIR_INST_IREDUCE:
+    case MIR_INST_SEXTEND:
+    case MIR_INST_UEXTEND:
     case MIR_INST_SITOFP:
     case MIR_INST_UITOFP:
     case MIR_INST_FPTOSI:

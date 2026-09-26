@@ -1017,7 +1017,7 @@ static struct QualType *IsPromotableBitField(struct ASTContext *ctx, struct Expr
         return field->type;
 
     struct APInt *width = EvalIntegerExpr(ctx, field->bits);
-    size_t bit_width = mps_to_i64(width->value);
+    size_t bit_width = mps_to_u64(width->value);
     size_t int_width = type_bitsof(ctx, GetIntType(ctx)->base);
 
     if (bit_width < int_width)
@@ -1100,7 +1100,14 @@ struct Expr *CreateFloatingLiteral(struct ASTContext *ctx, struct SrcLoc Loc, st
 static inline struct mps apint_cast(struct ASTContext *ctx, struct mps value, struct Type *type)
 {
     struct Type *canon = type_desugar(type);
-    value = mps_resize(value, type_bitsof(ctx, canon));
+    size_t size = type_bitsof(ctx, canon);
+
+    if (value.size > size)
+        value = mps_reduce(value, size);
+
+    if (value.size < size)
+        value = mps_extend(value, size);
+
     return mps_signed(value, IsSignedIntegerOrEnumerationType(ctx, canon));
 }
 
@@ -2659,7 +2666,7 @@ static size_t InitListDesignatorIndex(struct ASTContext *ctx, struct Expr *expr)
         return zu(-1);
     }
 
-    return mps_to_i64(ival->value);
+    return mps_to_u64(ival->value);
 }
 
 static void CheckArrayDesignatorElement(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
@@ -3152,7 +3159,7 @@ struct Expr *CreateAtomicExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum At
     struct APValue *eval = eval_expr(ctx, order);
     if (IsAPInt(eval)) {
         auto ival = container_of(eval, struct APInt, base);
-        u64 value = mps_to_i64(ival->value);
+        u64 value = mps_to_u64(ival->value);
 
         bool valid = (opcode == AtomicLoad) ? value == 0 || value == 1 || value == 2 || value == 5
                                             : value == 0 || value == 3 || value == 5;
@@ -3535,17 +3542,18 @@ static struct Expr *CreateBuiltinAlignDown(struct ASTContext *ctx, struct SrcLoc
         }
 
         size_t bits = type_bitsof(ctx, canon);
-        size_t width = max(bits, zu(ivalue->value.bits));
+        size_t width = max(bits, zu(ivalue->value.size));
 
-        struct mps value = mps_signed(mps_resize(ivalue->value, width), false);
-        struct mps maximum = mps_shl_imm(mps_one(width), bits - 1);
+        struct mps value = mps_signed(mps_extend(ivalue->value, width), false);
+        struct mps one = mps_new(mpi_new(width, 1, 0), false);
+        struct mps maximum = mps_shl_imm_u(one, bits - 1);
 
         if (mps_gt(value, maximum)) {
             report_error(ctx->report, arg2->Loc, "requested alignment must be %I or smaller", maximum);
             return CreateRecoveryExpr(ctx, Loc);
         }
 
-        if (mps_sign(mps_and(value, mps_dec(value)))) {
+        if (mps_sign(mps_and(value, mps_sub_imm_u(value, 1)))) {
             report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
             return CreateRecoveryExpr(ctx, Loc);
         }
@@ -3616,17 +3624,18 @@ static struct Expr *CreateBuiltinAlignUp(struct ASTContext *ctx, struct SrcLoc L
         }
 
         size_t bits = type_bitsof(ctx, canon);
-        size_t width = max(bits, zu(ivalue->value.bits));
+        size_t width = max(bits, zu(ivalue->value.size));
 
-        struct mps value = mps_signed(mps_resize(ivalue->value, width), false);
-        struct mps maximum = mps_shl_imm(mps_one(width), bits - 1);
+        struct mps value = mps_signed(mps_extend(ivalue->value, width), false);
+        struct mps one = mps_new(mpi_new(width, 1, 0), false);
+        struct mps maximum = mps_shl_imm_u(one, bits - 1);
 
         if (mps_gt(value, maximum)) {
             report_error(ctx->report, arg2->Loc, "requested alignment must be %I or smaller", maximum);
             return CreateRecoveryExpr(ctx, Loc);
         }
 
-        if (mps_sign(mps_and(value, mps_dec(value)))) {
+        if (mps_sign(mps_and(value, mps_sub_imm_u(value, 1)))) {
             report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
             return CreateRecoveryExpr(ctx, Loc);
         }
@@ -3763,7 +3772,7 @@ static struct Expr *CreateBuiltinAssumeAligned(struct ASTContext *ctx, struct Sr
     }
 
     auto ival = container_of(alignment, struct APInt, base);
-    if (mps_sign(ival->value) <= 0 || mps_sign(mps_and(ival->value, mps_dec(ival->value)))) {
+    if (mps_sign(ival->value) <= 0 || mps_sign(mps_and(ival->value, mps_sub_imm_u(ival->value, 1)))) {
         report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
         return CreateRecoveryExpr(ctx, Loc);
     }
@@ -4525,17 +4534,18 @@ static struct Expr *CreateBuiltinIsAligned(struct ASTContext *ctx, struct SrcLoc
         }
 
         size_t bits = type_bitsof(ctx, canon);
-        size_t width = max(bits, zu(ivalue->value.bits));
+        size_t width = max(bits, zu(ivalue->value.size));
 
-        struct mps value = mps_signed(mps_resize(ivalue->value, width), false);
-        struct mps maximum = mps_shl_imm(mps_one(width), bits - 1);
+        struct mps value = mps_signed(mps_extend(ivalue->value, width), false);
+        struct mps one = mps_new(mpi_new(width, 1, 0), false);
+        struct mps maximum = mps_shl_imm_u(one, bits - 1);
 
         if (mps_gt(value, maximum)) {
             report_error(ctx->report, arg2->Loc, "requested alignment must be %I or smaller", maximum);
             return CreateRecoveryExpr(ctx, Loc);
         }
 
-        if (mps_sign(mps_and(value, mps_dec(value)))) {
+        if (mps_sign(mps_and(value, mps_sub_imm_u(value, 1)))) {
             report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
             return CreateRecoveryExpr(ctx, Loc);
         }
@@ -4682,7 +4692,7 @@ static struct Expr *CreateBuiltinIsfpclass(struct ASTContext *ctx, struct SrcLoc
     }
 
     auto mask = container_of(value, struct APInt, base);
-    if (mps_sign(mask->value) < 0 || mps_bits(mask->value) > 10) {
+    if (mps_sign(mask->value) < 0 || mps_log2(mask->value) >= 10) {
         report_error(ctx->report, arg2->Loc, "argument value %I is outside the valid range [0, 1023]", mask->value);
         return CreateRecoveryExpr(ctx, Loc);
     }
@@ -4993,11 +5003,12 @@ static bool CheckBuiltinExpectWithProbability(struct ASTContext *ctx, struct Exp
         return false;
     }
 
-    struct mpf zero = mpf_zero(false, mpf_f64);
-    struct mpf one = mps_to_mpf(mps_one(mpf_f64.mantissas), mpf_f64);
+    struct mps one = u64_to_mps(1);
+    struct mpf minimum = mpf_zero(false, mpf_f64);
+    struct mpf maximum = mps_to_mpf(one, mpf_f64);
 
     auto fvalue = container_of(value, struct APFloat, base);
-    if (!mpf_oge(fvalue->value, zero) || !mpf_ole(fvalue->value, one)) {
+    if (!mpf_oge(fvalue->value, minimum) || !mpf_ole(fvalue->value, maximum)) {
         report_error(ctx->report, expr->Loc,
                      "probability argument to __builtin_expect_with_probability is outside the range [0.0, 1.0]");
         return false;
@@ -5023,7 +5034,7 @@ static bool CheckBuiltinObjectSize(struct ASTContext *ctx, struct Expr *expr, en
     }
 
     auto ivalue = container_of(value, struct APInt, base);
-    if (mps_sign(ivalue->value) < 0 || mps_bits(ivalue->value) > 2) {
+    if (mps_sign(ivalue->value) < 0 || mps_log2(ivalue->value) >= 2) {
         report_error(ctx->report, expr->Loc, "argument value %I is outside the valid range [0, 3]", ivalue->value);
         return false;
     }
@@ -5391,9 +5402,9 @@ bool IntegerValueEquals(struct APInt *a, struct APInt *b)
     if (mps_sign(a->value) != mps_sign(b->value))
         return false;
 
-    struct mps lhs = mps_resize(a->value, 128);
-    struct mps rhs = mps_resize(b->value, 128);
-    return mpi_ueq(lhs.base, rhs.base);
+    struct mps lhs = mps_extend(a->value, 128);
+    struct mps rhs = mps_extend(b->value, 128);
+    return mpi_eq(lhs.mpi, rhs.mpi);
 }
 
 static inline struct APValue *apint_mps(struct ASTContext *ctx, struct Type *type, struct mps value)
@@ -5408,7 +5419,7 @@ static inline struct APValue *apint_mpi(struct ASTContext *ctx, struct Type *typ
 
 static inline struct APValue *apint_u64(struct ASTContext *ctx, struct Type *type, u64 value)
 {
-    return apint_mpi(ctx, type, mpi(value));
+    return apint_mpi(ctx, type, u64_to_mpi(value));
 }
 
 struct APValue *CreateAPFloat(struct ASTContext *ctx, struct mpf value)
@@ -5799,8 +5810,11 @@ static struct APValue *eval_lvalue_address(struct ASTContext *ctx, struct Expr *
         if (mps_sign(ival->value) < 0)
             return CreateAPInvalid(ctx);
 
+        if (zu(mps_log2(ival->value)) >= sizeof(size_t) * 8)
+            return CreateAPInvalid(ctx);
+
         size_t elem = type_sizeof(ctx, subscript->type->base);
-        size_t offset = elem * mps_to_i64(ival->value);
+        size_t offset = elem * mps_to_u64(ival->value);
 
         auto lvalue = container_of(address, struct APLValue, base);
         return CreateAPLValue(ctx, lvalue->symbol, lvalue->offset + offset);
@@ -5885,7 +5899,7 @@ static struct APValue *eval_pointer_arithmetic(struct ASTContext *ctx, struct Bi
     struct QualType *pointee = GetPointeeType(ctx, expr->type);
     size_t scale = type_sizeof(ctx, pointee->base);
 
-    i64 count = mps_to_i64(index);
+    s64 count = mps_to_s64(index);
     size_t offset = count * scale;
 
     auto lvalue = container_of(address, struct APLValue, base);
@@ -6207,7 +6221,7 @@ static struct APValue *eval_builtin_nan(struct ASTContext *ctx, struct CallExpr 
     struct mpi payload = str_to_mpi(string->value, &end, 0);
 
     struct mpf_type semantics = type_float_semantics(ctx, expr->type->base);
-    payload = mpi_trunc(payload, semantics.mantissas);
+    payload = mpi_ireduce(payload, semantics.mantissas);
 
     return CreateAPFloat(ctx, signaling ? mpf_nans(false, semantics, payload) : mpf_nan(false, semantics, payload));
 }
@@ -6219,14 +6233,14 @@ static struct mpi eval_builtin_classify_type(struct ASTContext *ctx, struct Call
 
     switch (canon->base->kind) {
     case EnumType:
-        return mpi(1);
+        return u64_to_mpi(1);
 
     case BuiltinType: {
         auto derived = container_of(canon->base, struct BuiltinType, type);
 
         switch (derived->class) {
         case Void:
-            return mpi(0);
+            return u64_to_mpi(0);
 
         case Char:
         case SChar:
@@ -6241,20 +6255,20 @@ static struct mpi eval_builtin_classify_type(struct ASTContext *ctx, struct Call
         case ULongLong:
         case Int128:
         case UInt128:
-            return mpi(1);
+            return u64_to_mpi(1);
 
         case Bool:
-            return mpi(4);
+            return u64_to_mpi(4);
 
         case Float:
         case Double:
         case LongDouble:
         case Float16:
         case Float128:
-            return mpi(8);
+            return u64_to_mpi(8);
 
         default:
-            return mpi(-1);
+            return u64_to_mpi(-1);
         }
     }
 
@@ -6263,19 +6277,19 @@ static struct mpi eval_builtin_classify_type(struct ASTContext *ctx, struct Call
     case IncompleteArray:
     case FunctionProto:
     case PointerType:
-        return mpi(5);
+        return u64_to_mpi(5);
 
     case RecordType: {
         auto derived = type_container_of(canon, struct RecordType);
         auto record = type_record_decl(derived);
-        return mpi(record->is_union ? 13 : 12);
+        return u64_to_mpi(record->is_union ? 13 : 12);
     }
 
     case BitIntType:
-        return mpi(18);
+        return u64_to_mpi(18);
 
     default:
-        return mpi(-1);
+        return u64_to_mpi(-1);
     }
 }
 
@@ -6307,10 +6321,10 @@ static struct APValue *eval_builtin_atomic_always_lock_free(struct ASTContext *c
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    if (mps_sign(ival->value) < 0 || mps_bits(ival->value) > 7)
+    if (mps_sign(ival->value) < 0 || mps_log2(ival->value) >= 7)
         return CreateAPInvalid(ctx);
 
-    size_t size = mps_to_i64(ival->value);
+    size_t size = mps_to_u64(ival->value);
     struct APValue *ptr = eval_expr(ctx, arg2);
     if (IsAPInt(ptr) && IsAPZero(ptr))
         return apint_u64(ctx, expr->type->base, atomic_size_is_lock_free(ctx, size));
@@ -6332,7 +6346,7 @@ static struct APValue *eval_builtin_atomic_always_lock_free(struct ASTContext *c
     }
 
     if (alignment < size)
-        return apint_mpi(ctx, expr->type->base, mpi(0));
+        return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
 
     return apint_u64(ctx, expr->type->base, atomic_size_is_lock_free(ctx, size));
 }
@@ -6347,10 +6361,10 @@ static struct APValue *eval_builtin_atomic_is_lock_free(struct ASTContext *ctx, 
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    if (mps_sign(ival->value) < 0 || mps_bits(ival->value) > 7)
+    if (mps_sign(ival->value) < 0 || mps_log2(ival->value) >= 7)
         return CreateAPInvalid(ctx);
 
-    size_t size = mps_to_i64(ival->value);
+    size_t size = mps_to_u64(ival->value);
     if (!atomic_size_is_lock_free(ctx, size))
         return CreateAPInvalid(ctx);
 
@@ -6387,10 +6401,10 @@ static struct APValue *eval_builtin_c11_atomic_is_lock_free(struct ASTContext *c
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    if (mps_sign(ival->value) < 0 || mps_bits(ival->value) > 7)
+    if (mps_sign(ival->value) < 0 || mps_log2(ival->value) >= 7)
         return CreateAPInvalid(ctx);
 
-    size_t size = mps_to_i64(ival->value);
+    size_t size = mps_to_u64(ival->value);
     if (!atomic_size_is_lock_free(ctx, size))
         return CreateAPInvalid(ctx);
 
@@ -6406,12 +6420,12 @@ static struct APValue *eval_builtin_abs(struct ASTContext *ctx, struct CallExpr 
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    struct mps result = mps_abs(ival->value);
+    struct mps input = ival->value;
 
-    if (mps_sign(ival->value) < 0 && mps_eq(result, ival->value))
+    if (mps_eq(input, mps_min_new(input.size, input.sign)))
         return CreateAPInvalid(ctx);
 
-    return CreateAPInt(ctx, result);
+    return CreateAPInt(ctx, mps_abs(input));
 }
 
 static struct APValue *eval_builtin_align_down(struct ASTContext *ctx, struct CallExpr *expr)
@@ -6433,9 +6447,17 @@ static struct APValue *eval_builtin_align_down(struct ASTContext *ctx, struct Ca
     auto b = container_of(alignment, struct APInt, base);
 
     struct mps input = a->value;
-    struct mps amount = mps_signed(mps_resize(b->value, input.bits), input.sign);
+    struct mps amount = b->value;
 
-    struct mps result = mps_and(input, mps_not(mps_dec(amount)));
+    if (amount.size > input.size)
+        amount = mps_reduce(amount, input.size);
+
+    if (amount.size < input.size)
+        amount = mps_extend(amount, input.size);
+
+    amount = mps_signed(amount, input.sign);
+
+    struct mps result = mps_and(input, mps_neg(amount));
     return apint_mps(ctx, expr->type->base, result);
 }
 
@@ -6458,10 +6480,18 @@ static struct APValue *eval_builtin_align_up(struct ASTContext *ctx, struct Call
     auto b = container_of(alignment, struct APInt, base);
 
     struct mps input = a->value;
-    struct mps amount = mps_signed(mps_resize(b->value, input.bits), input.sign);
+    struct mps amount = b->value;
 
-    struct mps offset = mps_dec(amount);
-    struct mps result = mps_and(mps_add(input, offset), mps_not(offset));
+    if (amount.size > input.size)
+        amount = mps_reduce(amount, input.size);
+
+    if (amount.size < input.size)
+        amount = mps_extend(amount, input.size);
+
+    amount = mps_signed(amount, input.sign);
+
+    struct mps offset = mps_sub_imm_u(amount, 1);
+    struct mps result = mps_and(mps_add(input, offset), mps_neg(amount));
     return apint_mps(ctx, expr->type->base, result);
 }
 
@@ -6484,9 +6514,17 @@ static struct APValue *eval_builtin_is_aligned(struct ASTContext *ctx, struct Ca
     auto b = container_of(alignment, struct APInt, base);
 
     struct mps input = a->value;
-    struct mps amount = mps_signed(mps_resize(b->value, input.bits), input.sign);
+    struct mps amount = b->value;
 
-    struct mps result = mps_and(input, mps_dec(amount));
+    if (amount.size > input.size)
+        amount = mps_reduce(amount, input.size);
+
+    if (amount.size < input.size)
+        amount = mps_extend(amount, input.size);
+
+    amount = mps_signed(amount, input.sign);
+
+    struct mps result = mps_and(input, mps_sub_imm_u(amount, 1));
     return apint_u64(ctx, expr->type->base, !mps_sign(result));
 }
 
@@ -6500,7 +6538,7 @@ static struct APValue *eval_builtin_bitreverse(struct ASTContext *ctx, struct Ca
 
     auto ival = container_of(value, struct APInt, base);
     bool sign = IsSignedIntegerOrEnumerationType(ctx, expr->type->base);
-    struct mps result = mps_new(mpi_bitreverse(ival->value.base), sign);
+    struct mps result = mps_new(mpi_bitrev(ival->value.mpi), sign);
     return CreateAPInt(ctx, result);
 }
 
@@ -6514,7 +6552,7 @@ static struct APValue *eval_builtin_bswap(struct ASTContext *ctx, struct CallExp
 
     auto ival = container_of(value, struct APInt, base);
     bool sign = IsSignedIntegerOrEnumerationType(ctx, expr->type->base);
-    struct mps result = mps_new(mpi_bswap(ival->value.base), sign);
+    struct mps result = mps_new(mpi_bswap(ival->value.mpi), sign);
     return CreateAPInt(ctx, result);
 }
 
@@ -6539,7 +6577,7 @@ static struct APValue *eval_builtin_clrsb(struct ASTContext *ctx, struct CallExp
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    return apint_mpi(ctx, expr->type->base, mpi_clrsb(ival->value.base));
+    return apint_mpi(ctx, expr->type->base, mpi_cls(ival->value.mpi));
 }
 
 static struct APValue *eval_builtin_clz(struct ASTContext *ctx, struct CallExpr *expr)
@@ -6559,10 +6597,10 @@ static struct APValue *eval_builtin_clz(struct ASTContext *ctx, struct CallExpr 
     }
 
     auto ival = container_of(value, struct APInt, base);
-    if (!mpi_usign(ival->value.base))
+    if (!mpi_usign(ival->value.mpi))
         return fallback ?: CreateAPInvalid(ctx);
 
-    return apint_mpi(ctx, expr->type->base, mpi_clz(ival->value.base));
+    return apint_mpi(ctx, expr->type->base, mpi_clz(ival->value.mpi));
 }
 
 static struct APValue *eval_builtin_copysign(struct ASTContext *ctx, struct CallExpr *expr)
@@ -6603,10 +6641,10 @@ static struct APValue *eval_builtin_ctz(struct ASTContext *ctx, struct CallExpr 
     }
 
     auto ival = container_of(value, struct APInt, base);
-    if (!mpi_usign(ival->value.base))
+    if (!mpi_usign(ival->value.mpi))
         return fallback ?: CreateAPInvalid(ctx);
 
-    return apint_mpi(ctx, expr->type->base, mpi_ctz(ival->value.base));
+    return apint_mpi(ctx, expr->type->base, mpi_ctz(ival->value.mpi));
 }
 
 static struct APValue *eval_builtin_eh_return_data_regno(struct ASTContext *ctx, struct CallExpr *expr)
@@ -6618,9 +6656,9 @@ static struct APValue *eval_builtin_eh_return_data_regno(struct ASTContext *ctx,
         return CreateAPInvalid(ctx);
 
     auto ivalue = container_of(value, struct APInt, base);
-    u64 result = mps_to_i64(ivalue->value);
+    u64 result = mps_to_u64(ivalue->value);
 
-    return apint_mpi(ctx, expr->type->base, mpi(result < 2 ? result : -1));
+    return apint_mpi(ctx, expr->type->base, u64_to_mpi(result < 2 ? result : -1));
 }
 
 static struct APValue *eval_builtin_elementwise_abs(struct ASTContext *ctx, struct CallExpr *expr)
@@ -6720,8 +6758,8 @@ static struct APValue *eval_builtin_elementwise_clmul(struct ASTContext *ctx, st
     auto iLHS = container_of(LHS, struct APInt, base);
     auto iRHS = container_of(RHS, struct APInt, base);
 
-    struct mpi lhs = iLHS->value.base;
-    struct mpi rhs = iRHS->value.base;
+    struct mpi lhs = iLHS->value.mpi;
+    struct mpi rhs = iRHS->value.mpi;
     return apint_mpi(ctx, expr->type->base, mpi_clmul(lhs, rhs));
 }
 
@@ -6747,9 +6785,9 @@ static struct APValue *eval_builtin_elementwise_funnel_shift(struct ASTContext *
     auto iRHS = container_of(RHS, struct APInt, base);
     auto iamount = container_of(amount, struct APInt, base);
 
-    struct mpi lhs = iLHS->value.base;
-    struct mpi rhs = iRHS->value.base;
-    struct mpi shift = iamount->value.base;
+    struct mpi lhs = iLHS->value.mpi;
+    struct mpi rhs = iRHS->value.mpi;
+    struct mpi shift = iamount->value.mpi;
 
     return apint_mpi(ctx, expr->type->base, left ? mpi_fshl(lhs, rhs, shift) : mpi_fshr(lhs, rhs, shift));
 }
@@ -6770,8 +6808,8 @@ static struct APValue *eval_builtin_elementwise_pdep(struct ASTContext *ctx, str
     auto iLHS = container_of(LHS, struct APInt, base);
     auto iRHS = container_of(RHS, struct APInt, base);
 
-    struct mpi lhs = iLHS->value.base;
-    struct mpi rhs = iRHS->value.base;
+    struct mpi lhs = iLHS->value.mpi;
+    struct mpi rhs = iRHS->value.mpi;
     return apint_mpi(ctx, expr->type->base, mpi_pdep(lhs, rhs));
 }
 
@@ -6791,8 +6829,8 @@ static struct APValue *eval_builtin_elementwise_pext(struct ASTContext *ctx, str
     auto iLHS = container_of(LHS, struct APInt, base);
     auto iRHS = container_of(RHS, struct APInt, base);
 
-    struct mpi lhs = iLHS->value.base;
-    struct mpi rhs = iRHS->value.base;
+    struct mpi lhs = iLHS->value.mpi;
+    struct mpi rhs = iRHS->value.mpi;
     return apint_mpi(ctx, expr->type->base, mpi_pext(lhs, rhs));
 }
 
@@ -6853,10 +6891,10 @@ static struct APValue *eval_builtin_ffs(struct ASTContext *ctx, struct CallExpr 
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    if (!mpi_usign(ival->value.base))
+    if (!mpi_usign(ival->value.mpi))
         return apint_u64(ctx, expr->type->base, 0);
 
-    return apint_mpi(ctx, expr->type->base, mpi_add_imm(mpi_ctz(ival->value.base), 1));
+    return apint_mpi(ctx, expr->type->base, mpi_iadd_imm_u(mpi_ctz(ival->value.mpi), 1));
 }
 
 static struct APValue *eval_builtin_floor(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7003,7 +7041,7 @@ static struct APValue *eval_builtin_isfpclass(struct ASTContext *ctx, struct Cal
 
     auto fval = container_of(value, struct APFloat, base);
     auto imask = container_of(mask, struct APInt, base);
-    return apint_u64(ctx, expr->type->base, mpf_isfpclass(fval->value, mps_to_i64(imask->value)));
+    return apint_u64(ctx, expr->type->base, mpf_isfpclass(fval->value, mps_to_s64(imask->value)));
 }
 
 static struct APValue *eval_builtin_isgreater(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7218,7 +7256,7 @@ static struct APValue *eval_builtin_memchr(struct ASTContext *ctx, struct CallEx
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(len, struct APInt, base);
-    size_t size = mpi_to_u64(ival->value.base);
+    size_t size = mps_to_u64(ival->value);
 
     if (!size)
         return apint_u64(ctx, expr->type->base, 0);
@@ -7231,7 +7269,7 @@ static struct APValue *eval_builtin_memchr(struct ASTContext *ctx, struct CallEx
             return CreateAPInvalid(ctx);
 
         auto ivalue = container_of(chr, struct APInt, base);
-        unsigned char target = mps_to_i64(ivalue->value);
+        unsigned char target = mps_to_u64(ivalue->value);
 
         for (size_t i = 0; i < size; i++) {
             unsigned char byte = i < sv.size ? sv.data[i] : 0;
@@ -7260,10 +7298,10 @@ static struct APValue *eval_builtin_memcmp(struct ASTContext *ctx, struct CallEx
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(len, struct APInt, base);
-    size_t size = mpi_to_u64(ival->value.base);
+    size_t size = mps_to_u64(ival->value);
 
     if (!size)
-        return apint_mpi(ctx, expr->type->base, mpi(0));
+        return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
 
     if (IsAPString(lhs) && IsAPString(rhs)) {
         auto lhs_string = container_of(lhs, struct APString, base);
@@ -7280,10 +7318,10 @@ static struct APValue *eval_builtin_memcmp(struct ASTContext *ctx, struct CallEx
             unsigned char rhs_byte = i < rhs_value.size ? rhs_value.data[i] : 0;
 
             if (lhs_byte != rhs_byte)
-                return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
+                return apint_mpi(ctx, expr->type->base, u64_to_mpi(lhs_byte < rhs_byte ? -1 : 1));
         }
 
-        return apint_mpi(ctx, expr->type->base, mpi(0));
+        return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
     }
 
     return CreateAPInvalid(ctx);
@@ -7379,7 +7417,7 @@ static struct APValue *eval_builtin_object_size(struct ASTContext *ctx, struct C
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    u64 mode = mps_to_i64(ival->value);
+    u64 mode = mps_to_u64(ival->value);
     assert(mode <= 3);
 
     size_t size = expr_object_size(ctx, ptr);
@@ -7401,7 +7439,7 @@ static struct APValue *eval_builtin_parity(struct ASTContext *ctx, struct CallEx
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    return apint_mpi(ctx, expr->type->base, mpi_and_imm(mpi_popcount(ival->value.base), 1));
+    return apint_mpi(ctx, expr->type->base, mpi_band_imm_u(mpi_popcnt(ival->value.mpi), 1));
 }
 
 static struct APValue *eval_builtin_popcount(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7413,7 +7451,7 @@ static struct APValue *eval_builtin_popcount(struct ASTContext *ctx, struct Call
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    return apint_mpi(ctx, expr->type->base, mpi_popcount(ival->value.base));
+    return apint_mpi(ctx, expr->type->base, mpi_popcnt(ival->value.mpi));
 }
 
 static struct APValue *eval_builtin_rotate_left(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7430,14 +7468,14 @@ static struct APValue *eval_builtin_rotate_left(struct ASTContext *ctx, struct C
     auto ivalue = container_of(value, struct APInt, base);
     auto iamount = container_of(amount, struct APInt, base);
 
-    struct mpi input = ivalue->value.base;
-    struct mpi shift = iamount->value.base;
+    struct mpi input = ivalue->value.mpi;
+    struct mpi shift = iamount->value.mpi;
 
-    if (shift.bits < input.bits)
-        shift = mpi_zext(shift, input.bits);
+    if (shift.size < input.size)
+        shift = mpi_uextend(shift, input.size);
 
-    if (shift.bits > input.bits)
-        shift = mpi_trunc(shift, input.bits);
+    if (shift.size > input.size)
+        shift = mpi_ireduce(shift, input.size);
 
     return apint_mpi(ctx, expr->type->base, mpi_rotl(input, shift));
 }
@@ -7456,14 +7494,14 @@ static struct APValue *eval_builtin_rotate_right(struct ASTContext *ctx, struct 
     auto ivalue = container_of(value, struct APInt, base);
     auto iamount = container_of(amount, struct APInt, base);
 
-    struct mpi input = ivalue->value.base;
-    struct mpi shift = iamount->value.base;
+    struct mpi input = ivalue->value.mpi;
+    struct mpi shift = iamount->value.mpi;
 
-    if (shift.bits < input.bits)
-        shift = mpi_zext(shift, input.bits);
+    if (shift.size < input.size)
+        shift = mpi_uextend(shift, input.size);
 
-    if (shift.bits > input.bits)
-        shift = mpi_trunc(shift, input.bits);
+    if (shift.size > input.size)
+        shift = mpi_ireduce(shift, input.size);
 
     return apint_mpi(ctx, expr->type->base, mpi_rotr(input, shift));
 }
@@ -7489,14 +7527,14 @@ static struct APValue *eval_builtin_stdc_bit_ceil(struct ASTContext *ctx, struct
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    struct mpi input = ival->value.base;
+    struct mpi input = ival->value.mpi;
 
-    struct mpi one = mpi_one(input.bits);
-    if (mpi_ule(input, one))
+    struct mpi one = mpi_new(input.size, 1, 0);
+    if (mpi_ule_imm_u(input, 1))
         return apint_mpi(ctx, expr->type->base, one);
 
-    struct mpi shift = mpi_neg(mpi_sub_imm(mpi_clz(mpi_dec(input)), input.bits));
-    return apint_mpi(ctx, expr->type->base, mpi_shl(one, shift));
+    int shift = mpi_ilog2(mpi_isub_imm_u(input, 1)) + 1;
+    return apint_mpi(ctx, expr->type->base, mpi_ishl_imm_u(one, shift));
 }
 
 static struct APValue *eval_builtin_stdc_bit_floor(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7508,14 +7546,13 @@ static struct APValue *eval_builtin_stdc_bit_floor(struct ASTContext *ctx, struc
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    struct mpi input = ival->value.base;
+    struct mpi input = ival->value.mpi;
 
     if (!mpi_usign(input))
-        return apint_mpi(ctx, expr->type->base, mpi_zero(input.bits));
+        return apint_mpi(ctx, expr->type->base, mpi_umin_new(input.size));
 
-    struct mpi one = mpi_one(input.bits);
-    struct mpi shift = mpi_neg(mpi_sub_imm(mpi_clz(input), input.bits - 1));
-    return apint_mpi(ctx, expr->type->base, mpi_shl(one, shift));
+    struct mpi one = mpi_new(input.size, 1, 0);
+    return apint_mpi(ctx, expr->type->base, mpi_ishl_imm_u(one, mpi_ilog2(input)));
 }
 
 static struct APValue *eval_builtin_stdc_bit_width(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7527,8 +7564,8 @@ static struct APValue *eval_builtin_stdc_bit_width(struct ASTContext *ctx, struc
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    struct mpi input = ival->value.base;
-    return apint_mpi(ctx, expr->type->base, mpi_neg(mpi_sub_imm(mpi_clz(input), input.bits)));
+    struct mpi input = ival->value.mpi;
+    return apint_mpi(ctx, expr->type->base, mpi_ineg(mpi_isub_imm_u(mpi_clz(input), input.size)));
 }
 
 static struct APValue *eval_builtin_stdc_count_ones(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7540,7 +7577,7 @@ static struct APValue *eval_builtin_stdc_count_ones(struct ASTContext *ctx, stru
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    return apint_mpi(ctx, expr->type->base, mpi_popcount(ival->value.base));
+    return apint_mpi(ctx, expr->type->base, mpi_popcnt(ival->value.mpi));
 }
 
 static struct APValue *eval_builtin_stdc_count_zeros(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7552,8 +7589,7 @@ static struct APValue *eval_builtin_stdc_count_zeros(struct ASTContext *ctx, str
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    struct mpi input = ival->value.base;
-    return apint_mpi(ctx, expr->type->base, mpi_neg(mpi_sub_imm(mpi_popcount(input), input.bits)));
+    return apint_mpi(ctx, expr->type->base, mpi_popcnt(mpi_bnot(ival->value.mpi)));
 }
 
 static struct APValue *eval_builtin_stdc_first_leading_one(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7565,13 +7601,13 @@ static struct APValue *eval_builtin_stdc_first_leading_one(struct ASTContext *ct
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    struct mpi input = ival->value.base;
+    struct mpi input = ival->value.mpi;
 
     struct mpi result;
     if (!mpi_usign(input))
-        result = mpi_zero(input.bits);
+        result = mpi_umin_new(input.size);
     else
-        result = mpi_inc(mpi_clz(input));
+        result = mpi_iadd_imm_u(mpi_clz(input), 1);
 
     return apint_mpi(ctx, expr->type->base, result);
 }
@@ -7585,13 +7621,13 @@ static struct APValue *eval_builtin_stdc_first_leading_zero(struct ASTContext *c
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    struct mpi input = mpi_not(ival->value.base);
+    struct mpi input = mpi_bnot(ival->value.mpi);
 
     struct mpi result;
     if (!mpi_usign(input))
-        result = mpi_zero(input.bits);
+        result = mpi_umin_new(input.size);
     else
-        result = mpi_inc(mpi_clz(input));
+        result = mpi_iadd_imm_u(mpi_clz(input), 1);
 
     return apint_mpi(ctx, expr->type->base, result);
 }
@@ -7605,13 +7641,13 @@ static struct APValue *eval_builtin_stdc_first_trailing_one(struct ASTContext *c
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    struct mpi input = ival->value.base;
+    struct mpi input = ival->value.mpi;
 
     struct mpi result;
     if (!mpi_usign(input))
-        result = mpi_zero(input.bits);
+        result = mpi_umin_new(input.size);
     else
-        result = mpi_inc(mpi_ctz(input));
+        result = mpi_iadd_imm_u(mpi_ctz(input), 1);
 
     return apint_mpi(ctx, expr->type->base, result);
 }
@@ -7625,13 +7661,13 @@ static struct APValue *eval_builtin_stdc_first_trailing_zero(struct ASTContext *
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    struct mpi input = mpi_not(ival->value.base);
+    struct mpi input = mpi_bnot(ival->value.mpi);
 
     struct mpi result;
     if (!mpi_usign(input))
-        result = mpi_zero(input.bits);
+        result = mpi_umin_new(input.size);
     else
-        result = mpi_inc(mpi_ctz(input));
+        result = mpi_iadd_imm_u(mpi_ctz(input), 1);
 
     return apint_mpi(ctx, expr->type->base, result);
 }
@@ -7645,8 +7681,7 @@ static struct APValue *eval_builtin_stdc_has_single_bit(struct ASTContext *ctx, 
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    struct mpi one = mpi_one(ival->value.bits);
-    return apint_u64(ctx, expr->type->base, mpi_ueq(mpi_popcount(ival->value.base), one));
+    return apint_u64(ctx, expr->type->base, mpi_eq_imm_u(mpi_popcnt(ival->value.mpi), 1));
 }
 
 static struct APValue *eval_builtin_stdc_leading_ones(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7658,7 +7693,7 @@ static struct APValue *eval_builtin_stdc_leading_ones(struct ASTContext *ctx, st
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    return apint_mpi(ctx, expr->type->base, mpi_clz(mpi_not(ival->value.base)));
+    return apint_mpi(ctx, expr->type->base, mpi_clz(mpi_bnot(ival->value.mpi)));
 }
 
 static struct APValue *eval_builtin_stdc_leading_zeros(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7670,7 +7705,7 @@ static struct APValue *eval_builtin_stdc_leading_zeros(struct ASTContext *ctx, s
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    return apint_mpi(ctx, expr->type->base, mpi_clz(ival->value.base));
+    return apint_mpi(ctx, expr->type->base, mpi_clz(ival->value.mpi));
 }
 
 static struct APValue *eval_builtin_stdc_trailing_ones(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7682,7 +7717,7 @@ static struct APValue *eval_builtin_stdc_trailing_ones(struct ASTContext *ctx, s
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    return apint_mpi(ctx, expr->type->base, mpi_ctz(mpi_not(ival->value.base)));
+    return apint_mpi(ctx, expr->type->base, mpi_ctz(mpi_bnot(ival->value.mpi)));
 }
 
 static struct APValue *eval_builtin_stdc_trailing_zeros(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7694,7 +7729,7 @@ static struct APValue *eval_builtin_stdc_trailing_zeros(struct ASTContext *ctx, 
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(value, struct APInt, base);
-    return apint_mpi(ctx, expr->type->base, mpi_ctz(ival->value.base));
+    return apint_mpi(ctx, expr->type->base, mpi_ctz(ival->value.mpi));
 }
 
 static struct APValue *eval_builtin_strchr(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7712,7 +7747,7 @@ static struct APValue *eval_builtin_strchr(struct ASTContext *ctx, struct CallEx
     struct sv sv = sv_slice(string->value, string->offset, string->value.size);
 
     auto ivalue = container_of(chr, struct APInt, base);
-    unsigned char target = mps_to_i64(ivalue->value);
+    unsigned char target = mps_to_u64(ivalue->value);
 
     for (size_t i = 0; i <= sv.size; i++) {
         unsigned char byte = i < sv.size ? sv.data[i] : 0;
@@ -7753,13 +7788,13 @@ static struct APValue *eval_builtin_strcmp(struct ASTContext *ctx, struct CallEx
         unsigned char rhs_byte = i < rhs_length ? rhs_value.data[i] : 0;
 
         if (lhs_byte != rhs_byte)
-            return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
+            return apint_mpi(ctx, expr->type->base, u64_to_mpi(lhs_byte < rhs_byte ? -1 : 1));
 
         if (lhs_byte == '\0')
-            return apint_mpi(ctx, expr->type->base, mpi(0));
+            return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
     }
 
-    return apint_mpi(ctx, expr->type->base, mpi(0));
+    return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
 }
 
 static struct APValue *eval_builtin_strlen(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7795,10 +7830,10 @@ static struct APValue *eval_builtin_strncmp(struct ASTContext *ctx, struct CallE
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(len, struct APInt, base);
-    size_t size = mps_to_i64(ival->value);
+    size_t size = mps_to_u64(ival->value);
 
     if (size == 0)
-        return apint_mpi(ctx, expr->type->base, mpi(0));
+        return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
 
     if (!IsAPString(lhs) || !IsAPString(rhs))
         return CreateAPInvalid(ctx);
@@ -7820,13 +7855,13 @@ static struct APValue *eval_builtin_strncmp(struct ASTContext *ctx, struct CallE
         unsigned char rhs_byte = i < rhs_length ? rhs_value.data[i] : 0;
 
         if (lhs_byte != rhs_byte)
-            return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
+            return apint_mpi(ctx, expr->type->base, u64_to_mpi(lhs_byte < rhs_byte ? -1 : 1));
 
         if (lhs_byte == '\0')
-            return apint_mpi(ctx, expr->type->base, mpi(0));
+            return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
     }
 
-    return apint_mpi(ctx, expr->type->base, mpi(0));
+    return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
 }
 
 static struct APValue *eval_builtin_wcschr(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7844,7 +7879,7 @@ static struct APValue *eval_builtin_wcschr(struct ASTContext *ctx, struct CallEx
     struct sv sv = sv_slice(string->value, string->offset, string->value.size);
 
     auto ivalue = container_of(chr, struct APInt, base);
-    unsigned char target = mps_to_i64(ivalue->value);
+    unsigned char target = mps_to_u64(ivalue->value);
 
     for (size_t i = 0; i <= sv.size; i++) {
         unsigned char byte = i < sv.size ? sv.data[i] : 0;
@@ -7885,13 +7920,13 @@ static struct APValue *eval_builtin_wcscmp(struct ASTContext *ctx, struct CallEx
         unsigned char rhs_byte = i < rhs_length ? rhs_value.data[i] : 0;
 
         if (lhs_byte != rhs_byte)
-            return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
+            return apint_mpi(ctx, expr->type->base, u64_to_mpi(lhs_byte < rhs_byte ? -1 : 1));
 
         if (lhs_byte == '\0')
-            return apint_mpi(ctx, expr->type->base, mpi(0));
+            return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
     }
 
-    return apint_mpi(ctx, expr->type->base, mpi(0));
+    return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
 }
 
 static struct APValue *eval_builtin_wcslen(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7927,10 +7962,10 @@ static struct APValue *eval_builtin_wcsncmp(struct ASTContext *ctx, struct CallE
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(len, struct APInt, base);
-    size_t size = mps_to_i64(ival->value);
+    size_t size = mps_to_u64(ival->value);
 
     if (!size)
-        return apint_mpi(ctx, expr->type->base, mpi(0));
+        return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
 
     if (!IsAPWideString(lhs) || !IsAPWideString(rhs))
         return CreateAPInvalid(ctx);
@@ -7949,13 +7984,13 @@ static struct APValue *eval_builtin_wcsncmp(struct ASTContext *ctx, struct CallE
         unsigned char rhs_byte = i < rhs_value.size ? rhs_value.data[i] : 0;
 
         if (lhs_byte != rhs_byte)
-            return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
+            return apint_mpi(ctx, expr->type->base, u64_to_mpi(lhs_byte < rhs_byte ? -1 : 1));
 
         if (lhs_byte == '\0')
-            return apint_mpi(ctx, expr->type->base, mpi(0));
+            return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
     }
 
-    return apint_mpi(ctx, expr->type->base, mpi(0));
+    return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
 }
 
 static struct APValue *eval_builtin_wmemchr(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7972,7 +8007,7 @@ static struct APValue *eval_builtin_wmemchr(struct ASTContext *ctx, struct CallE
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(len, struct APInt, base);
-    size_t size = mpi_to_u64(ival->value.base);
+    size_t size = mps_to_u64(ival->value);
 
     if (!size)
         return apint_u64(ctx, expr->type->base, 0);
@@ -7987,7 +8022,7 @@ static struct APValue *eval_builtin_wmemchr(struct ASTContext *ctx, struct CallE
         return CreateAPInvalid(ctx);
 
     auto ivalue = container_of(chr, struct APInt, base);
-    unsigned char target = mps_to_i64(ivalue->value);
+    unsigned char target = mps_to_u64(ivalue->value);
 
     for (size_t i = 0; i < size; i++) {
         unsigned char byte = i < sv.size ? sv.data[i] : 0;
@@ -8013,10 +8048,10 @@ static struct APValue *eval_builtin_wmemcmp(struct ASTContext *ctx, struct CallE
         return CreateAPInvalid(ctx);
 
     auto ival = container_of(len, struct APInt, base);
-    size_t size = mpi_to_u64(ival->value.base);
+    size_t size = mps_to_u64(ival->value);
 
     if (!size)
-        return apint_mpi(ctx, expr->type->base, mpi(0));
+        return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
 
     if (!IsAPWideString(lhs) || !IsAPWideString(rhs))
         return CreateAPInvalid(ctx);
@@ -8035,10 +8070,10 @@ static struct APValue *eval_builtin_wmemcmp(struct ASTContext *ctx, struct CallE
         unsigned char rhs_byte = i < rhs_value.size ? rhs_value.data[i] : 0;
 
         if (lhs_byte != rhs_byte)
-            return apint_mpi(ctx, expr->type->base, mpi(lhs_byte < rhs_byte ? -1 : 1));
+            return apint_mpi(ctx, expr->type->base, u64_to_mpi(lhs_byte < rhs_byte ? -1 : 1));
     }
 
-    return apint_mpi(ctx, expr->type->base, mpi(0));
+    return apint_mpi(ctx, expr->type->base, u64_to_mpi(0));
 }
 
 static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *expr)
@@ -8513,7 +8548,7 @@ static struct APValue *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetO
                 return CreateAPLValue(ctx, nullptr, 0);
 
             auto ival = container_of(value, struct APInt, base);
-            offset += mps_to_i64(ival->value) * type_sizeof(ctx, arr_ty->elem->base);
+            offset += mps_to_s64(ival->value) * type_sizeof(ctx, arr_ty->elem->base);
             type = arr_ty->elem;
             continue;
         }

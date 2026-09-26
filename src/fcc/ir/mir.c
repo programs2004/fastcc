@@ -466,7 +466,7 @@ struct MirValue *mir_emit_struct(struct MirModule *ctx, struct MirStructType *ty
     return &new->value;
 }
 
-struct MirValue *mir_emit_global(struct MirModule *ctx, struct MirGlobal *global, i64 offset)
+struct MirValue *mir_emit_global(struct MirModule *ctx, struct MirGlobal *global, s64 offset)
 {
     struct MirGlobalValue *new = arena_bump(&ctx->arena, sizeof *new);
     mir_emit_init(&new->value, MIR_VALUE_GLOBAL, mir_type_ptr());
@@ -841,13 +841,13 @@ static void mir_replace_value(struct MirInst *inst, struct MirInst *from, struct
     case MIR_INST_FMINIMUM:
     case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
-    case MIR_INST_ADD:
-    case MIR_INST_ADD_NSW:
-    case MIR_INST_SUB:
-    case MIR_INST_SUB_NUW:
-    case MIR_INST_SUB_NSW:
-    case MIR_INST_MUL:
-    case MIR_INST_MUL_NSW:
+    case MIR_INST_IADD:
+    case MIR_INST_IADD_NSW:
+    case MIR_INST_ISUB:
+    case MIR_INST_ISUB_NUW:
+    case MIR_INST_ISUB_NSW:
+    case MIR_INST_IMUL:
+    case MIR_INST_IMUL_NSW:
     case MIR_INST_SDIV:
     case MIR_INST_SDIV_EXACT:
     case MIR_INST_UDIV:
@@ -857,12 +857,12 @@ static void mir_replace_value(struct MirInst *inst, struct MirInst *from, struct
     case MIR_INST_SMIN:
     case MIR_INST_UMAX:
     case MIR_INST_UMIN:
-    case MIR_INST_AND:
-    case MIR_INST_OR:
-    case MIR_INST_XOR:
-    case MIR_INST_SHL:
-    case MIR_INST_LSHR:
-    case MIR_INST_ASHR:
+    case MIR_INST_BAND:
+    case MIR_INST_BOR:
+    case MIR_INST_BXOR:
+    case MIR_INST_ISHL:
+    case MIR_INST_USHR:
+    case MIR_INST_SSHR:
     case MIR_INST_ROTL:
     case MIR_INST_ROTR:
     case MIR_INST_FCMP_OEQ:
@@ -931,23 +931,23 @@ static void mir_replace_value(struct MirInst *inst, struct MirInst *from, struct
     case MIR_INST_INEG:
     case MIR_INST_INEG_NSW:
     case MIR_INST_BNOT:
-    case MIR_INST_CTPOP:
+    case MIR_INST_POPCNT:
     case MIR_INST_BSWAP:
-    case MIR_INST_BREV:
+    case MIR_INST_BITREV:
     case MIR_INST_IS_CONSTANT: {
         auto derived = container_of(inst, struct UnaryInst, inst);
         mir_replace_inst_value(&derived->value, from, to);
         break;
     }
 
-    case MIR_INST_ABS: {
-        auto derived = container_of(inst, struct AbsInst, inst);
+    case MIR_INST_IABS: {
+        auto derived = container_of(inst, struct IAbsInst, inst);
         mir_replace_inst_value(&derived->value, from, to);
         break;
     }
 
-    case MIR_INST_CTLZ:
-    case MIR_INST_CTTZ: {
+    case MIR_INST_CLZ:
+    case MIR_INST_CTZ: {
         auto derived = container_of(inst, struct CountZeroInst, inst);
         mir_replace_inst_value(&derived->value, from, to);
         break;
@@ -962,9 +962,9 @@ static void mir_replace_value(struct MirInst *inst, struct MirInst *from, struct
         break;
     }
 
-    case MIR_INST_TRUNC:
-    case MIR_INST_SEXT:
-    case MIR_INST_ZEXT:
+    case MIR_INST_IREDUCE:
+    case MIR_INST_SEXTEND:
+    case MIR_INST_UEXTEND:
     case MIR_INST_SITOFP:
     case MIR_INST_UITOFP:
     case MIR_INST_FPTOSI:
@@ -1181,13 +1181,13 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
     case MIR_INST_FMINIMUM:
     case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
-    case MIR_INST_ADD:
-    case MIR_INST_ADD_NSW:
-    case MIR_INST_SUB:
-    case MIR_INST_SUB_NUW:
-    case MIR_INST_SUB_NSW:
-    case MIR_INST_MUL:
-    case MIR_INST_MUL_NSW:
+    case MIR_INST_IADD:
+    case MIR_INST_IADD_NSW:
+    case MIR_INST_ISUB:
+    case MIR_INST_ISUB_NUW:
+    case MIR_INST_ISUB_NSW:
+    case MIR_INST_IMUL:
+    case MIR_INST_IMUL_NSW:
     case MIR_INST_SDIV:
     case MIR_INST_SDIV_EXACT:
     case MIR_INST_UDIV:
@@ -1197,12 +1197,12 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
     case MIR_INST_SMIN:
     case MIR_INST_UMAX:
     case MIR_INST_UMIN:
-    case MIR_INST_AND:
-    case MIR_INST_OR:
-    case MIR_INST_XOR:
-    case MIR_INST_SHL:
-    case MIR_INST_LSHR:
-    case MIR_INST_ASHR:
+    case MIR_INST_BAND:
+    case MIR_INST_BOR:
+    case MIR_INST_BXOR:
+    case MIR_INST_ISHL:
+    case MIR_INST_USHR:
+    case MIR_INST_SSHR:
     case MIR_INST_ROTL:
     case MIR_INST_ROTR:
     case MIR_INST_FCMP_OEQ:
@@ -1271,23 +1271,23 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
     case MIR_INST_INEG:
     case MIR_INST_INEG_NSW:
     case MIR_INST_BNOT:
-    case MIR_INST_CTPOP:
+    case MIR_INST_POPCNT:
     case MIR_INST_BSWAP:
-    case MIR_INST_BREV:
+    case MIR_INST_BITREV:
     case MIR_INST_IS_CONSTANT: {
         auto derived = container_of(inst, struct UnaryInst, inst);
         mir_emit_unuse(derived->value);
         break;
     }
 
-    case MIR_INST_ABS: {
-        auto derived = container_of(inst, struct AbsInst, inst);
+    case MIR_INST_IABS: {
+        auto derived = container_of(inst, struct IAbsInst, inst);
         mir_emit_unuse(derived->value);
         break;
     }
 
-    case MIR_INST_CTLZ:
-    case MIR_INST_CTTZ: {
+    case MIR_INST_CLZ:
+    case MIR_INST_CTZ: {
         auto derived = container_of(inst, struct CountZeroInst, inst);
         mir_emit_unuse(derived->value);
         break;
@@ -1302,9 +1302,9 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
         break;
     }
 
-    case MIR_INST_TRUNC:
-    case MIR_INST_SEXT:
-    case MIR_INST_ZEXT:
+    case MIR_INST_IREDUCE:
+    case MIR_INST_SEXTEND:
+    case MIR_INST_UEXTEND:
     case MIR_INST_SITOFP:
     case MIR_INST_UITOFP:
     case MIR_INST_FPTOSI:
@@ -1633,7 +1633,7 @@ struct MirInst *mir_transform_va_copy(struct MirBuilder *ctx, struct VACopyInst 
     mir_builder_move(ctx, &inst->node);
 
     struct target *target = ctx->module->target;
-    struct MirValue *len = mir_emit_iconst(ctx->module, mir_type_i64(), mpi(target->size_valist));
+    struct MirValue *len = mir_emit_iconst(ctx->module, mir_type_i64(), u64_to_mpi(target->size_valist));
     struct MirInst *new = mir_emit_memcpy(ctx, inst->dest, 8, inst->src, 8, len);
     mir_builder_move(ctx, insert);
 
@@ -1668,7 +1668,7 @@ struct MirInst *mir_transform_va_arg(struct MirBuilder *ctx, struct VAArgInst *i
     size_t size = ALIGN(mir_type_sizeof(inst->type), 8);
     struct MirValue *stack = mir_emit_load(ctx, mir_type_ptr(), inst->ptr, 8);
 
-    struct MirValue *offset = mir_emit_iconst(ctx->module, mir_type_i64(), mpi(size));
+    struct MirValue *offset = mir_emit_iconst(ctx->module, mir_type_i64(), u64_to_mpi(size));
     struct MirValue *ap_next = mir_emit_ptradd(ctx, stack, offset);
     mir_emit_store(ctx, inst->ptr, ap_next, 8);
 
@@ -1828,17 +1828,17 @@ static bool mir_is_iconst(struct MirValue *value, struct mpi *num)
     auto type = container_of(value->type, struct MirIntegerType, type);
     switch (value->kind) {
     case MIR_VALUE_ZERO:
-        *num = mpi_new(0, 0, type->bits);
+        *num = mpi_umin_new(type->bits);
         return true;
 
     case MIR_VALUE_ICONST: {
         *num = container_of(value, struct MirIntegerValue, value)->number;
 
-        if (num->bits > type->bits)
-            *num = mpi_trunc(*num, type->bits);
+        if (num->size > type->bits)
+            *num = mpi_ireduce(*num, type->bits);
 
-        if (num->bits < type->bits)
-            *num = mpi_zext(*num, type->bits);
+        if (num->size < type->bits)
+            *num = mpi_uextend(*num, type->bits);
 
         return true;
     }
@@ -1852,7 +1852,7 @@ struct MirValue *mir_emit_bnot(struct MirBuilder *ctx, struct MirValue *value)
 {
     struct mpi num;
     if (mir_is_iconst(value, &num))
-        return mir_emit_iconst(ctx->module, value->type, mpi_not(num));
+        return mir_emit_iconst(ctx->module, value->type, mpi_bnot(num));
 
     return mir_unary(ctx, MIR_INST_BNOT, value);
 }
@@ -1882,21 +1882,21 @@ struct MirValue *mir_emit_cosh(struct MirBuilder *ctx, struct MirValue *value)
     return mir_unary(ctx, MIR_INST_COSH, value);
 }
 
-struct MirValue *mir_emit_abs(struct MirBuilder *ctx, struct MirValue *value, bool poison)
+struct MirValue *mir_emit_iabs(struct MirBuilder *ctx, struct MirValue *value, bool poison)
 {
     struct mpi num;
     if (mir_is_iconst(value, &num)) {
-        if (poison && mpi_ssign(num) < 0 && mpi_seq(mpi_neg(num), num))
+        if (poison && mpi_eq(num, mpi_smin_new(num.size)))
             return mir_emit_poison(ctx->module, value->type);
 
-        return mir_emit_iconst(ctx->module, value->type, mpi_abs(num));
+        return mir_emit_iconst(ctx->module, value->type, mpi_iabs(num));
     }
 
     if (block_terminated(ctx))
         return nullptr;
 
-    struct AbsInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    mir_inst_init(ctx, &new->inst, MIR_INST_ABS);
+    struct IAbsInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(ctx, &new->inst, MIR_INST_IABS);
     new->poison = poison;
     mir_emit_use(&new->value, value);
     return mir_emit_new(ctx->module, &new->inst, value->type);
@@ -1963,7 +1963,7 @@ struct MirValue *mir_emit_ineg(struct MirBuilder *ctx, struct MirValue *value)
 {
     struct mpi num;
     if (mir_is_iconst(value, &num))
-        return mir_emit_iconst(ctx->module, value->type, mpi_neg(num));
+        return mir_emit_iconst(ctx->module, value->type, mpi_ineg(num));
 
     return mir_unary(ctx, MIR_INST_INEG, value);
 }
@@ -1972,28 +1972,36 @@ struct MirValue *mir_emit_ineg_nsw(struct MirBuilder *ctx, struct MirValue *valu
 {
     struct mpi num;
     if (mir_is_iconst(value, &num))
-        return mir_emit_iconst(ctx->module, value->type, mpi_neg(num));
+        return mir_emit_iconst(ctx->module, value->type, mpi_ineg(num));
 
     return mir_unary(ctx, MIR_INST_INEG_NSW, value);
 }
 
-struct MirValue *mir_emit_ctpop(struct MirBuilder *ctx, struct MirValue *value)
+struct MirValue *mir_emit_popcnt(struct MirBuilder *ctx, struct MirValue *value)
 {
     struct mpi num;
     if (mir_is_iconst(value, &num))
-        return mir_emit_iconst(ctx->module, value->type, mpi_popcount(num));
+        return mir_emit_iconst(ctx->module, value->type, mpi_popcnt(num));
 
-    return mir_unary(ctx, MIR_INST_CTPOP, value);
+    return mir_unary(ctx, MIR_INST_POPCNT, value);
 }
 
 struct MirValue *mir_emit_bswap(struct MirBuilder *ctx, struct MirValue *value)
 {
+    struct mpi num;
+    if (mir_is_iconst(value, &num))
+        return mir_emit_iconst(ctx->module, value->type, mpi_bswap(num));
+
     return mir_unary(ctx, MIR_INST_BSWAP, value);
 }
 
-struct MirValue *mir_emit_bitreverse(struct MirBuilder *ctx, struct MirValue *value)
+struct MirValue *mir_emit_bitrev(struct MirBuilder *ctx, struct MirValue *value)
 {
-    return mir_unary(ctx, MIR_INST_BREV, value);
+    struct mpi num;
+    if (mir_is_iconst(value, &num))
+        return mir_emit_iconst(ctx->module, value->type, mpi_bitrev(num));
+
+    return mir_unary(ctx, MIR_INST_BITREV, value);
 }
 
 struct MirValue *mir_emit_is_constant(struct MirBuilder *ctx, struct MirValue *value)
@@ -2050,22 +2058,22 @@ static struct MirValue *mir_count_zero(struct MirBuilder *ctx, enum MirInstKind 
     return mir_emit_new(ctx->module, &new->inst, value->type);
 }
 
-struct MirValue *mir_emit_ctlz(struct MirBuilder *ctx, struct MirValue *value, bool zero_undef)
+struct MirValue *mir_emit_clz(struct MirBuilder *ctx, struct MirValue *value, bool zero_undef)
 {
     struct mpi num;
     if (mir_is_iconst(value, &num) && mpi_usign(num))
         return mir_emit_iconst(ctx->module, value->type, mpi_clz(num));
 
-    return mir_count_zero(ctx, MIR_INST_CTLZ, value, zero_undef);
+    return mir_count_zero(ctx, MIR_INST_CLZ, value, zero_undef);
 }
 
-struct MirValue *mir_emit_cttz(struct MirBuilder *ctx, struct MirValue *value, bool zero_undef)
+struct MirValue *mir_emit_ctz(struct MirBuilder *ctx, struct MirValue *value, bool zero_undef)
 {
     struct mpi num;
     if (mir_is_iconst(value, &num) && mpi_usign(num))
         return mir_emit_iconst(ctx->module, value->type, mpi_ctz(num));
 
-    return mir_count_zero(ctx, MIR_INST_CTTZ, value, zero_undef);
+    return mir_count_zero(ctx, MIR_INST_CTZ, value, zero_undef);
 }
 
 static struct MirValue *mir_binary(struct MirBuilder *ctx, enum MirInstKind kind, struct MirType *type,
@@ -2150,7 +2158,7 @@ struct MirValue *mir_emit_isfpclass(struct MirBuilder *ctx, struct MirValue *val
 {
     struct mpf number;
     if (mir_is_fconst(value, &number))
-        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi(mpf_isfpclass(number, mask)));
+        return mir_emit_iconst(ctx->module, mir_type_i1(), u64_to_mpi(mpf_isfpclass(number, mask)));
 
     if (block_terminated(ctx))
         return nullptr;
@@ -2167,67 +2175,67 @@ struct MirValue *mir_emit_atan2(struct MirBuilder *ctx, struct MirValue *lhs, st
     return mir_binary(ctx, MIR_INST_ATAN2, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_add(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_iadd(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, lhs->type, mpi_add(a, b));
+        return mir_emit_iconst(ctx->module, lhs->type, mpi_iadd(a, b));
 
-    return mir_binary(ctx, MIR_INST_ADD, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_IADD, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_add_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_iadd_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, lhs->type, mpi_add(a, b));
+        return mir_emit_iconst(ctx->module, lhs->type, mpi_iadd(a, b));
 
-    return mir_binary(ctx, MIR_INST_ADD_NSW, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_IADD_NSW, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_sub(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_isub(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, lhs->type, mpi_sub(a, b));
+        return mir_emit_iconst(ctx->module, lhs->type, mpi_isub(a, b));
 
-    return mir_binary(ctx, MIR_INST_SUB, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_ISUB, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_sub_nuw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_isub_nuw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, lhs->type, mpi_sub(a, b));
+        return mir_emit_iconst(ctx->module, lhs->type, mpi_isub(a, b));
 
-    return mir_binary(ctx, MIR_INST_SUB_NUW, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_ISUB_NUW, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_sub_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_isub_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, lhs->type, mpi_sub(a, b));
+        return mir_emit_iconst(ctx->module, lhs->type, mpi_isub(a, b));
 
-    return mir_binary(ctx, MIR_INST_SUB_NSW, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_ISUB_NSW, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_mul(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_imul(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, lhs->type, mpi_mul(a, b));
+        return mir_emit_iconst(ctx->module, lhs->type, mpi_imul(a, b));
 
-    return mir_binary(ctx, MIR_INST_MUL, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_IMUL, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_mul_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_imul_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, lhs->type, mpi_mul(a, b));
+        return mir_emit_iconst(ctx->module, lhs->type, mpi_imul(a, b));
 
-    return mir_binary(ctx, MIR_INST_MUL_NSW, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_IMUL_NSW, lhs->type, lhs, rhs);
 }
 
 struct MirValue *mir_emit_clmul(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
@@ -2331,11 +2339,23 @@ struct MirValue *mir_emit_umul_overflow(struct MirBuilder *ctx, struct MirValue 
     return mir_emit_overflow(ctx, MIR_INST_UMUL_OVERFLOW, lhs, rhs);
 }
 
+static bool sdiv_undefined(struct mpi a, struct mpi b)
+{
+    if (!mpi_usign(b))
+        return true;
+
+    return mpi_eq(a, mpi_smin_new(a.size)) && mpi_eq_imm_s(b, -1);
+}
+
 struct MirValue *mir_emit_sdiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
-    if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
+    if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b)) {
+        if (sdiv_undefined(a, b))
+            return mir_emit_poison(ctx->module, lhs->type);
+
         return mir_emit_iconst(ctx->module, lhs->type, mpi_sdiv(a, b));
+    }
 
     return mir_binary(ctx, MIR_INST_SDIV, lhs->type, lhs, rhs);
 }
@@ -2343,8 +2363,12 @@ struct MirValue *mir_emit_sdiv(struct MirBuilder *ctx, struct MirValue *lhs, str
 struct MirValue *mir_emit_sdiv_exact(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
-    if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
+    if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b)) {
+        if (sdiv_undefined(a, b))
+            return mir_emit_poison(ctx->module, lhs->type);
+
         return mir_emit_iconst(ctx->module, lhs->type, mpi_sdiv(a, b));
+    }
 
     return mir_binary(ctx, MIR_INST_SDIV_EXACT, lhs->type, lhs, rhs);
 }
@@ -2352,8 +2376,12 @@ struct MirValue *mir_emit_sdiv_exact(struct MirBuilder *ctx, struct MirValue *lh
 struct MirValue *mir_emit_udiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
-    if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
+    if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b)) {
+        if (!mpi_usign(b))
+            return mir_emit_poison(ctx->module, lhs->type);
+
         return mir_emit_iconst(ctx->module, lhs->type, mpi_udiv(a, b));
+    }
 
     return mir_binary(ctx, MIR_INST_UDIV, lhs->type, lhs, rhs);
 }
@@ -2361,8 +2389,12 @@ struct MirValue *mir_emit_udiv(struct MirBuilder *ctx, struct MirValue *lhs, str
 struct MirValue *mir_emit_srem(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
-    if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
+    if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b)) {
+        if (sdiv_undefined(a, b))
+            return mir_emit_poison(ctx->module, lhs->type);
+
         return mir_emit_iconst(ctx->module, lhs->type, mpi_srem(a, b));
+    }
 
     return mir_binary(ctx, MIR_INST_SREM, lhs->type, lhs, rhs);
 }
@@ -2370,8 +2402,12 @@ struct MirValue *mir_emit_srem(struct MirBuilder *ctx, struct MirValue *lhs, str
 struct MirValue *mir_emit_urem(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
-    if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
+    if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b)) {
+        if (!mpi_usign(b))
+            return mir_emit_poison(ctx->module, lhs->type);
+
         return mir_emit_iconst(ctx->module, lhs->type, mpi_urem(a, b));
+    }
 
     return mir_binary(ctx, MIR_INST_UREM, lhs->type, lhs, rhs);
 }
@@ -2412,58 +2448,58 @@ struct MirValue *mir_emit_umin(struct MirBuilder *ctx, struct MirValue *lhs, str
     return mir_binary(ctx, MIR_INST_UMIN, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_and(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_band(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, lhs->type, mpi_and(a, b));
+        return mir_emit_iconst(ctx->module, lhs->type, mpi_band(a, b));
 
-    return mir_binary(ctx, MIR_INST_AND, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_BAND, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_or(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_bor(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, lhs->type, mpi_or(a, b));
+        return mir_emit_iconst(ctx->module, lhs->type, mpi_bor(a, b));
 
-    return mir_binary(ctx, MIR_INST_OR, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_BOR, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_xor(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_bxor(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, lhs->type, mpi_xor(a, b));
+        return mir_emit_iconst(ctx->module, lhs->type, mpi_bxor(a, b));
 
-    return mir_binary(ctx, MIR_INST_XOR, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_BXOR, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_shl(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_ishl(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, lhs->type, mpi_shl(a, b));
+        return mir_emit_iconst(ctx->module, lhs->type, mpi_ishl(a, b));
 
-    return mir_binary(ctx, MIR_INST_SHL, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_ISHL, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_lshr(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_ushr(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
         return mir_emit_iconst(ctx->module, lhs->type, mpi_ushr(a, b));
 
-    return mir_binary(ctx, MIR_INST_LSHR, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_USHR, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_ashr(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_sshr(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
         return mir_emit_iconst(ctx->module, lhs->type, mpi_sshr(a, b));
 
-    return mir_binary(ctx, MIR_INST_ASHR, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_SSHR, lhs->type, lhs, rhs);
 }
 
 struct MirValue *mir_emit_rotl(struct MirBuilder *ctx, struct MirValue *value, struct MirValue *amount)
@@ -2553,7 +2589,7 @@ struct MirValue *mir_emit_icmp_eq(struct MirBuilder *ctx, struct MirValue *lhs, 
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi(mpi_ueq(a, b)));
+        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi_new(1, mpi_eq(a, b), 0));
 
     return mir_binary(ctx, MIR_INST_ICMP_EQ, mir_type_i1(), lhs, rhs);
 }
@@ -2562,7 +2598,7 @@ struct MirValue *mir_emit_icmp_ne(struct MirBuilder *ctx, struct MirValue *lhs, 
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi(mpi_une(a, b)));
+        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi_new(1, mpi_ne(a, b), 0));
 
     return mir_binary(ctx, MIR_INST_ICMP_NE, mir_type_i1(), lhs, rhs);
 }
@@ -2571,7 +2607,7 @@ struct MirValue *mir_emit_icmp_sgt(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi(mpi_sgt(a, b)));
+        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi_new(1, mpi_sgt(a, b), 0));
 
     return mir_binary(ctx, MIR_INST_ICMP_SGT, mir_type_i1(), lhs, rhs);
 }
@@ -2580,7 +2616,7 @@ struct MirValue *mir_emit_icmp_sge(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi(mpi_sge(a, b)));
+        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi_new(1, mpi_sge(a, b), 0));
 
     return mir_binary(ctx, MIR_INST_ICMP_SGE, mir_type_i1(), lhs, rhs);
 }
@@ -2589,7 +2625,7 @@ struct MirValue *mir_emit_icmp_slt(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi(mpi_slt(a, b)));
+        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi_new(1, mpi_slt(a, b), 0));
 
     return mir_binary(ctx, MIR_INST_ICMP_SLT, mir_type_i1(), lhs, rhs);
 }
@@ -2598,7 +2634,7 @@ struct MirValue *mir_emit_icmp_sle(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi(mpi_sle(a, b)));
+        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi_new(1, mpi_sle(a, b), 0));
 
     return mir_binary(ctx, MIR_INST_ICMP_SLE, mir_type_i1(), lhs, rhs);
 }
@@ -2607,7 +2643,7 @@ struct MirValue *mir_emit_icmp_ugt(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi(mpi_ugt(a, b)));
+        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi_new(1, mpi_ugt(a, b), 0));
 
     return mir_binary(ctx, MIR_INST_ICMP_UGT, mir_type_i1(), lhs, rhs);
 }
@@ -2616,7 +2652,7 @@ struct MirValue *mir_emit_icmp_uge(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi(mpi_uge(a, b)));
+        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi_new(1, mpi_uge(a, b), 0));
 
     return mir_binary(ctx, MIR_INST_ICMP_UGE, mir_type_i1(), lhs, rhs);
 }
@@ -2625,7 +2661,7 @@ struct MirValue *mir_emit_icmp_ult(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi(mpi_ult(a, b)));
+        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi_new(1, mpi_ult(a, b), 0));
 
     return mir_binary(ctx, MIR_INST_ICMP_ULT, mir_type_i1(), lhs, rhs);
 }
@@ -2634,7 +2670,7 @@ struct MirValue *mir_emit_icmp_ule(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     struct mpi a, b;
     if (mir_is_iconst(lhs, &a) && mir_is_iconst(rhs, &b))
-        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi(mpi_ule(a, b)));
+        return mir_emit_iconst(ctx->module, mir_type_i1(), mpi_new(1, mpi_ule(a, b), 0));
 
     return mir_binary(ctx, MIR_INST_ICMP_ULE, mir_type_i1(), lhs, rhs);
 }
@@ -2652,40 +2688,40 @@ static struct MirValue *mir_cast(struct MirBuilder *ctx, enum MirInstKind kind, 
     return mir_emit_new(ctx->module, &new->inst, type);
 }
 
-struct MirValue *mir_emit_trunc(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)
+struct MirValue *mir_emit_ireduce(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)
 {
     struct mpi num;
     if (mir_is_iconst(value, &num)) {
         auto derived = container_of(type, struct MirIntegerType, type);
-        num = mpi_trunc(num, derived->bits);
+        num = mpi_ireduce(num, derived->bits);
         return mir_emit_iconst(ctx->module, type, num);
     }
 
-    return mir_cast(ctx, MIR_INST_TRUNC, value, type);
+    return mir_cast(ctx, MIR_INST_IREDUCE, value, type);
 }
 
-struct MirValue *mir_emit_sext(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)
+struct MirValue *mir_emit_sextend(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)
 {
     struct mpi num;
     if (mir_is_iconst(value, &num)) {
         auto derived = container_of(type, struct MirIntegerType, type);
-        num = mpi_sext(num, derived->bits);
+        num = mpi_sextend(num, derived->bits);
         return mir_emit_iconst(ctx->module, type, num);
     }
 
-    return mir_cast(ctx, MIR_INST_SEXT, value, type);
+    return mir_cast(ctx, MIR_INST_SEXTEND, value, type);
 }
 
-struct MirValue *mir_emit_zext(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)
+struct MirValue *mir_emit_uextend(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)
 {
     struct mpi num;
     if (mir_is_iconst(value, &num)) {
         auto derived = container_of(type, struct MirIntegerType, type);
-        num = mpi_zext(num, derived->bits);
+        num = mpi_uextend(num, derived->bits);
         return mir_emit_iconst(ctx->module, type, num);
     }
 
-    return mir_cast(ctx, MIR_INST_ZEXT, value, type);
+    return mir_cast(ctx, MIR_INST_UEXTEND, value, type);
 }
 
 struct MirValue *mir_emit_sitofp(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)

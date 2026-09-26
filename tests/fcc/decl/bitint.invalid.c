@@ -25,3 +25,9 @@ _BitInt(2.0) g7;
 
 // CHECK: error: expression is not an integer constant expression
 _BitInt(x) g8;
+
+// CHECK: error: signed _BitInt of bit sizes greater than 128 not supported
+_BitInt(-8) g9;
+
+// CHECK: error: signed _BitInt must have a bit size of at least 2
+_BitInt((unsigned __int128)1 << 64) g10;

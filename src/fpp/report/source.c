@@ -165,7 +165,7 @@ struct source *source_from_binary(struct source_map *ctx, const char *path, size
         return nullptr;
     }
 
-    if (num_bytes > (size_t)filesize) {
+    if (num_bytes > zu(filesize)) {
         num_bytes = filesize;
     }
 

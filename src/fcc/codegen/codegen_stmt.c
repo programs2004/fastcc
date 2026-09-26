@@ -194,8 +194,8 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
         struct APValue *value = eval_expr(ctx->ast, var->expr);
 
         if (IsAPZero(value)) {
-            struct HirValue value = hir_emit_iconst(ctx->module, hir_type_i8(), mpi(0));
-            struct HirValue len = hir_emit_iconst(ctx->module, hir_type_i64(), mpi(size));
+            struct HirValue value = hir_emit_iconst(ctx->module, hir_type_i8(), u64_to_mpi(0));
+            struct HirValue len = hir_emit_iconst(ctx->module, hir_type_i64(), u64_to_mpi(size));
             hir_emit_memset(&ctx->builder, dst, value, len);
             return;
         }
@@ -208,7 +208,7 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
             struct HirGlobal *global = hir_module_global(ctx->module, sym, type, init, MIR_LINKAGE_LOCAL, true, false);
 
             struct HirValue src = hir_emit_global(ctx->module, global, 0);
-            struct HirValue len = hir_emit_iconst(ctx->module, hir_type_i64(), mpi(size));
+            struct HirValue len = hir_emit_iconst(ctx->module, hir_type_i64(), u64_to_mpi(size));
             hir_emit_memcpy(&ctx->builder, dst, src, len);
             return;
         }
@@ -414,7 +414,7 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *stmt)
         }
 
         struct mps value = derived->Cond_v->value;
-        hir_switch_add_case(&ctx->builder, sw->inst, value.base, sw->bb_case);
+        hir_switch_add_case(&ctx->builder, sw->inst, value.mpi, sw->bb_case);
 
         if (entry == derived) {
             hir_emit_br(&ctx->builder, sw->bb_case);

@@ -1076,12 +1076,13 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
 bool type_representable(struct ASTContext *ctx, struct Type *type, struct mps value)
 {
     struct Type *canon = type_desugar(type);
-    int bits = type_bitsof(ctx, canon);
+    size_t bits = type_bitsof(ctx, canon);
+    size_t width = zu(mps_log2(value)) + 1;
 
     if (IsSignedIntegerOrEnumerationType(ctx, canon))
-        return mps_bits(value) < bits;
+        return width < bits;
 
-    return mps_bits(value) <= bits;
+    return width <= bits;
 }
 
 struct QualType *type_dup(struct ASTContext *ctx, struct QualType *type)

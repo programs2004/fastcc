@@ -1129,7 +1129,7 @@ static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *value)
             return cl_emit_fconst(fn, value->type, mpf_zero(false, mpf_f64));
 
         if (mir_type_is_integer(value->type) || mir_type_is_pointer(value->type))
-            return cl_emit_iconst(fn, value->type, mpi(0));
+            return cl_emit_iconst(fn, value->type, u64_to_mpi(0));
 
         unreachable();
     }
@@ -1139,10 +1139,10 @@ static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *value)
             return cl_emit_fconst(fn, value->type, mpf_zero(false, mpf_f64));
 
         if (mir_type_is_integer(value->type))
-            return cl_emit_iconst(fn, value->type, mpi(0));
+            return cl_emit_iconst(fn, value->type, u64_to_mpi(0));
 
         if (mir_type_is_pointer(value->type))
-            return cl_emit_iconst(fn, value->type, mpi(0));
+            return cl_emit_iconst(fn, value->type, u64_to_mpi(0));
 
         unreachable();
     }
@@ -1774,7 +1774,7 @@ static CraneliftValue cl_ptradd(struct CLBuilder *ctx, CraneliftValue ptr, Crane
     return cranelift_iadd(ctx->builder, ptr, index);
 }
 
-static bool cl_gep_constant_offset(struct MirValue *index, size_t scale, i64 *offset)
+static bool cl_gep_constant_offset(struct MirValue *index, size_t scale, s64 *offset)
 {
     if (index->kind == MIR_VALUE_ZERO) {
         *offset = 0;
@@ -1795,7 +1795,7 @@ static CraneliftValue cl_scaled_gep(struct CLBuilder *ctx, size_t scale, Craneli
     if (scale == 0)
         return ptr;
 
-    i64 offset;
+    s64 offset;
     if (cl_gep_constant_offset(index, scale, &offset)) {
         return offset != 0 ? cranelift_iadd_imm(ctx->builder, ptr, offset) : ptr;
     }
@@ -2029,11 +2029,11 @@ static CraneliftValue cl_emit_unary(struct CLBuilder *ctx, struct UnaryInst *ins
         return cranelift_ineg(ctx->builder, value);
     case MIR_INST_INEG_NSW:
         return cranelift_ineg(ctx->builder, value);
-    case MIR_INST_CTPOP:
+    case MIR_INST_POPCNT:
         return cranelift_popcnt(ctx->builder, value);
     case MIR_INST_BSWAP:
         return cranelift_bswap(ctx->builder, value);
-    case MIR_INST_BREV:
+    case MIR_INST_BITREV:
         return cranelift_bitrev(ctx->builder, value);
     default:
         unreachable();
@@ -2047,7 +2047,7 @@ static CraneliftValue cl_emit_clmul(struct CLBuilder *ctx, struct BinaryInst *in
 
     CraneliftValue lhs = cl_value(ctx, inst->lhs);
     CraneliftValue rhs = cl_value(ctx, inst->rhs);
-    CraneliftValue result = cl_emit_iconst(ctx, type, mpi_zero(N));
+    CraneliftValue result = cl_emit_iconst(ctx, type, mpi_umin_new(N));
 
     for (int i = 0; i < N; i++) {
         CraneliftValue mask = cranelift_sshr_imm(ctx->builder, cranelift_ishl_imm(ctx->builder, rhs, N - 1 - i), N - 1);
@@ -2066,8 +2066,8 @@ static CraneliftValue cl_emit_pext(struct CLBuilder *ctx, struct BinaryInst *ins
     CraneliftValue rhs = cl_value(ctx, inst->rhs);
     CraneliftValue lhs = cranelift_band(ctx->builder, cl_value(ctx, inst->lhs), rhs);
 
-    CraneliftValue index = cl_emit_iconst(ctx, type, mpi_zero(N));
-    CraneliftValue result = cl_emit_iconst(ctx, type, mpi_zero(N));
+    CraneliftValue index = cl_emit_iconst(ctx, type, mpi_umin_new(N));
+    CraneliftValue result = cl_emit_iconst(ctx, type, mpi_umin_new(N));
 
     for (int i = 0; i < N; i++) {
         CraneliftValue bit = cranelift_band_imm(ctx->builder, cranelift_ushr_imm(ctx->builder, rhs, i), 1);
@@ -2088,8 +2088,8 @@ static CraneliftValue cl_emit_pdep(struct CLBuilder *ctx, struct BinaryInst *ins
     CraneliftValue lhs = cl_value(ctx, inst->lhs);
     CraneliftValue rhs = cl_value(ctx, inst->rhs);
 
-    CraneliftValue index = cl_emit_iconst(ctx, type, mpi_zero(N));
-    CraneliftValue result = cl_emit_iconst(ctx, type, mpi_zero(N));
+    CraneliftValue index = cl_emit_iconst(ctx, type, mpi_umin_new(N));
+    CraneliftValue result = cl_emit_iconst(ctx, type, mpi_umin_new(N));
 
     for (int i = 0; i < N; i++) {
         CraneliftValue bit = cranelift_band_imm(ctx->builder, cranelift_ushr_imm(ctx->builder, rhs, i), 1);
@@ -2136,7 +2136,7 @@ static CraneliftValue cl_emit_fshr(struct CLBuilder *ctx, struct FunnelShiftInst
 static CraneliftValue cl_emit_count_zero(struct CLBuilder *ctx, struct CountZeroInst *inst)
 {
     CraneliftValue value = cl_value(ctx, inst->value);
-    return inst->kind == MIR_INST_CTLZ ? cranelift_clz(ctx->builder, value) : cranelift_ctz(ctx->builder, value);
+    return inst->kind == MIR_INST_CLZ ? cranelift_clz(ctx->builder, value) : cranelift_ctz(ctx->builder, value);
 }
 
 static CraneliftValue cl_fpclass_range(struct CLBuilder *ctx, CraneliftValue bits, u32 mask, u64 low, u64 high,
@@ -2166,7 +2166,7 @@ static CraneliftValue cl_fpclass_range(struct CLBuilder *ctx, CraneliftValue bit
         match = cranelift_icmp_uge_imm(ctx->builder, bits, low);
     } else {
         if (low) {
-            bits = cranelift_iadd_imm(ctx->builder, bits, -(i64)low);
+            bits = cranelift_iadd_imm(ctx->builder, bits, -s64(low));
         }
         match = cranelift_icmp_ule_imm(ctx->builder, bits, high - low);
     }
@@ -2276,15 +2276,15 @@ static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *i
         return cranelift_fmin(ctx->builder, lhs, rhs);
     case MIR_INST_FCOPYSIGN:
         return cranelift_fcopysign(ctx->builder, lhs, rhs);
-    case MIR_INST_ADD:
-    case MIR_INST_ADD_NSW:
+    case MIR_INST_IADD:
+    case MIR_INST_IADD_NSW:
         return cranelift_iadd(ctx->builder, lhs, rhs);
-    case MIR_INST_SUB:
-    case MIR_INST_SUB_NUW:
-    case MIR_INST_SUB_NSW:
+    case MIR_INST_ISUB:
+    case MIR_INST_ISUB_NUW:
+    case MIR_INST_ISUB_NSW:
         return cranelift_isub(ctx->builder, lhs, rhs);
-    case MIR_INST_MUL:
-    case MIR_INST_MUL_NSW:
+    case MIR_INST_IMUL:
+    case MIR_INST_IMUL_NSW:
         return cranelift_imul(ctx->builder, lhs, rhs);
     case MIR_INST_SDIV:
     case MIR_INST_SDIV_EXACT:
@@ -2303,17 +2303,17 @@ static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct BinaryInst *i
         return cranelift_umax(ctx->builder, lhs, rhs);
     case MIR_INST_UMIN:
         return cranelift_umin(ctx->builder, lhs, rhs);
-    case MIR_INST_AND:
+    case MIR_INST_BAND:
         return cranelift_band(ctx->builder, lhs, rhs);
-    case MIR_INST_OR:
+    case MIR_INST_BOR:
         return cranelift_bor(ctx->builder, lhs, rhs);
-    case MIR_INST_XOR:
+    case MIR_INST_BXOR:
         return cranelift_bxor(ctx->builder, lhs, rhs);
-    case MIR_INST_SHL:
+    case MIR_INST_ISHL:
         return cranelift_ishl(ctx->builder, lhs, rhs);
-    case MIR_INST_LSHR:
+    case MIR_INST_USHR:
         return cranelift_ushr(ctx->builder, lhs, rhs);
-    case MIR_INST_ASHR:
+    case MIR_INST_SSHR:
         return cranelift_sshr(ctx->builder, lhs, rhs);
     case MIR_INST_ROTL:
         return cranelift_rotl(ctx->builder, lhs, rhs);
@@ -2374,8 +2374,8 @@ static CraneliftValue cl_emit_signed_bound(struct CLBuilder *ctx, struct MirType
 {
     CraneliftValue negative = cranelift_icmp_slt_imm(ctx->builder, value, 0);
 
-    CraneliftValue minimum = cl_emit_iconst(ctx, type, mpi_smin_value(bits));
-    CraneliftValue maximum = cl_emit_iconst(ctx, type, mpi_smax_value(bits));
+    CraneliftValue minimum = cl_emit_iconst(ctx, type, mpi_smin_new(bits));
+    CraneliftValue maximum = cl_emit_iconst(ctx, type, mpi_smax_new(bits));
     return cranelift_select(ctx->builder, negative, minimum, maximum);
 }
 
@@ -2395,7 +2395,7 @@ static CraneliftValue cl_emit_saturate(struct CLBuilder *ctx, struct BinaryInst 
         break;
     case MIR_INST_UADD_SAT:
         result = cranelift_uadd_overflow(ctx->builder, lhs, rhs, &overflow);
-        saturated = cl_emit_iconst(ctx, type, mpi_umax_value(bits));
+        saturated = cl_emit_iconst(ctx, type, mpi_umax_new(bits));
         break;
     case MIR_INST_SSUB_SAT:
         result = cranelift_ssub_overflow(ctx->builder, lhs, rhs, &overflow);
@@ -2403,7 +2403,7 @@ static CraneliftValue cl_emit_saturate(struct CLBuilder *ctx, struct BinaryInst 
         break;
     case MIR_INST_USUB_SAT:
         result = cranelift_usub_overflow(ctx->builder, lhs, rhs, &overflow);
-        saturated = cl_emit_iconst(ctx, type, mpi_umin_value(bits));
+        saturated = cl_emit_iconst(ctx, type, mpi_umin_new(bits));
         break;
     default:
         unreachable();
@@ -2488,11 +2488,11 @@ static CraneliftValue cl_emit_cast(struct CLBuilder *ctx, struct CastInst *inst)
     CraneliftValue value = cl_value(ctx, inst->value);
 
     switch (inst->kind) {
-    case MIR_INST_TRUNC:
+    case MIR_INST_IREDUCE:
         return cranelift_ireduce(ctx->builder, value, type);
-    case MIR_INST_SEXT:
+    case MIR_INST_SEXTEND:
         return cranelift_sextend(ctx->builder, value, type);
-    case MIR_INST_ZEXT:
+    case MIR_INST_UEXTEND:
         return cranelift_uextend(ctx->builder, value, type);
     case MIR_INST_SITOFP:
         return cranelift_fcvt_from_sint(ctx->builder, value, type);
@@ -2612,13 +2612,13 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_FMINIMUM:
     case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
-    case MIR_INST_ADD:
-    case MIR_INST_ADD_NSW:
-    case MIR_INST_SUB:
-    case MIR_INST_SUB_NUW:
-    case MIR_INST_SUB_NSW:
-    case MIR_INST_MUL:
-    case MIR_INST_MUL_NSW:
+    case MIR_INST_IADD:
+    case MIR_INST_IADD_NSW:
+    case MIR_INST_ISUB:
+    case MIR_INST_ISUB_NUW:
+    case MIR_INST_ISUB_NSW:
+    case MIR_INST_IMUL:
+    case MIR_INST_IMUL_NSW:
     case MIR_INST_SDIV:
     case MIR_INST_SDIV_EXACT:
     case MIR_INST_UDIV:
@@ -2628,12 +2628,12 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_SMIN:
     case MIR_INST_UMAX:
     case MIR_INST_UMIN:
-    case MIR_INST_AND:
-    case MIR_INST_OR:
-    case MIR_INST_XOR:
-    case MIR_INST_SHL:
-    case MIR_INST_LSHR:
-    case MIR_INST_ASHR:
+    case MIR_INST_BAND:
+    case MIR_INST_BOR:
+    case MIR_INST_BXOR:
+    case MIR_INST_ISHL:
+    case MIR_INST_USHR:
+    case MIR_INST_SSHR:
     case MIR_INST_ROTL:
     case MIR_INST_ROTR:
     case MIR_INST_FCMP_OEQ:
@@ -2733,24 +2733,24 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
     case MIR_INST_INEG:
     case MIR_INST_INEG_NSW:
     case MIR_INST_BNOT:
-    case MIR_INST_CTPOP:
+    case MIR_INST_POPCNT:
     case MIR_INST_BSWAP:
-    case MIR_INST_BREV: {
+    case MIR_INST_BITREV: {
         auto derived = container_of(inst, struct UnaryInst, inst);
         CraneliftValue value = cl_emit_unary(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
 
-    case MIR_INST_ABS: {
-        auto derived = container_of(inst, struct AbsInst, inst);
+    case MIR_INST_IABS: {
+        auto derived = container_of(inst, struct IAbsInst, inst);
         CraneliftValue value = cranelift_iabs(ctx->builder, cl_value(ctx, derived->value));
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
         break;
     }
 
-    case MIR_INST_CTLZ:
-    case MIR_INST_CTTZ: {
+    case MIR_INST_CLZ:
+    case MIR_INST_CTZ: {
         auto derived = container_of(inst, struct CountZeroInst, inst);
         CraneliftValue value = cl_emit_count_zero(ctx, derived);
         ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
@@ -2771,9 +2771,9 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct MirInst *inst, struct Mir
         break;
     }
 
-    case MIR_INST_TRUNC:
-    case MIR_INST_SEXT:
-    case MIR_INST_ZEXT:
+    case MIR_INST_IREDUCE:
+    case MIR_INST_SEXTEND:
+    case MIR_INST_UEXTEND:
     case MIR_INST_SITOFP:
     case MIR_INST_UITOFP:
     case MIR_INST_FPTOSI:

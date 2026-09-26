@@ -432,7 +432,7 @@ bool pp_parser_limit(struct pp_parser *ctx, struct pp_token *token, struct pp_em
         return false;
     }
 
-    params->num_limits = mps_to_i64(num_limits);
+    params->num_limits = mps_to_u64(num_limits);
 
     if (!pp_token_is(token, PP_R_PAREN)) {
         report_error(ctx->report, token->Loc, "expected ')'");
@@ -929,17 +929,14 @@ void pp_parser_line(struct pp_parser *ctx, struct pp_token *directive)
         report_warning(ctx->report, token.Loc, "#line directive with zero argument is a GNU extension");
     }
 
-    struct mpi bits = mpi_new(0, 2147483647, 128);
-    struct mps limit = mps_new(bits, false);
-
-    if (mps_gt(lineno, limit)) {
+    if (mps_gt_imm_u(lineno, 2147483647)) {
         report_error(ctx->report, token.Loc,
                      "C requires #line number to be less than 2147483648, allowed as extension");
         pp_parser_skip(ctx, &token);
         return;
     }
 
-    pp_lexer_lineno(lexer, mps_to_i64(lineno));
+    pp_lexer_lineno(lexer, mps_to_u64(lineno));
 
     if (!pp_parser_expand(ctx, &token))
         return;
@@ -1012,8 +1009,11 @@ static bool pp_parser_pack_alignment(struct pp_token *token, size_t *alignment)
     struct sv suffix;
     struct mps value = str_to_mps(token->lexeme, &suffix, 0);
 
-    u64 number = mps_to_i64(value);
-    if (number > 16 || !is_power_of_2(number))
+    if (!sv_empty(suffix) || mps_sign(value) < 0 || mps_gt_imm_u(value, 16))
+        return false;
+
+    u64 number = mps_to_u64(value);
+    if (!is_power_of_2(number))
         return false;
 
     *alignment = number;

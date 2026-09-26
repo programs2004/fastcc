@@ -46,8 +46,8 @@ void codegen_zero_init(struct codegen *ctx, struct AggValueSlot *dst)
 
     if (type_array(type) || type_record(type)) {
         size_t size = ALIGN((type->size + 7) / 8, type->alignment);
-        struct HirValue value = hir_emit_iconst(ctx->module, hir_type_i8(), mpi(0));
-        struct HirValue len = hir_emit_iconst(ctx->module, hir_type_i64(), mpi(size));
+        struct HirValue value = hir_emit_iconst(ctx->module, hir_type_i8(), u64_to_mpi(0));
+        struct HirValue len = hir_emit_iconst(ctx->module, hir_type_i64(), u64_to_mpi(size));
         hir_emit_memset(&ctx->builder, dst->addr, value, len);
     } else {
         struct HirValue zero = hir_emit_zero(ctx->module, type);

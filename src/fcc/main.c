@@ -316,6 +316,7 @@ int main(int argc, char **argv)
     fcc_printf_format('I', mps_format);
     fcc_printf_format('S', sv_format);
     fcc_printf_format('T', type_format);
+    fcc_printf_format('U', mpi_format);
 
     struct driver driver;
     driver_init(&driver);

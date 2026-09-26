@@ -4,8 +4,8 @@
 #include "mpi.h"
 
 struct mpf_type {
-    u8 exponents;
-    u8 mantissas;
+    size_t exponents;
+    size_t mantissas;
 };
 
 constexpr struct mpf_type mpf_f16 = {5, 11};

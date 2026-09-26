@@ -54,6 +54,9 @@ typedef int g16[n];
 // CHECK: error: star modifier used outside of function prototype
 void g17(int (*)[sizeof(int (*)[*])]);
 
+// CHECK: error: array is too large (18446744073709551616 elements)
+int g18[((unsigned __int128)1 << 64)];
+
 int main(void)
 {
     // CHECK: error: array size is negative
