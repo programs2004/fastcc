@@ -28,6 +28,7 @@ struct Expr {
         ImplicitValueInitExpr,
         InitListExpr,
         IntegerLiteral,
+        MaterializeTemporaryExpr,
         MemberExpr,
         NullptrLiteralExpr,
         OffsetOfExpr,
@@ -42,6 +43,7 @@ struct Expr {
     } kind;
 
     bool IsLValue;
+    bool IsXValue;
     bool IsBitField;
     bool IsRegister;
 
@@ -53,6 +55,16 @@ struct Expr {
 inline static bool IsLValueExpr(struct Expr *expr)
 {
     return expr->IsLValue;
+}
+
+inline static bool IsXValueExpr(struct Expr *expr)
+{
+    return expr->IsXValue;
+}
+
+inline static bool IsGLValueExpr(struct Expr *expr)
+{
+    return IsLValueExpr(expr) || IsXValueExpr(expr);
 }
 
 inline static bool IsBitfieldExpr(struct Expr *expr)
@@ -461,6 +473,15 @@ struct CompoundLiteralExpr {
 
 struct Expr *CreateCompoundLiteralExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type,
                                        struct Expr *init);
+
+struct MaterializeTemporaryExpr {
+    union {
+        struct Expr;
+        struct Expr expr;
+    };
+
+    struct Expr *sub;
+};
 
 struct MemberExpr {
     union {

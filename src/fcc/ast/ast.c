@@ -483,6 +483,9 @@ static inline void ast_dump_expr_name(struct ASTDumper *ctx, const char *name, s
     if (IsLValueExpr(expr)) {
         fcc_printf(" ");
         report_printf(AEC_CYAN, "lvalue");
+    } else if (IsXValueExpr(expr)) {
+        fcc_printf(" ");
+        report_printf(AEC_CYAN, "xvalue");
     }
 }
 
@@ -1072,6 +1075,14 @@ static void ast_dump_flush_expr(struct ASTDumper *ctx, struct Expr *expr)
         fcc_printf("\n");
         ast_dump_expr(ctx, derived->callee);
         ast_dump_exprs(ctx, &derived->args);
+        break;
+    }
+
+    case MaterializeTemporaryExpr: {
+        auto derived = container_of(expr, struct MaterializeTemporaryExpr, expr);
+        ast_dump_expr_name(ctx, "MaterializeTemporaryExpr", expr);
+        fcc_printf("\n");
+        ast_dump_expr(ctx, derived->sub);
         break;
     }
 

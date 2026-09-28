@@ -357,6 +357,12 @@ static void expr_put(FFILE *ctx, struct Expr *expr)
         break;
     }
 
+    case MaterializeTemporaryExpr: {
+        auto derived = container_of(expr, struct MaterializeTemporaryExpr, expr);
+        fcc_putf(ctx, "%E", derived->sub);
+        break;
+    }
+
     case MemberExpr: {
         auto derived = container_of(expr, struct MemberExpr, expr);
         const char *op = derived->IsArrow ? "->" : ".";
@@ -534,6 +540,8 @@ static size_t expr_sizeof(struct Expr *expr)
         return sizeof(struct InitListExpr);
     case IntegerLiteral:
         return sizeof(struct IntegerLiteral);
+    case MaterializeTemporaryExpr:
+        return sizeof(struct MaterializeTemporaryExpr);
     case MemberExpr:
         return sizeof(struct MemberExpr);
     case NullptrLiteralExpr:
@@ -690,6 +698,11 @@ bool expr_has_side_effects(struct ASTContext *ctx, struct Expr *expr)
         }
 
         return false;
+    }
+
+    case MaterializeTemporaryExpr: {
+        auto derived = container_of(expr, struct MaterializeTemporaryExpr, expr);
+        return expr_has_side_effects(ctx, derived->sub);
     }
 
     case MemberExpr: {
@@ -912,7 +925,7 @@ struct Expr *FunctionArrayConversion(struct ASTContext *ctx, struct Expr *expr)
 
 struct Expr *LValueConversion(struct ASTContext *ctx, struct Expr *expr)
 {
-    if (!IsLValueExpr(expr))
+    if (!IsGLValueExpr(expr))
         return expr;
 
     struct QualType *canon = type_canonical(ctx, expr->type);
@@ -1054,6 +1067,8 @@ static inline void expr_init(struct Expr *expr, struct SrcLoc Loc, struct QualTy
     expr->Loc = Loc;
     expr->type = type;
     expr->kind = kind;
+
+    expr->IsXValue = false;
     expr->IsLValue = IsLValue;
     expr->IsBitField = IsBitField;
     expr->IsRegister = IsRegister;
@@ -1184,6 +1199,7 @@ struct Expr *CreateConstantExpr(struct ASTContext *ctx, struct Expr *sub)
     expr_init(&new->expr, sub->Loc, sub->type, ConstantExpr, sub->IsLValue, IsBitfieldExpr(sub), IsRegisterExpr(sub));
     new->sub = sub;
     new->value = eval_expr(ctx, sub);
+    new->IsXValue = IsXValueExpr(sub);
     return &new->expr;
 }
 
@@ -1195,6 +1211,7 @@ struct Expr *CreateParenExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct E
     struct ParenExpr *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, sub->type, ParenExpr, sub->IsLValue, IsBitfieldExpr(sub), IsRegisterExpr(sub));
     new->sub = sub;
+    new->IsXValue = IsXValueExpr(sub);
     return &new->expr;
 }
 
@@ -1263,13 +1280,18 @@ static inline bool CheckAssignable(struct ASTContext *ctx, struct SrcLoc Loc, st
         return true;
 
     struct QualType *canon = type_canonical(ctx, LHS->type);
-    if (IsArrayType(canon->base)) {
-        report_error(ctx->report, Loc, "array type '%T' is not assignable", LHS->type);
+    if (IsFunctionProtoType(canon->base)) {
+        report_error(ctx->report, Loc, "non-object type '%T' is not assignable", LHS->type);
         return false;
     }
 
-    if (IsFunctionProtoType(canon->base)) {
-        report_error(ctx->report, Loc, "non-object type '%T' is not assignable", LHS->type);
+    if (!IsLValueExpr(LHS)) {
+        report_error(ctx->report, Loc, "expression is not assignable");
+        return false;
+    }
+
+    if (IsArrayType(canon->base)) {
+        report_error(ctx->report, Loc, "array type '%T' is not assignable", LHS->type);
         return false;
     }
 
@@ -2219,6 +2241,7 @@ struct Expr *CreateGenericExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct
     new->selected = selected;
     new->type = selected->type;
     new->IsLValue = IsLValueExpr(selected);
+    new->IsXValue = IsXValueExpr(selected);
     new->IsBitField = IsBitfieldExpr(selected);
     new->IsRegister = IsRegisterExpr(selected);
 
@@ -2999,6 +3022,15 @@ struct Expr *CreateCompoundLiteralExpr(struct ASTContext *ctx, struct SrcLoc Loc
     return &new->expr;
 }
 
+static struct Expr *TemporaryMaterializationConversion(struct ASTContext *ctx, struct Expr *sub)
+{
+    struct MaterializeTemporaryExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, sub->Loc, sub->type, MaterializeTemporaryExpr, false, false, false);
+    new->sub = sub;
+    new->IsXValue = true;
+    return &new->expr;
+}
+
 struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool IsArrow, struct Expr *base,
                               struct sv member)
 {
@@ -3041,14 +3073,20 @@ struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool Is
     struct QualType *base_ty = IsArrow ? GetPointeeType(ctx, base->type) : base->type;
     struct QualType *member_ty = type_mergequal(ctx, field->type, base_ty);
 
+    if (!IsArrow && !IsGLValueExpr(base)) {
+        base = TemporaryMaterializationConversion(ctx, base);
+    }
+
     bool IsLValue = IsArrow || IsLValueExpr(base);
     bool IsRegister = !IsArrow && IsRegisterExpr(base);
 
     struct MemberExpr *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, member_ty, MemberExpr, IsLValue, field->bits, IsRegister);
+
     new->base = base;
     new->member = field;
     new->IsArrow = IsArrow;
+    new->IsXValue = !IsArrow && IsXValueExpr(base);
 
     return &new->expr;
 }
@@ -3305,7 +3343,7 @@ struct Expr *CreateImplicitCastExpr(struct ASTContext *ctx, enum CastKind kind, 
         return CreateRecoveryExpr(ctx, sub->Loc);
 
     if (kind == CE_LValueToRValue) {
-        assert(IsLValueExpr(sub));
+        assert(IsGLValueExpr(sub));
         return NewImplicitCastExpr(ctx, sub->Loc, kind, type, sub, false);
     } else if (kind == CE_ArrayToPointerDecay || kind == CE_FunctionToPointerDecay) {
         return NewImplicitCastExpr(ctx, sub->Loc, kind, type, sub, false);
@@ -8646,6 +8684,11 @@ struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
     case DeclRefExpr: {
         auto derived = container_of(expr, struct DeclRefExpr, expr);
         return eval_decl_ref_expr(ctx, derived);
+    }
+
+    case MaterializeTemporaryExpr: {
+        auto derived = container_of(expr, struct MaterializeTemporaryExpr, expr);
+        return eval_expr(ctx, derived->sub);
     }
 
     case MemberExpr: {

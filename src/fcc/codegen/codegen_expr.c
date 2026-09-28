@@ -650,6 +650,11 @@ struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *expr)
         return lvalue_new(codegen_scalar_expr(ctx, derived->sub), nullptr);
     }
 
+    case MaterializeTemporaryExpr: {
+        auto derived = container_of(expr, struct MaterializeTemporaryExpr, expr);
+        return lvalue_new(codegen_expr(ctx, derived->sub), nullptr);
+    }
+
     case MemberExpr: {
         auto derived = container_of(expr, struct MemberExpr, expr);
 
@@ -667,10 +672,8 @@ struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *expr)
         struct HirValue addr;
         if (derived->IsArrow) {
             addr = codegen_scalar_expr(ctx, derived->base);
-        } else if (IsLValueExpr(derived->base)) {
-            addr = codegen_lvalue(ctx, derived->base).addr;
         } else {
-            addr = codegen_expr(ctx, derived->base);
+            addr = codegen_lvalue(ctx, derived->base).addr;
         }
 
         struct ValueDecl *member = record_lookup(record, derived->member->symbol);
