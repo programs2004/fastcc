@@ -933,7 +933,7 @@ static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
             next = hir_emit_ptr_stride(&ctx->builder, value, idx);
         }
 
-        lvalue_store(ctx, addr, next);
+        next = lvalue_store(ctx, addr, next);
         return is_pre ? next : value;
     }
 
