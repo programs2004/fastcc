@@ -607,7 +607,7 @@ static struct BitFieldInfo *hir_union_bitfield(struct HirModule *ctx, struct Hir
                                                struct HirFieldInfo *field)
 {
     size_t size = ALIGN(field->size, 8);
-    struct HirType *storage = hir_type_integer(ctx, size, type->alignment, false, false);
+    struct HirType *storage = hir_type_integer(ctx, size, type->alignment, false, type_signed(field->type));
 
     struct BitFieldInfo *new = arena_bump(&ctx->arena, sizeof *new);
     new->size = field->size;
@@ -629,7 +629,7 @@ static struct BitFieldInfo *hir_struct_bitfield(struct HirModule *ctx, struct Hi
         alignment = min(alignment, offset & -offset);
     }
 
-    struct HirType *storage = hir_type_integer(ctx, layout.size, alignment, false, false);
+    struct HirType *storage = hir_type_integer(ctx, layout.size, alignment, false, type_signed(field->type));
 
     struct BitFieldInfo *new = arena_bump(&ctx->arena, sizeof *new);
     new->size = field->size;
@@ -1616,28 +1616,41 @@ struct HirValue hir_emit_set_bitfield(struct HirBuilder *ctx, struct HirValue ad
                                       struct BitFieldInfo *field)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-
     addr = hir_emit_bitcast(ctx, addr, hir_type_pointer(module, field->storage));
-    value = hir_emit_integral(ctx, value, field->storage);
 
-    struct HirValue result = value;
-    if (field->size != field->storage->size) {
-        struct HirValue old = hir_emit_load(ctx, addr);
-
-        struct mpi mask = mpi_uextend(mpi_umax_new(field->size), field->storage->size);
-        result = value = hir_emit_and(ctx, value, hir_emit_iconst(module, field->storage, mask));
-
-        if (field->offset > 0) {
-            struct HirValue shift = hir_emit_iconst(module, field->storage, u64_to_mpi(field->offset));
-            value = hir_emit_shl(ctx, value, shift);
-            mask = mpi_ishl_imm_u(mask, field->offset);
-        }
-
-        old = hir_emit_and(ctx, old, hir_emit_iconst(module, field->storage, mpi_bnot(mask)));
-        value = hir_emit_or(ctx, old, value);
+    if (value.type->size < field->storage->size) {
+        struct MirType *mir_type = hir_type_convert(module, field->storage);
+        value = hir_value(mir_emit_uextend(&ctx->builder, value.value, mir_type), field->storage);
+    } else {
+        value = hir_emit_integral(ctx, value, field->storage);
     }
 
+    if (field->size == field->storage->size) {
+        hir_emit_store(ctx, addr, value);
+        return hir_emit_integral(ctx, value, field->type);
+    }
+
+    struct HirValue old = hir_emit_load(ctx, addr);
+    struct mpi mask = mpi_uextend(mpi_umax_new(field->size), field->storage->size);
+    value = hir_emit_and(ctx, value, hir_emit_iconst(module, field->storage, mask));
+
+    struct HirValue result = value;
+    if (field->offset > 0) {
+        struct HirValue shift = hir_emit_iconst(module, field->storage, u64_to_mpi(field->offset));
+        value = hir_emit_shl(ctx, value, shift);
+        mask = mpi_ishl_imm_u(mask, field->offset);
+    }
+
+    old = hir_emit_and(ctx, old, hir_emit_iconst(module, field->storage, mpi_bnot(mask)));
+    value = hir_emit_or(ctx, old, value);
     hir_emit_store(ctx, addr, value);
+
+    if (type_signed(field->type)) {
+        size_t high = field->storage->size - field->size;
+        struct HirValue shift = hir_emit_iconst(module, field->storage, u64_to_mpi(high));
+        result = hir_emit_shr(ctx, hir_emit_shl(ctx, result, shift), shift);
+    }
+
     return hir_emit_integral(ctx, result, field->type);
 }
 
