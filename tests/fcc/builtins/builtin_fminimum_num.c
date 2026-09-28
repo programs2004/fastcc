@@ -57,3 +57,13 @@ _Float16 fminimum_numf16_constant(void)
 {
     return __builtin_fminimum_numf16(1.0f16, 2.0f16);
 }
+
+double fminimum_num_negative_zero(void)
+{
+    return __builtin_fminimum_num(-0.0, 0.0);
+}
+
+double fminimum_num_positive_zero(void)
+{
+    return __builtin_fminimum_num(0.0, -0.0);
+}

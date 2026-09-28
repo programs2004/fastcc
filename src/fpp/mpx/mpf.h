@@ -24,19 +24,27 @@ struct mpf mpf_new(bool sign, struct mpi exponent, struct mpi mantissa);
 
 struct mpf mpf_inf(bool sign, struct mpf_type type);
 
-struct mpf mpf_zero(bool sign, struct mpf_type type);
-
 struct mpf mpf_min_normal(struct mpf_type type);
 
 struct mpf mpf_nan(bool sign, struct mpf_type type, struct mpi payload);
 
 struct mpf mpf_nans(bool sign, struct mpf_type type, struct mpi payload);
 
-struct mpf mpf_convert(struct mpf n, struct mpf_type type);
-
 f64 mpf_to_f64(struct mpf n);
 
-struct mps mpf_to_mps(struct mpf n);
+struct mpf f64_to_mpf(f64 n, struct mpf_type type);
+
+struct mpi mpf_to_mpi(struct mpf n, size_t size);
+
+struct mpf mpi_to_mpf(struct mpi n, struct mpf_type type);
+
+struct mps mpf_to_mps(struct mpf n, size_t size, bool sign);
+
+struct mpf mps_to_mpf(struct mps n, struct mpf_type type);
+
+int mpf_sign(struct mpf n);
+
+bool mpf_signbit(struct mpf n);
 
 bool mpf_isinf(struct mpf n);
 
@@ -73,7 +81,35 @@ enum mpf_fpclass {
 
 bool mpf_isfpclass(struct mpf n, enum mpf_fpclass mask);
 
-bool mpf_signbit(struct mpf n);
+struct mpf mpf_abs(struct mpf n);
+
+struct mpf mpf_neg(struct mpf n);
+
+struct mpf mpf_ceil(struct mpf n);
+
+struct mpf mpf_floor(struct mpf n);
+
+struct mpf mpf_round(struct mpf n);
+
+struct mpf mpf_trunc(struct mpf n);
+
+struct mpf mpf_convert(struct mpf n, struct mpf_type type);
+
+struct mpf mpf_maxnum(struct mpf a, struct mpf b);
+
+struct mpf mpf_minnum(struct mpf a, struct mpf b);
+
+struct mpf mpf_maximum(struct mpf a, struct mpf b);
+
+struct mpf mpf_minimum(struct mpf a, struct mpf b);
+
+struct mpf mpf_maximumnum(struct mpf a, struct mpf b);
+
+struct mpf mpf_minimumnum(struct mpf a, struct mpf b);
+
+struct mpf mpf_copysign(struct mpf a, struct mpf b);
+
+int mpf_cmp(struct mpf a, struct mpf b);
 
 bool mpf_oeq(struct mpf a, struct mpf b);
 
@@ -103,22 +139,6 @@ bool mpf_ule(struct mpf a, struct mpf b);
 
 bool mpf_uno(struct mpf a, struct mpf b);
 
-int mpf_sign(struct mpf n);
-
-struct mpf mpf_neg(struct mpf n);
-
-struct mpf mpf_abs(struct mpf n);
-
-struct mpf mpf_sqrt(struct mpf n);
-
-struct mpf mpf_ceil(struct mpf n);
-
-struct mpf mpf_round(struct mpf n);
-
-struct mpf mpf_floor(struct mpf n);
-
-struct mpf mpf_trunc(struct mpf n);
-
 struct mpf mpf_add(struct mpf a, struct mpf b);
 
 struct mpf mpf_sub(struct mpf a, struct mpf b);
@@ -126,16 +146,6 @@ struct mpf mpf_sub(struct mpf a, struct mpf b);
 struct mpf mpf_mul(struct mpf a, struct mpf b);
 
 struct mpf mpf_div(struct mpf a, struct mpf b);
-
-struct mpf mpf_maxnum(struct mpf a, struct mpf b);
-
-struct mpf mpf_minnum(struct mpf a, struct mpf b);
-
-struct mpf mpf_maximum(struct mpf a, struct mpf b);
-
-struct mpf mpf_minimum(struct mpf a, struct mpf b);
-
-struct mpf mpf_copysign(struct mpf a, struct mpf b);
 
 struct mpf mpf_fma(struct mpf a, struct mpf b, struct mpf c);
 

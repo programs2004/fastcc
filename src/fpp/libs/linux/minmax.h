@@ -17,4 +17,11 @@
         _x > _y ? _x : _y;                                                                                             \
     })
 
+#define swap(a, b)                                                                                                     \
+    do {                                                                                                               \
+        typeof(a) __tmp = (a);                                                                                         \
+        (a) = (b);                                                                                                     \
+        (b) = __tmp;                                                                                                   \
+    } while (0)
+
 #endif

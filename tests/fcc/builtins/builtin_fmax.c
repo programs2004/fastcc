@@ -55,3 +55,18 @@ _Float16 fmaxf16_constant(void)
 {
     return __builtin_fmaxf16(1.0f16, 2.0f16);
 }
+
+double fmax_signaling(void)
+{
+    return __builtin_fmax(__builtin_nans(""), 1.0);
+}
+
+double fmax_negative_zero(void)
+{
+    return __builtin_fmax(-0.0, 0.0);
+}
+
+double fmax_positive_zero(void)
+{
+    return __builtin_fmax(0.0, -0.0);
+}

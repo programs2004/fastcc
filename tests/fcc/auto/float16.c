@@ -18,6 +18,14 @@ static_assert(1.0f16 / 2.0f16 == 0.5f16);
 static_assert(1.5f16 - 0.5f16 == 1.0f16);
 static_assert((_Float16)0x1.8p-15 == 0x1.8p-15f16);
 static_assert((_Float16)0x1.8p-15q == 0x1.8p-15f16);
+static_assert(0x1.8p0f16 * 0x1.8p0f16 == 0x1.2p1f16);
+static_assert((_Float16)0x1.ffep15 == __builtin_inff());
+static_assert((_Float16)0x1.ffdp15 == 0x1.ffcp15f16);
+static_assert((_Float16)0x1.0021p0 == 0x1.004p0f16);
+static_assert((_Float16)0x1.0021p0f == 0x1.004p0f16);
+static_assert((_Float16)0x1p-25 == 0.0f16);
+static_assert((_Float16)0x1.8p-25 == 0x1p-24f16);
+static_assert((_Float16)15 == 15.0f16);
 
 _Float16 add(_Float16 a, _Float16 b)
 {
@@ -87,4 +95,24 @@ _Float16 from_int(int value)
 int to_int(_Float16 value)
 {
     return value;
+}
+
+int to_int_negative_inf(void)
+{
+    return (int)-__builtin_inff16();
+}
+
+int less_subnormal(void)
+{
+    return 0x1p-24f16 < 1.0f16;
+}
+
+_Float16 fmax_negated_signaling(void)
+{
+    return __builtin_fmaxf16(0.0f16, -__builtin_nansf16("0x9"));
+}
+
+int issignaling_negated(void)
+{
+    return __builtin_issignaling(-__builtin_nansf16("0x9"));
 }

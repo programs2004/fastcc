@@ -75,3 +75,53 @@ long double nansl_empty(void)
 {
     return __builtin_nansl("");
 }
+
+double nans_constant(void)
+{
+    return __builtin_nans("0x7");
+}
+
+double nans_widen(void)
+{
+    return (double)__builtin_nansf("0x1");
+}
+
+float nans_narrow(void)
+{
+    return (float)__builtin_nans("0x8000000000");
+}
+
+double nans_add_negative_zero(void)
+{
+    return __builtin_nans("0x3") + -0.0;
+}
+
+double negative_zero_add_nans(void)
+{
+    return -0.0 + __builtin_nans("0x3");
+}
+
+double nans_add_zero(void)
+{
+    return __builtin_nans("0x3") + 0.0;
+}
+
+double nans_sub_zero(void)
+{
+    return __builtin_nans("0x3") - 0.0;
+}
+
+double nans_mul_one(void)
+{
+    return __builtin_nans("0x3") * 1.0;
+}
+
+double one_mul_nans(void)
+{
+    return 1.0 * __builtin_nans("0x3");
+}
+
+double nans_div_one(void)
+{
+    return __builtin_nans("0x3") / 1.0;
+}

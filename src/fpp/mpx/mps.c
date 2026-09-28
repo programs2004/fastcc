@@ -444,14 +444,6 @@ void mps_format(FFILE *stream, va_list *pvlist)
     mpi_put(stream, value);
 }
 
-struct mpf mps_to_mpf(struct mps n, struct mpf_type type)
-{
-    bool sign = mps_sign(n) < 0;
-    struct mpi mantissa = mps_abs(n).mpi;
-    struct mpi exponent = mpi_new(type.exponents, mantissa.size - 1, 0);
-    return mpf_convert(mpf_new(sign, exponent, mantissa), type);
-}
-
 struct mps str_to_mps(struct sv string, struct sv *endptr, int base)
 {
     if (!sv_empty(string)) {

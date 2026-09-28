@@ -21,3 +21,13 @@ int fpclassify_value(double value)
 {
     return __builtin_fpclassify(1, 2, 3, 4, 5, value);
 }
+
+int fpclassify_subnormal(void)
+{
+    return __builtin_fpclassify(1, 2, 3, 4, 5, 0x1p-1074);
+}
+
+int fpclassify_unselected(int nan)
+{
+    return __builtin_fpclassify(nan, 2, 3, 4, 5, 1.0);
+}

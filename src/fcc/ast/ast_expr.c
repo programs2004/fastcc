@@ -5004,7 +5004,7 @@ static bool CheckBuiltinExpectWithProbability(struct ASTContext *ctx, struct Exp
     }
 
     struct mps one = u64_to_mps(1);
-    struct mpf minimum = mpf_zero(false, mpf_f64);
+    struct mpf minimum = f64_to_mpf(0.0, mpf_f64);
     struct mpf maximum = mps_to_mpf(one, mpf_f64);
 
     auto fvalue = container_of(value, struct APFloat, base);
@@ -5592,7 +5592,7 @@ static struct APValue *APValue_Zero(struct ASTContext *ctx, struct Type *type)
 
     if (IsFloatingType(canon)) {
         struct mpf_type semantics = type_float_semantics(ctx, canon);
-        return CreateAPFloat(ctx, mpf_zero(false, semantics));
+        return CreateAPFloat(ctx, f64_to_mpf(0.0, semantics));
     }
 
     if (IsArrayType(canon)) {
@@ -6556,18 +6556,6 @@ static struct APValue *eval_builtin_bswap(struct ASTContext *ctx, struct CallExp
     return CreateAPInt(ctx, result);
 }
 
-static struct APValue *eval_builtin_ceil(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-    struct APValue *value = eval_expr(ctx, arg);
-    if (!IsAPFloat(value))
-        return CreateAPInvalid(ctx);
-
-    auto fval = container_of(value, struct APFloat, base);
-    return CreateAPFloat(ctx, mpf_convert(mpf_ceil(fval->value), type_float_semantics(ctx, expr->type->base)));
-}
-
 static struct APValue *eval_builtin_clrsb(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -6873,6 +6861,8 @@ static struct APValue *eval_builtin_elementwise_min(struct ASTContext *ctx, stru
 static struct APValue *eval_builtin_fabs(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
+    if (IsBuiltinClass(arg->type->base, Float16))
+        return CreateAPInvalid(ctx);
 
     struct APValue *value = eval_expr(ctx, arg);
     if (!IsAPFloat(value))
@@ -6897,37 +6887,7 @@ static struct APValue *eval_builtin_ffs(struct ASTContext *ctx, struct CallExpr 
     return apint_mpi(ctx, expr->type->base, mpi_iadd_imm_u(mpi_ctz(ival->value.mpi), 1));
 }
 
-static struct APValue *eval_builtin_floor(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-    struct APValue *value = eval_expr(ctx, arg);
-    if (!IsAPFloat(value))
-        return CreateAPInvalid(ctx);
-
-    auto fval = container_of(value, struct APFloat, base);
-    return CreateAPFloat(ctx, mpf_convert(mpf_floor(fval->value), type_float_semantics(ctx, expr->type->base)));
-}
-
 static struct APValue *eval_builtin_fmax(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-
-    struct APValue *LHS = eval_expr(ctx, arg1);
-    if (!IsAPFloat(LHS))
-        return CreateAPInvalid(ctx);
-
-    struct APValue *RHS = eval_expr(ctx, arg2);
-    if (!IsAPFloat(RHS))
-        return CreateAPInvalid(ctx);
-
-    auto fLHS = container_of(LHS, struct APFloat, base);
-    auto fRHS = container_of(RHS, struct APFloat, base);
-    return CreateAPFloat(ctx, mpf_maximum(fLHS->value, fRHS->value));
-}
-
-static struct APValue *eval_builtin_fmaximum_num(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -6945,7 +6905,7 @@ static struct APValue *eval_builtin_fmaximum_num(struct ASTContext *ctx, struct 
     return CreateAPFloat(ctx, mpf_maxnum(fLHS->value, fRHS->value));
 }
 
-static struct APValue *eval_builtin_fmin(struct ASTContext *ctx, struct CallExpr *expr)
+static struct APValue *eval_builtin_fmaximum_num(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -6960,10 +6920,10 @@ static struct APValue *eval_builtin_fmin(struct ASTContext *ctx, struct CallExpr
 
     auto fLHS = container_of(LHS, struct APFloat, base);
     auto fRHS = container_of(RHS, struct APFloat, base);
-    return CreateAPFloat(ctx, mpf_minimum(fLHS->value, fRHS->value));
+    return CreateAPFloat(ctx, mpf_maximumnum(fLHS->value, fRHS->value));
 }
 
-static struct APValue *eval_builtin_fminimum_num(struct ASTContext *ctx, struct CallExpr *expr)
+static struct APValue *eval_builtin_fmin(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -6981,16 +6941,31 @@ static struct APValue *eval_builtin_fminimum_num(struct ASTContext *ctx, struct 
     return CreateAPFloat(ctx, mpf_minnum(fLHS->value, fRHS->value));
 }
 
+static struct APValue *eval_builtin_fminimum_num(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct APValue *LHS = eval_expr(ctx, arg1);
+    if (!IsAPFloat(LHS))
+        return CreateAPInvalid(ctx);
+
+    struct APValue *RHS = eval_expr(ctx, arg2);
+    if (!IsAPFloat(RHS))
+        return CreateAPInvalid(ctx);
+
+    auto fLHS = container_of(LHS, struct APFloat, base);
+    auto fRHS = container_of(RHS, struct APFloat, base);
+    return CreateAPFloat(ctx, mpf_minimumnum(fLHS->value, fRHS->value));
+}
+
 static struct APValue *eval_builtin_fpclassify(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-    struct APValue *classes[5];
+    struct Expr *classes[5];
     for (size_t i = 0; i < 5; i++) {
-        classes[i] = eval_expr(ctx, arg);
-        if (!IsAPInt(classes[i]))
-            return CreateAPInvalid(ctx);
-
+        classes[i] = arg;
         arg = list_next_entry(arg, node);
     }
 
@@ -6999,19 +6974,22 @@ static struct APValue *eval_builtin_fpclassify(struct ASTContext *ctx, struct Ca
         return CreateAPInvalid(ctx);
 
     auto fval = container_of(value, struct APFloat, base);
-    if (mpf_isnan(fval->value))
-        return classes[0];
+    struct Expr *selected = classes[4];
+    if (mpf_isnan(fval->value)) {
+        selected = classes[0];
+    } else if (mpf_isinf(fval->value)) {
+        selected = classes[1];
+    } else if (mpf_isnormal(fval->value)) {
+        selected = classes[2];
+    } else if (mpf_issubnormal(fval->value)) {
+        selected = classes[3];
+    }
 
-    if (mpf_isinf(fval->value))
-        return classes[1];
+    struct APValue *result = eval_expr(ctx, selected);
+    if (!IsAPInt(result))
+        return CreateAPInvalid(ctx);
 
-    if (mpf_isnormal(fval->value))
-        return classes[2];
-
-    if (mpf_issubnormal(fval->value))
-        return classes[3];
-
-    return classes[4];
+    return result;
 }
 
 static struct APValue *eval_builtin_isfinite(struct ASTContext *ctx, struct CallExpr *expr)
@@ -8123,9 +8101,6 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
     case BuiltinCharMemchr:
         return eval_builtin_memchr(ctx, expr);
 
-    case BuiltinCeil:
-        return eval_builtin_ceil(ctx, expr);
-
     case BuiltinClassifyType: {
         struct mpi value = eval_builtin_classify_type(ctx, expr);
         return apint_mpi(ctx, expr->type->base, value);
@@ -8211,9 +8186,6 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
     case BuiltinFfs:
         return eval_builtin_ffs(ctx, expr);
-
-    case BuiltinFloor:
-        return eval_builtin_floor(ctx, expr);
 
     case BuiltinFmax:
         return eval_builtin_fmax(ctx, expr);
@@ -8472,7 +8444,10 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
             return CreateAPInvalid(ctx);
 
         auto fval = container_of(value, struct APFloat, base);
-        return CreateAPInt(ctx, apint_cast(ctx, mpf_to_mps(fval->value), expr->type->base));
+        struct Type *canon = type_desugar(expr->type->base);
+
+        size_t size = type_bitsof(ctx, canon);
+        return CreateAPInt(ctx, mpf_to_mps(fval->value, size, IsSignedIntegerOrEnumerationType(ctx, canon)));
     }
 
     case CE_FloatingToBoolean: {

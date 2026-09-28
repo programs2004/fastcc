@@ -285,23 +285,6 @@ struct mpi mpi_bswap(struct mpi n)
     return mpi_new(n.size, ushr64(lo, shift) | ushr64(hi, shift - 64), ushr64(hi, shift));
 }
 
-struct mpi mpi_isqrt(struct mpi n)
-{
-    if (!mpi_usign(n))
-        return n;
-
-    int k = mpi_ilog2(n) / 2 + 1;
-    struct mpi x = mpi_ushr_imm_u(mpi_umax_new(n.size), n.size - k);
-
-    while (true) {
-        struct mpi q = mpi_udiv(n, x);
-        if (mpi_uge(q, x))
-            return x;
-
-        x = mpi_iadd(q, mpi_ushr_imm_u(mpi_isub(x, q), 1));
-    }
-}
-
 struct mpi mpi_bitrev(struct mpi n)
 {
     u64 lo = bitrev64(n.hi);

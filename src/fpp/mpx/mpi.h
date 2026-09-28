@@ -42,8 +42,6 @@ struct mpi mpi_ineg(struct mpi n);
 
 struct mpi mpi_bswap(struct mpi n);
 
-struct mpi mpi_isqrt(struct mpi n);
-
 struct mpi mpi_bitrev(struct mpi n);
 
 struct mpi mpi_popcnt(struct mpi n);

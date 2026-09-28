@@ -34,3 +34,8 @@ _Float16 fabsf16_value(_Float16 value)
 {
     return __builtin_fabsf16(value);
 }
+
+_Float16 fabsf16_constant(void)
+{
+    return __builtin_fabsf16(-1.5f16);
+}

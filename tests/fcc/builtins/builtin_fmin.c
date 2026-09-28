@@ -55,3 +55,18 @@ _Float16 fminf16_constant(void)
 {
     return __builtin_fminf16(1.0f16, 2.0f16);
 }
+
+double fmin_signaling(void)
+{
+    return __builtin_fmin(1.0, __builtin_nans("0x5"));
+}
+
+double fmin_negative_zero(void)
+{
+    return __builtin_fmin(-0.0, 0.0);
+}
+
+double fmin_positive_zero(void)
+{
+    return __builtin_fmin(0.0, -0.0);
+}

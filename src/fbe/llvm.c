@@ -1065,6 +1065,23 @@ static LLVMValueRef llvm_emit_rotate_right(struct LLVMBuilder *ctx, struct Binar
     return llvm_build_intrinsic(ctx, "llvm.fshr", &type, 1, args, 3);
 }
 
+static LLVMValueRef llvm_build_fcmp(struct LLVMBuilder *ctx, LLVMRealPredicate op, LLVMValueRef a, LLVMValueRef b)
+{
+    if (!LLVMIsConstant(a) || !LLVMIsConstant(b))
+        return LLVMBuildFCmp(ctx->builder, op, a, b, "");
+
+    LLVMValueRef lhs = LLVMBuildFreeze(ctx->builder, a, "");
+    LLVMValueRef rhs = LLVMBuildFreeze(ctx->builder, b, "");
+
+    LLVMValueRef result = LLVMBuildFCmp(ctx->builder, op, lhs, rhs, "");
+    LLVMSetOperand(result, 0, a);
+    LLVMSetOperand(result, 1, b);
+
+    LLVMInstructionEraseFromParent(lhs);
+    LLVMInstructionEraseFromParent(rhs);
+    return result;
+}
+
 static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst *inst)
 {
     LLVMValueRef lhs = llvm_value(ctx->module, inst->lhs);
@@ -1130,31 +1147,31 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return LLVMBuildBinOp(ctx->builder, LLVMAShr, lhs, rhs, "");
 
     case MIR_INST_FCMP_OEQ:
-        return LLVMBuildFCmp(ctx->builder, LLVMRealOEQ, lhs, rhs, "");
+        return llvm_build_fcmp(ctx, LLVMRealOEQ, lhs, rhs);
     case MIR_INST_FCMP_ONE:
-        return LLVMBuildFCmp(ctx->builder, LLVMRealONE, lhs, rhs, "");
+        return llvm_build_fcmp(ctx, LLVMRealONE, lhs, rhs);
     case MIR_INST_FCMP_UNO:
-        return LLVMBuildFCmp(ctx->builder, LLVMRealUNO, lhs, rhs, "");
+        return llvm_build_fcmp(ctx, LLVMRealUNO, lhs, rhs);
     case MIR_INST_FCMP_OGT:
-        return LLVMBuildFCmp(ctx->builder, LLVMRealOGT, lhs, rhs, "");
+        return llvm_build_fcmp(ctx, LLVMRealOGT, lhs, rhs);
     case MIR_INST_FCMP_OGE:
-        return LLVMBuildFCmp(ctx->builder, LLVMRealOGE, lhs, rhs, "");
+        return llvm_build_fcmp(ctx, LLVMRealOGE, lhs, rhs);
     case MIR_INST_FCMP_OLT:
-        return LLVMBuildFCmp(ctx->builder, LLVMRealOLT, lhs, rhs, "");
+        return llvm_build_fcmp(ctx, LLVMRealOLT, lhs, rhs);
     case MIR_INST_FCMP_OLE:
-        return LLVMBuildFCmp(ctx->builder, LLVMRealOLE, lhs, rhs, "");
+        return llvm_build_fcmp(ctx, LLVMRealOLE, lhs, rhs);
     case MIR_INST_FCMP_UEQ:
-        return LLVMBuildFCmp(ctx->builder, LLVMRealUEQ, lhs, rhs, "");
+        return llvm_build_fcmp(ctx, LLVMRealUEQ, lhs, rhs);
     case MIR_INST_FCMP_UNE:
-        return LLVMBuildFCmp(ctx->builder, LLVMRealUNE, lhs, rhs, "");
+        return llvm_build_fcmp(ctx, LLVMRealUNE, lhs, rhs);
     case MIR_INST_FCMP_UGT:
-        return LLVMBuildFCmp(ctx->builder, LLVMRealUGT, lhs, rhs, "");
+        return llvm_build_fcmp(ctx, LLVMRealUGT, lhs, rhs);
     case MIR_INST_FCMP_UGE:
-        return LLVMBuildFCmp(ctx->builder, LLVMRealUGE, lhs, rhs, "");
+        return llvm_build_fcmp(ctx, LLVMRealUGE, lhs, rhs);
     case MIR_INST_FCMP_ULT:
-        return LLVMBuildFCmp(ctx->builder, LLVMRealULT, lhs, rhs, "");
+        return llvm_build_fcmp(ctx, LLVMRealULT, lhs, rhs);
     case MIR_INST_FCMP_ULE:
-        return LLVMBuildFCmp(ctx->builder, LLVMRealULE, lhs, rhs, "");
+        return llvm_build_fcmp(ctx, LLVMRealULE, lhs, rhs);
 
     case MIR_INST_ICMP_EQ:
         return LLVMBuildICmp(ctx->builder, LLVMIntEQ, lhs, rhs, "");

@@ -1126,7 +1126,7 @@ static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *value)
     switch (value->kind) {
     case MIR_VALUE_ZERO: {
         if (mir_type_is_float(value->type))
-            return cl_emit_fconst(fn, value->type, mpf_zero(false, mpf_f64));
+            return cl_emit_fconst(fn, value->type, f64_to_mpf(0.0, mpf_f64));
 
         if (mir_type_is_integer(value->type) || mir_type_is_pointer(value->type))
             return cl_emit_iconst(fn, value->type, u64_to_mpi(0));
@@ -1136,7 +1136,7 @@ static CraneliftValue cl_value(struct CLBuilder *fn, struct MirValue *value)
 
     case MIR_VALUE_POISON: {
         if (mir_type_is_float(value->type))
-            return cl_emit_fconst(fn, value->type, mpf_zero(false, mpf_f64));
+            return cl_emit_fconst(fn, value->type, f64_to_mpf(0.0, mpf_f64));
 
         if (mir_type_is_integer(value->type))
             return cl_emit_iconst(fn, value->type, u64_to_mpi(0));

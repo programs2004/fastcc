@@ -1450,10 +1450,6 @@ static struct HirValue codegen_builtin_add_overflow(struct codegen *ctx, struct 
 
 static struct HirValue codegen_builtin_align_down(struct codegen *ctx, struct CallExpr *expr)
 {
-    struct APValue *constant = eval_expr(ctx->ast, &expr->expr);
-    if (IsAPInt(constant))
-        return codegen_constexpr_as(ctx, constant, expr->type);
-
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
@@ -1482,10 +1478,6 @@ static struct HirValue codegen_builtin_align_down(struct codegen *ctx, struct Ca
 
 static struct HirValue codegen_builtin_align_up(struct codegen *ctx, struct CallExpr *expr)
 {
-    struct APValue *constant = eval_expr(ctx->ast, &expr->expr);
-    if (IsAPInt(constant))
-        return codegen_constexpr_as(ctx, constant, expr->type);
-
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
@@ -1866,23 +1858,8 @@ static struct HirValue codegen_builtin_fpclassify(struct codegen *ctx, struct Ca
     return result;
 }
 
-static bool codegen_builtin_fconst(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
-{
-    struct APValue *value = eval_expr(ctx->ast, &expr->expr);
-    if (!IsAPFloat(value))
-        return false;
-
-    auto number = container_of(value, struct APFloat, base);
-    *result = codegen_fconst(ctx, expr->type->base, number->value);
-    return true;
-}
-
 static struct HirValue codegen_builtin_is_aligned(struct codegen *ctx, struct CallExpr *expr)
 {
-    struct APValue *constant = eval_expr(ctx->ast, &expr->expr);
-    if (IsAPInt(constant))
-        return codegen_constexpr_as(ctx, constant, expr->type);
-
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
@@ -2508,10 +2485,6 @@ static struct HirFunction *codegen_atomic_is_lock_free_function(struct codegen *
 
 static struct HirValue codegen_builtin_c11_atomic_is_lock_free(struct codegen *ctx, struct CallExpr *expr)
 {
-    struct APValue *value = eval_expr(ctx->ast, &expr->expr);
-    if (IsAPConst(value))
-        return codegen_constexpr_as(ctx, value, expr->type);
-
     auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct HirValue size = codegen_scalar_expr(ctx, arg);
 
@@ -2526,9 +2499,21 @@ static struct HirValue codegen_builtin_c11_atomic_is_lock_free(struct codegen *c
 
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
 {
-    switch (codegen_builtin_function(expr)) {
-    case BuiltinNone:
+    enum BuiltinFunctionClass builtin = codegen_builtin_function(expr);
+    if (builtin == BuiltinNone)
         return false;
+
+    if (builtin != BuiltinConstantP) {
+        struct APValue *value = eval_expr(ctx->ast, &expr->expr);
+        if (IsAPInt(value) || IsAPFloat(value)) {
+            *result = codegen_constexpr_as(ctx, value, expr->type);
+            return true;
+        }
+    }
+
+    switch (builtin) {
+    case BuiltinNone:
+        unreachable();
 
     case BuiltinAbs: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -2876,7 +2861,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
 
     case BuiltinInf:
-        return codegen_builtin_fconst(ctx, expr, result);
+        return false;
 
     case BuiltinInvoke:
         unreachable();
@@ -2982,10 +2967,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
 
     case BuiltinNan:
-        return codegen_builtin_fconst(ctx, expr, result);
+        return false;
 
     case BuiltinNans:
-        return codegen_builtin_fconst(ctx, expr, result);
+        return false;
 
     case BuiltinObjectSize:
         *result = codegen_builtin_object_size(ctx, expr, false);

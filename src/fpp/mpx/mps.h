@@ -164,8 +164,6 @@ void mps_divrem(struct mps a, struct mps b, struct mps *q, struct mps *r);
 
 void mps_format(FFILE *stream, va_list *pvlist);
 
-struct mpf mps_to_mpf(struct mps n, struct mpf_type type);
-
 struct mps str_to_mps(struct sv string, struct sv *endptr, int base);
 
 #endif

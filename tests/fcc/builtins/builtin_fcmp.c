@@ -74,3 +74,31 @@ int isgreater_mixed(int lhs, float rhs)
 {
     return __builtin_isgreater(lhs, rhs);
 }
+
+int less_subnormal(void)
+{
+    return 0x1p-1074 < 1.0;
+}
+
+int equal_subnormal(void)
+{
+    return 0x1p-1074 == 0.0;
+}
+
+_Bool bool_subnormal(void)
+{
+    return 0x1p-1074;
+}
+
+int isless_subnormal(void)
+{
+    return __builtin_isless(0x1p-1074, 1.0);
+}
+
+int if_subnormal(void)
+{
+    if (0x1p-1074 < 1.0)
+        return 1;
+
+    return 2;
+}

@@ -57,3 +57,23 @@ _Float16 fmaximum_numf16_constant(void)
 {
     return __builtin_fmaximum_numf16(1.0f16, 2.0f16);
 }
+
+double fmaximum_num_signaling(void)
+{
+    return __builtin_fmaximum_num(__builtin_nans(""), 1.0);
+}
+
+double fmaximum_num_nan(void)
+{
+    return __builtin_fmaximum_num(__builtin_nan("0x1"), __builtin_nans("0x2"));
+}
+
+double fmaximum_num_negative_zero(void)
+{
+    return __builtin_fmaximum_num(-0.0, 0.0);
+}
+
+double fmaximum_num_positive_zero(void)
+{
+    return __builtin_fmaximum_num(0.0, -0.0);
+}

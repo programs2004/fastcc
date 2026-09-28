@@ -42,6 +42,10 @@ static_assert(__builtin_elementwise_fma(2.0f, 3.0f, 4.0f) == 10.0f);
 static_assert(__builtin_elementwise_fma(2.0, 3.0, 4.0) == 10.0);
 static_assert(__builtin_elementwise_fma(-2.5, 4.0, 1.25) == -8.75);
 static_assert(__builtin_elementwise_fma(1.0, 1.0, -1.0) == 0.0);
+static_assert(__builtin_elementwise_fma(0x1.0000001p0, 0x1.0000001p0, -1.0) == 0x1.00000008p-27);
+static_assert(__builtin_elementwise_fma(0x1.0000000000001p0, 0x1.0000000000001p0, -0x1.0000000000002p0) == 0x1p-104);
+static_assert(__builtin_elementwise_fma(1.5, 1.5, -2.25) == 0.0);
+static_assert(__builtin_elementwise_fma(1.0, 1.0, 0x1.000001p-53) == 0x1.0000000000001p0);
 
 static_assert(__builtin_elementwise_fshl(0x12345678u, 0x9abcdef0u, 8u) == 0x3456789au);
 static_assert(__builtin_elementwise_fshl(0x12345678u, 0x9abcdef0u, 0u) == 0x12345678u);
