@@ -929,7 +929,7 @@ struct Expr *LValueConversion(struct ASTContext *ctx, struct Expr *expr)
         return expr;
 
     struct QualType *canon = type_canonical(ctx, expr->type);
-    if (IsArrayExpr(ctx, expr) || IsFunctionProtoType(canon->base))
+    if (IsArrayExpr(ctx, expr) || IsFunctionProtoType(canon->base) || IsVoidType(canon->base))
         return expr;
 
     struct QualType *unqual = type_unqual(ctx, expr->type);
@@ -940,6 +940,22 @@ struct Expr *FunctionArrayLValueConversion(struct ASTContext *ctx, struct Expr *
 {
     struct Expr *decay = FunctionArrayConversion(ctx, expr);
     return LValueConversion(ctx, decay);
+}
+
+struct Expr *IgnoredValueConversions(struct ASTContext *ctx, struct Expr *expr)
+{
+    struct QualType *canon = type_canonical(ctx, expr->type);
+    if (IsGLValueExpr(expr) && IsEnumType(canon->base) && !IsCompleteType(ctx, canon->base))
+        return ImpCastExprToType(ctx, expr, GetVoidType(ctx), CE_ToVoid);
+
+    expr = FunctionArrayLValueConversion(ctx, expr);
+
+    canon = type_canonical(ctx, expr->type);
+    if (!IsVoidType(canon->base) && !IsCompleteType(ctx, canon->base)) {
+        report_error(ctx->report, expr->Loc, "incomplete type '%T' where a complete type is required", expr->type);
+    }
+
+    return expr;
 }
 
 struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, struct QualType *type)
@@ -1810,7 +1826,7 @@ static inline struct QualType *CheckLogicalExpr(struct ASTContext *ctx, struct S
 
 static inline struct QualType *CheckCommaExpr(struct ASTContext *ctx, struct Expr **LHS, struct Expr **RHS)
 {
-    *LHS = FunctionArrayLValueConversion(ctx, *LHS);
+    *LHS = IgnoredValueConversions(ctx, *LHS);
     *RHS = FunctionArrayLValueConversion(ctx, *RHS);
     return (*RHS)->type;
 }
@@ -3239,8 +3255,13 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
     if (IsErrorExpr(expr))
         return CreateRecoveryExpr(ctx, Loc);
 
-    expr = FunctionArrayLValueConversion(ctx, expr);
     struct QualType *dst = type_canonical(ctx, type);
+    if (IsVoidType(dst->base)) {
+        expr = IgnoredValueConversions(ctx, expr);
+    } else {
+        expr = FunctionArrayLValueConversion(ctx, expr);
+    }
+
     struct QualType *src = type_canonical(ctx, expr->type);
 
     if (IsErrorType(dst->base) || IsErrorType(src->base))
@@ -3345,7 +3366,7 @@ struct Expr *CreateImplicitCastExpr(struct ASTContext *ctx, enum CastKind kind, 
     if (kind == CE_LValueToRValue) {
         assert(IsGLValueExpr(sub));
         return NewImplicitCastExpr(ctx, sub->Loc, kind, type, sub, false);
-    } else if (kind == CE_ArrayToPointerDecay || kind == CE_FunctionToPointerDecay) {
+    } else if (kind == CE_ArrayToPointerDecay || kind == CE_FunctionToPointerDecay || kind == CE_ToVoid) {
         return NewImplicitCastExpr(ctx, sub->Loc, kind, type, sub, false);
     } else {
         return NewImplicitCastExpr(ctx, sub->Loc, kind, type, sub, IsLValueExpr(sub));

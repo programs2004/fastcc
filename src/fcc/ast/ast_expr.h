@@ -115,6 +115,8 @@ struct Expr *LValueConversion(struct ASTContext *ctx, struct Expr *expr);
 
 struct Expr *FunctionArrayLValueConversion(struct ASTContext *ctx, struct Expr *expr);
 
+struct Expr *IgnoredValueConversions(struct ASTContext *ctx, struct Expr *expr);
+
 struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, struct QualType *type);
 
 struct RecoveryExpr {

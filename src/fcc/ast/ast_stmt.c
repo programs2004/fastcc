@@ -73,7 +73,7 @@ struct Stmt *CreateExprStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
 {
     struct ExprStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, ExprStmt);
-    new->expr = FunctionArrayConversion(ctx, expr);
+    new->expr = IgnoredValueConversions(ctx, expr);
     return &new->stmt;
 }
 
@@ -88,7 +88,7 @@ struct Stmt *CreateForStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Stm
     stmt_init(&new->stmt, Loc, ForStmt);
     new->init = Init;
     new->cond = Cond;
-    new->iter = Iter;
+    new->iter = Iter ? IgnoredValueConversions(ctx, Iter) : nullptr;
     new->body = body;
 
     return &new->stmt;
