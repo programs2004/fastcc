@@ -1609,6 +1609,9 @@ struct HirValue hir_emit_get_bitfield(struct HirBuilder *ctx, struct HirValue ad
         }
     }
 
+    if (type_bool(field->type))
+        return hir_value(mir_emit_ireduce(&ctx->builder, value.value, mir_type_i1()), field->type);
+
     return hir_emit_integral(ctx, value, field->type);
 }
 
@@ -1632,7 +1635,10 @@ struct HirValue hir_emit_set_bitfield(struct HirBuilder *ctx, struct HirValue ad
 
     struct HirValue old = hir_emit_load(ctx, addr);
     struct mpi mask = mpi_uextend(mpi_umax_new(field->size), field->storage->size);
-    value = hir_emit_and(ctx, value, hir_emit_iconst(module, field->storage, mask));
+
+    if (!type_bool(field->type)) {
+        value = hir_emit_and(ctx, value, hir_emit_iconst(module, field->storage, mask));
+    }
 
     struct HirValue result = value;
     if (field->offset > 0) {
@@ -1644,6 +1650,11 @@ struct HirValue hir_emit_set_bitfield(struct HirBuilder *ctx, struct HirValue ad
     old = hir_emit_and(ctx, old, hir_emit_iconst(module, field->storage, mpi_bnot(mask)));
     value = hir_emit_or(ctx, old, value);
     hir_emit_store(ctx, addr, value);
+
+    if (type_bool(field->type)) {
+        result = hir_emit_integral(ctx, result, hir_type_u8());
+        return hir_emit_ne(ctx, result, hir_emit_zero(module, result.type));
+    }
 
     if (type_signed(field->type)) {
         size_t high = field->storage->size - field->size;
