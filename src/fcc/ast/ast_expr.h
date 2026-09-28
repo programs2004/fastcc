@@ -635,8 +635,6 @@ struct APValue {
         APV_Union,
         APV_LValue,
     } kind;
-
-    struct list_head node;
 };
 
 bool IsAPZero(struct APValue *value);
@@ -730,7 +728,8 @@ struct APArray {
         struct APValue base;
     };
 
-    struct list_head elems;
+    size_t count;
+    struct APValue *elems[];
 };
 
 static inline bool IsAPArray(struct APValue *value)
@@ -738,7 +737,7 @@ static inline bool IsAPArray(struct APValue *value)
     return value->kind == APV_Array;
 }
 
-struct APValue *CreateAPArray(struct ASTContext *ctx);
+struct APValue *CreateAPArray(struct ASTContext *ctx, size_t count);
 
 struct APStruct {
     union {
@@ -746,7 +745,8 @@ struct APStruct {
         struct APValue base;
     };
 
-    struct list_head fields;
+    size_t count;
+    struct APValue *fields[];
 };
 
 static inline bool IsAPStruct(struct APValue *value)
@@ -754,7 +754,7 @@ static inline bool IsAPStruct(struct APValue *value)
     return value->kind == APV_Struct;
 }
 
-struct APValue *CreateAPStruct(struct ASTContext *ctx);
+struct APValue *CreateAPStruct(struct ASTContext *ctx, size_t count);
 
 struct APUnion {
     union {

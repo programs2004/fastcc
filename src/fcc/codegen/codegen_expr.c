@@ -3539,7 +3539,7 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
     case APV_Array: {
         auto derived = container_of(value, struct APArray, base);
 
-        size_t num_elems = list_count_nodes(&derived->elems);
+        size_t num_elems = derived->count;
         struct QualType *elem = GetElementType(ctx->ast, type);
         struct QualType *canon = type_canonical(ctx->ast, type);
 
@@ -3549,12 +3549,9 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
             count = arr_ty->size;
         }
 
-        size_t i = 0;
         struct HirValue *elems = arena_bump(&ctx->arena, num_elems * sizeof(struct HirValue));
-
-        struct APValue *it;
-        list_for_each_entry (it, &derived->elems, node) {
-            elems[i++] = codegen_constexpr_as(ctx, it, elem);
+        for (size_t i = 0; i < num_elems; i++) {
+            elems[i] = codegen_constexpr_as(ctx, derived->elems[i], elem);
         }
 
         struct HirType *elem_ty = codegen_type(ctx, elem->base);
@@ -3594,17 +3591,13 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
         auto record_ty = type_container_of(canon, struct RecordType);
         struct RecordDecl *record = type_record_decl(record_ty);
 
-        size_t i = 0;
         struct HirValue *fields = arena_bump(&ctx->arena, record->num_fields * sizeof(struct HirValue));
 
         struct ValueDecl *it = nullptr;
-        auto field = list_first_entry(&derived->fields, struct APValue, node);
-
         while ((it = record_next(it, record))) {
             if (it->kind == FieldDecl) {
-                auto derived = container_of(it, struct FieldDecl, vdecl);
-                fields[i++] = codegen_constexpr_as(ctx, field, derived->type);
-                field = list_next_entry(field, node);
+                auto field = container_of(it, struct FieldDecl, vdecl);
+                fields[field->index] = codegen_constexpr_as(ctx, derived->fields[field->index], field->type);
             }
         }
 

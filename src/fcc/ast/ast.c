@@ -1542,7 +1542,7 @@ static void ast_dump_apvalue(struct APValue *value)
 
         case APV_Array: {
             auto derived = container_of(value, struct APArray, base);
-            report_printf(AEC_CYAN, "Array size=%zu", list_count_nodes(&derived->elems));
+            report_printf(AEC_CYAN, "Array size=%zu", derived->count);
             return;
         }
 

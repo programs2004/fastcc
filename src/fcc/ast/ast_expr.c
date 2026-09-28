@@ -1,6 +1,8 @@
 #include "ast_expr.h"
 #include "ast_type.h"
+
 #include "minmax.h"
+#include "overflow.h"
 
 #include <assert.h>
 #include <ctype.h>
@@ -5507,19 +5509,19 @@ struct APValue *CreateAPWideString(struct ASTContext *ctx, struct sv value, size
     return &new->base;
 }
 
-struct APValue *CreateAPArray(struct ASTContext *ctx)
+struct APValue *CreateAPArray(struct ASTContext *ctx, size_t count)
 {
-    struct APArray *new = arena_bump(&ctx->arena, sizeof(struct APArray));
+    struct APArray *new = arena_bump(&ctx->arena, struct_size(new, elems, count));
     InitAPValue(&new->base, APV_Array);
-    INIT_LIST_HEAD(&new->elems);
+    new->count = count;
     return &new->base;
 }
 
-struct APValue *CreateAPStruct(struct ASTContext *ctx)
+struct APValue *CreateAPStruct(struct ASTContext *ctx, size_t count)
 {
-    struct APStruct *new = arena_bump(&ctx->arena, sizeof(struct APStruct));
+    struct APStruct *new = arena_bump(&ctx->arena, struct_size(new, fields, count));
     InitAPValue(&new->base, APV_Struct);
-    INIT_LIST_HEAD(&new->fields);
+    new->count = count;
     return &new->base;
 }
 
@@ -5556,25 +5558,19 @@ bool IsAPZero(struct APValue *value)
 
     case APV_Array: {
         auto derived = container_of(value, struct APArray, base);
-
-        struct APValue *it;
-        list_for_each_entry (it, &derived->elems, node) {
-            if (!IsAPZero(it))
+        for (size_t i = 0; i < derived->count; i++) {
+            if (!IsAPZero(derived->elems[i]))
                 return false;
         }
-
         return true;
     }
 
     case APV_Struct: {
         auto derived = container_of(value, struct APStruct, base);
-
-        struct APValue *it;
-        list_for_each_entry (it, &derived->fields, node) {
-            if (!IsAPZero(it))
+        for (size_t i = 0; i < derived->count; i++) {
+            if (!IsAPZero(derived->fields[i]))
                 return false;
         }
-
         return true;
     }
 
@@ -5599,25 +5595,19 @@ bool IsAPConst(struct APValue *value)
 
     case APV_Array: {
         auto derived = container_of(value, struct APArray, base);
-
-        struct APValue *it;
-        list_for_each_entry (it, &derived->elems, node) {
-            if (!IsAPConst(it))
+        for (size_t i = 0; i < derived->count; i++) {
+            if (!IsAPConst(derived->elems[i]))
                 return false;
         }
-
         return true;
     }
 
     case APV_Struct: {
         auto derived = container_of(value, struct APStruct, base);
-
-        struct APValue *it;
-        list_for_each_entry (it, &derived->fields, node) {
-            if (!IsAPConst(it))
+        for (size_t i = 0; i < derived->count; i++) {
+            if (!IsAPConst(derived->fields[i]))
                 return false;
         }
-
         return true;
     }
 
@@ -5657,12 +5647,11 @@ static struct APValue *APValue_Zero(struct ASTContext *ctx, struct Type *type)
     if (IsArrayType(canon)) {
         auto arr_ty = container_of(canon, struct ConstantArrayType, type);
 
-        struct APValue *value = CreateAPArray(ctx);
+        struct APValue *value = CreateAPArray(ctx, arr_ty->size);
         auto arr = container_of(value, struct APArray, base);
 
         for (size_t i = 0; i < arr_ty->size; i++) {
-            struct APValue *elem = APValue_Zero(ctx, arr_ty->elem->base);
-            list_add_tail(&elem->node, &arr->elems);
+            arr->elems[i] = APValue_Zero(ctx, arr_ty->elem->base);
         }
 
         return value;
@@ -5681,15 +5670,14 @@ static struct APValue *APValue_Zero(struct ASTContext *ctx, struct Type *type)
                 }
             }
         } else {
-            struct APValue *result = CreateAPStruct(ctx);
-            auto v_struct = container_of(result, struct APStruct, base);
+            struct APValue *result = CreateAPStruct(ctx, record->num_fields);
+            auto derived = container_of(result, struct APStruct, base);
 
             struct ValueDecl *it = nullptr;
             while ((it = record_next(it, record))) {
                 if (it->kind == FieldDecl) {
                     auto field = container_of(it, struct FieldDecl, vdecl);
-                    struct APValue *field_v = APValue_Zero(ctx, field->type->base);
-                    list_add_tail(&field_v->node, &v_struct->fields);
+                    derived->fields[field->index] = APValue_Zero(ctx, field->type->base);
                 }
             }
 
@@ -5708,33 +5696,27 @@ static void record_set_path(struct ASTContext *ctx, struct APValue *record, stru
         bool end = (i == num_paths - 1);
 
         if (IsAPStruct(record)) {
-            auto struct_v = container_of(record, struct APStruct, base);
-
-            auto it = list_first_entry(&struct_v->fields, struct APValue, node);
-            for (size_t j = 0; j < head->index; j++) {
-                it = list_next_entry(it, node);
-            }
-
+            auto derived = container_of(record, struct APStruct, base);
             if (end) {
-                list_replace_init(&it->node, &value->node);
+                derived->fields[head->index] = value;
                 return;
             }
 
-            record = it;
+            record = derived->fields[head->index];
         } else {
-            auto union_v = container_of(record, struct APUnion, base);
+            auto derived = container_of(record, struct APUnion, base);
             if (end) {
-                union_v->field = head;
-                union_v->value = value;
+                derived->field = head;
+                derived->value = value;
                 return;
             }
 
-            if (union_v->field != head) {
-                union_v->field = head;
-                union_v->value = APValue_Zero(ctx, head->type->base);
+            if (derived->field != head) {
+                derived->field = head;
+                derived->value = APValue_Zero(ctx, head->type->base);
             }
 
-            record = union_v->value;
+            record = derived->value;
         }
     }
 }
@@ -6171,14 +6153,8 @@ static struct APValue *eval_decl_ref_expr(struct ASTContext *ctx, struct DeclRef
 static struct APValue *apstruct_field(struct APValue *value, size_t index)
 {
     auto derived = container_of(value, struct APStruct, base);
-
-    struct APValue *it;
-    list_for_each_entry (it, &derived->fields, node) {
-        if (index-- == 0)
-            return it;
-    }
-
-    return nullptr;
+    assert(index < derived->count);
+    return derived->fields[index];
 }
 
 static struct APValue *eval_record_member(struct APValue *value, struct ValueDecl *member)
@@ -8623,20 +8599,18 @@ struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
     case StringLiteral:
     case PredefinedExpr: {
         auto derived = container_of(expr, struct StringLiteral, expr);
-        struct QualType *element = GetElementType(ctx, derived->type);
-
-        struct APValue *result = CreateAPArray(ctx);
-        auto arr = container_of(result, struct APArray, base);
 
         struct sv str = derived->value;
+        struct QualType *element = GetElementType(ctx, derived->type);
+
+        struct APValue *result = CreateAPArray(ctx, str.size + 1);
+        auto array = container_of(result, struct APArray, base);
+
         for (size_t i = 0; i < str.size; i++) {
-            struct APValue *elem = apint_u64(ctx, element->base, str.data[i]);
-            list_add_tail(&elem->node, &arr->elems);
+            array->elems[i] = apint_u64(ctx, element->base, str.data[i]);
         }
 
-        struct APValue *elem = apint_u64(ctx, element->base, 0);
-        list_add_tail(&elem->node, &arr->elems);
-
+        array->elems[str.size] = apint_u64(ctx, element->base, 0);
         return result;
     }
 
@@ -8653,20 +8627,19 @@ struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
         }
 
         if (IsConstantArrayType(canon->base)) {
-            struct APValue *new = CreateAPArray(ctx);
+            auto first = list_first_entry_or_null(&derived->inits, struct Expr, node);
+            if (first && IsStringLiteralInit(ctx, first, canon))
+                return eval_expr(ctx, first);
+
+            size_t index = 0;
+            size_t count = list_count_nodes(&derived->inits);
+
+            struct APValue *new = CreateAPArray(ctx, count);
             auto array = container_of(new, struct APArray, base);
-            struct QualType *elem = GetElementType(ctx, canon);
 
             struct Expr *it;
             list_for_each_entry (it, &derived->inits, node) {
-                struct APValue *value = eval_expr(ctx, it);
-                if (IsStringLiteralExpr(it) &&
-                    type_unqual_equals(ctx, GetElementType(ctx, it->type)->base, elem->base)) {
-                    auto string = container_of(value, struct APArray, base);
-                    list_splice_tail_init(&string->elems, &array->elems);
-                } else {
-                    list_add_tail(&value->node, &array->elems);
-                }
+                array->elems[index++] = eval_expr(ctx, it);
             }
 
             return new;
