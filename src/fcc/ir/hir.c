@@ -1895,6 +1895,9 @@ struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr
     size_t *indexes;
     struct MirStructType *struct_ty = type_convert_struct(module, record, &indexes);
 
+    if (bitfield && indexes[index] == 0)
+        return hir_value(addr.value, hir_type_pointer(module, type));
+
     struct MirValue *indices[] = {
         mir_emit_iconst(&module->module, mir_type_i32(), u64_to_mpi(0)),
         mir_emit_iconst(&module->module, mir_type_i32(), u64_to_mpi(indexes[index])),
