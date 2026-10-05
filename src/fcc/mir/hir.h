@@ -2,9 +2,11 @@
 #define HIR_H
 
 #include "mir.h"
+#include "rbtree.h"
 
 struct HirModule {
     struct arena arena;
+    struct rb_root symbols;
     struct MirModule module;
 };
 

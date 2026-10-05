@@ -1,0 +1,760 @@
+#ifndef LIR_H
+#define LIR_H
+
+#include "list.h"
+#include "mpf.h"
+#include "mpi.h"
+
+struct LirModule {
+    struct arena arena;
+    struct target *target;
+    struct list_head globals;
+    struct list_head functions;
+};
+
+void lir_module_init(struct LirModule *ctx, struct target *target);
+
+void lir_module_dispose(struct LirModule *ctx);
+
+struct LirType {
+    enum LirTypeKind {
+        LIR_TYPE_F16,
+        LIR_TYPE_F32,
+        LIR_TYPE_F64,
+        LIR_TYPE_F80,
+        LIR_TYPE_F128,
+        LIR_TYPE_I8,
+        LIR_TYPE_I16,
+        LIR_TYPE_I32,
+        LIR_TYPE_I64,
+        LIR_TYPE_I128,
+        LIR_TYPE_VECTOR,
+    } kind;
+};
+
+struct LirType *lir_type_f16(void);
+
+struct LirType *lir_type_f32(void);
+
+struct LirType *lir_type_f64(void);
+
+struct LirType *lir_type_f80(void);
+
+struct LirType *lir_type_f128(void);
+
+struct LirType *lir_type_i8(void);
+
+struct LirType *lir_type_i16(void);
+
+struct LirType *lir_type_i32(void);
+
+struct LirType *lir_type_i64(void);
+
+struct LirType *lir_type_i128(void);
+
+size_t lir_type_sizeof(struct LirType *type);
+
+size_t lir_type_alignof(struct LirType *type);
+
+bool lir_type_equal(struct LirType *a, struct LirType *b);
+
+struct LirVectorType {
+    union {
+        struct LirType;
+        struct LirType type;
+    };
+
+    size_t count;
+    struct LirType *elem;
+};
+
+struct LirVectorType *lir_type_vector(struct LirModule *ctx, struct LirType *elem, size_t count);
+
+enum LirAbiKind {
+    LIR_ABI_NONE,
+    LIR_ABI_SEXT,
+    LIR_ABI_UEXT,
+    LIR_ABI_SRET,
+    LIR_ABI_BYVAL,
+};
+
+struct LirSignature {
+    bool variadic;
+    size_t num_fixed;
+    struct list_head params;
+    struct list_head returns;
+};
+
+struct LirSignature *lir_signature_new(struct LirModule *ctx, size_t num_fixed, bool variadic);
+
+struct LirSignatureReturn {
+    enum LirAbiKind kind;
+    struct LirType *type;
+    struct list_head node;
+};
+
+void lir_signature_add_return(struct LirModule *ctx, struct LirSignature *signature, struct LirType *type);
+
+void lir_signature_add_return_sext(struct LirModule *ctx, struct LirSignature *signature, struct LirType *type);
+
+void lir_signature_add_return_uext(struct LirModule *ctx, struct LirSignature *signature, struct LirType *type);
+
+struct LirSignatureParam {
+    union {
+        size_t size;
+        struct LirType *type;
+    };
+
+    enum LirAbiKind kind;
+    struct list_head node;
+};
+
+struct LirSignatureParam *lir_signature_add_param(struct LirModule *ctx, struct LirSignature *signature,
+                                                  struct LirType *type);
+
+struct LirSignatureParam *lir_signature_add_param_sext(struct LirModule *ctx, struct LirSignature *signature,
+                                                       struct LirType *type);
+
+struct LirSignatureParam *lir_signature_add_param_uext(struct LirModule *ctx, struct LirSignature *signature,
+                                                       struct LirType *type);
+
+struct LirSignatureParam *lir_signature_add_param_sret(struct LirModule *ctx, struct LirSignature *signature);
+
+struct LirSignatureParam *lir_signature_add_param_byval(struct LirModule *ctx, struct LirSignature *signature,
+                                                        size_t size);
+
+enum LirLinkageKind {
+    LIR_LINKAGE_LOCAL,
+    LIR_LINKAGE_EXPORT,
+    LIR_LINKAGE_IMPORT,
+};
+
+struct LirSymbol {
+    enum LirSymbolKind {
+        LIR_SYMBOL_GLOBAL,
+        LIR_SYMBOL_FUNCTION,
+    } kind;
+
+    const char *name;
+    enum LirLinkageKind linkage;
+};
+
+struct LirData {
+    size_t size;
+    size_t alignment;
+    struct list_head relocations;
+    unsigned char bytes[];
+};
+
+struct LirData *lir_data_new(struct LirModule *ctx, size_t size, size_t alignment);
+
+struct LirRelocation {
+    size_t offset;
+    size_t addend;
+    struct LirSymbol *symbol;
+    struct list_head node;
+};
+
+void lir_data_add_relocation(struct LirModule *ctx, struct LirData *data, size_t offset, size_t addend,
+                             struct LirSymbol *symbol);
+
+struct LirGlobal {
+    union {
+        struct LirSymbol;
+        struct LirSymbol symbol;
+    };
+
+    bool readonly;
+    struct LirData *init;
+    struct list_head node;
+};
+
+struct LirGlobal *lir_module_global(struct LirModule *ctx, const char *name, enum LirLinkageKind linkage,
+                                    bool readonly);
+
+struct LirFunction {
+    union {
+        struct LirSymbol;
+        struct LirSymbol symbol;
+    };
+
+    struct list_head blocks;
+    struct LirSignature *signature;
+    struct list_head node;
+};
+
+struct LirFunction *lir_module_function(struct LirModule *ctx, struct LirSignature *signature, const char *name,
+                                        enum LirLinkageKind linkage);
+
+struct LirValue {
+    size_t index;
+    struct LirInst *inst;
+    struct LirType *type;
+};
+
+struct LirValue *lir_value_new(struct LirModule *module, struct LirInst *inst, struct LirType *type, size_t index);
+
+struct LirBuilder {
+    struct list_head *insert;
+    struct LirModule *module;
+    struct LirFunction *function;
+};
+
+void lir_builder_init(struct LirBuilder *ctx, struct LirModule *module, struct LirFunction *function);
+
+struct LirBlock {
+    struct list_head insts;
+    struct list_head node;
+};
+
+struct LirBlock *lir_block_new(struct LirBuilder *ctx);
+
+void lir_builder_append(struct LirBuilder *ctx, struct LirBlock *block);
+
+void lir_builder_switch(struct LirBuilder *ctx, struct LirBlock *block);
+
+struct LirInst {
+    enum LirInstKind {
+        LIR_INST_ALLOCA,
+        LIR_INST_BAND,
+        LIR_INST_BITCAST,
+        LIR_INST_BITREV,
+        LIR_INST_BNOT,
+        LIR_INST_BOR,
+        LIR_INST_BR,
+        LIR_INST_BRIF,
+        LIR_INST_BSWAP,
+        LIR_INST_BXOR,
+        LIR_INST_CALL,
+        LIR_INST_CEIL,
+        LIR_INST_CLZ,
+        LIR_INST_CTZ,
+        LIR_INST_FABS,
+        LIR_INST_FADD,
+        LIR_INST_FCMP_OEQ,
+        LIR_INST_FCMP_OGE,
+        LIR_INST_FCMP_OGT,
+        LIR_INST_FCMP_OLE,
+        LIR_INST_FCMP_OLT,
+        LIR_INST_FCMP_ONE,
+        LIR_INST_FCMP_UEQ,
+        LIR_INST_FCMP_UGE,
+        LIR_INST_FCMP_UGT,
+        LIR_INST_FCMP_ULE,
+        LIR_INST_FCMP_ULT,
+        LIR_INST_FCMP_UNE,
+        LIR_INST_FCMP_UNO,
+        LIR_INST_FCONST,
+        LIR_INST_FCOPYSIGN,
+        LIR_INST_FDIV,
+        LIR_INST_FENCE,
+        LIR_INST_FLOOR,
+        LIR_INST_FMA,
+        LIR_INST_FMAXIMUM,
+        LIR_INST_FMINIMUM,
+        LIR_INST_FMUL,
+        LIR_INST_FNEG,
+        LIR_INST_FPEXT,
+        LIR_INST_FPTOSI,
+        LIR_INST_FPTOUI,
+        LIR_INST_FPTRUNC,
+        LIR_INST_FSUB,
+        LIR_INST_FUNCTION_ADDR,
+        LIR_INST_GLOBAL_ADDR,
+        LIR_INST_IABS,
+        LIR_INST_IADD,
+        LIR_INST_ICMP_EQ,
+        LIR_INST_ICMP_NE,
+        LIR_INST_ICMP_SGE,
+        LIR_INST_ICMP_SGT,
+        LIR_INST_ICMP_SLE,
+        LIR_INST_ICMP_SLT,
+        LIR_INST_ICMP_UGE,
+        LIR_INST_ICMP_UGT,
+        LIR_INST_ICMP_ULE,
+        LIR_INST_ICMP_ULT,
+        LIR_INST_ICONST,
+        LIR_INST_IMUL,
+        LIR_INST_INEG,
+        LIR_INST_IREDUCE,
+        LIR_INST_ISHL,
+        LIR_INST_ISUB,
+        LIR_INST_LOAD,
+        LIR_INST_PARAM,
+        LIR_INST_PHI,
+        LIR_INST_POPCNT,
+        LIR_INST_RETURN,
+        LIR_INST_ROTL,
+        LIR_INST_ROTR,
+        LIR_INST_SADD_OVERFLOW,
+        LIR_INST_SDIV,
+        LIR_INST_SELECT,
+        LIR_INST_SEXTEND,
+        LIR_INST_SITOFP,
+        LIR_INST_SMAX,
+        LIR_INST_SMIN,
+        LIR_INST_SMUL_OVERFLOW,
+        LIR_INST_SPLAT,
+        LIR_INST_SREM,
+        LIR_INST_SSHR,
+        LIR_INST_SSUB_OVERFLOW,
+        LIR_INST_STORE,
+        LIR_INST_SWITCH,
+        LIR_INST_UADD_OVERFLOW,
+        LIR_INST_UDIV,
+        LIR_INST_UEXTEND,
+        LIR_INST_UITOFP,
+        LIR_INST_UMAX,
+        LIR_INST_UMIN,
+        LIR_INST_UMUL_OVERFLOW,
+        LIR_INST_UNREACHABLE,
+        LIR_INST_UREM,
+        LIR_INST_USHR,
+        LIR_INST_USUB_OVERFLOW,
+        LIR_INST_VA_START,
+        LIR_INST_VCONST,
+    } kind;
+    struct list_head node;
+};
+
+struct LirInst *lir_emit_fence(struct LirBuilder *ctx);
+
+struct LirInst *lir_emit_unreachable(struct LirBuilder *ctx);
+
+struct LirParamInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    size_t index;
+};
+
+struct LirValue *lir_emit_param(struct LirBuilder *ctx, struct LirType *type, size_t index);
+
+struct LirFConstInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct mpf value;
+    struct LirType *type;
+};
+
+struct LirValue *lir_emit_fconst(struct LirBuilder *ctx, struct LirType *type, struct mpf value);
+
+struct LirIConstInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct mpi value;
+    struct LirType *type;
+};
+
+struct LirValue *lir_emit_iconst(struct LirBuilder *ctx, struct LirType *type, struct mpi value);
+
+struct LirVConstInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirType *type;
+    unsigned char bytes[16];
+};
+
+struct LirValue *lir_emit_vconst(struct LirBuilder *ctx, struct LirType *type, unsigned char bytes[static 16]);
+
+struct LirGlobalAddrInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirGlobal *global;
+};
+
+struct LirValue *lir_emit_global_addr(struct LirBuilder *ctx, struct LirGlobal *global);
+
+struct LirFunctionAddrInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirFunction *function;
+};
+
+struct LirValue *lir_emit_function_addr(struct LirBuilder *ctx, struct LirFunction *function);
+
+struct LirBrInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirBlock *block;
+};
+
+struct LirInst *lir_emit_br(struct LirBuilder *ctx, struct LirBlock *block);
+
+struct LirBrIfInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirValue *cond;
+    struct LirBlock *then_block;
+    struct LirBlock *else_block;
+};
+
+struct LirInst *lir_emit_brif(struct LirBuilder *ctx, struct LirValue *cond, struct LirBlock *then_block,
+                              struct LirBlock *else_block);
+
+struct LirSwitchInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirValue *cond;
+    struct LirBlock *else_block;
+    struct list_head cases;
+};
+
+struct LirInst *lir_emit_switch(struct LirBuilder *ctx, struct LirValue *cond, struct LirBlock *else_block);
+
+struct LirSwitchCase {
+    struct mpi value;
+    struct LirBlock *block;
+    struct list_head node;
+};
+
+void lir_switch_add_case(struct LirBuilder *ctx, struct LirSwitchInst *inst, struct mpi value, struct LirBlock *block);
+
+struct LirPhiInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirType *type;
+    struct list_head incomings;
+};
+
+struct LirValue *lir_emit_phi(struct LirBuilder *ctx, struct LirType *type);
+
+struct LirPhiIncoming {
+    struct LirBlock *block;
+    struct LirValue *value;
+    struct list_head node;
+};
+
+void lir_phi_add_incoming(struct LirBuilder *ctx, struct LirValue *phi, struct LirBlock *block, struct LirValue *value);
+
+struct LirStoreInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    bool atomic;
+    u64 alignment;
+    struct LirValue *dst;
+    struct LirValue *src;
+};
+
+struct LirInst *lir_emit_store(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src, u64 alignment);
+
+struct LirInst *lir_emit_atomic_store(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src,
+                                      u64 alignment);
+
+struct LirReturnInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    size_t count;
+    struct LirValue *values[];
+};
+
+struct LirInst *lir_emit_return(struct LirBuilder *ctx, struct LirValue *values[], size_t count);
+
+struct LirVAInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirValue *ptr;
+};
+
+struct LirInst *lir_emit_va_start(struct LirBuilder *ctx, struct LirValue *ptr);
+
+struct LirAllocaInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    u64 size;
+    u64 alignment;
+};
+
+struct LirValue *lir_emit_alloca(struct LirBuilder *ctx, u64 size, u64 alignment);
+
+struct LirLoadInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    bool atomic;
+    u64 alignment;
+    struct LirType *type;
+    struct LirValue *ptr;
+};
+
+struct LirValue *lir_emit_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr, u64 alignment);
+
+struct LirValue *lir_emit_atomic_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr,
+                                      u64 alignment);
+
+struct LirUnaryInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirValue *value;
+};
+
+struct LirValue *lir_emit_bnot(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_fabs(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_ceil(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_floor(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_fneg(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_ineg(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_popcnt(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_bswap(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_bitrev(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_iabs(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_clz(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_ctz(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirBinaryInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirValue *lhs;
+    struct LirValue *rhs;
+};
+
+struct LirValue *lir_emit_fadd(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fsub(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fmul(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fdiv(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fmaximum(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fminimum(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcopysign(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_iadd(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_isub(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_imul(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_sdiv(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_udiv(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_srem(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_urem(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_smax(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_smin(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_umax(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_umin(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_band(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_bor(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_bxor(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_ishl(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_ushr(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_sshr(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_rotl(struct LirBuilder *ctx, struct LirValue *value, struct LirValue *amount);
+
+struct LirValue *lir_emit_rotr(struct LirBuilder *ctx, struct LirValue *value, struct LirValue *amount);
+
+struct LirInst *lir_emit_sadd_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                       struct LirValue *results[static 2]);
+
+struct LirInst *lir_emit_uadd_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                       struct LirValue *results[static 2]);
+
+struct LirInst *lir_emit_ssub_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                       struct LirValue *results[static 2]);
+
+struct LirInst *lir_emit_usub_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                       struct LirValue *results[static 2]);
+
+struct LirInst *lir_emit_smul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                       struct LirValue *results[static 2]);
+
+struct LirInst *lir_emit_umul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                       struct LirValue *results[static 2]);
+
+struct LirValue *lir_emit_fcmp_oeq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcmp_one(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcmp_ogt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcmp_oge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcmp_olt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcmp_ole(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcmp_ueq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcmp_une(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcmp_uno(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcmp_ugt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcmp_uge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcmp_ult(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcmp_ule(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_icmp_eq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_icmp_ne(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_icmp_sgt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_icmp_sge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_icmp_slt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_icmp_sle(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_icmp_ugt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_icmp_uge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_icmp_ult(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_icmp_ule(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirCastInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirType *type;
+    struct LirValue *value;
+};
+
+struct LirValue *lir_emit_ireduce(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirValue *lir_emit_sextend(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirValue *lir_emit_uextend(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirValue *lir_emit_sitofp(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirValue *lir_emit_uitofp(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirValue *lir_emit_fptosi(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirValue *lir_emit_fptoui(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirValue *lir_emit_fpext(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirValue *lir_emit_fptrunc(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirValue *lir_emit_bitcast(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirValue *lir_emit_splat(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirCallInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirSignature *signature;
+    struct LirValue *callee;
+    struct LirValue *args[];
+};
+
+struct LirCallInst *lir_emit_call(struct LirBuilder *ctx, struct LirSignature *signature, struct LirValue *callee,
+                                  struct LirValue *args[], struct LirValue *results[]);
+
+struct LirSelectInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirValue *cond;
+    struct LirValue *then_value;
+    struct LirValue *else_value;
+};
+
+struct LirValue *lir_emit_select(struct LirBuilder *ctx, struct LirValue *cond, struct LirValue *then_value,
+                                 struct LirValue *else_value);
+
+struct LirFMulAddInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirValue *a;
+    struct LirValue *b;
+    struct LirValue *c;
+};
+
+struct LirValue *lir_emit_fma(struct LirBuilder *ctx, struct LirValue *a, struct LirValue *b, struct LirValue *c);
+
+#endif

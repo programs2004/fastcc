@@ -11,12 +11,13 @@
 #error "unsupported platform"
 #endif
 
-typedef void (*emit_function)(struct MirModule *, struct driver *, const char *);
+typedef void (*llvm_emit_function)(struct MirModule *, struct driver *, const char *);
+typedef void (*cranelift_emit_function)(struct LirModule *, struct driver *, const char *);
 
-static emit_function llvm_load(void)
+static llvm_emit_function llvm_load(void)
 {
     static void *handle;
-    static emit_function llvm_emit;
+    static llvm_emit_function llvm_emit;
 
     if (llvm_emit)
         return llvm_emit;
@@ -37,10 +38,10 @@ static emit_function llvm_load(void)
     return llvm_emit;
 }
 
-static emit_function cranelift_load(void)
+static cranelift_emit_function cranelift_load(void)
 {
     static void *handle;
-    static emit_function cranelift_emit;
+    static cranelift_emit_function cranelift_emit;
 
     if (cranelift_emit)
         return cranelift_emit;
@@ -63,7 +64,7 @@ static emit_function cranelift_load(void)
 
 void llvm_emit(struct MirModule *ctx, struct driver *driver, const char *path)
 {
-    emit_function llvm_emit_impl = llvm_load();
+    llvm_emit_function llvm_emit_impl = llvm_load();
     if (!llvm_emit_impl) {
         const char *error = dlerror();
         report_fatal_error(&driver->report, "failed to load LLVM backend: %s", error ? error : "unknown error");
@@ -72,9 +73,9 @@ void llvm_emit(struct MirModule *ctx, struct driver *driver, const char *path)
     llvm_emit_impl(ctx, driver, path);
 }
 
-void cranelift_emit(struct MirModule *ctx, struct driver *driver, const char *path)
+void cranelift_emit(struct LirModule *ctx, struct driver *driver, const char *path)
 {
-    emit_function cranelift_emit_impl = cranelift_load();
+    cranelift_emit_function cranelift_emit_impl = cranelift_load();
     if (!cranelift_emit_impl) {
         const char *error = dlerror();
         report_fatal_error(&driver->report, "failed to load cranelift backend: %s", error ? error : "unknown error");

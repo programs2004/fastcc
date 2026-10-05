@@ -9,11 +9,14 @@
 #include "ilog2.h"
 #include "minmax.h"
 #include "overflow.h"
+#include "printf.h"
 
 #include <assert.h>
+#include <string.h>
 
 void hir_module_init(struct HirModule *ctx, struct target *target)
 {
+    ctx->symbols = RB_ROOT;
     arena_init(&ctx->arena);
     mir_module_init(&ctx->module, target);
 }
@@ -22,6 +25,50 @@ void hir_module_dispose(struct HirModule *ctx)
 {
     arena_dispose(&ctx->arena);
     mir_module_dispose(&ctx->module);
+}
+
+struct symbol_entry {
+    size_t index;
+    const char *symbol;
+    struct rb_node node;
+};
+
+static struct symbol_entry *symbol_get_or_create(struct HirModule *ctx, const char *symbol)
+{
+    struct rb_node **cur = &ctx->symbols.rb_node;
+    struct rb_node *parent = nullptr;
+
+    while (*cur) {
+        parent = *cur;
+        auto entry = rb_entry(*cur, struct symbol_entry, node);
+
+        int c = strcmp(symbol, entry->symbol);
+        if (c < 0)
+            cur = &(*cur)->rb_left;
+        else if (c > 0)
+            cur = &(*cur)->rb_right;
+        else
+            return entry;
+    }
+
+    struct symbol_entry *new = arena_bump(&ctx->arena, sizeof *new);
+    new->index = 0;
+    new->symbol = arena_strdup(&ctx->arena, symbol);
+
+    rb_link_node(&new->node, parent, cur);
+    rb_insert_color(&new->node, &ctx->symbols);
+    return new;
+}
+
+static const char *hir_unique_symbol(struct HirModule *ctx, const char *symbol)
+{
+    struct symbol_entry *entry = symbol_get_or_create(ctx, symbol);
+    if (!entry->index) {
+        entry->index = 1;
+        return entry->symbol;
+    }
+
+    return fcc_aprintf(&ctx->arena, "%s.%zu", entry->symbol, entry->index++);
 }
 
 struct HirType *hir_type_bool(void)
@@ -785,6 +832,9 @@ static struct FunctionInfo *function_call_info(struct HirModule *ctx, struct Hir
 struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, struct HirType *type, struct HirValue init,
                                     enum MirLinkageKind linkage, bool constant, bool mangling)
 {
+    if (linkage == MIR_LINKAGE_LOCAL) {
+        name = hir_unique_symbol(ctx, name);
+    }
 
     struct MirValue *mir_init = init.value;
     struct MirType *mir_type = mir_init ? mir_init->type : type_convert(ctx, type);

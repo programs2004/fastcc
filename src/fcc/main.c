@@ -1,5 +1,6 @@
 #include "ast_type.h"
 #include "codegen.h"
+#include "lirgen.h"
 #include "loader.h"
 #include "parser.h"
 
@@ -87,12 +88,16 @@ static int compile_obj(struct driver *driver, struct source *src, const char *pa
     if (driver->use_llvm) {
         const char *output_path = path ? path : setext(driver, src->path, llvm_output_ext(driver));
         llvm_emit(&module.module, driver, output_path);
+        hir_module_dispose(&module);
     } else {
         const char *output_path = path ? path : setext(driver, src->path, driver->asm_only ? "clif" : "o");
-        cranelift_emit(&module.module, driver, output_path);
-    }
+        struct LirModule lir;
+        lirgen_module(&lir, &module.module);
+        hir_module_dispose(&module);
 
-    hir_module_dispose(&module);
+        cranelift_emit(&lir, driver, output_path);
+        lir_module_dispose(&lir);
+    }
 
 cleanup:
     report_print(report);
