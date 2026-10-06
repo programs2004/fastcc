@@ -2451,17 +2451,20 @@ void lirgen_module(struct LirModule *ctx, struct MirModule *module)
 
     struct MirGlobal *global;
     list_for_each_entry (global, &module->globals, node) {
-        const char *name = lirgen_symbol_name(&gen, global->name, global->mangling);
-        enum LirLinkageKind linkage = lirgen_linkage(global->linkage);
+        const char *name = lirgen_symbol_name(&gen, global->symbol->name, global->symbol->mangling);
+        enum LirLinkageKind linkage = lirgen_linkage(global->symbol->linkage);
         struct LirGlobal *new = lir_module_global(ctx, name, linkage, global->constant);
         lirgen_put(&gen, global, new);
     }
 
     struct MirFunction *function;
     list_for_each_entry (function, &module->functions, node) {
-        const char *name = lirgen_symbol_name(&gen, function->name, function->mangling);
-        enum LirLinkageKind linkage = lirgen_linkage(function->linkage);
-        struct LirSignature *signature = lirgen_signature(&gen, function->type);
+        const char *name = lirgen_symbol_name(&gen, function->symbol->name, function->symbol->mangling);
+        enum LirLinkageKind linkage = lirgen_linkage(function->symbol->linkage);
+
+        auto type = container_of(function->symbol->type, struct MirFunctionType, type);
+        struct LirSignature *signature = lirgen_signature(&gen, type);
+
         struct LirFunction *new = lir_module_function(ctx, signature, name, linkage);
         lirgen_put(&gen, function, new);
     }
@@ -2469,7 +2472,7 @@ void lirgen_module(struct LirModule *ctx, struct MirModule *module)
     list_for_each_entry (global, &module->globals, node) {
         if (global->init) {
             struct LirGlobal *new = lirgen_get(&gen, global);
-            new->init = lir_data_new(ctx, mir_type_sizeof(global->type), global->alignment);
+            new->init = lir_data_new(ctx, mir_type_sizeof(global->symbol->type), global->alignment);
             lirgen_data(&gen, new->init, 0, global->init);
         }
     }

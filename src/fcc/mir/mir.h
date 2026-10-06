@@ -159,33 +159,36 @@ enum MirLinkageKind {
     MIR_LINKAGE_IMPORT,
 };
 
-struct MirGlobal {
-    bool constant;
+struct MirSymbol {
     bool mangling;
-    size_t alignment;
     const char *name;
     struct MirType *type;
-    struct MirValue *init;
     enum MirLinkageKind linkage;
+};
+
+struct MirSymbol *mir_symbol_new(struct MirModule *ctx, struct MirType *type, enum MirLinkageKind linkage,
+                                 const char *name, bool mangling);
+
+struct MirGlobal {
+    bool constant;
+    size_t alignment;
+    struct MirValue *init;
+    struct MirSymbol *symbol;
     struct list_head node;
 };
 
-struct MirGlobal *mir_module_global(struct MirModule *ctx, const char *name, struct MirType *type, size_t alignment,
-                                    struct MirValue *init, enum MirLinkageKind linkage, bool constant, bool mangling);
+struct MirGlobal *mir_module_global(struct MirModule *ctx, struct MirSymbol *symbol, struct MirValue *init,
+                                    size_t alignment, bool constant);
 
 struct MirFunction {
     bool always_inline;
-    bool mangling;
-    const char *name;
-    enum MirLinkageKind linkage;
-    struct MirFunctionType *type;
+    struct MirSymbol *symbol;
     struct list_head blocks;
     struct list_head params;
     struct list_head node;
 };
 
-struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirFunctionType *type, const char *name,
-                                        enum MirLinkageKind linkage, bool always_inline, bool mangling);
+struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirSymbol *symbol, bool always_inline);
 
 struct MirValue {
     enum MirValueKind {

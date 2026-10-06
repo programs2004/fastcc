@@ -347,29 +347,33 @@ struct MirFunctionType *mir_type_function(struct MirModule *ctx, struct MirAbiTy
     return new;
 }
 
-struct MirGlobal *mir_module_global(struct MirModule *ctx, const char *name, struct MirType *type, size_t alignment,
-                                    struct MirValue *init, enum MirLinkageKind linkage, bool constant, bool mangling)
+struct MirSymbol *mir_symbol_new(struct MirModule *ctx, struct MirType *type, enum MirLinkageKind linkage,
+                                 const char *name, bool mangling)
 {
-    struct MirGlobal *new = arena_bump(&ctx->arena, sizeof *new);
+    struct MirSymbol *new = arena_bump(&ctx->arena, sizeof *new);
     new->name = arena_strdup(&ctx->arena, name);
     new->type = type;
-    new->init = init;
     new->linkage = linkage;
-    new->constant = constant;
     new->mangling = mangling;
+    return new;
+}
+
+struct MirGlobal *mir_module_global(struct MirModule *ctx, struct MirSymbol *symbol, struct MirValue *init,
+                                    size_t alignment, bool constant)
+{
+    struct MirGlobal *new = arena_bump(&ctx->arena, sizeof *new);
+    new->init = init;
+    new->symbol = symbol;
+    new->constant = constant;
     new->alignment = alignment;
     list_add_tail(&new->node, &ctx->globals);
     return new;
 }
 
-struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirFunctionType *type, const char *name,
-                                        enum MirLinkageKind linkage, bool always_inline, bool mangling)
+struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirSymbol *symbol, bool always_inline)
 {
     struct MirFunction *new = arena_bump(&ctx->arena, sizeof *new);
-    new->name = arena_strdup(&ctx->arena, name);
-    new->type = type;
-    new->linkage = linkage;
-    new->mangling = mangling;
+    new->symbol = symbol;
     new->always_inline = always_inline;
     INIT_LIST_HEAD(&new->blocks);
     INIT_LIST_HEAD(&new->params);
@@ -502,7 +506,7 @@ struct MirValue *mir_emit_global(struct MirModule *ctx, struct MirGlobal *global
 struct MirValue *mir_emit_function(struct MirModule *ctx, struct MirFunction *function)
 {
     struct MirFunctionValue *new = arena_bump(&ctx->arena, sizeof *new);
-    mir_emit_init(&new->value, MIR_VALUE_FUNCTION, &function->type->type);
+    mir_emit_init(&new->value, MIR_VALUE_FUNCTION, function->symbol->type);
     new->function = function;
     return &new->value;
 }
@@ -571,8 +575,9 @@ void mir_builder_append(struct MirBuilder *ctx, struct MirBlock *block)
         ctx->entry = block;
         ctx->alloca = &block->insts;
 
-        for (size_t i = 0; i < fn->type->num_params; i++) {
-            struct MirAbiType param = fn->type->params[i];
+        auto type = container_of(fn->symbol->type, struct MirFunctionType, type);
+        for (size_t i = 0; i < type->num_params; i++) {
+            struct MirAbiType param = type->params[i];
             if (param.kind == MIR_ABI_SRET || param.kind == MIR_ABI_BYVAL)
                 mir_function_param_new(ctx->module, fn, mir_type_ptr());
             else

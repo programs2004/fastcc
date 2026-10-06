@@ -860,13 +860,13 @@ struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, str
         name = hir_unique_symbol(ctx, name);
     }
 
-    struct MirValue *mir_init = init.value;
-    struct MirType *mir_type = mir_init ? mir_init->type : type_convert(ctx, type);
+    struct MirValue *global_init = init.value;
+    struct MirType *global_type = global_init ? global_init->type : type_convert(ctx, type);
+    struct MirSymbol *symbol = mir_symbol_new(&ctx->module, global_type, linkage, name, mangling);
 
     struct HirGlobal *new = arena_bump(&ctx->arena, sizeof *new);
     new->type = type;
-    new->global =
-        mir_module_global(&ctx->module, name, mir_type, type->alignment, mir_init, linkage, constant, mangling);
+    new->global = mir_module_global(&ctx->module, symbol, global_init, type->alignment, constant);
 
     return new;
 }
@@ -881,7 +881,9 @@ struct HirFunction *hir_module_function(struct HirModule *ctx, struct HirFunctio
     new->abi = abi_function_info(ctx, type->result, type->params, type->num_params, type->num_params);
 
     struct MirFunctionType *function_type = function_type_convert(ctx, type, new->abi);
-    new->function = mir_module_function(&ctx->module, function_type, name, linkage, always_inline, mangling);
+    struct MirSymbol *symbol = mir_symbol_new(&ctx->module, &function_type->type, linkage, name, mangling);
+    new->function = mir_module_function(&ctx->module, symbol, always_inline);
+
     return new;
 }
 

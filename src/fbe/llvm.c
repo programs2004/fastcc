@@ -1622,14 +1622,15 @@ static void llvm_declare_globals(struct LLVMModule *ctx, struct MirModule *modul
 {
     struct MirGlobal *it;
     list_for_each_entry (it, &module->globals, node) {
-        const char *name = it->mangling ? fcc_aprintf(&ctx->arena, "\001%s", it->name) : it->name;
+        struct MirSymbol *symbol = it->symbol;
+        const char *name = symbol->mangling ? fcc_aprintf(&ctx->arena, "\001%s", symbol->name) : symbol->name;
 
-        LLVMTypeRef type = llvm_type(ctx, it->type);
+        LLVMTypeRef type = llvm_type(ctx, symbol->type);
         LLVMValueRef global = LLVMAddGlobal(ctx->module, type, name);
         ptr_entry_put(&ctx->arena, &ctx->globals, it, global);
 
         LLVMSetAlignment(global, it->alignment);
-        LLVMSetLinkage(global, llvm_linkage(it->linkage));
+        LLVMSetLinkage(global, llvm_linkage(symbol->linkage));
         LLVMSetGlobalConstant(global, it->constant);
     }
 }
@@ -1649,18 +1650,22 @@ static void llvm_declare_functions(struct LLVMModule *ctx, struct MirModule *mod
 {
     struct MirFunction *it;
     list_for_each_entry (it, &module->functions, node) {
-        const char *name = it->mangling ? fcc_aprintf(&ctx->arena, "\001%s", it->name) : it->name;
+        struct MirSymbol *symbol = it->symbol;
+        const char *name = symbol->mangling ? fcc_aprintf(&ctx->arena, "\001%s", symbol->name) : symbol->name;
 
-        LLVMTypeRef type = llvm_function_type(ctx, it->type);
-        LLVMValueRef func = LLVMAddFunction(ctx->module, name, type);
-        LLVMSetLinkage(func, llvm_linkage(it->linkage));
+        auto function_type = container_of(symbol->type, struct MirFunctionType, type);
+        LLVMTypeRef type = llvm_function_type(ctx, function_type);
+
+        LLVMValueRef function = LLVMAddFunction(ctx->module, name, type);
+        LLVMSetLinkage(function, llvm_linkage(symbol->linkage));
 
         if (it->always_inline) {
-            LLVMAddAttributeAtIndex(func, LLVMAttributeFunctionIndex, llvm_enum_attr(ctx->context, "alwaysinline", 0));
+            LLVMAttributeRef always_inline = llvm_enum_attr(ctx->context, "alwaysinline", 0);
+            LLVMAddAttributeAtIndex(function, LLVMAttributeFunctionIndex, always_inline);
         }
 
-        llvm_function_attrs(ctx, func, it->type);
-        ptr_entry_put(&ctx->arena, &ctx->functions, it, func);
+        llvm_function_attrs(ctx, function, function_type);
+        ptr_entry_put(&ctx->arena, &ctx->functions, it, function);
     }
 }
 

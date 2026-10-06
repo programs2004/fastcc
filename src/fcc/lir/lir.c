@@ -270,13 +270,19 @@ void lir_data_add_relocation(struct LirModule *ctx, struct LirData *data, size_t
     list_add_tail(&new->node, &data->relocations);
 }
 
+static void lir_symbol_init(struct LirModule *ctx, struct LirSymbol *symbol, enum LirSymbolKind kind, const char *name,
+                            enum LirLinkageKind linkage)
+{
+    symbol->kind = kind;
+    symbol->name = arena_strdup(&ctx->arena, name);
+    symbol->linkage = linkage;
+}
+
 struct LirGlobal *lir_module_global(struct LirModule *ctx, const char *name, enum LirLinkageKind linkage, bool readonly)
 {
     struct LirGlobal *new = arena_bump(&ctx->arena, sizeof *new);
-    new->kind = LIR_SYMBOL_GLOBAL;
-    new->name = arena_strdup(&ctx->arena, name);
+    lir_symbol_init(ctx, &new->symbol, LIR_SYMBOL_GLOBAL, name, linkage);
     new->init = nullptr;
-    new->linkage = linkage;
     new->readonly = readonly;
     list_add_tail(&new->node, &ctx->globals);
     return new;
@@ -286,9 +292,7 @@ struct LirFunction *lir_module_function(struct LirModule *ctx, struct LirSignatu
                                         enum LirLinkageKind linkage)
 {
     struct LirFunction *new = arena_bump(&ctx->arena, sizeof *new);
-    new->kind = LIR_SYMBOL_FUNCTION;
-    new->name = arena_strdup(&ctx->arena, name);
-    new->linkage = linkage;
+    lir_symbol_init(ctx, &new->symbol, LIR_SYMBOL_FUNCTION, name, linkage);
     new->signature = signature;
     INIT_LIST_HEAD(&new->blocks);
     list_add_tail(&new->node, &ctx->functions);
