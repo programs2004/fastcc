@@ -86,8 +86,8 @@ struct array_tail {
 
     bool is_star;
     bool is_invalid;
-    struct Expr *size;
     enum typequal qual;
+    struct Expr *size;
 };
 
 struct decltail *GetArrayTail(struct parser *ctx, struct Expr *size, enum typequal qual, bool is_star, bool is_invalid);

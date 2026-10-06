@@ -86,10 +86,10 @@ struct pp_parser {
     struct pp_cond *cond;
     struct pp_pack *pack;
 
+    int counter;
     int include_level;
     struct pp_include_frame *include_stack;
 
-    int counter;
     struct sv date;
     struct sv time;
     const char *base_file;

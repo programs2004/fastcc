@@ -11,12 +11,12 @@ struct ArgInfo {
         Ignore,
     } kind;
 
-    size_t offset;
-    struct HirType *coercion;
-
     bool SignExt;
     bool ZeroExt;
     bool IndirectByVal;
+
+    size_t offset;
+    struct HirType *coercion;
 };
 
 struct ArgInfo abi_init_direct(struct HirType *coercion, size_t offset);

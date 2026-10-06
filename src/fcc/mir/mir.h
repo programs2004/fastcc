@@ -161,9 +161,9 @@ enum MirLinkageKind {
 
 struct MirSymbol {
     bool mangling;
+    enum MirLinkageKind linkage;
     const char *name;
     struct MirType *type;
-    enum MirLinkageKind linkage;
 };
 
 struct MirSymbol *mir_symbol_new(struct MirModule *ctx, struct MirType *type, enum MirLinkageKind linkage,

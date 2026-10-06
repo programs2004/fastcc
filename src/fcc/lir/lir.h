@@ -135,8 +135,8 @@ struct LirSymbol {
         LIR_SYMBOL_FUNCTION,
     } kind;
 
-    const char *name;
     enum LirLinkageKind linkage;
+    const char *name;
 };
 
 struct LirData {

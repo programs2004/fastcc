@@ -108,11 +108,11 @@ enum pp_token_kind {
 
 struct pp_token {
     enum pp_token_kind kind;
-    struct SrcLoc Loc;
-    struct sv lexeme;
     bool space;
     bool newline;
     bool pasting;
+    struct sv lexeme;
+    struct SrcLoc Loc;
     struct list_head node;
 };
 
