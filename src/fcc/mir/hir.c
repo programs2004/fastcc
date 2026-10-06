@@ -1400,12 +1400,25 @@ static struct HirValue function_return_value(struct HirBuilder *ctx)
 static void emit_function_epilog(struct HirBuilder *ctx)
 {
     struct HirValue alloca = ctx->function->result;
+    struct ArgInfo *abi = &ctx->function->abi->result.info;
+
+    if (ctx->builder.current == nullptr) {
+        if (abi->kind == Ignore || abi->kind == Indirect)
+            return;
+
+        if (alloca.value->num_uses == 0) {
+            auto value = container_of(alloca.value, struct MirInstValue, value);
+            mir_builder_unlink(&ctx->builder, ctx->builder.entry, value->inst);
+        }
+
+        return;
+    }
+
     if (alloca.value == nullptr) {
         mir_emit_ret(&ctx->builder, nullptr);
         return;
     }
 
-    struct ArgInfo *abi = &ctx->function->abi->result.info;
     if (abi->kind == Ignore || abi->kind == Indirect) {
         mir_emit_ret(&ctx->builder, nullptr);
         return;
