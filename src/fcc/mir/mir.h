@@ -18,18 +18,24 @@ void mir_module_dispose(struct MirModule *ctx);
 
 struct MirType {
     enum MirTypeKind {
+        MIR_TYPE_PTR,
         MIR_TYPE_F16,
         MIR_TYPE_F32,
         MIR_TYPE_F64,
         MIR_TYPE_F80,
         MIR_TYPE_F128,
         MIR_TYPE_INTEGER,
-        MIR_TYPE_PTR,
+        MIR_TYPE_FUNCTION,
         MIR_TYPE_ARRAY,
         MIR_TYPE_STRUCT,
         MIR_TYPE_VECTOR,
     } kind;
 };
+
+static inline bool mir_type_is_pointer(struct MirType *type)
+{
+    return type->kind == MIR_TYPE_PTR || type->kind == MIR_TYPE_FUNCTION;
+}
 
 struct MirType *mir_type_ptr(void);
 
@@ -109,40 +115,43 @@ struct MirVectorType {
 
 struct MirVectorType *mir_type_vector(struct MirModule *ctx, struct MirType *elem, size_t num_elems);
 
-enum MirExtendKind {
-    MIR_EXTEND_NONE,
-    MIR_EXTEND_SIGN,
-    MIR_EXTEND_ZERO,
+enum MirAbiKind {
+    MIR_ABI_NONE,
+    MIR_ABI_SEXT,
+    MIR_ABI_UEXT,
+    MIR_ABI_SRET,
+    MIR_ABI_BYVAL,
 };
 
-enum MirParamKind {
-    MIR_PARAM_NONE,
-    MIR_PARAM_SRET,
-    MIR_PARAM_BYVAL,
-};
-
-struct MirSignature {
-    bool variadic;
-    size_t num_params;
-    struct list_head params;
-    struct MirType *return_ty;
-    enum MirExtendKind return_ext;
-};
-
-struct MirSignature *mir_signature_new(struct MirModule *ctx, bool variadic);
-
-struct MirSignatureParam {
-    bool variadic;
+struct MirAbiType {
     struct MirType *type;
-    enum MirParamKind param;
-    enum MirExtendKind extend;
-    struct list_head node;
+    enum MirAbiKind kind;
 };
 
-void mir_signature_set_return(struct MirSignature *signature, struct MirType *type, enum MirExtendKind extend);
+struct MirAbiType mir_abi_type(struct MirType *type);
 
-void mir_signature_add_param(struct MirModule *ctx, struct MirSignature *signature, struct MirType *type,
-                             enum MirParamKind param, enum MirExtendKind extend, bool variadic);
+struct MirAbiType mir_abi_type_sext(struct MirType *type);
+
+struct MirAbiType mir_abi_type_uext(struct MirType *type);
+
+struct MirAbiType mir_abi_type_sret(struct MirType *type);
+
+struct MirAbiType mir_abi_type_byval(struct MirType *type);
+
+struct MirFunctionType {
+    union {
+        struct MirType;
+        struct MirType type;
+    };
+
+    bool variadic;
+    struct MirAbiType result;
+    size_t num_params;
+    struct MirAbiType params[];
+};
+
+struct MirFunctionType *mir_type_function(struct MirModule *ctx, struct MirAbiType result, struct MirAbiType params[],
+                                          size_t num_params, bool variadic);
 
 enum MirLinkageKind {
     MIR_LINKAGE_LOCAL,
@@ -169,13 +178,13 @@ struct MirFunction {
     bool mangling;
     const char *name;
     enum MirLinkageKind linkage;
-    struct MirSignature *signature;
+    struct MirFunctionType *type;
     struct list_head blocks;
     struct list_head params;
     struct list_head node;
 };
 
-struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirSignature *type, const char *name,
+struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirFunctionType *type, const char *name,
                                         enum MirLinkageKind linkage, bool always_inline, bool mangling);
 
 struct MirValue {
@@ -1054,13 +1063,14 @@ struct CallInst {
         struct MirInst inst;
     };
 
-    struct MirSignature *signature;
     struct MirValue *callee;
+    struct MirAbiType *varargs;
+    size_t num_args;
     struct MirValue *args[];
 };
 
-struct MirValue *mir_emit_call(struct MirBuilder *ctx, struct MirSignature *signature, struct MirValue *callee,
-                               struct MirValue *args[]);
+struct MirValue *mir_emit_call(struct MirBuilder *ctx, struct MirValue *callee, struct MirValue *args[],
+                               size_t num_args, struct MirAbiType varargs[]);
 
 struct ObjectSizeInst {
     union {

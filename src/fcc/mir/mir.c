@@ -119,6 +119,7 @@ size_t mir_type_sizeof(struct MirType *type)
 
     case MIR_TYPE_F64:
     case MIR_TYPE_PTR:
+    case MIR_TYPE_FUNCTION:
         return 8;
 
     case MIR_TYPE_F80:
@@ -180,6 +181,7 @@ size_t mir_type_alignof(struct MirType *type)
 
     case MIR_TYPE_F64:
     case MIR_TYPE_PTR:
+    case MIR_TYPE_FUNCTION:
         return 8;
 
     case MIR_TYPE_F80:
@@ -223,6 +225,30 @@ bool mir_type_equal(struct MirType *a, struct MirType *b)
         auto t1 = container_of(a, struct MirIntegerType, type);
         auto t2 = container_of(b, struct MirIntegerType, type);
         return t1->bits == t2->bits;
+    }
+
+    case MIR_TYPE_FUNCTION: {
+        auto t1 = container_of(a, struct MirFunctionType, type);
+        auto t2 = container_of(b, struct MirFunctionType, type);
+
+        if (t1->variadic != t2->variadic || t1->num_params != t2->num_params || t1->result.kind != t2->result.kind)
+            return false;
+
+        if (t1->result.type && !t2->result.type)
+            return false;
+
+        if (!t1->result.type && t2->result.type)
+            return false;
+
+        if ((t1->result.type && t2->result.type) && !mir_type_equal(t1->result.type, t2->result.type))
+            return false;
+
+        for (size_t i = 0; i < t1->num_params; i++) {
+            if (t1->params[i].kind != t2->params[i].kind || !mir_type_equal(t1->params[i].type, t2->params[i].type))
+                return false;
+        }
+
+        return true;
     }
 
     case MIR_TYPE_ARRAY: {
@@ -284,34 +310,41 @@ struct MirVectorType *mir_type_vector(struct MirModule *ctx, struct MirType *ele
     return new;
 }
 
-struct MirSignature *mir_signature_new(struct MirModule *ctx, bool variadic)
+struct MirAbiType mir_abi_type(struct MirType *type)
 {
-    struct MirSignature *new = arena_bump(&ctx->arena, sizeof *new);
+    return (struct MirAbiType){type, MIR_ABI_NONE};
+}
+
+struct MirAbiType mir_abi_type_sext(struct MirType *type)
+{
+    return (struct MirAbiType){type, MIR_ABI_SEXT};
+}
+
+struct MirAbiType mir_abi_type_uext(struct MirType *type)
+{
+    return (struct MirAbiType){type, MIR_ABI_UEXT};
+}
+
+struct MirAbiType mir_abi_type_sret(struct MirType *type)
+{
+    return (struct MirAbiType){type, MIR_ABI_SRET};
+}
+
+struct MirAbiType mir_abi_type_byval(struct MirType *type)
+{
+    return (struct MirAbiType){type, MIR_ABI_BYVAL};
+}
+
+struct MirFunctionType *mir_type_function(struct MirModule *ctx, struct MirAbiType result, struct MirAbiType params[],
+                                          size_t num_params, bool variadic)
+{
+    struct MirFunctionType *new = arena_bump(&ctx->arena, struct_size(new, params, num_params));
+    new->kind = MIR_TYPE_FUNCTION;
+    new->result = result;
     new->variadic = variadic;
-    new->return_ty = nullptr;
-    new->return_ext = MIR_EXTEND_NONE;
-    new->num_params = 0;
-    INIT_LIST_HEAD(&new->params);
+    new->num_params = num_params;
+    memcpy(new->params, params, num_params * sizeof *params);
     return new;
-}
-
-void mir_signature_set_return(struct MirSignature *signature, struct MirType *type, enum MirExtendKind extend)
-{
-    signature->return_ty = type;
-    signature->return_ext = extend;
-}
-
-void mir_signature_add_param(struct MirModule *ctx, struct MirSignature *signature, struct MirType *type,
-                             enum MirParamKind param, enum MirExtendKind extend, bool variadic)
-{
-    struct MirSignatureParam *new = arena_bump(&ctx->arena, sizeof *new);
-    new->variadic = variadic;
-    new->type = type;
-    new->param = param;
-    new->extend = extend;
-
-    signature->num_params++;
-    list_add_tail(&new->node, &signature->params);
 }
 
 struct MirGlobal *mir_module_global(struct MirModule *ctx, const char *name, struct MirType *type, size_t alignment,
@@ -329,12 +362,12 @@ struct MirGlobal *mir_module_global(struct MirModule *ctx, const char *name, str
     return new;
 }
 
-struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirSignature *type, const char *name,
+struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirFunctionType *type, const char *name,
                                         enum MirLinkageKind linkage, bool always_inline, bool mangling)
 {
     struct MirFunction *new = arena_bump(&ctx->arena, sizeof *new);
     new->name = arena_strdup(&ctx->arena, name);
-    new->signature = type;
+    new->type = type;
     new->linkage = linkage;
     new->mangling = mangling;
     new->always_inline = always_inline;
@@ -479,7 +512,7 @@ struct MirValue *mir_emit_global(struct MirModule *ctx, struct MirGlobal *global
 struct MirValue *mir_emit_function(struct MirModule *ctx, struct MirFunction *function)
 {
     struct MirFunctionValue *new = arena_bump(&ctx->arena, sizeof *new);
-    mir_emit_init(&new->value, MIR_VALUE_FUNCTION, mir_type_ptr());
+    mir_emit_init(&new->value, MIR_VALUE_FUNCTION, &function->type->type);
     new->function = function;
     return &new->value;
 }
@@ -548,10 +581,12 @@ void mir_builder_append(struct MirBuilder *ctx, struct MirBlock *block)
         ctx->entry = block;
         ctx->alloca = &block->insts;
 
-        struct MirSignatureParam *it;
-        list_for_each_entry (it, &fn->signature->params, node) {
-            struct MirType *type = (it->param == MIR_PARAM_NONE) ? it->type : mir_type_ptr();
-            mir_function_param_new(ctx->module, fn, type);
+        for (size_t i = 0; i < fn->type->num_params; i++) {
+            struct MirAbiType param = fn->type->params[i];
+            if (param.kind == MIR_ABI_SRET || param.kind == MIR_ABI_BYVAL)
+                mir_function_param_new(ctx->module, fn, mir_type_ptr());
+            else
+                mir_function_param_new(ctx->module, fn, param.type);
         }
     }
 
@@ -819,7 +854,7 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
     case MIR_INST_CALL: {
         auto derived = container_of(inst, struct CallInst, inst);
         mir_emit_unuse(derived->callee);
-        mir_values_unuse(derived->args, derived->signature->num_params);
+        mir_values_unuse(derived->args, derived->num_args);
         break;
     }
 
@@ -2573,6 +2608,35 @@ struct MirValue *mir_emit_fptrunc(struct MirBuilder *ctx, struct MirValue *value
 
 struct MirValue *mir_emit_bitcast(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)
 {
+    if (block_terminated(ctx))
+        return nullptr;
+
+    if (mir_type_equal(value->type, type))
+        return value;
+
+    if (mir_type_is_pointer(value->type) && mir_type_is_pointer(type)) {
+        switch (value->kind) {
+        case MIR_VALUE_ZERO:
+            return mir_emit_zero(ctx->module, type);
+        case MIR_VALUE_POISON:
+            return mir_emit_poison(ctx->module, type);
+        case MIR_VALUE_GLOBAL: {
+            auto derived = container_of(value, struct MirGlobalValue, value);
+            struct MirValue *new = mir_emit_global(ctx->module, derived->global, derived->offset);
+            new->type = type;
+            return new;
+        }
+        case MIR_VALUE_FUNCTION: {
+            auto derived = container_of(value, struct MirFunctionValue, value);
+            struct MirValue *new = mir_emit_function(ctx->module, derived->function);
+            new->type = type;
+            return new;
+        }
+        default:
+            return mir_cast(ctx, MIR_INST_BITCAST, value, type);
+        }
+    }
+
     return mir_cast(ctx, MIR_INST_BITCAST, value, type);
 }
 
@@ -2586,20 +2650,24 @@ struct MirValue *mir_emit_inttoptr(struct MirBuilder *ctx, struct MirValue *valu
     return mir_cast(ctx, MIR_INST_INTTOPTR, value, mir_type_ptr());
 }
 
-struct MirValue *mir_emit_call(struct MirBuilder *ctx, struct MirSignature *signature, struct MirValue *callee,
-                               struct MirValue *args[])
+struct MirValue *mir_emit_call(struct MirBuilder *ctx, struct MirValue *callee, struct MirValue *args[],
+                               size_t num_args, struct MirAbiType varargs[])
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    size_t num_args = signature->num_params;
+    auto type = container_of(callee->type, struct MirFunctionType, type);
     struct CallInst *new = arena_bump(&ctx->module->arena, struct_size(new, args, num_args));
     mir_inst_init(ctx, &new->inst, MIR_INST_CALL);
-    new->signature = signature;
     mir_emit_use(&new->callee, callee);
+    new->num_args = num_args;
     mir_values_use(new->args, args, num_args);
 
-    return mir_emit_new(ctx->module, &new->inst, signature->return_ty);
+    size_t num_varargs = num_args - type->num_params;
+    new->varargs = arena_bump(&ctx->module->arena, num_varargs * sizeof *new->varargs);
+    memcpy(new->varargs, varargs, num_varargs * sizeof *new->varargs);
+
+    return mir_emit_new(ctx->module, &new->inst, type->result.type);
 }
 
 struct MirValue *mir_emit_object_size(struct MirBuilder *ctx, struct MirValue *addr, bool min, bool null_unknown,
@@ -2640,7 +2708,7 @@ struct MirValue *mir_emit_ptrmask(struct MirBuilder *ctx, struct MirValue *ptr, 
     mir_inst_init(ctx, &new->inst, MIR_INST_PTRMASK);
     mir_emit_use(&new->ptr, ptr);
     mir_emit_use(&new->mask, value);
-    return mir_emit_new(ctx->module, &new->inst, mir_type_ptr());
+    return mir_emit_new(ctx->module, &new->inst, ptr->type);
 }
 
 struct MirValue *mir_emit_fma(struct MirBuilder *ctx, struct MirValue *value, struct MirValue *mul,

@@ -642,10 +642,26 @@ static struct MirType *type_convert(struct HirModule *ctx, struct HirType *type)
     }
 }
 
+static struct MirFunctionType *function_type_convert(struct HirModule *ctx, struct HirFunctionType *type,
+                                                     struct FunctionInfo *info);
+
 struct MirType *hir_type_convert(struct HirModule *ctx, struct HirType *type)
 {
     if (type == hir_type_bool())
         return mir_type_i1();
+
+    if (type_function(type)) {
+        auto derived = container_of(type, struct HirFunctionType, type);
+        struct FunctionInfo *info =
+            abi_function_info(ctx, derived->result, derived->params, derived->num_params, derived->num_params);
+        return &function_type_convert(ctx, derived, info)->type;
+    }
+
+    if (type_pointer(type)) {
+        auto derived = container_of(type, struct HirPointerType, type);
+        if (type_function(derived->pointee))
+            return hir_type_convert(ctx, derived->pointee);
+    }
 
     return type_convert(ctx, type);
 }
@@ -720,30 +736,21 @@ static struct MirValue **hir_values_convert(struct HirModule *ctx, struct HirVal
     return result;
 }
 
-static void signature_set_return(struct HirModule *ctx, struct MirSignature *signature, struct ArgEntry *entry)
+static struct MirAbiType function_result_type(struct HirModule *ctx, struct ArgEntry *entry)
 {
     struct ArgInfo *abi = &entry->info;
-    struct HirType *type = entry->type;
-
     switch (abi->kind) {
     case Direct: {
-        struct HirType *coercion = abi->coercion ? abi->coercion : type;
-        mir_signature_set_return(signature, hir_type_convert(ctx, coercion), MIR_EXTEND_NONE);
-        return;
+        struct HirType *coercion = abi->coercion ? abi->coercion : entry->type;
+        return mir_abi_type(hir_type_convert(ctx, coercion));
     }
-
-    case Extend:
-        mir_signature_set_return(signature, hir_type_convert(ctx, abi->coercion),
-                                 abi->SignExt ? MIR_EXTEND_SIGN : MIR_EXTEND_ZERO);
-        return;
-
+    case Extend: {
+        struct MirType *type = hir_type_convert(ctx, abi->coercion);
+        return abi->SignExt ? mir_abi_type_sext(type) : mir_abi_type_uext(type);
+    }
     case Indirect:
-        mir_signature_add_param(&ctx->module, signature, hir_type_convert(ctx, type), MIR_PARAM_SRET, MIR_EXTEND_NONE,
-                                false);
-        return;
-
     case Ignore:
-        return;
+        return mir_abi_type(nullptr);
     }
 }
 
@@ -761,61 +768,78 @@ static inline struct HirRecordType *argument_expansion(struct ArgEntry *entry)
     return container_of(abi->coercion, struct HirRecordType, type);
 }
 
-static void signature_add_argument(struct HirModule *ctx, struct MirSignature *signature, struct ArgEntry *entry,
-                                   bool variadic)
+static size_t argument_num_params(struct ArgEntry *entry)
 {
-    struct HirType *type = entry->type;
-    struct ArgInfo *abi = &entry->info;
+    if (entry->info.kind == Ignore)
+        return 0;
 
-    switch (abi->kind) {
-    case Direct: {
-        struct HirType *coercion = abi->coercion ? abi->coercion : type;
-
+    if (entry->info.kind == Direct) {
         struct HirRecordType *expansion = argument_expansion(entry);
-        if (expansion == nullptr) {
-            mir_signature_add_param(&ctx->module, signature, hir_type_convert(ctx, coercion), MIR_PARAM_NONE,
-                                    MIR_EXTEND_NONE, variadic);
-            return;
-        }
-
-        struct HirFieldInfo *it;
-        list_for_each_entry (it, &expansion->fields, node) {
-            mir_signature_add_param(&ctx->module, signature, hir_type_convert(ctx, it->type), MIR_PARAM_NONE,
-                                    MIR_EXTEND_NONE, variadic);
-        }
-        return;
+        if (expansion)
+            return list_count_nodes(&expansion->fields);
     }
 
-    case Extend:
-        mir_signature_add_param(&ctx->module, signature, hir_type_convert(ctx, abi->coercion), MIR_PARAM_NONE,
-                                abi->SignExt ? MIR_EXTEND_SIGN : MIR_EXTEND_ZERO, variadic);
-        return;
+    return 1;
+}
+
+static size_t argument_types(struct HirModule *ctx, struct ArgEntry *entry, struct MirAbiType params[])
+{
+    struct ArgInfo *abi = &entry->info;
+    switch (abi->kind) {
+    case Direct: {
+        struct HirRecordType *expansion = argument_expansion(entry);
+        if (!expansion) {
+            struct HirType *coercion = abi->coercion ? abi->coercion : entry->type;
+            params[0] = mir_abi_type(hir_type_convert(ctx, coercion));
+            return 1;
+        }
+
+        size_t index = 0;
+        struct HirFieldInfo *it;
+        list_for_each_entry (it, &expansion->fields, node) {
+            params[index++] = mir_abi_type(hir_type_convert(ctx, it->type));
+        }
+
+        return index;
+    }
+
+    case Extend: {
+        struct MirType *type = hir_type_convert(ctx, abi->coercion);
+        params[0] = abi->SignExt ? mir_abi_type_sext(type) : mir_abi_type_uext(type);
+        return 1;
+    }
 
     case Indirect:
-        if (abi->IndirectByVal) {
-            mir_signature_add_param(&ctx->module, signature, hir_type_convert(ctx, type), MIR_PARAM_BYVAL,
-                                    MIR_EXTEND_NONE, variadic);
-        } else {
-            mir_signature_add_param(&ctx->module, signature, mir_type_ptr(), MIR_PARAM_NONE, MIR_EXTEND_NONE, variadic);
-        }
-        return;
+        if (abi->IndirectByVal)
+            params[0] = mir_abi_type_byval(hir_type_convert(ctx, entry->type));
+        else
+            params[0] = mir_abi_type(mir_type_ptr());
+
+        return 1;
 
     case Ignore:
-        return;
+        return 0;
     }
 }
 
-static struct MirSignature *function_signature(struct HirModule *ctx, struct HirFunctionType *type,
-                                               struct FunctionInfo *info)
+static struct MirFunctionType *function_type_convert(struct HirModule *ctx, struct HirFunctionType *type,
+                                                     struct FunctionInfo *info)
 {
-    struct MirSignature *new = mir_signature_new(&ctx->module, type->variadic);
-    signature_set_return(ctx, new, &info->result);
+    size_t count = (info->result.info.kind == Indirect);
+    for (size_t i = 0; i < info->num_required; i++)
+        count += argument_num_params(&info->args[i]);
 
-    for (size_t i = 0; i < info->num_args; i++) {
-        signature_add_argument(ctx, new, &info->args[i], i >= info->num_required);
-    }
+    size_t index = 0;
+    struct MirAbiType *params = arena_bump(&ctx->arena, count * sizeof *params);
 
-    return new;
+    if (info->result.info.kind == Indirect)
+        params[index++] = mir_abi_type_sret(hir_type_convert(ctx, info->result.type));
+
+    for (size_t i = 0; i < info->num_required; i++)
+        index += argument_types(ctx, &info->args[i], params + index);
+
+    struct MirAbiType result = function_result_type(ctx, &info->result);
+    return mir_type_function(&ctx->module, result, params, count, type->variadic);
 }
 
 static struct FunctionInfo *function_call_info(struct HirModule *ctx, struct HirFunctionType *type,
@@ -856,8 +880,8 @@ struct HirFunction *hir_module_function(struct HirModule *ctx, struct HirFunctio
     new->result = (struct HirValue){type->result, nullptr};
     new->abi = abi_function_info(ctx, type->result, type->params, type->num_params, type->num_params);
 
-    struct MirSignature *signature = function_signature(ctx, type, new->abi);
-    new->function = mir_module_function(&ctx->module, signature, name, linkage, always_inline, mangling);
+    struct MirFunctionType *function_type = function_type_convert(ctx, type, new->abi);
+    new->function = mir_module_function(&ctx->module, function_type, name, linkage, always_inline, mangling);
     return new;
 }
 
@@ -2683,9 +2707,6 @@ struct HirValue hir_emit_bitcast(struct HirBuilder *ctx, struct HirValue value, 
     struct HirType *from = value.type;
     assert(!type_bool(from) && !type_bool(type));
 
-    if (type_pointer(from) && type_pointer(type))
-        return hir_value(value.value, type);
-
     return hir_value(mir_emit_bitcast(&ctx->builder, value.value, hir_type_convert(module, type)), type);
 }
 
@@ -2844,12 +2865,11 @@ static size_t call_argument(struct HirBuilder *ctx, struct MirValue *result[], s
     }
 }
 
-static struct MirValue **call_arguments(struct HirBuilder *ctx, struct FunctionInfo *info,
-                                        struct MirSignature *signature, struct HirValue args[], bool lvalue[],
-                                        struct HirValue result)
+static struct MirValue **call_arguments(struct HirBuilder *ctx, struct FunctionInfo *info, size_t num_params,
+                                        struct HirValue args[], bool lvalue[], struct HirValue result)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct MirValue **new = arena_bump(&module->arena, signature->num_params * sizeof(*new));
+    struct MirValue **new = arena_bump(&module->arena, num_params * sizeof(*new));
 
     size_t index = 0;
     if (info->result.info.kind == Indirect) {
@@ -2942,18 +2962,39 @@ struct HirValue hir_emit_call(struct HirBuilder *ctx, struct HirValue callee, st
     assert(type_function(pointer_ty->pointee));
     auto function_ty = container_of(pointer_ty->pointee, struct HirFunctionType, type);
 
+    if (!ctx->builder.current)
+        return hir_value(nullptr, function_ty->result);
+
     struct FunctionInfo *info = function_call_info(module, function_ty, args, num_args);
-    struct MirSignature *signature = function_signature(module, function_ty, info);
+    if (callee.value->type->kind == MIR_TYPE_PTR) {
+        struct MirFunctionType *type = function_type_convert(module, function_ty, info);
+        callee.value = mir_emit_bitcast(&ctx->builder, callee.value, &type->type);
+    }
+
+    assert(callee.value->type->kind == MIR_TYPE_FUNCTION);
+    auto mir_type = container_of(callee.value->type, struct MirFunctionType, type);
+
+    size_t num_varargs = 0;
+    for (size_t i = info->num_required; i < info->num_args; i++)
+        num_varargs += argument_num_params(&info->args[i]);
 
     bool use_temporary = result.value == nullptr && type_aggregate(function_ty->result);
     if (use_temporary && info->result.info.kind == Indirect)
         result = hir_emit_alloca(ctx, function_ty->result);
 
-    struct MirValue **call_args = call_arguments(ctx, info, signature, args, lvalue, result);
+    size_t num_call_args = mir_type->num_params + num_varargs;
+    struct MirValue **call_args = call_arguments(ctx, info, num_call_args, args, lvalue, result);
+
     if (use_temporary && info->result.info.kind != Indirect)
         result = hir_emit_alloca(ctx, function_ty->result);
 
-    struct MirValue *inst = mir_emit_call(&ctx->builder, signature, callee.value, call_args);
+    size_t index = 0;
+    struct MirAbiType *varargs = arena_bump(&module->arena, num_varargs * sizeof *varargs);
+
+    for (size_t i = info->num_required; i < info->num_args; i++)
+        index += argument_types(module, &info->args[i], varargs + index);
+
+    struct MirValue *inst = mir_emit_call(&ctx->builder, callee.value, call_args, num_call_args, varargs);
     struct HirValue value = hir_value(inst, function_ty->result);
 
     if (result.value == nullptr)

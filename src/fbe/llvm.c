@@ -213,24 +213,19 @@ static LLVMTypeRef llvm_struct_type(struct LLVMModule *ctx, struct MirStructType
     return new;
 }
 
-static LLVMTypeRef llvm_signature_type(struct LLVMModule *ctx, struct MirSignature *signature)
+static LLVMTypeRef llvm_function_type(struct LLVMModule *ctx, struct MirFunctionType *type)
 {
-    size_t num_params = 0;
-    LLVMTypeRef *params = arena_bump(&ctx->arena, signature->num_params * sizeof(*params));
-
-    struct MirSignatureParam *it;
-    list_for_each_entry (it, &signature->params, node) {
-        if (it->variadic)
-            break;
-
-        if (it->param == MIR_PARAM_NONE)
-            params[num_params++] = llvm_type(ctx, it->type);
+    LLVMTypeRef *params = arena_bump(&ctx->arena, type->num_params * sizeof *params);
+    for (size_t i = 0; i < type->num_params; i++) {
+        struct MirAbiType param = type->params[i];
+        if (param.kind == MIR_ABI_SRET || param.kind == MIR_ABI_BYVAL)
+            params[i] = LLVMPointerTypeInContext(ctx->context, 0);
         else
-            params[num_params++] = LLVMPointerTypeInContext(ctx->context, 0);
+            params[i] = llvm_type(ctx, param.type);
     }
 
-    LLVMTypeRef return_ty = llvm_type(ctx, signature->return_ty);
-    return LLVMFunctionType(return_ty, params, num_params, signature->variadic);
+    LLVMTypeRef result = llvm_type(ctx, type->result.type);
+    return LLVMFunctionType(result, params, type->num_params, type->variadic);
 }
 
 static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type)
@@ -260,6 +255,7 @@ static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type)
         return LLVMFP128TypeInContext(ctx->context);
 
     case MIR_TYPE_PTR:
+    case MIR_TYPE_FUNCTION:
         return LLVMPointerTypeInContext(ctx->context, 0);
 
     case MIR_TYPE_ARRAY: {
@@ -328,7 +324,7 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
         auto derived = container_of(value, struct MirIntegerValue, value);
         LLVMTypeRef type = llvm_type(ctx, derived->type);
 
-        if (derived->type->kind == MIR_TYPE_PTR) {
+        if (mir_type_is_pointer(derived->type)) {
             LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(ctx->context);
             LLVMValueRef integer = llvm_mpi(ty_i64, derived->number);
             return LLVMConstIntToPtr(integer, type);
@@ -437,69 +433,42 @@ static inline LLVMAttributeRef llvm_type_attr(LLVMContextRef ctx, const char *na
     return LLVMCreateTypeAttribute(ctx, kind, type);
 }
 
-static void llvm_signature_attrs(struct LLVMModule *ctx, LLVMValueRef value, struct MirSignature *signature)
+static void llvm_abi_attr(struct LLVMModule *ctx, LLVMValueRef value, unsigned index, struct MirAbiType abi)
 {
-    static const char *names[] = {
-        [MIR_EXTEND_NONE] = nullptr,
-        [MIR_EXTEND_SIGN] = "signext",
-        [MIR_EXTEND_ZERO] = "zeroext",
-    };
-
-    bool is_function = (LLVMGetValueKind(value) == LLVMFunctionValueKind);
+    bool is_function = LLVMGetValueKind(value) == LLVMFunctionValueKind;
     auto set_attr = is_function ? LLVMAddAttributeAtIndex : LLVMAddCallSiteAttribute;
 
-    if (names[signature->return_ext]) {
-        set_attr(value, LLVMAttributeReturnIndex, llvm_enum_attr(ctx->context, names[signature->return_ext], 0));
+    switch (abi.kind) {
+    case MIR_ABI_NONE:
+        return;
+    case MIR_ABI_SEXT:
+        set_attr(value, index, llvm_enum_attr(ctx->context, "signext", 0));
+        return;
+    case MIR_ABI_UEXT:
+        set_attr(value, index, llvm_enum_attr(ctx->context, "zeroext", 0));
+        return;
+    case MIR_ABI_SRET:
+        set_attr(value, index, llvm_enum_attr(ctx->context, "dead_on_unwind", 0));
+        if (is_function) {
+            set_attr(value, index, llvm_enum_attr(ctx->context, "noalias", 0));
+        }
+        set_attr(value, index, llvm_enum_attr(ctx->context, "writable", 0));
+        set_attr(value, index, llvm_type_attr(ctx->context, "sret", llvm_type(ctx, abi.type)));
+        break;
+    case MIR_ABI_BYVAL:
+        set_attr(value, index, llvm_type_attr(ctx->context, "byval", llvm_type(ctx, abi.type)));
+        break;
     }
 
-    unsigned index = 1;
-    struct MirSignatureParam *it;
-    list_for_each_entry (it, &signature->params, node) {
-        LLVMTypeRef type = llvm_type(ctx, it->type);
-        unsigned alignment = mir_type_alignof(it->type);
-
-        switch (it->param) {
-        case MIR_PARAM_NONE:
-            break;
-
-        case MIR_PARAM_SRET:
-            set_attr(value, index, llvm_enum_attr(ctx->context, "dead_on_unwind", 0));
-            if (is_function)
-                set_attr(value, index, llvm_enum_attr(ctx->context, "noalias", 0));
-            set_attr(value, index, llvm_enum_attr(ctx->context, "writable", 0));
-            set_attr(value, index, llvm_type_attr(ctx->context, "sret", type));
-            set_attr(value, index, llvm_enum_attr(ctx->context, "align", alignment));
-            break;
-
-        case MIR_PARAM_BYVAL:
-            set_attr(value, index, llvm_type_attr(ctx->context, "byval", type));
-            set_attr(value, index, llvm_enum_attr(ctx->context, "align", alignment));
-            break;
-        }
-
-        if (names[it->extend]) {
-            set_attr(value, index, llvm_enum_attr(ctx->context, names[it->extend], 0));
-        }
-        index++;
-    }
+    set_attr(value, index, llvm_enum_attr(ctx->context, "align", mir_type_alignof(abi.type)));
 }
 
-static LLVMValueRef llvm_build_call(struct LLVMBuilder *ctx, struct MirSignature *signature, LLVMValueRef callee,
-                                    struct MirValue *values[])
+static void llvm_function_attrs(struct LLVMModule *ctx, LLVMValueRef value, struct MirFunctionType *type)
 {
-    struct LLVMModule *module = ctx->module;
-
-    size_t num_args = signature->num_params;
-    LLVMValueRef *args = arena_bump(&ctx->arena, num_args * sizeof(*args));
-    for (size_t i = 0; i < num_args; i++) {
-        args[i] = llvm_value(ctx->module, values[i]);
+    llvm_abi_attr(ctx, value, LLVMAttributeReturnIndex, type->result);
+    for (size_t i = 0; i < type->num_params; i++) {
+        llvm_abi_attr(ctx, value, i + 1, type->params[i]);
     }
-
-    LLVMTypeRef function_type = llvm_signature_type(module, signature);
-    LLVMValueRef call = LLVMBuildCall2(ctx->builder, function_type, callee, args, num_args, "");
-
-    llvm_signature_attrs(module, call, signature);
-    return call;
 }
 
 static LLVMValueRef llvm_emit_br(struct LLVMBuilder *ctx, struct BrInst *inst)
@@ -1287,7 +1256,23 @@ static LLVMValueRef llvm_emit_cast(struct LLVMBuilder *ctx, struct CastInst *ins
 
 static LLVMValueRef llvm_emit_call(struct LLVMBuilder *ctx, struct CallInst *inst)
 {
-    return llvm_build_call(ctx, inst->signature, llvm_value(ctx->module, inst->callee), inst->args);
+    auto type = container_of(inst->callee->type, struct MirFunctionType, type);
+
+    LLVMValueRef *args = arena_bump(&ctx->arena, inst->num_args * sizeof *args);
+    for (size_t i = 0; i < inst->num_args; i++) {
+        args[i] = llvm_value(ctx->module, inst->args[i]);
+    }
+
+    LLVMValueRef callee = llvm_value(ctx->module, inst->callee);
+    LLVMTypeRef function_type = llvm_function_type(ctx->module, type);
+    LLVMValueRef call = LLVMBuildCall2(ctx->builder, function_type, callee, args, inst->num_args, "");
+
+    llvm_function_attrs(ctx->module, call, type);
+    for (size_t i = type->num_params; i < inst->num_args; i++) {
+        llvm_abi_attr(ctx->module, call, i + 1, inst->varargs[i - type->num_params]);
+    }
+
+    return call;
 }
 
 static LLVMValueRef llvm_emit_object_size(struct LLVMBuilder *ctx, struct ObjectSizeInst *inst)
@@ -1671,7 +1656,7 @@ static void llvm_declare_functions(struct LLVMModule *ctx, struct MirModule *mod
     list_for_each_entry (it, &module->functions, node) {
         const char *name = it->mangling ? fcc_aprintf(&ctx->arena, "\001%s", it->name) : it->name;
 
-        LLVMTypeRef type = llvm_signature_type(ctx, it->signature);
+        LLVMTypeRef type = llvm_function_type(ctx, it->type);
         LLVMValueRef func = LLVMAddFunction(ctx->module, name, type);
         LLVMSetLinkage(func, llvm_linkage(it->linkage));
 
@@ -1679,7 +1664,7 @@ static void llvm_declare_functions(struct LLVMModule *ctx, struct MirModule *mod
             LLVMAddAttributeAtIndex(func, LLVMAttributeFunctionIndex, llvm_enum_attr(ctx->context, "alwaysinline", 0));
         }
 
-        llvm_signature_attrs(ctx, func, it->signature);
+        llvm_function_attrs(ctx, func, it->type);
         ptr_entry_put(&ctx->arena, &ctx->functions, it, func);
     }
 }

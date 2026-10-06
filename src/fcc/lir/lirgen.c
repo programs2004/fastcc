@@ -170,6 +170,7 @@ static struct LirType *lirgen_type(struct Lirgen *ctx, struct MirType *type)
 {
     switch (type->kind) {
     case MIR_TYPE_PTR:
+    case MIR_TYPE_FUNCTION:
         return lir_type_i64();
     case MIR_TYPE_F16:
         return lir_type_f16();
@@ -231,78 +232,92 @@ static enum LirLinkageKind lirgen_linkage(enum MirLinkageKind linkage)
     }
 }
 
-static struct LirSignature *lirgen_signature(struct Lirgen *ctx, struct MirSignature *signature)
+static void lirgen_signature_param(struct Lirgen *ctx, struct LirSignature *signature, struct MirAbiType param)
 {
-    size_t num_fixed = 0;
+    switch (param.kind) {
+    case MIR_ABI_BYVAL:
+        lir_signature_add_param_byval(ctx->module, signature, mir_type_sizeof(param.type));
+        return;
+    case MIR_ABI_SRET:
+        lir_signature_add_param_sret(ctx->module, signature);
+        return;
+    case MIR_ABI_SEXT:
+        lir_signature_add_param_sext(ctx->module, signature, lirgen_type(ctx, param.type));
+        return;
+    case MIR_ABI_UEXT:
+        lir_signature_add_param_uext(ctx->module, signature, lirgen_type(ctx, param.type));
+        return;
+    case MIR_ABI_NONE:
+        switch (param.type->kind) {
+        case MIR_TYPE_ARRAY: {
+            auto derived = container_of(param.type, struct MirArrayType, type);
 
-    struct MirSignatureParam *it;
-    list_for_each_entry (it, &signature->params, node) {
-        if (it->variadic)
-            continue;
+            struct MirAbiType element = mir_abi_type(derived->elem);
+            for (size_t i = 0; i < derived->num_elems; i++)
+                lirgen_signature_param(ctx, signature, element);
 
-        if (it->param == MIR_PARAM_NONE) {
-            num_fixed += lirgen_num_fields(it->type);
-            continue;
+            return;
         }
+        case MIR_TYPE_STRUCT: {
+            auto derived = container_of(param.type, struct MirStructType, type);
+            for (size_t i = 0; i < derived->num_fields; i++)
+                lirgen_signature_param(ctx, signature, mir_abi_type(derived->fields[i]));
 
-        num_fixed++;
-    }
-
-    struct LirSignature *new = lir_signature_new(ctx->module, num_fixed, signature->variadic);
-    if (signature->return_ty) {
-        struct LirgenLayout *layout = lirgen_layout_new(ctx, signature->return_ty);
-        for (size_t i = 0; i < layout->count; i++) {
-            struct LirType *type = lirgen_type(ctx, layout->fields[i].type);
-            switch (signature->return_ext) {
-            case MIR_EXTEND_NONE:
-                lir_signature_add_return(ctx->module, new, type);
-                break;
-
-            case MIR_EXTEND_SIGN:
-                lir_signature_add_return_sext(ctx->module, new, type);
-                break;
-
-            case MIR_EXTEND_ZERO:
-                lir_signature_add_return_uext(ctx->module, new, type);
-                break;
-            }
+            return;
         }
-    }
-
-    list_for_each_entry (it, &signature->params, node) {
-        switch (it->param) {
-        case MIR_PARAM_BYVAL:
-            lir_signature_add_param_byval(ctx->module, new, mir_type_sizeof(it->type));
-            break;
-
-        case MIR_PARAM_SRET:
-            lir_signature_add_param_sret(ctx->module, new);
-            break;
-
-        case MIR_PARAM_NONE: {
-            struct LirgenLayout *layout = lirgen_layout_new(ctx, it->type);
-            for (size_t i = 0; i < layout->count; i++) {
-                struct LirType *type = lirgen_type(ctx, layout->fields[i].type);
-                switch (it->extend) {
-                case MIR_EXTEND_NONE:
-                    lir_signature_add_param(ctx->module, new, type);
-                    break;
-
-                case MIR_EXTEND_SIGN:
-                    lir_signature_add_param_sext(ctx->module, new, type);
-                    break;
-
-                case MIR_EXTEND_ZERO:
-                    lir_signature_add_param_uext(ctx->module, new, type);
-                    break;
-                }
-            }
-
-            break;
-        }
+        default:
+            lir_signature_add_param(ctx->module, signature, lirgen_type(ctx, param.type));
+            return;
         }
     }
+}
 
+static void lirgen_signature_return(struct Lirgen *ctx, struct LirSignature *signature, struct MirAbiType result)
+{
+    switch (result.kind) {
+    case MIR_ABI_SEXT:
+        lir_signature_add_return_sext(ctx->module, signature, lirgen_type(ctx, result.type));
+        return;
+    case MIR_ABI_UEXT:
+        lir_signature_add_return_uext(ctx->module, signature, lirgen_type(ctx, result.type));
+        return;
+    case MIR_ABI_NONE:
+        switch (result.type->kind) {
+        case MIR_TYPE_ARRAY: {
+            auto derived = container_of(result.type, struct MirArrayType, type);
+
+            struct MirAbiType element = mir_abi_type(derived->elem);
+            for (size_t i = 0; i < derived->num_elems; i++)
+                lirgen_signature_return(ctx, signature, element);
+
+            return;
+        }
+        case MIR_TYPE_STRUCT: {
+            auto derived = container_of(result.type, struct MirStructType, type);
+            for (size_t i = 0; i < derived->num_fields; i++)
+                lirgen_signature_return(ctx, signature, mir_abi_type(derived->fields[i]));
+
+            return;
+        }
+        default:
+            lir_signature_add_return(ctx->module, signature, lirgen_type(ctx, result.type));
+            return;
+        }
+    default:
+        unreachable();
+    }
+}
+
+static struct LirSignature *lirgen_signature(struct Lirgen *ctx, struct MirFunctionType *type)
+{
+    struct LirSignature *new = lir_signature_new(ctx->module, 0, type->variadic);
+    if (type->result.type)
+        lirgen_signature_return(ctx, new, type->result);
+
+    for (size_t i = 0; i < type->num_params; i++)
+        lirgen_signature_param(ctx, new, type->params[i]);
+
+    new->num_fixed = list_count_nodes(&new->params);
     return new;
 }
 
@@ -650,7 +665,11 @@ static struct LirValue *lirgen_emit_bswap(struct Lirgen *ctx, struct UnaryInst *
 
 static void lirgen_emit_call(struct Lirgen *ctx, struct CallInst *inst)
 {
-    struct LirSignature *signature = lirgen_signature(ctx, inst->signature);
+    auto type = container_of(inst->callee->type, struct MirFunctionType, type);
+    struct LirSignature *signature = lirgen_signature(ctx, type);
+
+    for (size_t i = type->num_params; i < inst->num_args; i++)
+        lirgen_signature_param(ctx, signature, inst->varargs[i - type->num_params]);
 
     size_t num_args = list_count_nodes(&signature->params);
     struct LirValue **args = arena_bump(&ctx->arena, num_args * sizeof *args);
@@ -658,10 +677,10 @@ static void lirgen_emit_call(struct Lirgen *ctx, struct CallInst *inst)
     struct MirValue **src = inst->args;
     struct LirValue **dst = args;
 
-    struct MirSignatureParam *it;
-    list_for_each_entry (it, &inst->signature->params, node) {
+    for (size_t i = 0; i < inst->num_args; i++) {
         struct MirValue *arg = *src++;
-        if (it->extend == MIR_EXTEND_SIGN) {
+        struct MirAbiType param = i < type->num_params ? type->params[i] : inst->varargs[i - type->num_params];
+        if (param.kind == MIR_ABI_SEXT) {
             struct LirValue *value = lirgen_value(ctx, arg);
             *dst++ = lirgen_sext(ctx, arg->type, value);
         } else {
@@ -677,7 +696,7 @@ static void lirgen_emit_call(struct Lirgen *ctx, struct CallInst *inst)
     struct LirValue *callee = lirgen_value(ctx, inst->callee);
     lir_emit_call(&ctx->builder, signature, callee, args, results->values);
 
-    struct MirType *return_ty = inst->signature->return_ty;
+    struct MirType *return_ty = type->result.type;
     if (return_ty) {
         struct LirgenLayout *layout = lirgen_layout_new(ctx, return_ty);
         for (size_t i = 0; i < layout->count; i++) {
@@ -2444,7 +2463,7 @@ void lirgen_module(struct LirModule *ctx, struct MirModule *module)
     list_for_each_entry (function, &module->functions, node) {
         const char *name = lirgen_symbol_name(&gen, function->name, function->mangling);
         enum LirLinkageKind linkage = lirgen_linkage(function->linkage);
-        struct LirSignature *signature = lirgen_signature(&gen, function->signature);
+        struct LirSignature *signature = lirgen_signature(&gen, function->type);
         struct LirFunction *new = lir_module_function(ctx, signature, name, linkage);
         lirgen_put(&gen, function, new);
     }
