@@ -380,9 +380,6 @@ struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirFunctio
 bool mir_value_is_zero(struct MirValue *value)
 {
     switch (value->kind) {
-    case MIR_VALUE_ZERO:
-        return true;
-
     case MIR_VALUE_POISON:
         return false;
 
@@ -443,13 +440,6 @@ static inline void mir_emit_init(struct MirValue *new, enum MirValueKind kind, s
     new->kind = kind;
     new->type = type;
     new->num_uses = 0;
-}
-
-struct MirValue *mir_emit_zero(struct MirModule *ctx, struct MirType *type)
-{
-    struct MirValue *new = arena_bump(&ctx->arena, sizeof *new);
-    mir_emit_init(new, MIR_VALUE_ZERO, type);
-    return new;
 }
 
 struct MirValue *mir_emit_poison(struct MirModule *ctx, struct MirType *type)
@@ -1462,11 +1452,6 @@ static struct MirValue *mir_unary(struct MirBuilder *ctx, enum MirInstKind kind,
     return mir_unary_type(ctx, kind, value->type, value);
 }
 
-static inline bool mir_type_is_float(struct MirType *type)
-{
-    return MIR_TYPE_F16 <= type->kind && type->kind <= MIR_TYPE_F128;
-}
-
 static inline bool mir_type_is_integer(struct MirType *type)
 {
     return type->kind == MIR_TYPE_INTEGER;
@@ -1492,11 +1477,6 @@ static struct mpf_type mir_float_semantics(struct MirType *type)
 
 static bool mir_is_fconst(struct MirValue *value, struct mpf *number)
 {
-    if (value->kind == MIR_VALUE_ZERO && mir_type_is_float(value->type)) {
-        *number = f64_to_mpf(0.0, mir_float_semantics(value->type));
-        return true;
-    }
-
     if (value->kind != MIR_VALUE_FCONST)
         return false;
 
@@ -1511,10 +1491,6 @@ static bool mir_is_iconst(struct MirValue *value, struct mpi *num)
 
     auto type = container_of(value->type, struct MirIntegerType, type);
     switch (value->kind) {
-    case MIR_VALUE_ZERO:
-        *num = mpi_umin_new(type->bits);
-        return true;
-
     case MIR_VALUE_ICONST: {
         *num = container_of(value, struct MirIntegerValue, value)->number;
 
@@ -2616,8 +2592,10 @@ struct MirValue *mir_emit_bitcast(struct MirBuilder *ctx, struct MirValue *value
 
     if (mir_type_is_pointer(value->type) && mir_type_is_pointer(type)) {
         switch (value->kind) {
-        case MIR_VALUE_ZERO:
-            return mir_emit_zero(ctx->module, type);
+        case MIR_VALUE_ICONST: {
+            auto derived = container_of(value, struct MirIntegerValue, value);
+            return mir_emit_iconst(ctx->module, type, derived->number);
+        }
         case MIR_VALUE_POISON:
             return mir_emit_poison(ctx->module, type);
         case MIR_VALUE_GLOBAL: {

@@ -885,9 +885,58 @@ struct HirFunction *hir_module_function(struct HirModule *ctx, struct HirFunctio
     return new;
 }
 
+static struct MirValue *hir_zero_value(struct HirModule *ctx, struct MirType *type)
+{
+    switch (type->kind) {
+    case MIR_TYPE_PTR:
+    case MIR_TYPE_FUNCTION:
+        return mir_emit_iconst(&ctx->module, type, u64_to_mpi(0));
+
+    case MIR_TYPE_F16:
+        return mir_emit_fconst(&ctx->module, type, f64_to_mpf(0.0, mpf_f16));
+    case MIR_TYPE_F32:
+        return mir_emit_fconst(&ctx->module, type, f64_to_mpf(0.0, mpf_f32));
+    case MIR_TYPE_F64:
+        return mir_emit_fconst(&ctx->module, type, f64_to_mpf(0.0, mpf_f64));
+    case MIR_TYPE_F80:
+        return mir_emit_fconst(&ctx->module, type, f64_to_mpf(0.0, mpf_f80));
+    case MIR_TYPE_F128:
+        return mir_emit_fconst(&ctx->module, type, f64_to_mpf(0.0, mpf_f128));
+
+    case MIR_TYPE_INTEGER: {
+        auto derived = container_of(type, struct MirIntegerType, type);
+        return mir_emit_iconst(&ctx->module, type, mpi_umin_new(derived->bits));
+    }
+
+    case MIR_TYPE_ARRAY: {
+        auto derived = container_of(type, struct MirArrayType, type);
+        struct MirValue *elem = hir_zero_value(ctx, derived->elem);
+
+        struct MirValue **elems = arena_bump(&ctx->arena, derived->num_elems * sizeof(*elems));
+        for (size_t i = 0; i < derived->num_elems; i++)
+            elems[i] = elem;
+
+        return mir_emit_array(&ctx->module, derived, elems);
+    }
+
+    case MIR_TYPE_STRUCT: {
+        auto derived = container_of(type, struct MirStructType, type);
+
+        struct MirValue **fields = arena_bump(&ctx->arena, derived->num_fields * sizeof(*fields));
+        for (size_t i = 0; i < derived->num_fields; i++)
+            fields[i] = hir_zero_value(ctx, derived->fields[i]);
+
+        return mir_emit_struct(&ctx->module, derived, fields);
+    }
+
+    case MIR_TYPE_VECTOR:
+        unreachable();
+    }
+}
+
 struct HirValue hir_emit_zero(struct HirModule *ctx, struct HirType *type)
 {
-    return hir_value(mir_emit_zero(&ctx->module, hir_type_convert(ctx, type)), type);
+    return hir_value(hir_zero_value(ctx, hir_type_convert(ctx, type)), type);
 }
 
 struct HirValue hir_emit_bool(struct HirModule *ctx, bool value)
@@ -933,12 +982,6 @@ struct HirValue hir_emit_string(struct HirModule *ctx, struct sv value)
 
 static struct mpi mir_integer_constant(struct MirValue *value)
 {
-    assert(value->type->kind == MIR_TYPE_INTEGER);
-    auto type = container_of(value->type, struct MirIntegerType, type);
-
-    if (value->kind == MIR_VALUE_ZERO)
-        return mpi_umin_new(type->bits);
-
     assert(value->kind == MIR_VALUE_ICONST);
     return container_of(value, struct MirIntegerValue, value)->number;
 }
@@ -959,7 +1002,7 @@ static void struct_constant_add_padding(struct HirModule *ctx, struct MirType *t
 
     struct MirType *type = mir_padding_type(ctx, size);
     types[*index] = type;
-    values[(*index)++] = mir_emit_zero(&ctx->module, type);
+    values[(*index)++] = hir_zero_value(ctx, type);
 }
 
 struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, struct HirValue elems[], size_t count)
@@ -999,7 +1042,7 @@ struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, stru
 
             struct MirValue *fields[2] = {
                 mir_emit_array(&ctx->module, leading, values),
-                mir_emit_zero(&ctx->module, &trailing->type),
+                hir_zero_value(ctx, &trailing->type),
             };
 
             auto struct_ty = mir_type_struct(&ctx->module, types, 2, true);
@@ -1017,7 +1060,7 @@ struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, stru
 
         auto trailing = mir_type_array(&ctx->module, type_convert(ctx, array_ty->elem), num_trailing);
         types[num_fields - 1] = &trailing->type;
-        fields[num_fields - 1] = mir_emit_zero(&ctx->module, &trailing->type);
+        fields[num_fields - 1] = hir_zero_value(ctx, &trailing->type);
 
         auto struct_ty = mir_type_struct(&ctx->module, types, num_fields, true);
         return hir_value(mir_emit_struct(&ctx->module, struct_ty, fields), type);
@@ -1025,7 +1068,7 @@ struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, stru
 
     struct MirValue **new = values;
     if (count < num_elems) {
-        struct MirValue *filler = mir_emit_zero(&ctx->module, type_convert(ctx, array_ty->elem));
+        struct MirValue *filler = hir_zero_value(ctx, type_convert(ctx, array_ty->elem));
 
         new = arena_bump(&ctx->arena, num_elems * sizeof(*new));
         for (size_t i = 0; i < num_elems; i++) {
@@ -1078,7 +1121,7 @@ struct HirValue hir_emit_struct(struct HirModule *ctx, struct HirType *type, str
     struct MirValue **values = arena_bump(&ctx->arena, num_fields * sizeof(*values));
 
     for (size_t i = 0; i < num_fields; i++)
-        values[i] = mir_emit_zero(&ctx->module, struct_ty->fields[i]);
+        values[i] = hir_zero_value(ctx, struct_ty->fields[i]);
 
     size_t mir_index = 0;
     size_t hir_index = 0;
@@ -1835,11 +1878,6 @@ struct HirValue hir_emit_atomic_load(struct HirBuilder *ctx, struct HirValue add
 
 static bool eval_integer_constant(struct MirValue *value, s64 *result)
 {
-    if (value->kind == MIR_VALUE_ZERO) {
-        *result = 0;
-        return true;
-    }
-
     if (value->kind == MIR_VALUE_ICONST) {
         auto base = container_of(value, struct MirIntegerValue, value);
         *result = mpi_to_u64(base->number);

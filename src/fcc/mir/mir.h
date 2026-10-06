@@ -189,7 +189,6 @@ struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirFunctio
 
 struct MirValue {
     enum MirValueKind {
-        MIR_VALUE_ZERO,
         MIR_VALUE_POISON,
         MIR_VALUE_FCONST,
         MIR_VALUE_ICONST,
@@ -207,8 +206,6 @@ struct MirValue {
 };
 
 bool mir_value_is_zero(struct MirValue *value);
-
-struct MirValue *mir_emit_zero(struct MirModule *ctx, struct MirType *type);
 
 struct MirValue *mir_emit_poison(struct MirModule *ctx, struct MirType *type);
 

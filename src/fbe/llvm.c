@@ -292,11 +292,6 @@ static LLVMValueRef llvm_mpi(LLVMTypeRef type, struct mpi value)
 static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
 {
     switch (value->kind) {
-    case MIR_VALUE_ZERO: {
-        LLVMTypeRef type = llvm_type(ctx, value->type);
-        return LLVMConstNull(type);
-    }
-
     case MIR_VALUE_POISON:
         return LLVMGetPoison(llvm_type(ctx, value->type));
 

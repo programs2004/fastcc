@@ -332,7 +332,6 @@ static struct LirgenValues *lirgen_values(struct Lirgen *ctx, struct MirValue *s
     case MIR_VALUE_PARAM:
         return lirgen_get(ctx, source);
 
-    case MIR_VALUE_ZERO:
     case MIR_VALUE_POISON: {
         struct LirgenLayout *layout = lirgen_layout_new(ctx, source->type);
 
@@ -450,7 +449,6 @@ static struct LirValue *lirgen_value(struct Lirgen *ctx, struct MirValue *source
 static void lirgen_data(struct Lirgen *ctx, struct LirData *data, size_t offset, struct MirValue *value)
 {
     switch (value->kind) {
-    case MIR_VALUE_ZERO:
     case MIR_VALUE_POISON:
         break;
 
