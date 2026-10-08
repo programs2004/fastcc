@@ -13,6 +13,7 @@ use cranelift_module::FuncId;
 use cranelift_module::{Linkage, Module, default_libcall_names};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 
+use cranelift_object::object::macho::Version;
 use cranelift_object::object::write::MachOBuildVersion;
 
 use std::ffi::CStr;
@@ -276,10 +277,6 @@ pub struct CraneliftModule {
     exact_function_names: Vec<(FuncId, Vec<u8>)>,
 }
 
-fn encode_macho_version(major: u16, minor: u8, patch: u8) -> u32 {
-    (u32::from(major) << 16) | (u32::from(minor) << 8) | u32::from(patch)
-}
-
 fn macho_build_version(triple: &Triple) -> Option<MachOBuildVersion> {
     if triple.binary_format != target_lexicon::BinaryFormat::Macho {
         return None;
@@ -288,29 +285,29 @@ fn macho_build_version(triple: &Triple) -> Option<MachOBuildVersion> {
     let (platform, minos) = match triple.operating_system {
         OperatingSystem::MacOSX(Some(v)) | OperatingSystem::Darwin(Some(v)) => (
             cranelift_object::object::macho::PLATFORM_MACOS,
-            encode_macho_version(v.major, v.minor, v.patch),
+            Version::new(v.major, v.minor, v.patch),
         ),
         OperatingSystem::IOS(Some(v)) => (
             cranelift_object::object::macho::PLATFORM_IOS,
-            encode_macho_version(v.major, v.minor, v.patch),
+            Version::new(v.major, v.minor, v.patch),
         ),
         OperatingSystem::TvOS(Some(v)) => (
             cranelift_object::object::macho::PLATFORM_TVOS,
-            encode_macho_version(v.major, v.minor, v.patch),
+            Version::new(v.major, v.minor, v.patch),
         ),
         OperatingSystem::WatchOS(Some(v)) => (
             cranelift_object::object::macho::PLATFORM_WATCHOS,
-            encode_macho_version(v.major, v.minor, v.patch),
+            Version::new(v.major, v.minor, v.patch),
         ),
         OperatingSystem::VisionOS(Some(v)) | OperatingSystem::XROS(Some(v)) => (
             cranelift_object::object::macho::PLATFORM_XROS,
-            encode_macho_version(v.major, v.minor, v.patch),
+            Version::new(v.major, v.minor, v.patch),
         ),
         OperatingSystem::MacOSX(None) | OperatingSystem::Darwin(None) => {
             let minos = match triple.architecture {
-                Architecture::Aarch64(_) => encode_macho_version(11, 0, 0),
-                Architecture::X86_64 => encode_macho_version(10, 13, 0),
-                _ => encode_macho_version(11, 0, 0),
+                Architecture::Aarch64(_) => Version::new(11, 0, 0),
+                Architecture::X86_64 => Version::new(10, 13, 0),
+                _ => Version::new(11, 0, 0),
             };
             (cranelift_object::object::macho::PLATFORM_MACOS, minos)
         }
