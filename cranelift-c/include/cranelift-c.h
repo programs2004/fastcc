@@ -74,6 +74,10 @@ enum CraneliftOptLevel {
     CRANELIFT_OPT_SPEED_AND_SIZE = 2,
 };
 
+enum CraneliftRelocKind {
+    CRANELIFT_RELOC_X86_CALL_PLT_REL4 = 0,
+};
+
 enum CraneliftArgumentExtension {
     CRANELIFT_ARGUMENT_EXTENSION_NONE = 0,
     CRANELIFT_ARGUMENT_EXTENSION_UEXT = 1,
@@ -83,7 +87,17 @@ enum CraneliftArgumentExtension {
 typedef enum CraneliftType CraneliftType;
 typedef enum CraneliftLinkage CraneliftLinkage;
 typedef enum CraneliftOptLevel CraneliftOptLevel;
+typedef enum CraneliftRelocKind CraneliftRelocKind;
 typedef enum CraneliftArgumentExtension CraneliftArgumentExtension;
+
+struct CraneliftFunctionReloc {
+    u32 offset;
+    s64 addend;
+    CraneliftRelocKind kind;
+    CraneliftFunction function;
+};
+
+u8 cranelift_type_size(CraneliftType type);
 
 struct CraneliftModule *cranelift_module_create(const char *target, CraneliftOptLevel level, bool verify);
 
@@ -97,6 +111,10 @@ CraneliftFunction cranelift_declare_function(struct CraneliftModule *ctx, struct
                                              const char *name, CraneliftLinkage linkage);
 
 void cranelift_define_function(struct CraneliftModule *ctx, CraneliftFunction func, CraneliftContext context);
+
+CraneliftFunction cranelift_define_function_bytes(struct CraneliftModule *ctx, struct CraneliftSignature *sig,
+                                                  const u8 bytes[], size_t num_bytes,
+                                                  const struct CraneliftFunctionReloc relocs[], size_t num_relocs);
 
 CraneliftGlobal cranelift_declare_global(struct CraneliftModule *ctx, const char *name, CraneliftLinkage linkage,
                                          bool readonly);

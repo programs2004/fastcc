@@ -1,5 +1,6 @@
 use cranelift::prelude::*;
 use cranelift_codegen::Context;
+use cranelift_codegen::binemit::Reloc;
 use cranelift_codegen::ir::{
     AbiParam, ArgumentExtension, ArgumentPurpose, Block, BlockArg, InstBuilder, MemFlagsData,
     Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Type, UserFuncName, Value,
@@ -10,7 +11,7 @@ use cranelift_frontend::Switch;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::DataId;
 use cranelift_module::FuncId;
-use cranelift_module::{Linkage, Module, default_libcall_names};
+use cranelift_module::{Linkage, Module, ModuleReloc, ModuleRelocTarget, default_libcall_names};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 
 use cranelift_object::object::macho::Version;
@@ -176,7 +177,8 @@ fn abi_param_with_extension(param: AbiParam, extension: CraneliftArgumentExtensi
     }
 }
 
-fn cranelift_type_size(ty: CraneliftType) -> u8 {
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_type_size(ty: CraneliftType) -> u8 {
     match ty {
         CraneliftType::I8 => 1,
         CraneliftType::I16 => 2,
@@ -236,6 +238,19 @@ pub type CraneliftGlobal = u32;
 pub type CraneliftContext = u32;
 pub type CraneliftFunction = u32;
 pub type CraneliftStackSlot = u32;
+
+#[repr(u32)]
+pub enum CraneliftRelocKind {
+    X86CallPLTRel4 = 0,
+}
+
+#[repr(C)]
+pub struct CraneliftFunctionReloc {
+    offset: u32,
+    addend: i64,
+    kind: CraneliftRelocKind,
+    function: CraneliftFunction,
+}
 
 pub type CraneliftBuilder = FunctionBuilder<'static>;
 pub type CraneliftSignature = Signature;
@@ -1834,6 +1849,39 @@ pub extern "C" fn cranelift_define_function(
             .unwrap()
             .define_function(FuncId::from_u32(func), context)
             .unwrap();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_define_function_bytes(
+    module: *mut CraneliftModule,
+    sig: *const CraneliftSignature,
+    bytes: *const u8,
+    num_bytes: usize,
+    relocs: *const CraneliftFunctionReloc,
+    num_relocs: usize,
+) -> CraneliftFunction {
+    unsafe {
+        let module = (*module).module.as_mut().unwrap();
+        let func = module.declare_anonymous_function(&*sig).unwrap();
+        let bytes = std::slice::from_raw_parts(bytes, num_bytes);
+        let relocs: Vec<_> = std::slice::from_raw_parts(relocs, num_relocs)
+            .iter()
+            .map(|reloc| ModuleReloc {
+                offset: reloc.offset,
+                kind: match reloc.kind {
+                    CraneliftRelocKind::X86CallPLTRel4 => Reloc::X86CallPLTRel4,
+                },
+                name: ModuleRelocTarget::user(0, reloc.function),
+                addend: reloc.addend,
+            })
+            .collect();
+
+        module
+            .define_function_bytes(func, 1, bytes, &relocs)
+            .unwrap();
+
+        func.as_u32()
     }
 }
 

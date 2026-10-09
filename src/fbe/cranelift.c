@@ -3,6 +3,7 @@
 #include "align.h"
 #include "driver.h"
 #include "lir.h"
+#include "minmax.h"
 
 #include <assert.h>
 #include <string.h>
@@ -55,6 +56,7 @@ struct CLModule {
     struct arena arena;
     struct report *report;
     struct rb_root symbols;
+    struct rb_root variadics;
 
     struct LirModule *lir_module;
     struct CraneliftModule *module;
@@ -80,6 +82,7 @@ static inline CraneliftOptLevel cl_opt_level(enum opt_level level)
 static void cl_module_init(struct CLModule *ctx, struct LirModule *lir_module, struct driver *driver)
 {
     ctx->symbols = RB_ROOT;
+    ctx->variadics = RB_ROOT;
     arena_init(&ctx->arena);
 
     ctx->report = &driver->report;
@@ -359,25 +362,14 @@ struct VariadicUsage {
     size_t stack_bytes;
 };
 
-static inline bool cranelift_type_is_float(CraneliftType type)
+static inline bool cranelift_type_is_integer(CraneliftType type)
 {
     switch (type) {
-    case CRANELIFT_TYPE_F32:
-    case CRANELIFT_TYPE_F64:
-    case CRANELIFT_TYPE_F16X2:
-    case CRANELIFT_TYPE_F16X4:
-    case CRANELIFT_TYPE_F32X2:
-    case CRANELIFT_TYPE_F16X8:
-    case CRANELIFT_TYPE_F32X4:
-    case CRANELIFT_TYPE_F64X2:
-    case CRANELIFT_TYPE_F16X16:
-    case CRANELIFT_TYPE_F32X8:
-    case CRANELIFT_TYPE_F64X4:
-    case CRANELIFT_TYPE_F128X2:
-    case CRANELIFT_TYPE_F16X32:
-    case CRANELIFT_TYPE_F32X16:
-    case CRANELIFT_TYPE_F64X8:
-    case CRANELIFT_TYPE_F128X4:
+    case CRANELIFT_TYPE_I8:
+    case CRANELIFT_TYPE_I16:
+    case CRANELIFT_TYPE_I32:
+    case CRANELIFT_TYPE_I64:
+    case CRANELIFT_TYPE_I128:
         return true;
     default:
         return false;
@@ -386,44 +378,69 @@ static inline bool cranelift_type_is_float(CraneliftType type)
 
 static inline void variadic_usage_add_stack(struct VariadicUsage *usage, size_t size)
 {
-    usage->stack_bytes = ALIGN(usage->stack_bytes, 8);
-    usage->stack_bytes += ALIGN(size, 8);
+    usage->stack_bytes = ALIGN(usage->stack_bytes, size) + size;
 }
 
 static void variadic_usage_add(struct CLModule *ctx, struct VariadicUsage *usage, CraneliftType type)
 {
     struct target *target = ctx->lir_module->target;
-    if (cranelift_type_is_float(type)) {
+    if (type == CRANELIFT_TYPE_I128) {
+        if (usage->gp_used + 2 <= target->num_gpregs) {
+            if (target_aarch64(target) && !target_darwin(target))
+                usage->gp_used = ALIGN(usage->gp_used, 2);
+
+            usage->gp_used += 2;
+            return;
+        }
+
+        if (target_x86_64(target))
+            usage->gp_used = target->num_gpregs;
+    } else if (!cranelift_type_is_integer(type)) {
         if (usage->fp_used < target->num_fpregs) {
             usage->fp_used++;
             return;
         }
-    } else if (usage->gp_used < target->num_gpregs) {
-        usage->gp_used++;
-        return;
+    } else {
+        if (usage->gp_used < target->num_gpregs) {
+            usage->gp_used++;
+            return;
+        }
     }
 
-    variadic_usage_add_stack(usage, 8);
+    size_t size = cranelift_type_size(type);
+    if (!target_apple_aarch64(target))
+        size = max(size, zu(8));
+
+    variadic_usage_add_stack(usage, size);
 }
 
 static void variadic_usage_add_param(struct CLModule *ctx, struct VariadicUsage *usage, struct LirSignatureParam *param)
 {
-    if (param->kind == LIR_ABI_BYVAL)
-        variadic_usage_add_stack(usage, param->size);
-    else if (param->kind == LIR_ABI_SRET)
-        variadic_usage_add(ctx, usage, CRANELIFT_TYPE_I64);
-    else
+    if (param->kind == LIR_ABI_BYVAL) {
+        usage->stack_bytes += param->size;
+        return;
+    }
+
+    if (param->kind != LIR_ABI_SRET) {
         variadic_usage_add(ctx, usage, cl_builtin_type(ctx, param->type));
+        return;
+    }
+
+    if (target_x86_64(ctx->lir_module->target))
+        variadic_usage_add(ctx, usage, CRANELIFT_TYPE_I64);
 }
 
 static struct VariadicUsage variadic_usage(struct CLModule *ctx, struct LirSignature *signature)
 {
-    struct VariadicUsage usage = {0};
+    struct VariadicUsage usage = {};
 
     struct LirSignatureParam *it;
     list_for_each_entry (it, &signature->params, node) {
         variadic_usage_add_param(ctx, &usage, it);
     }
+
+    if (target_apple_aarch64(ctx->lir_module->target))
+        usage.stack_bytes = ALIGN(usage.stack_bytes, 8);
 
     return usage;
 }
@@ -552,6 +569,9 @@ static struct CraneliftSignature *call_signature_create(struct CLModule *ctx, st
         return new;
 
     if (target_apple_aarch64(ctx->lir_module->target)) {
+        if (signature->num_fixed == list_count_nodes(&signature->params))
+            return new;
+
         signature_add_variadic_padding(ctx, new, signature);
         signature_add_variadic_params_apple_aarch64(ctx, new, signature);
     } else {
@@ -647,23 +667,13 @@ static CraneliftValue *cl_block_arguments(struct CLBuilder *ctx, struct LirBlock
     return args;
 }
 
-static void cl_call_variadic_apple_aarch64(struct CLBuilder *ctx, struct LirSignature *signature,
-                                           struct LirValue *callee, struct LirFunction *function,
-                                           struct LirValue *args[], CraneliftValue results[])
+static CraneliftValue *cl_call_values_apple_aarch64(struct CLBuilder *ctx, struct LirSignature *signature,
+                                                    struct LirValue *args[], size_t *count)
 {
     size_t num_args = list_count_nodes(&signature->params);
     if (signature->num_fixed == num_args) {
-        CraneliftValue *values = cl_values(ctx, args, num_args);
-
-        if (function) {
-            CraneliftFunction func = ptr_entry_get(&ctx->module->symbols, &function->symbol);
-            cranelift_call(ctx->builder, ctx->module->module, func, values, num_args, results);
-        } else {
-            CraneliftValue func = cl_value(ctx, callee);
-            struct CraneliftSignature *new = signature_create(ctx->module, signature);
-            cranelift_call_indirect(ctx->builder, new, func, values, num_args, results);
-        }
-        return;
+        *count = num_args;
+        return cl_values(ctx, args, num_args);
     }
 
     struct CLModule *module = ctx->module;
@@ -672,10 +682,10 @@ static void cl_call_variadic_apple_aarch64(struct CLBuilder *ctx, struct LirSign
 
     size_t gp_padding = target->num_gpregs - usage.gp_used;
     size_t fp_padding = target->num_fpregs - usage.fp_used;
-    size_t count = gp_padding + fp_padding + num_args;
+    *count = gp_padding + fp_padding + num_args;
 
     size_t index = 0;
-    CraneliftValue *argv = arena_bump(&module->arena, count * sizeof(CraneliftValue));
+    CraneliftValue *argv = arena_bump(&ctx->arena, *count * sizeof *argv);
 
     for (size_t i = 0; i < signature->num_fixed; i++)
         argv[index++] = cl_value(ctx, *args++);
@@ -697,37 +707,160 @@ static void cl_call_variadic_apple_aarch64(struct CLBuilder *ctx, struct LirSign
         argv[index++] = value;
     }
 
-    struct CraneliftSignature *new = call_signature_create(ctx->module, signature);
-    if (function) {
-        CraneliftFunction func = ptr_entry_get(&ctx->module->symbols, &function->symbol);
-        cranelift_call_with_signature(ctx->builder, ctx->module->module, new, func, argv, count, results);
-    } else {
-        CraneliftValue func = cl_value(ctx, callee);
-        cranelift_call_indirect(ctx->builder, new, func, argv, count, results);
-    }
+    return argv;
 }
 
-static void cl_call_variadic(struct CLBuilder *ctx, struct LirSignature *signature, struct LirValue *callee,
-                             struct LirFunction *function, struct LirValue *args[], CraneliftValue results[])
+static CraneliftValue *cl_call_values(struct CLBuilder *ctx, struct LirSignature *signature, struct LirValue *args[],
+                                      size_t *count)
 {
-    struct CLModule *module = ctx->module;
-    struct target *target = module->lir_module->target;
+    if (signature->variadic && target_apple_aarch64(ctx->module->lir_module->target))
+        return cl_call_values_apple_aarch64(ctx, signature, args, count);
 
-    if (target_apple_aarch64(target)) {
-        cl_call_variadic_apple_aarch64(ctx, signature, callee, function, args, results);
+    *count = list_count_nodes(&signature->params);
+    return cl_values(ctx, args, *count);
+}
+
+struct VariadicThunk {
+    u8 fp_used;
+    struct LirFunction *callee;
+    CraneliftFunction function;
+    struct rb_node node;
+};
+
+static int variadic_thunk_cmp(const void *key, const struct rb_node *node)
+{
+    const struct VariadicThunk *a = key;
+    auto b = rb_entry(node, struct VariadicThunk, node);
+
+    uintptr_t callee_a = (uintptr_t)a->callee;
+    uintptr_t callee_b = (uintptr_t)b->callee;
+
+    if (callee_a != callee_b)
+        return (callee_a > callee_b) - (callee_a < callee_b);
+
+    return (a->fp_used > b->fp_used) - (a->fp_used < b->fp_used);
+}
+
+static bool variadic_thunk_less(struct rb_node *node, const struct rb_node *parent)
+{
+    auto thunk = rb_entry(node, struct VariadicThunk, node);
+    return variadic_thunk_cmp(thunk, parent) < 0;
+}
+
+static CraneliftFunction cl_variadic_thunk_x86_64(struct CLModule *ctx, struct CraneliftSignature *signature,
+                                                  struct LirFunction *callee, u8 fp_used)
+{
+    struct VariadicThunk key = {.callee = callee, .fp_used = fp_used};
+    struct rb_node *found = rb_find(&key, &ctx->variadics, variadic_thunk_cmp);
+    if (found) {
+        auto thunk = rb_entry(found, struct VariadicThunk, node);
+        return thunk->function;
+    }
+
+    // movb $fp_used, %al; jmp rel32
+    u8 bytes[7] = {0xb0, fp_used, 0xe9};
+    struct CraneliftFunctionReloc reloc = {
+        .offset = 3,
+        .addend = -4,
+        .kind = CRANELIFT_RELOC_X86_CALL_PLT_REL4,
+        .function = ptr_entry_get(&ctx->symbols, &callee->symbol),
+    };
+
+    struct VariadicThunk *new = arena_bump(&ctx->arena, sizeof *new);
+    new->callee = callee;
+    new->fp_used = fp_used;
+    new->function = cranelift_define_function_bytes(ctx->module, signature, bytes, sizeof bytes, &reloc, 1);
+
+    rb_add(&new->node, &ctx->variadics, variadic_thunk_less);
+    return new->function;
+}
+
+static CraneliftFunction cl_variadic_thunk_indirect_x86_64(struct CLModule *ctx, struct CraneliftSignature *signature,
+                                                           struct VariadicUsage usage)
+{
+    // movb $fp_used, %al
+    u8 bytes[9] = {0xb0, usage.fp_used};
+    size_t num_bytes = 2;
+
+    if (usage.gp_used < 6) {
+        // rdi, rsi, rdx, rcx, r8, r9
+        static const u8 regs[] = {7, 6, 2, 1, 0, 1};
+        if (usage.gp_used >= 4) {
+            // REX.B
+            bytes[num_bytes++] = 0x41;
+        }
+
+        // jmp *reg
+        bytes[num_bytes++] = 0xff;
+        bytes[num_bytes++] = 0xe0 | regs[usage.gp_used];
     } else {
-        size_t num_values = list_count_nodes(&signature->params);
-        CraneliftValue *values = cl_values(ctx, args, num_values);
+        // jmp *disp32(%rsp)
+        bytes[num_bytes++] = 0xff;
+        bytes[num_bytes++] = 0xa4;
+        bytes[num_bytes++] = 0x24;
 
-        struct CraneliftSignature *new = call_signature_create(ctx->module, signature);
-        if (function) {
-            CraneliftFunction func = ptr_entry_get(&ctx->module->symbols, &function->symbol);
-            cranelift_call_with_signature(ctx->builder, ctx->module->module, new, func, values, num_values, results);
-        } else {
-            CraneliftValue func = cl_value(ctx, callee);
-            cranelift_call_indirect(ctx->builder, new, func, values, num_values, results);
+        u32 offset = ALIGN(usage.stack_bytes, 8) + 8;
+        for (size_t i = 0; i < 4; i++) {
+            bytes[num_bytes++] = offset >> (i * 8);
         }
     }
+
+    struct CraneliftFunctionReloc reloc = {};
+    return cranelift_define_function_bytes(ctx->module, signature, bytes, num_bytes, &reloc, 0);
+}
+
+static void cl_call(struct CLBuilder *ctx, struct LirCallInst *inst, struct LirFunction *function,
+                    CraneliftValue results[])
+{
+    struct LirSignature *signature = inst->signature;
+    struct CraneliftSignature *new = call_signature_create(ctx->module, signature);
+
+    size_t count;
+    CraneliftValue *values = cl_call_values(ctx, signature, inst->args, &count);
+
+    if (!signature->variadic) {
+        CraneliftFunction callee = ptr_entry_get(&ctx->module->symbols, &function->symbol);
+        cranelift_call(ctx->builder, ctx->module->module, callee, values, count, results);
+        return;
+    }
+
+    CraneliftFunction callee;
+    if (target_x86_64(ctx->module->lir_module->target)) {
+        struct VariadicUsage usage = variadic_usage(ctx->module, signature);
+        callee = cl_variadic_thunk_x86_64(ctx->module, new, function, usage.fp_used);
+    } else {
+        callee = ptr_entry_get(&ctx->module->symbols, &function->symbol);
+    }
+
+    cranelift_call_with_signature(ctx->builder, ctx->module->module, new, callee, values, count, results);
+}
+
+static void cl_call_indirect(struct CLBuilder *ctx, struct LirCallInst *inst, CraneliftValue results[])
+{
+    struct LirSignature *signature = inst->signature;
+    struct CraneliftSignature *new = call_signature_create(ctx->module, signature);
+
+    CraneliftValue callee = cl_value(ctx, inst->callee);
+    if (signature->variadic && target_x86_64(ctx->module->lir_module->target)) {
+        size_t count = list_count_nodes(&signature->params);
+        CraneliftValue *values = arena_bump(&ctx->arena, (count + 1) * sizeof *values);
+
+        for (size_t i = 0; i < count; i++) {
+            values[i] = cl_value(ctx, inst->args[i]);
+        }
+
+        values[count++] = callee;
+        cranelift_signature_add_param(new, CRANELIFT_TYPE_I64, CRANELIFT_ARGUMENT_EXTENSION_NONE);
+
+        struct VariadicUsage usage = variadic_usage(ctx->module, signature);
+        CraneliftFunction thunk = cl_variadic_thunk_indirect_x86_64(ctx->module, new, usage);
+        cranelift_call_with_signature(ctx->builder, ctx->module->module, new, thunk, values, count, results);
+        return;
+    }
+
+    size_t count;
+    CraneliftValue *values = cl_call_values(ctx, signature, inst->args, &count);
+    cranelift_call_indirect(ctx->builder, new, callee, values, count, results);
 }
 
 static void cl_emit_br(struct CLBuilder *ctx, struct LirBrInst *inst)
@@ -827,11 +960,24 @@ static void cl_emit_va_start_x86_64(struct CLBuilder *ctx, struct LirValue *ptr)
             CraneliftValue param = cranelift_block_param(ctx->builder, entry, index++);
             if (gp_idx < 6)
                 cranelift_store(ctx->builder, reg_save, param, gp_idx++ * 8, 8);
+
             continue;
         }
 
+        CraneliftType type = cl_builtin_type(ctx->module, it->type);
         CraneliftValue param = cranelift_block_param(ctx->builder, entry, index++);
-        if (cranelift_type_is_float(cl_builtin_type(ctx->module, it->type))) {
+
+        if (type == CRANELIFT_TYPE_I128) {
+            if (gp_idx + 2 <= 6) {
+                cranelift_store(ctx->builder, reg_save, param, gp_idx * 8, 8);
+                gp_idx += 2;
+            } else {
+                gp_idx = 6;
+            }
+            continue;
+        }
+
+        if (!cranelift_type_is_integer(type)) {
             if (fp_idx < 8)
                 cranelift_store(ctx->builder, reg_save, param, 48 + fp_idx++ * 16, 8);
         } else {
@@ -883,14 +1029,23 @@ static void cl_emit_va_start_aarch64_linux(struct CLBuilder *ctx, struct LirValu
         }
 
         if (it->kind == LIR_ABI_SRET) {
-            CraneliftValue param = cranelift_block_param(ctx->builder, entry, index++);
-            if (gp_idx < 8)
-                cranelift_store(ctx->builder, gr_base, param, gp_idx++ * 8, 8);
+            index++;
             continue;
         }
 
+        CraneliftType type = cl_builtin_type(module, it->type);
         CraneliftValue param = cranelift_block_param(ctx->builder, entry, index++);
-        if (cranelift_type_is_float(cl_builtin_type(module, it->type))) {
+
+        if (type == CRANELIFT_TYPE_I128) {
+            if (gp_idx + 2 <= 8) {
+                gp_idx = ALIGN(gp_idx, 2);
+                cranelift_store(ctx->builder, gr_base, param, gp_idx * 8, 8);
+                gp_idx += 2;
+            }
+            continue;
+        }
+
+        if (!cranelift_type_is_integer(type)) {
             if (fp_idx < 8)
                 cranelift_store(ctx->builder, vr_base, param, fp_idx++ * 16, 8);
         } else {
@@ -1192,26 +1347,11 @@ static void cl_emit_call(struct CLBuilder *ctx, struct LirCallInst *inst)
     size_t num_results = list_count_nodes(&signature->returns);
     CraneliftValue *results = arena_bump(&ctx->arena, num_results * sizeof *results);
 
-    struct LirFunction *function = nullptr;
     if (callee->kind == LIR_INST_FUNCTION_ADDR) {
         auto value = container_of(callee, struct LirFunctionAddrInst, inst);
-        function = value->function;
-    }
-
-    if (signature->variadic) {
-        cl_call_variadic(ctx, signature, inst->callee, function, inst->args, results);
+        cl_call(ctx, inst, value->function, results);
     } else {
-        size_t num_values = list_count_nodes(&signature->params);
-        CraneliftValue *values = cl_values(ctx, inst->args, num_values);
-
-        if (function != nullptr) {
-            CraneliftFunction callee = ptr_entry_get(&ctx->module->symbols, &function->symbol);
-            cranelift_call(ctx->builder, ctx->module->module, callee, values, num_values, results);
-        } else {
-            CraneliftValue callee = cl_value(ctx, inst->callee);
-            struct CraneliftSignature *sig = call_signature_create(ctx->module, signature);
-            cranelift_call_indirect(ctx->builder, sig, callee, values, num_values, results);
-        }
+        cl_call_indirect(ctx, inst, results);
     }
 
     for (size_t i = 0; i < num_results; i++) {
