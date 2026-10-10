@@ -244,7 +244,7 @@ static struct ArgInfo classify_scalar(struct HirModule *ctx, struct HirType *typ
     if (type->size >= 32)
         return abi_init_direct(nullptr, 0);
 
-    if (!type_integer(type))
+    if (!type_bool_or_integer(type))
         return abi_init_direct(nullptr, 0);
 
     return abi_init_extend(type);
