@@ -574,16 +574,62 @@ static struct HirValue codegen_decl_addr(struct codegen *ctx, struct ValueDecl *
     unreachable();
 }
 
+struct string_entry {
+    bool wide;
+    struct sv value;
+    struct HirGlobal *global;
+    struct rb_node node;
+};
+
+static int string_entry_cmp(const void *key, const struct rb_node *node)
+{
+    const struct string_entry *a = key;
+    auto b = rb_entry(node, struct string_entry, node);
+
+    if (a->wide != b->wide)
+        return a->wide - b->wide;
+
+    return sv_strcmp(a->value, b->value);
+}
+
+static bool string_entry_less(struct rb_node *node, const struct rb_node *parent)
+{
+    auto entry = rb_entry(node, struct string_entry, node);
+    return string_entry_cmp(entry, parent) < 0;
+}
+
+static struct string_entry *codegen_string_entry(struct codegen *ctx, struct sv value, bool wide)
+{
+    struct string_entry key = {.value = value, .wide = wide};
+    struct rb_node *node = rb_find(&key, &ctx->strings, string_entry_cmp);
+    if (node)
+        return rb_entry(node, struct string_entry, node);
+
+    struct string_entry *entry = arena_bump(&ctx->arena, sizeof *entry);
+    entry->wide = wide;
+    entry->value = value;
+    entry->global = nullptr;
+
+    rb_add(&entry->node, &ctx->strings, string_entry_less);
+    return entry;
+}
+
 static struct HirValue codegen_string_literal(struct codegen *ctx, struct sv val, size_t offset)
 {
-    struct HirValue init = hir_emit_string(ctx->module, val);
-    struct HirGlobal *global = hir_module_global(ctx->module, ".str", init.type, init, MIR_LINKAGE_LOCAL, true, false);
-    return hir_emit_global(ctx->module, global, offset);
+    struct string_entry *entry = codegen_string_entry(ctx, val, false);
+    if (!entry->global) {
+        struct HirValue init = hir_emit_string(ctx->module, val);
+        entry->global = hir_module_global(ctx->module, ".str", init.type, init, MIR_LINKAGE_LOCAL, true, true, false);
+    }
+    return hir_emit_global(ctx->module, entry->global, offset);
 }
 
 static struct HirValue codegen_wide_string_literal(struct codegen *ctx, struct sv val, size_t offset)
 {
     struct HirType *type = codegen_type(ctx, GetWCharType(ctx->ast)->base);
+    struct string_entry *entry = codegen_string_entry(ctx, val, true);
+    if (entry->global)
+        return hir_emit_global(ctx->module, entry->global, offset * (type->size / 8));
 
     struct HirValue *elems = arena_bump(&ctx->arena, val.size * sizeof(*elems));
     for (size_t i = 0; i < val.size; i++) {
@@ -593,8 +639,8 @@ static struct HirValue codegen_wide_string_literal(struct codegen *ctx, struct s
     struct HirType *array_ty = hir_type_array(ctx->module, type, val.size + 1);
     struct HirValue array = hir_emit_array(ctx->module, array_ty, elems, val.size);
 
-    struct HirGlobal *global = hir_module_global(ctx->module, ".str", array_ty, array, MIR_LINKAGE_LOCAL, true, false);
-    return hir_emit_global(ctx->module, global, offset * (type->size / 8));
+    entry->global = hir_module_global(ctx->module, ".str", array_ty, array, MIR_LINKAGE_LOCAL, true, true, false);
+    return hir_emit_global(ctx->module, entry->global, offset * (type->size / 8));
 }
 
 struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *expr)
@@ -3563,7 +3609,7 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
             const char *sym = fcc_aprintf(&ctx->arena, ".const.arr.%d", num_array++);
 
             struct HirGlobal *global =
-                hir_module_global(ctx->module, sym, new.type, new, MIR_LINKAGE_LOCAL, true, false);
+                hir_module_global(ctx->module, sym, new.type, new, MIR_LINKAGE_LOCAL, true, false, false);
             return hir_emit_global(ctx->module, global, 0);
         }
 

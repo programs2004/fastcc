@@ -19,6 +19,7 @@ struct codegen {
     struct rb_root blocks;
     struct rb_root values;
     struct rb_root globals;
+    struct rb_root strings;
     struct rb_root functions;
     struct list_head deferred;
 };

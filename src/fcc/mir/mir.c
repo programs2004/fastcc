@@ -359,13 +359,14 @@ struct MirSymbol *mir_symbol_new(struct MirModule *ctx, struct MirType *type, en
 }
 
 struct MirGlobal *mir_module_global(struct MirModule *ctx, struct MirSymbol *symbol, struct MirValue *init,
-                                    size_t alignment, bool constant)
+                                    size_t alignment, bool constant, bool unnamed_addr)
 {
     struct MirGlobal *new = arena_bump(&ctx->arena, sizeof *new);
     new->init = init;
     new->symbol = symbol;
     new->constant = constant;
     new->alignment = alignment;
+    new->unnamed_addr = unnamed_addr;
     list_add_tail(&new->node, &ctx->globals);
     return new;
 }

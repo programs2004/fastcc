@@ -274,7 +274,7 @@ struct HirGlobal {
 struct HirValue hir_emit_global(struct HirModule *ctx, struct HirGlobal *global, size_t offset);
 
 struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, struct HirType *type, struct HirValue init,
-                                    enum MirLinkageKind linkage, bool constant, bool mangling);
+                                    enum MirLinkageKind linkage, bool constant, bool unnamed_addr, bool mangling);
 
 struct HirFunction {
     struct HirValue result;

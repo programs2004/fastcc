@@ -32,7 +32,7 @@ static inline int sv_strcmp(struct sv a, struct sv b)
     if (a.size != b.size)
         return a.size - b.size;
 
-    return strncmp(a.data, b.data, a.size);
+    return memcmp(a.data, b.data, a.size);
 }
 
 static inline char *sv_strcpy(char *restrict a, struct sv b)

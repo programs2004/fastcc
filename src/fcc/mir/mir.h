@@ -171,6 +171,7 @@ struct MirSymbol *mir_symbol_new(struct MirModule *ctx, struct MirType *type, en
 
 struct MirGlobal {
     bool constant;
+    bool unnamed_addr;
     size_t alignment;
     struct MirValue *init;
     struct MirSymbol *symbol;
@@ -178,7 +179,7 @@ struct MirGlobal {
 };
 
 struct MirGlobal *mir_module_global(struct MirModule *ctx, struct MirSymbol *symbol, struct MirValue *init,
-                                    size_t alignment, bool constant);
+                                    size_t alignment, bool constant, bool unnamed_addr);
 
 struct MirFunction {
     bool always_inline;

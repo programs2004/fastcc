@@ -1632,6 +1632,11 @@ static void llvm_declare_globals(struct LLVMModule *ctx, struct MirModule *modul
         LLVMSetAlignment(global, it->alignment);
         LLVMSetLinkage(global, llvm_linkage(symbol->linkage));
         LLVMSetGlobalConstant(global, it->constant);
+
+        if (it->unnamed_addr) {
+            LLVMSetLinkage(global, LLVMPrivateLinkage);
+            LLVMSetUnnamedAddress(global, LLVMGlobalUnnamedAddr);
+        }
     }
 }
 

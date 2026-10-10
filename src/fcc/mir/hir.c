@@ -854,7 +854,7 @@ static struct FunctionInfo *function_call_info(struct HirModule *ctx, struct Hir
 }
 
 struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, struct HirType *type, struct HirValue init,
-                                    enum MirLinkageKind linkage, bool constant, bool mangling)
+                                    enum MirLinkageKind linkage, bool constant, bool unnamed_addr, bool mangling)
 {
     if (linkage == MIR_LINKAGE_LOCAL) {
         name = hir_unique_symbol(ctx, name);
@@ -866,7 +866,7 @@ struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, str
 
     struct HirGlobal *new = arena_bump(&ctx->arena, sizeof *new);
     new->type = type;
-    new->global = mir_module_global(&ctx->module, symbol, global_init, type->alignment, constant);
+    new->global = mir_module_global(&ctx->module, symbol, global_init, type->alignment, constant, unnamed_addr);
 
     return new;
 }

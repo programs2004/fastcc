@@ -218,6 +218,7 @@ void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule 
     ctx->blocks = RB_ROOT;
     ctx->values = RB_ROOT;
     ctx->globals = RB_ROOT;
+    ctx->strings = RB_ROOT;
     ctx->functions = RB_ROOT;
 
     arena_init(&ctx->arena);
