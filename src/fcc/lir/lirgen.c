@@ -1927,6 +1927,10 @@ static struct LirValue *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst)
         auto derived = container_of(inst, struct BinaryInst, inst);
         return lir_emit_fcmp_une(&ctx->builder, lirgen_value(ctx, derived->lhs), lirgen_value(ctx, derived->rhs));
     }
+    case MIR_INST_FCMP_ORD: {
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        return lir_emit_fcmp_ord(&ctx->builder, lirgen_value(ctx, derived->lhs), lirgen_value(ctx, derived->rhs));
+    }
     case MIR_INST_FCMP_UNO: {
         auto derived = container_of(inst, struct BinaryInst, inst);
         return lir_emit_fcmp_uno(&ctx->builder, lirgen_value(ctx, derived->lhs), lirgen_value(ctx, derived->rhs));

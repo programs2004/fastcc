@@ -237,6 +237,7 @@ struct LirInst {
         LIR_INST_FCMP_OLE,
         LIR_INST_FCMP_OLT,
         LIR_INST_FCMP_ONE,
+        LIR_INST_FCMP_ORD,
         LIR_INST_FCMP_UEQ,
         LIR_INST_FCMP_UGE,
         LIR_INST_FCMP_UGT,
@@ -623,6 +624,8 @@ struct LirValue *lir_emit_fcmp_ugt(struct LirBuilder *ctx, struct LirValue *lhs,
 struct LirValue *lir_emit_fcmp_oge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
 struct LirValue *lir_emit_fcmp_uge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_fcmp_ord(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
 struct LirValue *lir_emit_fcmp_uno(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 

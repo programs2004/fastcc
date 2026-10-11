@@ -860,6 +860,11 @@ struct LirValue *lir_emit_fcmp_uge(struct LirBuilder *ctx, struct LirValue *lhs,
     return lir_binary(ctx, LIR_INST_FCMP_UGE, lir_type_i8(), lhs, rhs);
 }
 
+struct LirValue *lir_emit_fcmp_ord(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
+{
+    return lir_binary(ctx, LIR_INST_FCMP_ORD, lir_type_i8(), lhs, rhs);
+}
+
 struct LirValue *lir_emit_fcmp_uno(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
     return lir_binary(ctx, LIR_INST_FCMP_UNO, lir_type_i8(), lhs, rhs);

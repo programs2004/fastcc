@@ -768,6 +768,7 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
     case MIR_INST_ROTR:
     case MIR_INST_FCMP_OEQ:
     case MIR_INST_FCMP_ONE:
+    case MIR_INST_FCMP_ORD:
     case MIR_INST_FCMP_UNO:
     case MIR_INST_FCMP_OGT:
     case MIR_INST_FCMP_OGE:
@@ -1202,6 +1203,7 @@ static struct MirValue **mir_inst_operand(struct MirInst *inst, size_t index)
     case MIR_INST_ROTR:
     case MIR_INST_FCMP_OEQ:
     case MIR_INST_FCMP_ONE:
+    case MIR_INST_FCMP_ORD:
     case MIR_INST_FCMP_UNO:
     case MIR_INST_FCMP_OGT:
     case MIR_INST_FCMP_OGE:
@@ -2621,6 +2623,15 @@ struct MirValue *mir_emit_fcmp_uge(struct MirBuilder *ctx, struct MirValue *lhs,
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpf_uge(a, b), 0));
 
     return mir_binary(ctx, MIR_INST_FCMP_UGE, mir_type_i1(), lhs, rhs);
+}
+
+struct MirValue *mir_emit_fcmp_ord(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    struct mpf a, b;
+    if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
+        return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpf_ord(a, b), 0));
+
+    return mir_binary(ctx, MIR_INST_FCMP_ORD, mir_type_i1(), lhs, rhs);
 }
 
 struct MirValue *mir_emit_fcmp_uno(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)

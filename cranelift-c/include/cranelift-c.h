@@ -355,6 +355,8 @@ CraneliftValue cranelift_fcmp_ueq(struct CraneliftBuilder *ctx, CraneliftValue l
 
 CraneliftValue cranelift_fcmp_une(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
+CraneliftValue cranelift_fcmp_ord(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
+
 CraneliftValue cranelift_fcmp_uno(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);
 
 CraneliftValue cranelift_fcmp_ugt(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);

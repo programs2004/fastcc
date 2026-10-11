@@ -2730,6 +2730,12 @@ struct HirValue hir_emit_uge(struct HirBuilder *ctx, struct HirValue lhs, struct
     return hir_value(mir_emit_fcmp_uge(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
 }
 
+struct HirValue hir_emit_ord(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    assert(type_floating(lhs.type) && type_floating(rhs.type));
+    return hir_value(mir_emit_fcmp_ord(&ctx->builder, lhs.value, rhs.value), hir_type_bool());
+}
+
 struct HirValue hir_emit_uno(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     assert(type_floating(lhs.type) && type_floating(rhs.type));

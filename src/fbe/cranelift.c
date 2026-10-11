@@ -1239,6 +1239,8 @@ static CraneliftValue cl_emit_binary(struct CLBuilder *ctx, struct LirBinaryInst
         return cranelift_fcmp_ueq(ctx->builder, lhs, rhs);
     case LIR_INST_FCMP_UNE:
         return cranelift_fcmp_une(ctx->builder, lhs, rhs);
+    case LIR_INST_FCMP_ORD:
+        return cranelift_fcmp_ord(ctx->builder, lhs, rhs);
     case LIR_INST_FCMP_UNO:
         return cranelift_fcmp_uno(ctx->builder, lhs, rhs);
     case LIR_INST_FCMP_UGT:
@@ -1470,6 +1472,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
     case LIR_INST_FCMP_OLE:
     case LIR_INST_FCMP_UEQ:
     case LIR_INST_FCMP_UNE:
+    case LIR_INST_FCMP_ORD:
     case LIR_INST_FCMP_UNO:
     case LIR_INST_FCMP_UGT:
     case LIR_INST_FCMP_UGE:

@@ -495,6 +495,8 @@ struct HirValue hir_emit_ugt(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 struct HirValue hir_emit_uge(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+struct HirValue hir_emit_ord(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
 struct HirValue hir_emit_uno(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
 struct HirValue hir_emit_fma(struct HirBuilder *ctx, struct HirValue a, struct HirValue b, struct HirValue c);

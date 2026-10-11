@@ -2216,6 +2216,15 @@ pub extern "C" fn cranelift_fcmp_une(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_fcmp_ord(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+) -> CraneliftValue {
+    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::Ordered) }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_fcmp_uno(
     builder: *mut CraneliftBuilder,
     lhs: CraneliftValue,
