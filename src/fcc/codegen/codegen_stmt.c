@@ -190,13 +190,13 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
     }
 
     if (IsAggregateType(canon->base)) {
-        size_t size = type_sizeof(ctx->ast, canon->base);
+        u64 size = type_sizeof(ctx->ast, canon->base);
         struct APValue *value = eval_expr(ctx->ast, var->expr);
 
         if (IsAPZero(value)) {
-            struct HirValue value = hir_emit_iconst(ctx->module, hir_type_i8(), u64_to_mpi(0));
-            struct HirValue len = hir_emit_iconst(ctx->module, hir_type_i64(), u64_to_mpi(size));
-            hir_emit_memset(&ctx->builder, dst, value, len);
+            struct HirValue val = hir_emit_integer(ctx->module, hir_type_i8(), u64_to_mpi(0));
+            struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
+            hir_emit_memset(&ctx->builder, dst, val, len);
             return;
         }
 
@@ -209,7 +209,7 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
                 hir_module_global(ctx->module, sym, type, init, MIR_LINKAGE_LOCAL, true, false, false);
 
             struct HirValue src = hir_emit_global(ctx->module, global, 0);
-            struct HirValue len = hir_emit_iconst(ctx->module, hir_type_i64(), u64_to_mpi(size));
+            struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
             hir_emit_memcpy(&ctx->builder, dst, src, len);
             return;
         }

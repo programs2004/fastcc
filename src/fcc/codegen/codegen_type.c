@@ -81,8 +81,8 @@ static struct HirType *codegen_record_type(struct codegen *ctx, struct RecordTyp
     if (found)
         return found;
 
-    size_t size = type_sizeof(ctx->ast, &type->type) * 8;
-    size_t alignment = type_alignof(ctx->ast, &type->type);
+    u64 size = type_sizeof(ctx->ast, &type->type) * 8;
+    u64 alignment = type_alignof(ctx->ast, &type->type);
 
     struct HirType *result =
         record->is_union ? hir_type_union(ctx->module, size, alignment) : hir_type_struct(ctx->module, size, alignment);
@@ -100,9 +100,9 @@ static struct HirType *codegen_record_type(struct codegen *ctx, struct RecordTyp
 
         bool bitfield = (field->bits != nullptr);
         bool unnamed = bitfield && sv_empty(field->symbol);
-        size_t offset = record->layout->field_offsets[field->index];
+        u64 offset = record->layout->field_offsets[field->index];
 
-        size_t size = 0;
+        u64 size = 0;
         if (bitfield) {
             struct APInt *ival = EvalIntegerExpr(ctx->ast, field->bits);
             size = mps_to_u64(ival->value);
@@ -142,7 +142,7 @@ struct HirType *codegen_type(struct codegen *ctx, struct Type *type)
 
     case BitIntType: {
         auto derived = container_of(canon, struct BitIntType, type);
-        size_t alignment = type_alignof(ctx->ast, &derived->type);
+        u64 alignment = type_alignof(ctx->ast, &derived->type);
         return hir_type_integer(ctx->module, derived->bit_width, alignment, true, !derived->is_unsigned);
     }
 

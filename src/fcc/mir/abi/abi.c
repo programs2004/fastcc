@@ -12,7 +12,7 @@ static inline struct ArgInfo abi_init(enum ArgKind kind)
     return (struct ArgInfo){.kind = kind};
 }
 
-struct ArgInfo abi_init_direct(struct HirType *coercion, size_t offset)
+struct ArgInfo abi_init_direct(struct HirType *coercion, u64 offset)
 {
     struct ArgInfo abi = abi_init(Direct);
     abi.offset = offset;

@@ -192,7 +192,7 @@ static inline LLVMLinkage llvm_linkage(enum MirLinkageKind linkage)
 
 static LLVMTypeRef llvm_struct_type(struct LLVMModule *ctx, struct MirStructType *type)
 {
-    size_t num_fields = type->num_fields;
+    size_t num_fields = type->count;
     LLVMTypeRef *fields = arena_bump(&ctx->arena, num_fields * sizeof(*fields));
     for (size_t i = 0; i < num_fields; i++) {
         fields[i] = llvm_type(ctx, type->fields[i]);
@@ -215,8 +215,8 @@ static LLVMTypeRef llvm_struct_type(struct LLVMModule *ctx, struct MirStructType
 
 static LLVMTypeRef llvm_function_type(struct LLVMModule *ctx, struct MirFunctionType *type)
 {
-    LLVMTypeRef *params = arena_bump(&ctx->arena, type->num_params * sizeof *params);
-    for (size_t i = 0; i < type->num_params; i++) {
+    LLVMTypeRef *params = arena_bump(&ctx->arena, type->count * sizeof *params);
+    for (size_t i = 0; i < type->count; i++) {
         struct MirAbiType param = type->params[i];
         if (param.kind == MIR_ABI_SRET || param.kind == MIR_ABI_BYVAL)
             params[i] = LLVMPointerTypeInContext(ctx->context, 0);
@@ -225,7 +225,7 @@ static LLVMTypeRef llvm_function_type(struct LLVMModule *ctx, struct MirFunction
     }
 
     LLVMTypeRef result = llvm_type(ctx, type->result.type);
-    return LLVMFunctionType(result, params, type->num_params, type->variadic);
+    return LLVMFunctionType(result, params, type->count, type->variadic);
 }
 
 static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type)
@@ -236,7 +236,7 @@ static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type)
     switch (type->kind) {
     case MIR_TYPE_INTEGER: {
         auto derived = container_of(type, struct MirIntegerType, type);
-        return LLVMIntTypeInContext(ctx->context, derived->bits);
+        return LLVMIntTypeInContext(ctx->context, derived->size);
     }
 
     case MIR_TYPE_F16:
@@ -260,7 +260,7 @@ static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type)
 
     case MIR_TYPE_ARRAY: {
         auto derived = container_of(type, struct MirArrayType, type);
-        return LLVMArrayType2(llvm_type(ctx, derived->elem), derived->num_elems);
+        return LLVMArrayType2(llvm_type(ctx, derived->elem), derived->count);
     }
 
     case MIR_TYPE_STRUCT: {
@@ -270,7 +270,7 @@ static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type)
 
     case MIR_TYPE_VECTOR: {
         auto derived = container_of(type, struct MirVectorType, type);
-        return LLVMVectorType(llvm_type(ctx, derived->elem), derived->num_elems);
+        return LLVMVectorType(llvm_type(ctx, derived->elem), derived->count);
     }
 
     default:
@@ -315,7 +315,7 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
         return LLVMConstStringInContext2(ctx->context, derived->string.data, derived->string.size, false);
     }
 
-    case MIR_VALUE_ICONST: {
+    case MIR_VALUE_INTEGER: {
         auto derived = container_of(value, struct MirIntegerValue, value);
         LLVMTypeRef type = llvm_type(ctx, derived->type);
 
@@ -328,11 +328,11 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
         return llvm_mpi(type, derived->number);
     }
 
-    case MIR_VALUE_FCONST: {
+    case MIR_VALUE_FLOAT: {
         auto derived = container_of(value, struct MirFloatValue, value);
         LLVMTypeRef type = llvm_type(ctx, derived->type);
 
-        size_t bits;
+        u32 bits;
         switch (derived->type->kind) {
         case MIR_TYPE_F16:
             bits = 16;
@@ -363,7 +363,7 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
     case MIR_VALUE_ARRAY: {
         auto derived = container_of(value, struct MirArrayValue, value);
 
-        size_t num_elems = container_of(derived->type, struct MirArrayType, type)->num_elems;
+        size_t num_elems = container_of(derived->type, struct MirArrayType, type)->count;
         LLVMValueRef *elems = arena_bump(&ctx->arena, num_elems * sizeof(*elems));
         for (size_t i = 0; i < num_elems; i++) {
             elems[i] = llvm_value(ctx, derived->elems[i]);
@@ -376,7 +376,7 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
     case MIR_VALUE_STRUCT: {
         auto derived = container_of(value, struct MirStructValue, value);
 
-        size_t num_fields = container_of(derived->type, struct MirStructType, type)->num_fields;
+        size_t num_fields = container_of(derived->type, struct MirStructType, type)->count;
         LLVMValueRef *fields = arena_bump(&ctx->arena, num_fields * sizeof(*fields));
         for (size_t i = 0; i < num_fields; i++) {
             fields[i] = llvm_value(ctx, derived->fields[i]);
@@ -461,7 +461,7 @@ static void llvm_abi_attr(struct LLVMModule *ctx, LLVMValueRef value, unsigned i
 static void llvm_function_attrs(struct LLVMModule *ctx, LLVMValueRef value, struct MirFunctionType *type)
 {
     llvm_abi_attr(ctx, value, LLVMAttributeReturnIndex, type->result);
-    for (size_t i = 0; i < type->num_params; i++) {
+    for (size_t i = 0; i < type->count; i++) {
         llvm_abi_attr(ctx, value, i + 1, type->params[i]);
     }
 }
@@ -473,8 +473,8 @@ static LLVMValueRef llvm_emit_br(struct LLVMBuilder *ctx, struct BrInst *inst)
 
 static LLVMValueRef llvm_emit_brif(struct LLVMBuilder *ctx, struct BrIfInst *inst)
 {
-    return LLVMBuildCondBr(ctx->builder, llvm_value(ctx->module, inst->cond), llvm_block(ctx, inst->true_block),
-                           llvm_block(ctx, inst->false_block));
+    return LLVMBuildCondBr(ctx->builder, llvm_value(ctx->module, inst->cond), llvm_block(ctx, inst->then_block),
+                           llvm_block(ctx, inst->else_block));
 }
 
 static LLVMValueRef llvm_emit_switch(struct LLVMBuilder *ctx, struct SwitchInst *inst)
@@ -483,7 +483,7 @@ static LLVMValueRef llvm_emit_switch(struct LLVMBuilder *ctx, struct SwitchInst 
     LLVMTypeRef type = llvm_type(ctx->module, inst->cond->type);
 
     size_t num_cases = list_count_nodes(&inst->cases);
-    LLVMValueRef value = LLVMBuildSwitch(ctx->builder, cond, llvm_block(ctx, inst->default_block), num_cases);
+    LLVMValueRef value = LLVMBuildSwitch(ctx->builder, cond, llvm_block(ctx, inst->else_block), num_cases);
 
     struct SwitchCase *it;
     list_for_each_entry (it, &inst->cases, node) {
@@ -523,28 +523,29 @@ static LLVMAtomicOrdering llvm_atomic_order(enum MirInstKind kind)
 static LLVMValueRef llvm_emit_store(struct LLVMBuilder *ctx, struct StoreInst *inst)
 {
     LLVMValueRef value =
-        LLVMBuildStore(ctx->builder, llvm_value(ctx->module, inst->src), llvm_value(ctx->module, inst->ptr));
+        LLVMBuildStore(ctx->builder, llvm_value(ctx->module, inst->src), llvm_value(ctx->module, inst->dst));
     LLVMSetOrdering(value, llvm_atomic_order(inst->kind));
-    LLVMSetAlignment(value, inst->align);
+    LLVMSetAlignment(value, inst->alignment);
     return value;
 }
 
 static LLVMValueRef llvm_emit_memcpy(struct LLVMBuilder *ctx, struct MemCpyInst *inst)
 {
-    return LLVMBuildMemCpy(ctx->builder, llvm_value(ctx->module, inst->dest), inst->dest_align,
-                           llvm_value(ctx->module, inst->src), inst->src_align, llvm_value(ctx->module, inst->len));
+    return LLVMBuildMemCpy(ctx->builder, llvm_value(ctx->module, inst->dst), inst->dst_alignment,
+                           llvm_value(ctx->module, inst->src), inst->src_alignment, llvm_value(ctx->module, inst->len));
 }
 
 static LLVMValueRef llvm_emit_memmove(struct LLVMBuilder *ctx, struct MemCpyInst *inst)
 {
-    return LLVMBuildMemMove(ctx->builder, llvm_value(ctx->module, inst->dest), inst->dest_align,
-                            llvm_value(ctx->module, inst->src), inst->src_align, llvm_value(ctx->module, inst->len));
+    return LLVMBuildMemMove(ctx->builder, llvm_value(ctx->module, inst->dst), inst->dst_alignment,
+                            llvm_value(ctx->module, inst->src), inst->src_alignment,
+                            llvm_value(ctx->module, inst->len));
 }
 
 static LLVMValueRef llvm_emit_memset(struct LLVMBuilder *ctx, struct MemSetInst *inst)
 {
-    return LLVMBuildMemSet(ctx->builder, llvm_value(ctx->module, inst->dest), llvm_value(ctx->module, inst->value),
-                           llvm_value(ctx->module, inst->len), inst->align);
+    return LLVMBuildMemSet(ctx->builder, llvm_value(ctx->module, inst->dst), llvm_value(ctx->module, inst->val),
+                           llvm_value(ctx->module, inst->len), inst->alignment);
 }
 
 static LLVMValueRef llvm_emit_assume(struct LLVMBuilder *ctx, struct AssumeInst *inst)
@@ -560,7 +561,7 @@ static LLVMValueRef llvm_emit_assume_aligned(struct LLVMBuilder *ctx, struct Ass
     LLVMTypeRef type_i64 = LLVMInt64TypeInContext(context);
 
     LLVMValueRef args[3] = {
-        llvm_value(ctx->module, inst->ptr),
+        llvm_value(ctx->module, inst->addr),
         LLVMConstInt(type_i64, mpi_to_u64(inst->alignment), false),
     };
 
@@ -588,8 +589,8 @@ static LLVMValueRef llvm_emit_assume_separate_storage(struct LLVMBuilder *ctx, s
     LLVMTypeRef type_i1 = LLVMInt1TypeInContext(context);
 
     LLVMValueRef args[2] = {
-        llvm_value(ctx->module, inst->ptr1),
-        llvm_value(ctx->module, inst->ptr2),
+        llvm_value(ctx->module, inst->addr1),
+        llvm_value(ctx->module, inst->addr2),
     };
 
     unsigned id = LLVMLookupIntrinsicID("llvm.assume", strlen("llvm.assume"));
@@ -610,10 +611,10 @@ static LLVMValueRef llvm_emit_fence(struct LLVMBuilder *ctx)
     return LLVMBuildFence(ctx->builder, LLVMAtomicOrderingSequentiallyConsistent, false, "");
 }
 
-static LLVMValueRef llvm_emit_ret(struct LLVMBuilder *ctx, struct RetInst *inst)
+static LLVMValueRef llvm_emit_return(struct LLVMBuilder *ctx, struct ReturnInst *inst)
 {
-    if (inst->result)
-        return LLVMBuildRet(ctx->builder, llvm_value(ctx->module, inst->result));
+    if (inst->value)
+        return LLVMBuildRet(ctx->builder, llvm_value(ctx->module, inst->value));
 
     return LLVMBuildRetVoid(ctx->builder);
 }
@@ -621,7 +622,7 @@ static LLVMValueRef llvm_emit_ret(struct LLVMBuilder *ctx, struct RetInst *inst)
 static LLVMValueRef llvm_emit_va(struct LLVMBuilder *ctx, struct VAInst *inst)
 {
     const char *name = (inst->kind == MIR_INST_VA_START) ? "llvm.va_start" : "llvm.va_end";
-    LLVMValueRef arg = llvm_value(ctx->module, inst->ptr);
+    LLVMValueRef arg = llvm_value(ctx->module, inst->addr);
     LLVMTypeRef ty_ptr = LLVMPointerTypeInContext(ctx->module->context, 0);
     return llvm_build_intrinsic(ctx, name, &ty_ptr, 1, &arg, 1);
 }
@@ -629,7 +630,7 @@ static LLVMValueRef llvm_emit_va(struct LLVMBuilder *ctx, struct VAInst *inst)
 static LLVMValueRef llvm_emit_va_copy(struct LLVMBuilder *ctx, struct VACopyInst *inst)
 {
     LLVMValueRef args[2] = {
-        llvm_value(ctx->module, inst->dest),
+        llvm_value(ctx->module, inst->dst),
         llvm_value(ctx->module, inst->src),
     };
 
@@ -640,16 +641,16 @@ static LLVMValueRef llvm_emit_va_copy(struct LLVMBuilder *ctx, struct VACopyInst
 static LLVMValueRef llvm_emit_va_arg(struct LLVMBuilder *ctx, struct VAArgInst *inst)
 {
     LLVMTypeRef type = llvm_type(ctx->module, inst->type);
-    LLVMValueRef value = llvm_value(ctx->module, inst->ptr);
+    LLVMValueRef value = llvm_value(ctx->module, inst->addr);
     return LLVMBuildVAArg(ctx->builder, value, type, "");
 }
 
 static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *inst)
 {
     LLVMValueRef value =
-        LLVMBuildLoad2(ctx->builder, llvm_type(ctx->module, inst->type), llvm_value(ctx->module, inst->ptr), "");
+        LLVMBuildLoad2(ctx->builder, llvm_type(ctx->module, inst->type), llvm_value(ctx->module, inst->addr), "");
     LLVMSetOrdering(value, llvm_atomic_order(inst->kind));
-    LLVMSetAlignment(value, inst->align);
+    LLVMSetAlignment(value, inst->alignment);
     return value;
 }
 
@@ -674,23 +675,23 @@ static LLVMValueRef llvm_build_getelementptr(struct LLVMBuilder *ctx, struct Mir
 
 static LLVMValueRef llvm_emit_getelementptr(struct LLVMBuilder *ctx, struct GetElementPtrInst *inst)
 {
-    LLVMValueRef *indices = arena_bump(&ctx->arena, inst->num_indices * sizeof(*indices));
-    for (size_t i = 0; i < inst->num_indices; i++) {
+    LLVMValueRef *indices = arena_bump(&ctx->arena, inst->count * sizeof(*indices));
+    for (size_t i = 0; i < inst->count; i++) {
         indices[i] = llvm_value(ctx->module, inst->indices[i]);
     }
 
-    return llvm_build_getelementptr(ctx, inst->type, inst->ptr, indices, inst->num_indices, llvm_gep_flags(inst->kind));
+    return llvm_build_getelementptr(ctx, inst->type, inst->addr, indices, inst->count, llvm_gep_flags(inst->kind));
 }
 
-static LLVMValueRef llvm_emit_extractvalue(struct LLVMBuilder *ctx, struct ExtractValueInst *inst)
+static LLVMValueRef llvm_emit_extract_member(struct LLVMBuilder *ctx, struct ExtractMemberInst *inst)
 {
-    return LLVMBuildExtractValue(ctx->builder, llvm_value(ctx->module, inst->src), inst->index, "");
+    return LLVMBuildExtractValue(ctx->builder, llvm_value(ctx->module, inst->record), inst->index, "");
 }
 
-static LLVMValueRef llvm_emit_insertvalue(struct LLVMBuilder *ctx, struct InsertValueInst *inst)
+static LLVMValueRef llvm_emit_insert_member(struct LLVMBuilder *ctx, struct InsertMemberInst *inst)
 {
-    return LLVMBuildInsertValue(ctx->builder, llvm_value(ctx->module, inst->dst), llvm_value(ctx->module, inst->src),
-                                inst->index, "");
+    return LLVMBuildInsertValue(ctx->builder, llvm_value(ctx->module, inst->record),
+                                llvm_value(ctx->module, inst->value), inst->index, "");
 }
 
 static LLVMValueRef llvm_emit_unary(struct LLVMBuilder *ctx, struct UnaryInst *inst)
@@ -933,7 +934,7 @@ static LLVMValueRef llvm_emit_copysign(struct LLVMBuilder *ctx, struct BinaryIns
     return llvm_build_intrinsic(ctx, "llvm.copysign", &type, 1, args, 2);
 }
 
-static LLVMValueRef llvm_emit_isfpclass(struct LLVMBuilder *ctx, struct IsFPClassInst *inst)
+static LLVMValueRef llvm_emit_is_fp_class(struct LLVMBuilder *ctx, struct IsFPClassInst *inst)
 {
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
     LLVMValueRef args[2] = {
@@ -983,7 +984,7 @@ static LLVMValueRef llvm_emit_count_zero(struct LLVMBuilder *ctx, struct CountZe
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
     LLVMValueRef args[2] = {
         value,
-        LLVMConstInt(LLVMInt1TypeInContext(ctx->module->context), inst->zero_undef, false),
+        LLVMConstInt(LLVMInt1TypeInContext(ctx->module->context), inst->is_zero_poison, false),
     };
 
     LLVMTypeRef type = LLVMTypeOf(value);
@@ -1226,17 +1227,17 @@ static LLVMValueRef llvm_emit_cast(struct LLVMBuilder *ctx, struct CastInst *ins
         return LLVMBuildSExt(ctx->builder, value, type, "");
     case MIR_INST_UEXTEND:
         return LLVMBuildZExt(ctx->builder, value, type, "");
-    case MIR_INST_SITOFP:
+    case MIR_INST_FCVT_FROM_SINT:
         return LLVMBuildSIToFP(ctx->builder, value, type, "");
-    case MIR_INST_UITOFP:
+    case MIR_INST_FCVT_FROM_UINT:
         return LLVMBuildUIToFP(ctx->builder, value, type, "");
-    case MIR_INST_FPTOSI:
+    case MIR_INST_FCVT_TO_SINT:
         return LLVMBuildFPToSI(ctx->builder, value, type, "");
-    case MIR_INST_FPTOUI:
+    case MIR_INST_FCVT_TO_UINT:
         return LLVMBuildFPToUI(ctx->builder, value, type, "");
-    case MIR_INST_FPEXT:
+    case MIR_INST_FPROMOTE:
         return LLVMBuildFPExt(ctx->builder, value, type, "");
-    case MIR_INST_FPTRUNC:
+    case MIR_INST_FDEMOTE:
         return LLVMBuildFPTrunc(ctx->builder, value, type, "");
     case MIR_INST_BITCAST:
         return LLVMBuildBitCast(ctx->builder, value, type, "");
@@ -1253,18 +1254,18 @@ static LLVMValueRef llvm_emit_call(struct LLVMBuilder *ctx, struct CallInst *ins
 {
     auto type = container_of(inst->callee->type, struct MirFunctionType, type);
 
-    LLVMValueRef *args = arena_bump(&ctx->arena, inst->num_args * sizeof *args);
-    for (size_t i = 0; i < inst->num_args; i++) {
+    LLVMValueRef *args = arena_bump(&ctx->arena, inst->count * sizeof *args);
+    for (size_t i = 0; i < inst->count; i++) {
         args[i] = llvm_value(ctx->module, inst->args[i]);
     }
 
     LLVMValueRef callee = llvm_value(ctx->module, inst->callee);
     LLVMTypeRef function_type = llvm_function_type(ctx->module, type);
-    LLVMValueRef call = LLVMBuildCall2(ctx->builder, function_type, callee, args, inst->num_args, "");
+    LLVMValueRef call = LLVMBuildCall2(ctx->builder, function_type, callee, args, inst->count, "");
 
     llvm_function_attrs(ctx->module, call, type);
-    for (size_t i = type->num_params; i < inst->num_args; i++) {
-        llvm_abi_attr(ctx->module, call, i + 1, inst->varargs[i - type->num_params]);
+    for (size_t i = type->count; i < inst->count; i++) {
+        llvm_abi_attr(ctx->module, call, i + 1, inst->varargs[i - type->count]);
     }
 
     return call;
@@ -1276,7 +1277,7 @@ static LLVMValueRef llvm_emit_object_size(struct LLVMBuilder *ctx, struct Object
     LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(ctx->module->context);
 
     LLVMValueRef args[4] = {
-        llvm_value(ctx->module, inst->ptr),
+        llvm_value(ctx->module, inst->addr),
         LLVMConstInt(ty_i1, inst->min, false),
         LLVMConstInt(ty_i1, inst->null_unknown, false),
         LLVMConstInt(ty_i1, inst->dynamic, false),
@@ -1288,8 +1289,8 @@ static LLVMValueRef llvm_emit_object_size(struct LLVMBuilder *ctx, struct Object
 
 static LLVMValueRef llvm_emit_select(struct LLVMBuilder *ctx, struct SelectInst *inst)
 {
-    return LLVMBuildSelect(ctx->builder, llvm_value(ctx->module, inst->cond), llvm_value(ctx->module, inst->true_value),
-                           llvm_value(ctx->module, inst->false_value), "");
+    return LLVMBuildSelect(ctx->builder, llvm_value(ctx->module, inst->cond), llvm_value(ctx->module, inst->then_value),
+                           llvm_value(ctx->module, inst->else_value), "");
 }
 
 static LLVMValueRef llvm_emit_ptrmask(struct LLVMBuilder *ctx, struct PtrMaskInst *inst)
@@ -1299,7 +1300,7 @@ static LLVMValueRef llvm_emit_ptrmask(struct LLVMBuilder *ctx, struct PtrMaskIns
     LLVMTypeRef ty_i64 = LLVMInt64TypeInContext(module->context);
 
     LLVMValueRef args[2] = {
-        llvm_value(ctx->module, inst->ptr),
+        llvm_value(ctx->module, inst->addr),
         llvm_value(ctx->module, inst->mask),
     };
 
@@ -1310,9 +1311,9 @@ static LLVMValueRef llvm_emit_ptrmask(struct LLVMBuilder *ctx, struct PtrMaskIns
 static LLVMValueRef llvm_emit_fma(struct LLVMBuilder *ctx, struct FMulAddInst *inst)
 {
     LLVMValueRef args[3] = {
-        llvm_value(ctx->module, inst->lhs),
-        llvm_value(ctx->module, inst->mul),
-        llvm_value(ctx->module, inst->add),
+        llvm_value(ctx->module, inst->a),
+        llvm_value(ctx->module, inst->b),
+        llvm_value(ctx->module, inst->c),
     };
 
     LLVMTypeRef type = LLVMTypeOf(args[0]);
@@ -1322,9 +1323,9 @@ static LLVMValueRef llvm_emit_fma(struct LLVMBuilder *ctx, struct FMulAddInst *i
 static LLVMValueRef llvm_emit_fmuladd(struct LLVMBuilder *ctx, struct FMulAddInst *inst)
 {
     LLVMValueRef args[3] = {
-        llvm_value(ctx->module, inst->lhs),
-        llvm_value(ctx->module, inst->mul),
-        llvm_value(ctx->module, inst->add),
+        llvm_value(ctx->module, inst->a),
+        llvm_value(ctx->module, inst->b),
+        llvm_value(ctx->module, inst->c),
     };
 
     LLVMTypeRef type = LLVMTypeOf(args[0]);
@@ -1336,7 +1337,7 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     switch (inst->kind) {
     case MIR_INST_ALLOCA: {
         auto derived = container_of(inst, struct AllocaInst, inst);
-        return llvm_build_alloca(ctx, derived->mem_type, derived->align);
+        return llvm_build_alloca(ctx, derived->type, derived->alignment);
     }
 
     case MIR_INST_LOAD:
@@ -1364,8 +1365,8 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_PHI:
         return llvm_emit_phi(ctx, container_of(inst, struct PhiInst, inst));
 
-    case MIR_INST_RET:
-        return llvm_emit_ret(ctx, container_of(inst, struct RetInst, inst));
+    case MIR_INST_RETURN:
+        return llvm_emit_return(ctx, container_of(inst, struct ReturnInst, inst));
 
     case MIR_INST_FENCE:
         return llvm_emit_fence(ctx);
@@ -1405,11 +1406,11 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_GETELEMENTPTR_NUW:
         return llvm_emit_getelementptr(ctx, container_of(inst, struct GetElementPtrInst, inst));
 
-    case MIR_INST_EXTRACTVALUE:
-        return llvm_emit_extractvalue(ctx, container_of(inst, struct ExtractValueInst, inst));
+    case MIR_INST_EXTRACT_MEMBER:
+        return llvm_emit_extract_member(ctx, container_of(inst, struct ExtractMemberInst, inst));
 
-    case MIR_INST_INSERTVALUE:
-        return llvm_emit_insertvalue(ctx, container_of(inst, struct InsertValueInst, inst));
+    case MIR_INST_INSERT_MEMBER:
+        return llvm_emit_insert_member(ctx, container_of(inst, struct InsertMemberInst, inst));
 
     case MIR_INST_PTRMASK:
         return llvm_emit_ptrmask(ctx, container_of(inst, struct PtrMaskInst, inst));
@@ -1484,8 +1485,8 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_PDEP:
         return llvm_emit_binary(ctx, container_of(inst, struct BinaryInst, inst));
 
-    case MIR_INST_ISFPCLASS:
-        return llvm_emit_isfpclass(ctx, container_of(inst, struct IsFPClassInst, inst));
+    case MIR_INST_IS_FP_CLASS:
+        return llvm_emit_is_fp_class(ctx, container_of(inst, struct IsFPClassInst, inst));
 
     case MIR_INST_IS_CONSTANT:
         return llvm_emit_is_constant(ctx, container_of(inst, struct UnaryInst, inst));
@@ -1577,12 +1578,12 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_IREDUCE:
     case MIR_INST_SEXTEND:
     case MIR_INST_UEXTEND:
-    case MIR_INST_SITOFP:
-    case MIR_INST_UITOFP:
-    case MIR_INST_FPTOSI:
-    case MIR_INST_FPTOUI:
-    case MIR_INST_FPEXT:
-    case MIR_INST_FPTRUNC:
+    case MIR_INST_FCVT_FROM_SINT:
+    case MIR_INST_FCVT_FROM_UINT:
+    case MIR_INST_FCVT_TO_SINT:
+    case MIR_INST_FCVT_TO_UINT:
+    case MIR_INST_FPROMOTE:
+    case MIR_INST_FDEMOTE:
     case MIR_INST_BITCAST:
     case MIR_INST_PTRTOINT:
     case MIR_INST_INTTOPTR:
@@ -1651,9 +1652,9 @@ static void llvm_emit_globals(struct LLVMModule *ctx, struct MirModule *module)
 {
     struct MirGlobal *it;
     list_for_each_entry (it, &module->globals, node) {
-        if (it->init) {
+        if (it->value) {
             LLVMValueRef global = ptr_entry_lookup(&ctx->globals, it);
-            LLVMSetInitializer(global, llvm_value(ctx, it->init));
+            LLVMSetInitializer(global, llvm_value(ctx, it->value));
         }
     }
 }

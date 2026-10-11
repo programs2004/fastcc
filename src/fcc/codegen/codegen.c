@@ -45,10 +45,10 @@ void codegen_zero_init(struct codegen *ctx, struct AggValueSlot *dst)
     struct HirType *type = ptr_ty->pointee;
 
     if (type_array(type) || type_record(type)) {
-        size_t size = ALIGN((type->size + 7) / 8, type->alignment);
-        struct HirValue value = hir_emit_iconst(ctx->module, hir_type_i8(), u64_to_mpi(0));
-        struct HirValue len = hir_emit_iconst(ctx->module, hir_type_i64(), u64_to_mpi(size));
-        hir_emit_memset(&ctx->builder, dst->addr, value, len);
+        u64 size = ALIGN((type->size + 7) / 8, type->alignment);
+        struct HirValue val = hir_emit_integer(ctx->module, hir_type_i8(), u64_to_mpi(0));
+        struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
+        hir_emit_memset(&ctx->builder, dst->addr, val, len);
     } else {
         struct HirValue zero = hir_emit_zero(ctx->module, type);
         hir_emit_store(&ctx->builder, dst->addr, zero);

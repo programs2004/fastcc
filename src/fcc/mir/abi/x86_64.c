@@ -6,12 +6,12 @@
 
 #include <assert.h>
 
-static inline size_t type_aligned(struct HirType *type, size_t alignment)
+static inline u64 type_aligned(struct HirType *type, u64 alignment)
 {
     return ALIGN((type->size + 7) / 8, alignment);
 }
 
-static inline size_t type_sizeof(struct HirType *type)
+static inline u64 type_sizeof(struct HirType *type)
 {
     return type_aligned(type, type->alignment);
 }
@@ -41,7 +41,7 @@ static inline bool type_incomplete_array(struct HirType *type)
         return false;
 
     auto array_ty = container_of(type, struct HirArrayType, type);
-    return array_ty->num_elems == 0;
+    return array_ty->count == 0;
 }
 
 static bool record_flexible(struct HirRecordType *type)
@@ -88,7 +88,7 @@ static enum X86Class x86_merge(enum X86Class old, enum X86Class new)
     return X86_SSE;
 }
 
-static void x86_post_merge(struct HirModule *ctx, size_t size, enum X86Class *lo, enum X86Class *hi)
+static void x86_post_merge(struct HirModule *ctx, u64 size, enum X86Class *lo, enum X86Class *hi)
 {
     if (*hi == X86_MEMORY)
         *lo = X86_MEMORY;
@@ -103,7 +103,7 @@ static void x86_post_merge(struct HirModule *ctx, size_t size, enum X86Class *lo
         *hi = X86_SSE;
 }
 
-static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t base_offset, enum X86Class *lo,
+static void x86_classify(struct HirModule *ctx, struct HirType *type, u64 base_offset, enum X86Class *lo,
                          enum X86Class *hi)
 {
     *lo = X86_NO_CLASS;
@@ -166,8 +166,8 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
             }
         }
 
-        size_t real = base_offset / 64;
-        size_t imag = (base_offset + elem->size) / 64;
+        u64 real = base_offset / 64;
+        u64 imag = (base_offset + elem->size) / 64;
         if (*hi == X86_NO_CLASS && real != imag)
             *hi = *lo;
         return;
@@ -198,7 +198,7 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
 
     case HIR_TYPE_VECTOR: {
         auto derived = container_of(type, struct HirVectorType, type);
-        size_t size = type->size;
+        u64 size = type->size;
 
         if (size == 1 || size == 8 || size == 16 || size == 32) {
             *current = X86_INTEGER;
@@ -208,12 +208,12 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
         }
 
         if (size == 64) {
-            if (derived->num_elems == 1 && type_floating(derived->elem)) {
+            if (derived->count == 1 && type_floating(derived->elem)) {
                 if (derived->elem->kind == HIR_TYPE_F64)
                     return;
             }
 
-            if (target_darwin(ctx->module.target) && derived->num_elems == 1 && type_integer(derived->elem)) {
+            if (target_darwin(ctx->module.target) && derived->count == 1 && type_integer(derived->elem)) {
                 *current = X86_INTEGER;
             } else {
                 *current = X86_SSE;
@@ -236,14 +236,14 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
         if (type->size > 128)
             return;
 
-        size_t alignment = derived->elem->alignment * 8;
+        u64 alignment = derived->elem->alignment * 8;
         if (base_offset % alignment)
             return;
 
         *current = X86_NO_CLASS;
-        size_t size = type_sizeof(derived->elem) * 8;
+        u64 size = type_sizeof(derived->elem) * 8;
 
-        for (size_t i = 0; i < derived->num_elems; i++) {
+        for (size_t i = 0; i < derived->count; i++) {
             enum X86Class field_lo, field_hi;
             x86_classify(ctx, derived->elem, base_offset, &field_lo, &field_hi);
 
@@ -264,7 +264,7 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
     case HIR_TYPE_RECORD: {
         auto derived = container_of(type, struct HirRecordType, type);
 
-        size_t size = type->size;
+        u64 size = type->size;
         if (size > 512 || record_flexible(derived))
             return;
 
@@ -272,7 +272,7 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
 
         struct HirFieldInfo *it;
         list_for_each_entry (it, &derived->fields, node) {
-            size_t offset = base_offset + it->offset;
+            u64 offset = base_offset + it->offset;
             if (it->IsBitField && (it->IsUnnamedBitField || it->size == 0))
                 continue;
 
@@ -291,8 +291,8 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, size_t bas
 
             enum X86Class field_lo, field_hi;
             if (it->IsBitField) {
-                size_t eb_lo = offset / 64;
-                size_t eb_hi = (offset + it->size - 1) / 64;
+                u64 eb_lo = offset / 64;
+                u64 eb_hi = (offset + it->size - 1) / 64;
                 if (eb_lo) {
                     assert(eb_hi == eb_lo);
                     field_lo = X86_NO_CLASS;
@@ -336,21 +336,21 @@ static struct HirFieldInfo *type_reduce_union(struct HirRecordType *type)
     return result;
 }
 
-static bool bits_contain_no_user_data(struct HirType *type, size_t start, size_t end)
+static bool bits_contain_no_user_data(struct HirType *type, u64 start, u64 end)
 {
     if (type->size <= start)
         return true;
 
     if (type_array(type)) {
         auto array_ty = container_of(type, struct HirArrayType, type);
-        size_t size = type_sizeof(array_ty->elem) * 8;
+        u64 size = type_sizeof(array_ty->elem) * 8;
 
-        for (size_t i = 0; i < array_ty->num_elems; i++) {
-            size_t offset = i * size;
+        for (size_t i = 0; i < array_ty->count; i++) {
+            u64 offset = i * size;
             if (offset >= end)
                 break;
 
-            size_t element_start = offset < start ? start - offset : 0;
+            u64 element_start = offset < start ? start - offset : 0;
             if (!bits_contain_no_user_data(array_ty->elem, element_start, end - offset))
                 return false;
         }
@@ -363,8 +363,8 @@ static bool bits_contain_no_user_data(struct HirType *type, size_t start, size_t
 
         struct HirFieldInfo *it;
         list_for_each_entry (it, &record_ty->fields, node) {
-            size_t field_size = it->IsBitField ? it->size : type_sizeof(it->type) * 8;
-            size_t field_end = it->offset + field_size;
+            u64 field_size = it->IsBitField ? it->size : type_sizeof(it->type) * 8;
+            u64 field_end = it->offset + field_size;
             if (field_end <= start || it->offset >= end)
                 continue;
 
@@ -375,7 +375,7 @@ static bool bits_contain_no_user_data(struct HirType *type, size_t start, size_t
                 continue;
             }
 
-            size_t field_start = it->offset < start ? start - it->offset : 0;
+            u64 field_start = it->offset < start ? start - it->offset : 0;
             if (!bits_contain_no_user_data(it->type, field_start, end - it->offset))
                 return false;
         }
@@ -386,7 +386,7 @@ static bool bits_contain_no_user_data(struct HirType *type, size_t start, size_t
     return false;
 }
 
-static struct HirType *type_unsigned_carrier(size_t bytes)
+static struct HirType *type_unsigned_carrier(u64 bytes)
 {
     if (bytes <= 1)
         return hir_type_u8();
@@ -400,14 +400,14 @@ static struct HirType *type_unsigned_carrier(size_t bytes)
     return hir_type_u64();
 }
 
-static struct HirFieldInfo *type_field_at_offset(struct HirRecordType *type, size_t offset)
+static struct HirFieldInfo *type_field_at_offset(struct HirRecordType *type, u64 offset)
 {
     struct HirFieldInfo *it;
     list_for_each_entry (it, &type->fields, node) {
         if (it->IsBitField)
             continue;
 
-        size_t size = type_sizeof(it->type) * 8;
+        u64 size = type_sizeof(it->type) * 8;
         if (it->offset <= offset && offset < it->offset + size)
             return it;
     }
@@ -415,8 +415,8 @@ static struct HirFieldInfo *type_field_at_offset(struct HirRecordType *type, siz
     return nullptr;
 }
 
-static struct HirType *get_integer_type_at_offset(struct HirType *abi_type, size_t abi_offset, struct HirType *src_type,
-                                                  size_t src_offset)
+static struct HirType *get_integer_type_at_offset(struct HirType *abi_type, u64 abi_offset, struct HirType *src_type,
+                                                  u64 src_offset)
 {
     if (abi_offset == 0) {
         if (type_pointer(abi_type))
@@ -446,9 +446,9 @@ static struct HirType *get_integer_type_at_offset(struct HirType *abi_type, size
 
     if (type_array(abi_type)) {
         auto array_ty = container_of(abi_type, struct HirArrayType, type);
-        size_t element_size = type_sizeof(array_ty->elem);
+        u64 element_size = type_sizeof(array_ty->elem);
         if (element_size > 0) {
-            size_t element_offset = (abi_offset / element_size) * element_size;
+            u64 element_offset = (abi_offset / element_size) * element_size;
             return get_integer_type_at_offset(array_ty->elem, abi_offset - element_offset, src_type, src_offset);
         }
     }
@@ -458,12 +458,12 @@ static struct HirType *get_integer_type_at_offset(struct HirType *abi_type, size
         return abi_type;
     }
 
-    size_t source_size = type_bitint(src_type) ? type_sizeof(src_type) : (src_type->size + 7) / 8;
+    u64 source_size = type_bitint(src_type) ? type_sizeof(src_type) : (src_type->size + 7) / 8;
     assert(source_size > src_offset);
-    return type_unsigned_carrier(min(source_size - src_offset, zu(8)));
+    return type_unsigned_carrier(min(source_size - src_offset, u64(8)));
 }
 
-static struct HirType *get_fp_type_at_offset(struct HirType *type, size_t offset)
+static struct HirType *get_fp_type_at_offset(struct HirType *type, u64 offset)
 {
     if (offset == 0 && type_floating(type))
         return type;
@@ -482,7 +482,7 @@ static struct HirType *get_fp_type_at_offset(struct HirType *type, size_t offset
 
     if (type_array(type)) {
         auto array_ty = container_of(type, struct HirArrayType, type);
-        size_t element_size = type_sizeof(array_ty->elem);
+        u64 element_size = type_sizeof(array_ty->elem);
         if (element_size > 0)
             return get_fp_type_at_offset(array_ty->elem, offset % element_size);
     }
@@ -490,8 +490,8 @@ static struct HirType *get_fp_type_at_offset(struct HirType *type, size_t offset
     return nullptr;
 }
 
-static struct HirType *get_sse_type_at_offset(struct HirModule *ctx, struct HirType *abi_type, size_t abi_offset,
-                                              struct HirType *src_type, size_t src_offset)
+static struct HirType *get_sse_type_at_offset(struct HirModule *ctx, struct HirType *abi_type, u64 abi_offset,
+                                              struct HirType *src_type, u64 src_offset)
 {
     struct HirType *fp = get_fp_type_at_offset(abi_type, abi_offset);
     if (fp == nullptr || fp->kind == HIR_TYPE_F64)
@@ -500,8 +500,8 @@ static struct HirType *get_sse_type_at_offset(struct HirModule *ctx, struct HirT
     if (fp->kind != HIR_TYPE_F16 && fp->kind != HIR_TYPE_F32)
         return hir_type_f64();
 
-    size_t source_size = (src_type->size + 7) / 8 - src_offset;
-    size_t fp_size = type_sizeof(fp);
+    u64 source_size = (src_type->size + 7) / 8 - src_offset;
+    u64 fp_size = type_sizeof(fp);
     if (source_size <= fp_size)
         return fp;
 
@@ -521,7 +521,7 @@ static struct HirType *get_sse_type_at_offset(struct HirModule *ctx, struct HirT
 
 static struct HirType *create_pair_type(struct HirModule *ctx, struct HirType *lo, struct HirType *hi)
 {
-    size_t hi_start = ALIGN(type_sizeof(lo), hi->alignment);
+    u64 hi_start = ALIGN(type_sizeof(lo), hi->alignment);
     assert(hi_start > 0 && hi_start <= 8);
 
     if (hi_start != 8) {
@@ -790,13 +790,13 @@ void x86_compute_info(struct HirModule *ctx, struct FunctionInfo *info)
 static inline struct HirValue imm32(struct HirBuilder *ctx, u32 imm)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    return hir_emit_iconst(module, hir_type_u32(), u64_to_mpi(imm));
+    return hir_emit_integer(module, hir_type_u32(), u64_to_mpi(imm));
 }
 
 static inline struct HirValue imm64(struct HirBuilder *ctx, u64 imm)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    return hir_emit_iconst(module, hir_type_u64(), u64_to_mpi(imm));
+    return hir_emit_integer(module, hir_type_u64(), u64_to_mpi(imm));
 }
 
 static struct HirValue emit_ptradd(struct HirBuilder *ctx, struct HirValue addr, struct HirValue offset)
@@ -813,13 +813,13 @@ static struct HirValue va_arg_memory(struct HirBuilder *ctx, struct HirValue ptr
     struct HirValue overflow_arg_area_p = hir_emit_get_member(ctx, ptr, 2);
     struct HirValue overflow_arg_area = hir_emit_load(ctx, overflow_arg_area_p);
 
-    size_t alignment = max(type->alignment, zu(8));
+    u64 alignment = max(type->alignment, u64(8));
     if (alignment > 8) {
         overflow_arg_area = emit_ptradd(ctx, overflow_arg_area, imm32(ctx, alignment - 1));
         overflow_arg_area = hir_emit_ptrmask(ctx, overflow_arg_area, imm64(ctx, -alignment));
     }
 
-    size_t size = type_aligned(type, 8);
+    u64 size = type_aligned(type, 8);
     struct HirValue next = emit_ptradd(ctx, overflow_arg_area, imm32(ctx, size));
     hir_emit_store(ctx, overflow_arg_area_p, next);
     auto module = container_of(ctx->builder.module, struct HirModule, module);
@@ -905,8 +905,8 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     } else if (needed_int > 0 || needed_sse == 1) {
         struct HirValue offset = needed_int ? gp_offset : fp_offset;
 
-        size_t size = type_sizeof(type);
-        size_t reg_size = needed_int ? needed_int * 8 : 16;
+        u64 size = type_sizeof(type);
+        u64 reg_size = needed_int ? needed_int * 8 : 16;
 
         if ((abi.kind == Direct) && (abi.offset == 8 || reg_size < size)) {
             reg_addr = hir_emit_alloca(ctx, type);

@@ -359,7 +359,7 @@ static CraneliftType cl_builtin_type(struct CLModule *ctx, struct LirType *type)
 struct VariadicUsage {
     size_t gp_used;
     size_t fp_used;
-    size_t stack_bytes;
+    u64 stack_bytes;
 };
 
 static inline bool cranelift_type_is_integer(CraneliftType type)
@@ -376,7 +376,7 @@ static inline bool cranelift_type_is_integer(CraneliftType type)
     }
 }
 
-static inline void variadic_usage_add_stack(struct VariadicUsage *usage, size_t size)
+static inline void variadic_usage_add_stack(struct VariadicUsage *usage, u64 size)
 {
     usage->stack_bytes = ALIGN(usage->stack_bytes, size) + size;
 }
@@ -407,9 +407,9 @@ static void variadic_usage_add(struct CLModule *ctx, struct VariadicUsage *usage
         }
     }
 
-    size_t size = cranelift_type_size(type);
+    u64 size = cranelift_type_size(type);
     if (!target_apple_aarch64(target))
-        size = max(size, zu(8));
+        size = max(size, u64(8));
 
     variadic_usage_add_stack(usage, size);
 }
@@ -929,8 +929,9 @@ static void cl_emit_store(struct CLBuilder *ctx, struct LirStoreInst *inst)
 
 static void cl_emit_return(struct CLBuilder *ctx, struct LirReturnInst *inst)
 {
-    CraneliftValue *values = cl_values(ctx, inst->values, inst->count);
-    cranelift_return(ctx->builder, values, inst->count);
+    size_t count = list_count_nodes(&ctx->function->signature->returns);
+    CraneliftValue *values = cl_values(ctx, inst->values, count);
+    cranelift_return(ctx->builder, values, count);
 }
 
 static void cl_emit_va_start_x86_64(struct CLBuilder *ctx, struct LirValue *ptr)
@@ -1122,12 +1123,12 @@ static CraneliftValue cl_emit_load(struct CLBuilder *ctx, struct LirLoadInst *in
 {
     CraneliftType type = cl_builtin_type(ctx->module, inst->type);
     if (inst->kind != LIR_INST_LOAD) {
-        CraneliftValue src = cl_value(ctx, inst->ptr);
+        CraneliftValue src = cl_value(ctx, inst->addr);
         return cranelift_atomic_load(ctx->builder, type, src, inst->alignment);
     }
 
     s32 offset;
-    CraneliftValue src = cl_address(ctx, inst->ptr, &offset);
+    CraneliftValue src = cl_address(ctx, inst->addr, &offset);
     return cranelift_load(ctx->builder, type, src, offset, inst->alignment);
 }
 
@@ -1318,17 +1319,17 @@ static CraneliftValue cl_emit_cast(struct CLBuilder *ctx, struct LirCastInst *in
         return cranelift_sextend(ctx->builder, value, type);
     case LIR_INST_UEXTEND:
         return cranelift_uextend(ctx->builder, value, type);
-    case LIR_INST_SITOFP:
+    case LIR_INST_FCVT_FROM_SINT:
         return cranelift_fcvt_from_sint(ctx->builder, value, type);
-    case LIR_INST_UITOFP:
+    case LIR_INST_FCVT_FROM_UINT:
         return cranelift_fcvt_from_uint(ctx->builder, value, type);
-    case LIR_INST_FPTOSI:
+    case LIR_INST_FCVT_TO_SINT:
         return cranelift_fcvt_to_sint(ctx->builder, value, type);
-    case LIR_INST_FPTOUI:
+    case LIR_INST_FCVT_TO_UINT:
         return cranelift_fcvt_to_uint(ctx->builder, value, type);
-    case LIR_INST_FPEXT:
+    case LIR_INST_FPROMOTE:
         return cranelift_fpromote(ctx->builder, value, type);
-    case LIR_INST_FPTRUNC:
+    case LIR_INST_FDEMOTE:
         return cranelift_fdemote(ctx->builder, value, type);
     case LIR_INST_BITCAST:
         return cranelift_bitcast(ctx->builder, value, type);
@@ -1522,12 +1523,12 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
     case LIR_INST_IREDUCE:
     case LIR_INST_SEXTEND:
     case LIR_INST_UEXTEND:
-    case LIR_INST_SITOFP:
-    case LIR_INST_UITOFP:
-    case LIR_INST_FPTOSI:
-    case LIR_INST_FPTOUI:
-    case LIR_INST_FPEXT:
-    case LIR_INST_FPTRUNC:
+    case LIR_INST_FCVT_FROM_SINT:
+    case LIR_INST_FCVT_FROM_UINT:
+    case LIR_INST_FCVT_TO_SINT:
+    case LIR_INST_FCVT_TO_UINT:
+    case LIR_INST_FPROMOTE:
+    case LIR_INST_FDEMOTE:
     case LIR_INST_SPLAT:
     case LIR_INST_BITCAST: {
         auto derived = container_of(inst, struct LirCastInst, inst);
@@ -1582,7 +1583,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
 
     case LIR_INST_VA_START: {
         auto derived = container_of(inst, struct LirVAInst, inst);
-        cl_emit_va_start(ctx, derived->ptr);
+        cl_emit_va_start(ctx, derived->addr);
         break;
     }
 

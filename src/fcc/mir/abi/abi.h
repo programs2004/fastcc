@@ -15,11 +15,11 @@ struct ArgInfo {
     bool ZeroExt;
     bool IndirectByVal;
 
-    size_t offset;
+    u64 offset;
     struct HirType *coercion;
 };
 
-struct ArgInfo abi_init_direct(struct HirType *coercion, size_t offset);
+struct ArgInfo abi_init_direct(struct HirType *coercion, u64 offset);
 
 struct ArgInfo abi_init_extend(struct HirType *type);
 

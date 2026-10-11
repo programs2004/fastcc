@@ -6,12 +6,12 @@
 
 #include <assert.h>
 
-static inline size_t type_aligned(struct HirType *type, size_t alignment)
+static inline u64 type_aligned(struct HirType *type, u64 alignment)
 {
     return ALIGN((type->size + 7) / 8, alignment);
 }
 
-static inline size_t type_sizeof(struct HirType *type)
+static inline u64 type_sizeof(struct HirType *type)
 {
     return type_aligned(type, type->alignment);
 }
@@ -20,7 +20,7 @@ static bool type_empty(struct HirType *type)
 {
     if (type_array(type)) {
         auto array_ty = container_of(type, struct HirArrayType, type);
-        return array_ty->num_elems == 0 || type_empty(array_ty->elem);
+        return array_ty->count == 0 || type_empty(array_ty->elem);
     }
 
     if (type_record(type)) {
@@ -55,7 +55,7 @@ static bool type_same(struct HirType *lhs, struct HirType *rhs)
     if (type_vector(lhs)) {
         auto lhs_ty = container_of(lhs, struct HirVectorType, type);
         auto rhs_ty = container_of(rhs, struct HirVectorType, type);
-        return lhs_ty->num_elems == rhs_ty->num_elems && type_same(lhs_ty->elem, rhs_ty->elem);
+        return lhs_ty->count == rhs_ty->count && type_same(lhs_ty->elem, rhs_ty->elem);
     }
 
     return true;
@@ -65,13 +65,13 @@ static bool type_collect_homogeneous(struct HirType *type, struct HirType **memb
 {
     if (type_array(type)) {
         auto array_ty = container_of(type, struct HirArrayType, type);
-        if (array_ty->num_elems == 0)
+        if (array_ty->count == 0)
             return false;
 
         if (!type_collect_homogeneous(array_ty->elem, member, count))
             return false;
 
-        *count *= array_ty->num_elems;
+        *count *= array_ty->count;
         return true;
     }
 
@@ -93,7 +93,7 @@ static bool type_collect_homogeneous(struct HirType *type, struct HirType **memb
             struct HirType *field = it->type;
             while (type_array(field)) {
                 auto array_ty = container_of(field, struct HirArrayType, type);
-                if (array_ty->num_elems == 0)
+                if (array_ty->count == 0)
                     return false;
 
                 field = array_ty->elem;
@@ -179,7 +179,7 @@ static bool type_contains_only_pointers(struct HirType *type)
         struct HirType *field = it->type;
         while (type_array(field)) {
             auto array_ty = container_of(field, struct HirArrayType, type);
-            if (array_ty->num_elems == 0)
+            if (array_ty->count == 0)
                 return false;
 
             field = array_ty->elem;
@@ -197,7 +197,7 @@ static bool type_contains_only_pointers(struct HirType *type)
 
 static struct HirType *classify_small_return(struct HirModule *ctx, struct HirType *type)
 {
-    size_t size = type_sizeof(type);
+    u64 size = type_sizeof(type);
     if (size <= 1)
         return hir_type_i8();
 
@@ -218,7 +218,7 @@ static struct HirType *classify_small_return(struct HirModule *ctx, struct HirTy
 
 static struct HirType *classify_small_argument(struct HirModule *ctx, struct HirType *type)
 {
-    size_t alignment = max(type->alignment, zu(8));
+    u64 alignment = max(type->alignment, u64(8));
     if (alignment == 16)
         return hir_type_i128();
 
@@ -228,11 +228,11 @@ static struct HirType *classify_small_argument(struct HirModule *ctx, struct Hir
     else
         base = hir_type_i64();
 
-    size_t size = type_aligned(type, alignment);
+    u64 size = type_aligned(type, alignment);
     if (size == alignment)
         return base;
 
-    size_t num_elems = size / alignment;
+    u64 num_elems = size / alignment;
     return hir_type_array(ctx, base, num_elems);
 }
 
@@ -250,17 +250,17 @@ static struct ArgInfo classify_scalar(struct HirModule *ctx, struct HirType *typ
     return abi_init_extend(type);
 }
 
-static inline bool ispow2(size_t value)
+static inline bool ispow2(u64 value)
 {
     return value != 0 && (value & (value - 1)) == 0;
 }
 
 static bool type_legal_vector(struct HirVectorType *type)
 {
-    if (!ispow2(type->num_elems))
+    if (!ispow2(type->count))
         return false;
 
-    return type->size == 64 || (type->size == 128 && type->num_elems != 1);
+    return type->size == 64 || (type->size == 128 && type->count != 1);
 }
 
 static struct ArgInfo classify_vector_argument(struct HirModule *ctx, struct HirVectorType *type)
@@ -302,7 +302,7 @@ struct ArgInfo aarch64_classify_return(struct HirModule *ctx, struct HirType *ty
     if (type_homogeneous(type, &member, &count))
         return abi_init_direct(nullptr, 0);
 
-    size_t size = type_sizeof(type);
+    u64 size = type_sizeof(type);
     if (size > 16)
         return abi_init_indirect(false);
 
@@ -333,7 +333,7 @@ static struct ArgInfo aarch64_classify_argument(struct HirModule *ctx, struct Hi
         return abi_init_direct(coercion, 0);
     }
 
-    size_t size = type_sizeof(type);
+    u64 size = type_sizeof(type);
     if (size > 16)
         return abi_init_indirect(false);
 
@@ -378,27 +378,27 @@ static void classify_va_arg(struct HirType *type, struct ArgInfo *abi, size_t *n
         auto array = container_of(coercion, struct HirArrayType, type);
         if (type_floating(array->elem) || type_vector(array->elem)) {
             *member = array->elem;
-            *num_fp = array->num_elems;
+            *num_fp = array->count;
         } else {
-            *num_gp = array->num_elems;
+            *num_gp = array->count;
         }
         return;
     }
 
-    size_t alignment = max(coercion->alignment, zu(8));
+    u64 alignment = max(coercion->alignment, u64(8));
     *num_gp = type_aligned(coercion, alignment) / 8;
 }
 
 static inline struct HirValue imm32(struct HirBuilder *ctx, u32 imm)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    return hir_emit_iconst(module, hir_type_i32(), u64_to_mpi(imm));
+    return hir_emit_integer(module, hir_type_i32(), u64_to_mpi(imm));
 }
 
 static inline struct HirValue imm64(struct HirBuilder *ctx, u64 imm)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    return hir_emit_iconst(module, hir_type_i64(), u64_to_mpi(imm));
+    return hir_emit_integer(module, hir_type_i64(), u64_to_mpi(imm));
 }
 
 static struct HirValue emit_ptradd(struct HirBuilder *ctx, struct HirValue addr, struct HirValue offset)
@@ -441,7 +441,7 @@ static struct HirValue va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue ad
     hir_emit_brif(ctx, is_overflow, bb_overflow, bb_step);
 
     hir_builder_append(ctx, bb_step);
-    size_t alignment = max(type->alignment, zu(8));
+    u64 alignment = max(type->alignment, u64(8));
 
     if (!is_fpr && !indirect && alignment > 8) {
         reg_offs = hir_emit_add(ctx, reg_offs, imm32(ctx, alignment - 1));
@@ -488,7 +488,7 @@ static struct HirValue va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue ad
         stack = hir_emit_ptrmask(ctx, stack, imm64(ctx, -alignment));
     }
 
-    size_t size = indirect ? 8 : type_aligned(type, alignment);
+    u64 size = indirect ? 8 : type_aligned(type, alignment);
     struct HirValue next_stack = emit_ptradd(ctx, stack, imm64(ctx, size));
     hir_emit_store(ctx, stack_p, next_stack);
 
@@ -529,13 +529,13 @@ static struct HirValue va_arg_apple_aapcs64(struct HirBuilder *ctx, struct HirVa
         return type_scalar(type) ? hir_emit_load(ctx, result) : result;
     }
 
-    size_t alignment = max(type->alignment, zu(8));
+    u64 alignment = max(type->alignment, u64(8));
     if (alignment > 8) {
         result = emit_ptradd(ctx, result, imm32(ctx, alignment - 1));
         result = hir_emit_ptrmask(ctx, result, imm64(ctx, -alignment));
     }
 
-    size_t size = type_aligned(type, alignment);
+    u64 size = type_aligned(type, alignment);
     struct HirValue next = emit_ptradd(ctx, result, imm64(ctx, size));
     hir_emit_store(ctx, addr, next);
 
