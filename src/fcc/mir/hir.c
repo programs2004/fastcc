@@ -2109,6 +2109,60 @@ struct HirValue hir_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     unreachable();
 }
 
+static u32 hir_member_index(struct HirValue record, struct HirFieldInfo *field)
+{
+    auto type = container_of(record.value->type, struct MirStructType, type);
+
+    u64 offset = 0;
+    for (u32 index = 0; index < type->count; index++) {
+        struct MirType *member = type->fields[index];
+        if (!type->packed)
+            offset = ALIGN(offset, mir_type_alignof(member));
+
+        if (offset * 8 == field->offset)
+            return index;
+
+        offset += mir_type_sizeof(member);
+    }
+
+    unreachable();
+}
+
+struct HirValue hir_emit_extract_member(struct HirBuilder *ctx, struct HirValue record, u32 index)
+{
+    auto type = container_of(record.type, struct HirRecordType, type);
+
+    struct HirFieldInfo *field = type_field_at(type, index);
+    assert(!type->IsUnion && !field->IsBitField);
+
+    struct MirValue *value = mir_emit_extract_member(&ctx->builder, record.value, hir_member_index(record, field));
+    if (type_bool(field->type) && value->type != mir_type_i1()) {
+        struct MirValue *zero = mir_emit_integer(ctx->builder.module, value->type, u64_to_mpi(0));
+        value = mir_emit_icmp_ne(&ctx->builder, value, zero);
+    }
+
+    return hir_value(value, field->type);
+}
+
+struct HirValue hir_emit_insert_member(struct HirBuilder *ctx, struct HirValue record, struct HirValue value, u32 index)
+{
+    auto type = container_of(record.type, struct HirRecordType, type);
+
+    struct HirFieldInfo *field = type_field_at(type, index);
+    assert(!type->IsUnion && !field->IsBitField);
+
+    u32 member_index = hir_member_index(record, field);
+    auto struct_ty = container_of(record.value->type, struct MirStructType, type);
+    struct MirType *member_type = struct_ty->fields[member_index];
+
+    struct MirValue *member = value.value;
+    if (type_bool(field->type) && member_type != mir_type_i1()) {
+        member = mir_emit_uextend(&ctx->builder, member, member_type);
+    }
+
+    return hir_value(mir_emit_insert_member(&ctx->builder, record.value, member, member_index), record.type);
+}
+
 struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value)
 {
     struct MirValue *inst;
@@ -2436,8 +2490,24 @@ struct HirValue hir_emit_sub_sat(struct HirBuilder *ctx, struct HirValue lhs, st
     return hir_value(inst, lhs.type);
 }
 
-struct HirValue hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs,
-                                      struct HirValue *overflow)
+static struct HirValue hir_overflow_result(struct HirBuilder *ctx, struct MirValue *value, struct HirType *type)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+
+    u64 offset = type_sizeof(type) * 8;
+    u64 size = ALIGN(offset + 8, type->alignment * 8);
+    auto record = container_of(hir_type_struct(module, size, type->alignment), struct HirRecordType, type);
+
+    struct HirFieldInfo *result = hir_type_field(module, type, 0, 0, false, false);
+    list_add_tail(&result->node, &record->fields);
+
+    struct HirFieldInfo *overflow = hir_type_field(module, hir_type_bool(), 0, offset, false, false);
+    list_add_tail(&overflow->node, &record->fields);
+
+    return hir_value(value, &record->type);
+}
+
+struct HirValue hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     struct MirValue *inst;
     if (type_signed(lhs.type)) {
@@ -2446,12 +2516,10 @@ struct HirValue hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue lh
         inst = mir_emit_uadd_overflow(&ctx->builder, lhs.value, rhs.value);
     }
 
-    *overflow = hir_value(mir_emit_extract_member(&ctx->builder, inst, 1), hir_type_bool());
-    return hir_value(mir_emit_extract_member(&ctx->builder, inst, 0), lhs.type);
+    return hir_overflow_result(ctx, inst, lhs.type);
 }
 
-struct HirValue hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs,
-                                      struct HirValue *overflow)
+struct HirValue hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     struct MirValue *inst;
     if (type_signed(lhs.type)) {
@@ -2460,12 +2528,10 @@ struct HirValue hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue lh
         inst = mir_emit_usub_overflow(&ctx->builder, lhs.value, rhs.value);
     }
 
-    *overflow = hir_value(mir_emit_extract_member(&ctx->builder, inst, 1), hir_type_bool());
-    return hir_value(mir_emit_extract_member(&ctx->builder, inst, 0), lhs.type);
+    return hir_overflow_result(ctx, inst, lhs.type);
 }
 
-struct HirValue hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs,
-                                      struct HirValue *overflow)
+struct HirValue hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     struct MirValue *inst;
     if (type_signed(lhs.type)) {
@@ -2474,8 +2540,7 @@ struct HirValue hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue lh
         inst = mir_emit_umul_overflow(&ctx->builder, lhs.value, rhs.value);
     }
 
-    *overflow = hir_value(mir_emit_extract_member(&ctx->builder, inst, 1), hir_type_bool());
-    return hir_value(mir_emit_extract_member(&ctx->builder, inst, 0), lhs.type);
+    return hir_overflow_result(ctx, inst, lhs.type);
 }
 
 struct HirValue hir_emit_min(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)

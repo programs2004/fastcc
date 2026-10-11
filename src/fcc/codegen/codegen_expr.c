@@ -1475,9 +1475,13 @@ static struct HirValue codegen_builtin_addc(struct codegen *ctx, struct CallExpr
     struct HirValue c = codegen_scalar_expr(ctx, arg3);
     struct HirValue carryout = codegen_scalar_expr(ctx, arg4);
 
-    struct HirValue overflow1, overflow2;
-    struct HirValue result1 = hir_emit_add_overflow(&ctx->builder, a, b, &overflow1);
-    struct HirValue result2 = hir_emit_add_overflow(&ctx->builder, result1, c, &overflow2);
+    struct HirValue value1 = hir_emit_add_overflow(&ctx->builder, a, b);
+    struct HirValue overflow1 = hir_emit_extract_member(&ctx->builder, value1, 1);
+    struct HirValue result1 = hir_emit_extract_member(&ctx->builder, value1, 0);
+
+    struct HirValue value2 = hir_emit_add_overflow(&ctx->builder, result1, c);
+    struct HirValue overflow2 = hir_emit_extract_member(&ctx->builder, value2, 1);
+    struct HirValue result2 = hir_emit_extract_member(&ctx->builder, value2, 0);
 
     struct HirValue overflow = hir_emit_or(&ctx->builder, overflow1, overflow2);
     overflow = hir_emit_bool_to_int(&ctx->builder, overflow, result1.type);
@@ -1496,8 +1500,9 @@ static struct HirValue codegen_builtin_add_overflow(struct codegen *ctx, struct 
     struct HirValue rhs = codegen_scalar_expr(ctx, arg2);
     struct HirValue result = codegen_scalar_expr(ctx, arg3);
 
-    struct HirValue overflow;
-    struct HirValue value = hir_emit_add_overflow(&ctx->builder, lhs, rhs, &overflow);
+    struct HirValue pair = hir_emit_add_overflow(&ctx->builder, lhs, rhs);
+    struct HirValue overflow = hir_emit_extract_member(&ctx->builder, pair, 1);
+    struct HirValue value = hir_emit_extract_member(&ctx->builder, pair, 0);
 
     hir_emit_store(&ctx->builder, result, value);
     return overflow;
@@ -2165,8 +2170,9 @@ static struct HirValue codegen_builtin_mul_overflow(struct codegen *ctx, struct 
     struct HirValue rhs = codegen_scalar_expr(ctx, arg2);
     struct HirValue result = codegen_scalar_expr(ctx, arg3);
 
-    struct HirValue overflow;
-    struct HirValue value = hir_emit_mul_overflow(&ctx->builder, lhs, rhs, &overflow);
+    struct HirValue pair = hir_emit_mul_overflow(&ctx->builder, lhs, rhs);
+    struct HirValue overflow = hir_emit_extract_member(&ctx->builder, pair, 1);
+    struct HirValue value = hir_emit_extract_member(&ctx->builder, pair, 0);
 
     hir_emit_store(&ctx->builder, result, value);
     return overflow;
@@ -2437,9 +2443,12 @@ static struct HirValue codegen_builtin_subc(struct codegen *ctx, struct CallExpr
     struct HirValue c = codegen_scalar_expr(ctx, arg3);
     struct HirValue borrowout = codegen_scalar_expr(ctx, arg4);
 
-    struct HirValue overflow1, overflow2;
-    struct HirValue result1 = hir_emit_sub_overflow(&ctx->builder, a, b, &overflow1);
-    struct HirValue result2 = hir_emit_sub_overflow(&ctx->builder, result1, c, &overflow2);
+    struct HirValue pair1 = hir_emit_sub_overflow(&ctx->builder, a, b);
+    struct HirValue overflow1 = hir_emit_extract_member(&ctx->builder, pair1, 1);
+    struct HirValue result1 = hir_emit_extract_member(&ctx->builder, pair1, 0);
+    struct HirValue pair2 = hir_emit_sub_overflow(&ctx->builder, result1, c);
+    struct HirValue overflow2 = hir_emit_extract_member(&ctx->builder, pair2, 1);
+    struct HirValue result2 = hir_emit_extract_member(&ctx->builder, pair2, 0);
 
     struct HirValue overflow = hir_emit_or(&ctx->builder, overflow1, overflow2);
     overflow = hir_emit_bool_to_int(&ctx->builder, overflow, result1.type);
@@ -2458,8 +2467,9 @@ static struct HirValue codegen_builtin_sub_overflow(struct codegen *ctx, struct 
     struct HirValue rhs = codegen_scalar_expr(ctx, arg2);
     struct HirValue result = codegen_scalar_expr(ctx, arg3);
 
-    struct HirValue overflow;
-    struct HirValue value = hir_emit_sub_overflow(&ctx->builder, lhs, rhs, &overflow);
+    struct HirValue pair = hir_emit_sub_overflow(&ctx->builder, lhs, rhs);
+    struct HirValue overflow = hir_emit_extract_member(&ctx->builder, pair, 1);
+    struct HirValue value = hir_emit_extract_member(&ctx->builder, pair, 0);
 
     hir_emit_store(&ctx->builder, result, value);
     return overflow;

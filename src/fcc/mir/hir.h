@@ -358,6 +358,11 @@ struct MirInst *hir_emit_va_copy(struct HirBuilder *ctx, struct HirValue dst, st
 
 struct HirValue hir_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type);
 
+struct HirValue hir_emit_extract_member(struct HirBuilder *ctx, struct HirValue record, u32 index);
+
+struct HirValue hir_emit_insert_member(struct HirBuilder *ctx, struct HirValue record, struct HirValue value,
+                                       u32 index);
+
 struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_not(struct HirBuilder *ctx, struct HirValue value);
@@ -426,14 +431,11 @@ struct HirValue hir_emit_add_sat(struct HirBuilder *ctx, struct HirValue lhs, st
 
 struct HirValue hir_emit_sub_sat(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
-struct HirValue hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs,
-                                      struct HirValue *overflow);
+struct HirValue hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
-struct HirValue hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs,
-                                      struct HirValue *overflow);
+struct HirValue hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
-struct HirValue hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs,
-                                      struct HirValue *overflow);
+struct HirValue hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
 struct HirValue hir_emit_min(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
