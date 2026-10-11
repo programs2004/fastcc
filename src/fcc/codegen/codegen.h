@@ -98,8 +98,6 @@ struct LValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, struct
 
 struct HirValue codegen_call(struct codegen *ctx, struct CallExpr *expr);
 
-void codegen_call_aggregate(struct codegen *ctx, struct CallExpr *expr, struct HirValue dst);
-
 struct HirType *codegen_get_type(struct codegen *ctx, struct RecordDecl *key);
 
 void codegen_put_type(struct codegen *ctx, struct RecordDecl *key, struct HirType *type);

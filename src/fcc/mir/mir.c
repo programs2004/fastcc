@@ -695,6 +695,283 @@ static inline void mir_values_unuse(struct MirValue *values[], size_t num_values
         mir_emit_unuse(values[i]);
 }
 
+static struct MirValue **mir_inst_operand(struct MirInst *inst, size_t index)
+{
+    switch (inst->kind) {
+    case MIR_INST_LOAD:
+        assert(index == 0);
+        return &container_of(inst, struct LoadInst, inst)->ptr;
+
+    case MIR_INST_STORE: {
+        assert(index < 2);
+        auto derived = container_of(inst, struct StoreInst, inst);
+        return index == 0 ? &derived->src : &derived->ptr;
+    }
+
+    case MIR_INST_BRIF:
+        assert(index == 0);
+        return &container_of(inst, struct BrIfInst, inst)->cond;
+
+    case MIR_INST_SWITCH:
+        assert(index == 0);
+        return &container_of(inst, struct SwitchInst, inst)->cond;
+
+    case MIR_INST_RET:
+        assert(index == 0);
+        return &container_of(inst, struct RetInst, inst)->result;
+
+    case MIR_INST_ASSUME:
+        assert(index == 0);
+        return &container_of(inst, struct AssumeInst, inst)->cond;
+
+    case MIR_INST_ASSUME_ALIGNED: {
+        assert(index < 2);
+        auto derived = container_of(inst, struct AssumeAlignedInst, inst);
+        return index == 0 ? &derived->ptr : &derived->offset;
+    }
+
+    case MIR_INST_ASSUME_SEPARATE_STORAGE: {
+        assert(index < 2);
+        auto derived = container_of(inst, struct AssumeSeparateStorageInst, inst);
+        return index == 0 ? &derived->ptr1 : &derived->ptr2;
+    }
+
+    case MIR_INST_MEMCPY:
+    case MIR_INST_MEMMOVE: {
+        assert(index < 3);
+        auto derived = container_of(inst, struct MemCpyInst, inst);
+        return index == 0 ? &derived->dest : index == 1 ? &derived->src : &derived->len;
+    }
+
+    case MIR_INST_MEMSET: {
+        assert(index < 3);
+        auto derived = container_of(inst, struct MemSetInst, inst);
+        return index == 0 ? &derived->dest : index == 1 ? &derived->value : &derived->len;
+    }
+
+    case MIR_INST_VA_START:
+    case MIR_INST_VA_END:
+        assert(index == 0);
+        return &container_of(inst, struct VAInst, inst)->ptr;
+
+    case MIR_INST_VA_COPY: {
+        assert(index < 2);
+        auto derived = container_of(inst, struct VACopyInst, inst);
+        return index == 0 ? &derived->dest : &derived->src;
+    }
+
+    case MIR_INST_VA_ARG:
+        assert(index == 0);
+        return &container_of(inst, struct VAArgInst, inst)->ptr;
+
+    case MIR_INST_EXTRACTVALUE:
+        assert(index == 0);
+        return &container_of(inst, struct ExtractValueInst, inst)->src;
+
+    case MIR_INST_INSERTVALUE: {
+        assert(index < 2);
+        auto derived = container_of(inst, struct InsertValueInst, inst);
+        return index == 0 ? &derived->dst : &derived->src;
+    }
+
+    case MIR_INST_PTRMASK: {
+        assert(index < 2);
+        auto derived = container_of(inst, struct PtrMaskInst, inst);
+        return index == 0 ? &derived->ptr : &derived->mask;
+    }
+
+    case MIR_INST_OBJECT_SIZE:
+        assert(index == 0);
+        return &container_of(inst, struct ObjectSizeInst, inst)->ptr;
+
+    case MIR_INST_ISFPCLASS:
+        assert(index == 0);
+        return &container_of(inst, struct IsFPClassInst, inst)->value;
+
+    case MIR_INST_IABS:
+        assert(index == 0);
+        return &container_of(inst, struct IAbsInst, inst)->value;
+
+    case MIR_INST_CLZ:
+    case MIR_INST_CTZ:
+        assert(index == 0);
+        return &container_of(inst, struct CountZeroInst, inst)->value;
+
+    case MIR_INST_FSHL:
+    case MIR_INST_FSHR: {
+        assert(index < 3);
+        auto derived = container_of(inst, struct FunnelShiftInst, inst);
+        return index == 0 ? &derived->lhs : index == 1 ? &derived->rhs : &derived->amount;
+    }
+
+    case MIR_INST_SELECT: {
+        assert(index < 3);
+        auto derived = container_of(inst, struct SelectInst, inst);
+        return index == 0 ? &derived->cond : index == 1 ? &derived->true_value : &derived->false_value;
+    }
+
+    case MIR_INST_FMA:
+    case MIR_INST_FMULADD: {
+        assert(index < 3);
+        auto derived = container_of(inst, struct FMulAddInst, inst);
+        return index == 0 ? &derived->lhs : index == 1 ? &derived->mul : &derived->add;
+    }
+
+    case MIR_INST_PHI: {
+        auto phi = container_of(inst, struct PhiInst, inst);
+        struct MirPhiIncoming *it;
+        list_for_each_entry (it, &phi->incomings, node) {
+            if (index-- == 0)
+                return &it->value;
+        }
+        unreachable();
+    }
+
+    case MIR_INST_GETELEMENTPTR:
+    case MIR_INST_GETELEMENTPTR_NUW: {
+        auto gep = container_of(inst, struct GetElementPtrInst, inst);
+        assert(index <= gep->num_indices);
+        return index == 0 ? &gep->ptr : &gep->indices[index - 1];
+    }
+
+    case MIR_INST_CALL: {
+        auto call = container_of(inst, struct CallInst, inst);
+        assert(index <= call->num_args);
+        return index == call->num_args ? &call->callee : &call->args[index];
+    }
+
+    case MIR_INST_FADD:
+    case MIR_INST_FSUB:
+    case MIR_INST_FMUL:
+    case MIR_INST_FDIV:
+    case MIR_INST_FMAXNUM:
+    case MIR_INST_FMINNUM:
+    case MIR_INST_FMAXIMUM:
+    case MIR_INST_FMINIMUM:
+    case MIR_INST_FCOPYSIGN:
+    case MIR_INST_ATAN2:
+    case MIR_INST_IADD:
+    case MIR_INST_IADD_NSW:
+    case MIR_INST_ISUB:
+    case MIR_INST_ISUB_NUW:
+    case MIR_INST_ISUB_NSW:
+    case MIR_INST_IMUL:
+    case MIR_INST_IMUL_NSW:
+    case MIR_INST_SDIV:
+    case MIR_INST_SDIV_EXACT:
+    case MIR_INST_UDIV:
+    case MIR_INST_SREM:
+    case MIR_INST_UREM:
+    case MIR_INST_SMAX:
+    case MIR_INST_SMIN:
+    case MIR_INST_UMAX:
+    case MIR_INST_UMIN:
+    case MIR_INST_BAND:
+    case MIR_INST_BOR:
+    case MIR_INST_BXOR:
+    case MIR_INST_ISHL:
+    case MIR_INST_USHR:
+    case MIR_INST_SSHR:
+    case MIR_INST_ROTL:
+    case MIR_INST_ROTR:
+    case MIR_INST_FCMP_OEQ:
+    case MIR_INST_FCMP_ONE:
+    case MIR_INST_FCMP_UNO:
+    case MIR_INST_FCMP_OGT:
+    case MIR_INST_FCMP_OGE:
+    case MIR_INST_FCMP_OLT:
+    case MIR_INST_FCMP_OLE:
+    case MIR_INST_FCMP_UEQ:
+    case MIR_INST_FCMP_UNE:
+    case MIR_INST_FCMP_UGT:
+    case MIR_INST_FCMP_UGE:
+    case MIR_INST_FCMP_ULT:
+    case MIR_INST_FCMP_ULE:
+    case MIR_INST_ICMP_EQ:
+    case MIR_INST_ICMP_NE:
+    case MIR_INST_ICMP_SGT:
+    case MIR_INST_ICMP_SGE:
+    case MIR_INST_ICMP_SLT:
+    case MIR_INST_ICMP_SLE:
+    case MIR_INST_ICMP_UGT:
+    case MIR_INST_ICMP_UGE:
+    case MIR_INST_ICMP_ULT:
+    case MIR_INST_ICMP_ULE:
+    case MIR_INST_CLMUL:
+    case MIR_INST_PEXT:
+    case MIR_INST_PDEP:
+    case MIR_INST_SADD_SAT:
+    case MIR_INST_UADD_SAT:
+    case MIR_INST_SSUB_SAT:
+    case MIR_INST_USUB_SAT:
+    case MIR_INST_SADD_OVERFLOW:
+    case MIR_INST_UADD_OVERFLOW:
+    case MIR_INST_SSUB_OVERFLOW:
+    case MIR_INST_USUB_OVERFLOW:
+    case MIR_INST_SMUL_OVERFLOW:
+    case MIR_INST_UMUL_OVERFLOW: {
+        assert(index < 2);
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        return index == 0 ? &derived->lhs : &derived->rhs;
+    }
+
+    case MIR_INST_FABS:
+    case MIR_INST_CEIL:
+    case MIR_INST_FLOOR:
+    case MIR_INST_ACOS:
+    case MIR_INST_ASIN:
+    case MIR_INST_ATAN:
+    case MIR_INST_COS:
+    case MIR_INST_COSH:
+    case MIR_INST_SIN:
+    case MIR_INST_SINCOS:
+    case MIR_INST_SINCOSPI:
+    case MIR_INST_SINH:
+    case MIR_INST_TAN:
+    case MIR_INST_TANH:
+    case MIR_INST_FNEG:
+    case MIR_INST_INEG:
+    case MIR_INST_INEG_NSW:
+    case MIR_INST_BNOT:
+    case MIR_INST_POPCNT:
+    case MIR_INST_BSWAP:
+    case MIR_INST_BITREV:
+    case MIR_INST_IS_CONSTANT:
+        assert(index == 0);
+        return &container_of(inst, struct UnaryInst, inst)->value;
+
+    case MIR_INST_IREDUCE:
+    case MIR_INST_SEXTEND:
+    case MIR_INST_UEXTEND:
+    case MIR_INST_SITOFP:
+    case MIR_INST_UITOFP:
+    case MIR_INST_FPTOSI:
+    case MIR_INST_FPTOUI:
+    case MIR_INST_FPEXT:
+    case MIR_INST_FPTRUNC:
+    case MIR_INST_BITCAST:
+    case MIR_INST_PTRTOINT:
+    case MIR_INST_INTTOPTR:
+        assert(index == 0);
+        return &container_of(inst, struct CastInst, inst)->value;
+
+    default:
+        unreachable();
+    }
+}
+
+struct MirValue *mir_get_operand(struct MirInst *inst, size_t index)
+{
+    return *mir_inst_operand(inst, index);
+}
+
+void mir_set_operand(struct MirInst *inst, size_t index, struct MirValue *value)
+{
+    struct MirValue **operand = mir_inst_operand(inst, index);
+    mir_emit_unuse(*operand);
+    mir_emit_use(operand, value);
+}
+
 static inline void mir_values_use(struct MirValue *dest[], struct MirValue *values[], size_t num_values)
 {
     for (size_t i = 0; i < num_values; i++)

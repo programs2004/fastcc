@@ -279,7 +279,7 @@ static struct ArgInfo classify_vector_argument(struct HirModule *ctx, struct Hir
     return abi_init_indirect(false);
 }
 
-static struct ArgInfo aarch64_classify_return(struct HirModule *ctx, struct HirType *type)
+struct ArgInfo aarch64_classify_return(struct HirModule *ctx, struct HirType *type)
 {
     if (type_empty(type))
         return abi_init_ignore();

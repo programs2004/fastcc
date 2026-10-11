@@ -120,12 +120,12 @@ static inline struct Expr *expr_lvalue(struct Expr *expr)
     return cast->sub;
 }
 
-static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, bool **lvalue)
+static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, bool **hasLV)
 {
     size_t index = 0;
     size_t count = list_count_nodes(&expr->args);
 
-    *lvalue = arena_bump(&ctx->arena, count * sizeof(bool));
+    *hasLV = arena_bump(&ctx->arena, count * sizeof(bool));
     struct HirValue *args = arena_bump(&ctx->arena, count * sizeof(*args));
 
     struct Expr *it;
@@ -140,40 +140,31 @@ static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallE
             value = codegen_expr(ctx, it);
         }
 
-        value.type = type;
+        if (type_aggregate(type))
+            value = hir_emit_load(&ctx->builder, value);
+
         args[index] = value;
-        (*lvalue)[index++] = (expr != nullptr);
+        (*hasLV)[index++] = (expr != nullptr);
     }
 
     return args;
 }
 
-static struct HirValue codegen_call_internal(struct codegen *ctx, struct CallExpr *expr, struct HirValue dst)
+struct HirValue codegen_call(struct codegen *ctx, struct CallExpr *expr)
 {
-    struct FunctionDecl *fn_decl = call_function_definition(expr);
-    bool noreturn = fn_decl && fn_decl->is_noreturn;
-
-    bool *lvalue;
     struct HirValue callee = codegen_expr(ctx, expr->callee);
-    struct HirValue *args = codegen_call_arguments(ctx, expr, &lvalue);
+    struct FunctionDecl *fn_decl = call_function_definition(expr);
+
+    bool *hasLV;
+    struct HirValue *args = codegen_call_arguments(ctx, expr, &hasLV);
 
     size_t num_args = list_count_nodes(&expr->args);
-    struct HirValue result = hir_emit_call(&ctx->builder, callee, args, lvalue, num_args, dst);
+    struct HirValue result = hir_emit_call(&ctx->builder, callee, args, hasLV, num_args);
 
-    if (noreturn)
+    if (fn_decl && fn_decl->is_noreturn)
         hir_emit_unreachable(&ctx->builder);
 
     return result;
-}
-
-struct HirValue codegen_call(struct codegen *ctx, struct CallExpr *expr)
-{
-    return codegen_call_internal(ctx, expr, (struct HirValue){});
-}
-
-void codegen_call_aggregate(struct codegen *ctx, struct CallExpr *expr, struct HirValue dst)
-{
-    codegen_call_internal(ctx, expr, dst);
 }
 
 static void break_push(struct codegen *ctx, struct break_ctx *brk, enum break_kind kind, struct MirBlock *bb_break)

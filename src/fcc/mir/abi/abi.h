@@ -27,6 +27,8 @@ struct ArgInfo abi_init_indirect(bool byval);
 
 struct ArgInfo abi_init_ignore(void);
 
+struct ArgInfo abi_return_info(struct HirModule *ctx, struct HirType *type);
+
 struct ArgEntry {
     struct ArgInfo info;
     struct HirType *type;

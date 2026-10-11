@@ -491,6 +491,10 @@ struct MirInst {
     struct list_head node;
 };
 
+struct MirValue *mir_get_operand(struct MirInst *inst, size_t index);
+
+void mir_set_operand(struct MirInst *inst, size_t index, struct MirValue *value);
+
 struct MirInst *mir_emit_fence(struct MirBuilder *ctx);
 
 struct MirInst *mir_emit_unreachable(struct MirBuilder *ctx);

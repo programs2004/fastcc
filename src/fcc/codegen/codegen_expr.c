@@ -374,19 +374,25 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
     case CallExpr: {
         auto derived = container_of(expr, struct CallExpr, expr);
         if (value_slot_empty(dst)) {
-            codegen_call(ctx, derived);
+            struct HirValue value = codegen_call(ctx, derived);
+            if (value.value->type != nullptr) {
+                struct HirValue addr = hir_emit_alloca(&ctx->builder, value.type);
+                hir_emit_store(&ctx->builder, addr, value);
+            }
             return;
         }
 
         if (!dst->potentially_aliased) {
-            codegen_call_aggregate(ctx, derived, dst->addr);
+            struct HirValue value = codegen_call(ctx, derived);
+            hir_emit_store(&ctx->builder, dst->addr, value);
             return;
         }
 
         struct HirType *type = codegen_type(ctx, derived->type->base);
         struct HirValue addr = hir_emit_alloca(&ctx->builder, type);
 
-        codegen_call_aggregate(ctx, derived, addr);
+        struct HirValue value = codegen_call(ctx, derived);
+        hir_emit_store(&ctx->builder, addr, value);
         codegen_aggregate_store(ctx, dst, addr);
         return;
     }
@@ -2543,7 +2549,7 @@ static struct HirValue codegen_builtin_c11_atomic_is_lock_free(struct codegen *c
     bool lvalue[] = {false, false};
     struct HirValue args[] = {size, null};
 
-    return hir_emit_call(&ctx->builder, callee, args, lvalue, 2, (struct HirValue){});
+    return hir_emit_call(&ctx->builder, callee, args, lvalue, 2);
 }
 
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)

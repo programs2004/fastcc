@@ -53,6 +53,17 @@ struct ArgInfo abi_init_ignore(void)
     return abi_init(Ignore);
 }
 
+struct ArgInfo abi_return_info(struct HirModule *ctx, struct HirType *type)
+{
+    if (target_x86_64(ctx->module.target))
+        return x86_classify_return(ctx, type);
+
+    if (target_aarch64(ctx->module.target))
+        return aarch64_classify_return(ctx, type);
+
+    unreachable();
+}
+
 struct FunctionInfo *abi_function_info(struct HirModule *ctx, struct HirType *result, struct HirType *args[],
                                        size_t num_args, size_t num_required)
 {
@@ -68,11 +79,13 @@ struct FunctionInfo *abi_function_info(struct HirModule *ctx, struct HirType *re
 
     if (target_x86_64(ctx->module.target)) {
         x86_compute_info(ctx, new);
-    } else if (target_aarch64(ctx->module.target)) {
-        aarch64_compute_info(ctx, new);
-    } else {
-        unreachable();
+        return new;
     }
 
-    return new;
+    if (target_aarch64(ctx->module.target)) {
+        aarch64_compute_info(ctx, new);
+        return new;
+    }
+
+    unreachable();
 }

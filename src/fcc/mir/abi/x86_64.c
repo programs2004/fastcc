@@ -579,7 +579,7 @@ static struct ArgInfo get_indirect_return_result(struct HirType *type)
     return abi_init_indirect(true);
 }
 
-static struct ArgInfo x86_classify_return(struct HirModule *ctx, struct HirType *type)
+struct ArgInfo x86_classify_return(struct HirModule *ctx, struct HirType *type)
 {
     enum X86Class lo, hi;
     x86_classify(ctx, type, 0, &lo, &hi);
