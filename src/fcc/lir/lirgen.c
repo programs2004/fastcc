@@ -1120,11 +1120,27 @@ static size_t lirgen_alignment(size_t align, size_t offset)
 }
 
 static struct LirValue *lirgen_emit_scalar_load(struct Lirgen *ctx, struct MirType *type, struct LirValue *ptr,
-                                                size_t alignment, bool atomic)
+                                                size_t alignment, enum MirInstKind kind)
 {
     struct LirType *native = lirgen_type(ctx, type);
-    if (atomic) {
-        struct LirValue *value = lir_emit_atomic_load(&ctx->builder, native, ptr, alignment);
+    if (kind != MIR_INST_LOAD) {
+        struct LirValue *value;
+        switch (kind) {
+        case MIR_INST_LOAD_RELAXED:
+            value = lir_emit_load_relaxed(&ctx->builder, native, ptr, alignment);
+            break;
+        case MIR_INST_LOAD_CONSUME:
+            value = lir_emit_load_consume(&ctx->builder, native, ptr, alignment);
+            break;
+        case MIR_INST_LOAD_ACQUIRE:
+            value = lir_emit_load_acquire(&ctx->builder, native, ptr, alignment);
+            break;
+        case MIR_INST_LOAD_SEQ_CST:
+            value = lir_emit_load_seq_cst(&ctx->builder, native, ptr, alignment);
+            break;
+        default:
+            unreachable();
+        }
         return lirgen_trunc(ctx, type, value);
     }
 
@@ -1166,17 +1182,15 @@ static struct LirValue *lirgen_emit_scalar_load(struct Lirgen *ctx, struct MirTy
 
 static void lirgen_emit_load(struct Lirgen *ctx, struct LoadInst *inst)
 {
+    struct LirValue *ptr = lirgen_value(ctx, inst->ptr);
     struct LirgenLayout *layout = lirgen_layout_new(ctx, inst->type);
     struct LirgenValues *values = lirgen_values_new(ctx, layout->count);
-
-    bool atomic = inst->atomic != MIR_ATOMIC_NONE;
-    struct LirValue *ptr = lirgen_value(ctx, inst->ptr);
 
     for (size_t i = 0; i < layout->count; i++) {
         struct LirgenField *field = &layout->fields[i];
         size_t alignment = lirgen_alignment(inst->align, field->offset);
         struct LirValue *address = lirgen_address(ctx, ptr, field->offset);
-        values->values[i] = lirgen_emit_scalar_load(ctx, field->type, address, alignment, atomic);
+        values->values[i] = lirgen_emit_scalar_load(ctx, field->type, address, alignment, inst->kind);
     }
 
     lirgen_put(ctx, &inst->inst, values);
@@ -1585,10 +1599,22 @@ static struct LirValue *lirgen_emit_ssub_sat(struct Lirgen *ctx, struct BinaryIn
 }
 
 static void lirgen_emit_scalar_store(struct Lirgen *ctx, struct MirType *type, struct LirValue *ptr,
-                                     struct LirValue *value, size_t alignment, bool atomic)
+                                     struct LirValue *value, size_t alignment, enum MirInstKind kind)
 {
-    if (atomic) {
-        lir_emit_atomic_store(&ctx->builder, ptr, value, alignment);
+    if (kind != MIR_INST_STORE) {
+        switch (kind) {
+        case MIR_INST_STORE_RELAXED:
+            lir_emit_store_relaxed(&ctx->builder, ptr, value, alignment);
+            break;
+        case MIR_INST_STORE_RELEASE:
+            lir_emit_store_release(&ctx->builder, ptr, value, alignment);
+            break;
+        case MIR_INST_STORE_SEQ_CST:
+            lir_emit_store_seq_cst(&ctx->builder, ptr, value, alignment);
+            break;
+        default:
+            unreachable();
+        }
         return;
     }
 
@@ -1626,17 +1652,15 @@ static void lirgen_emit_scalar_store(struct Lirgen *ctx, struct MirType *type, s
 
 static void lirgen_emit_store(struct Lirgen *ctx, struct StoreInst *inst)
 {
+    struct LirValue *ptr = lirgen_value(ctx, inst->ptr);
     struct LirgenLayout *layout = lirgen_layout_new(ctx, inst->src->type);
     struct LirgenValues *values = lirgen_values(ctx, inst->src);
-
-    bool atomic = inst->atomic != MIR_ATOMIC_NONE;
-    struct LirValue *ptr = lirgen_value(ctx, inst->ptr);
 
     for (size_t i = 0; i < layout->count; i++) {
         struct LirgenField *field = &layout->fields[i];
         size_t alignment = lirgen_alignment(inst->align, field->offset);
         struct LirValue *address = lirgen_address(ctx, ptr, field->offset);
-        lirgen_emit_scalar_store(ctx, field->type, address, values->values[i], alignment, atomic);
+        lirgen_emit_scalar_store(ctx, field->type, address, values->values[i], alignment, inst->kind);
     }
 }
 
@@ -1737,7 +1761,7 @@ static struct LirValue *lirgen_emit_va_arg(struct Lirgen *ctx, struct VAArgInst 
     struct LirValue *stack = lir_emit_load(&ctx->builder, lir_type_i64(), ptr, 8);
     struct LirValue *next = lirgen_address(ctx, stack, ALIGN(mir_type_sizeof(inst->type), 8));
     lir_emit_store(&ctx->builder, ptr, next, 8);
-    return lirgen_emit_scalar_load(ctx, inst->type, stack, inst->align, MIR_ATOMIC_NONE);
+    return lirgen_emit_scalar_load(ctx, inst->type, stack, inst->align, MIR_INST_LOAD);
 }
 
 static void lirgen_emit_va_copy(struct Lirgen *ctx, struct VACopyInst *inst)
@@ -2102,7 +2126,11 @@ static struct LirValue *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst)
             ctx, derived->lhs->type,
             lir_emit_isub(&ctx->builder, lirgen_value(ctx, derived->lhs), lirgen_value(ctx, derived->rhs)));
     }
-    case MIR_INST_LOAD: {
+    case MIR_INST_LOAD:
+    case MIR_INST_LOAD_RELAXED:
+    case MIR_INST_LOAD_CONSUME:
+    case MIR_INST_LOAD_ACQUIRE:
+    case MIR_INST_LOAD_SEQ_CST: {
         auto derived = container_of(inst, struct LoadInst, inst);
         lirgen_emit_load(ctx, derived);
         return nullptr;
@@ -2262,7 +2290,10 @@ static struct LirValue *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst)
         auto derived = container_of(inst, struct BinaryInst, inst);
         return lirgen_emit_ssub_sat(ctx, derived);
     }
-    case MIR_INST_STORE: {
+    case MIR_INST_STORE:
+    case MIR_INST_STORE_RELAXED:
+    case MIR_INST_STORE_RELEASE:
+    case MIR_INST_STORE_SEQ_CST: {
         auto derived = container_of(inst, struct StoreInst, inst);
         lirgen_emit_store(ctx, derived);
         return nullptr;

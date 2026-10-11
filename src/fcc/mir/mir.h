@@ -434,6 +434,10 @@ struct MirInst {
         MIR_INST_ISUB_NSW,
         MIR_INST_ISUB_NUW,
         MIR_INST_ISUB,
+        MIR_INST_LOAD_ACQUIRE,
+        MIR_INST_LOAD_CONSUME,
+        MIR_INST_LOAD_RELAXED,
+        MIR_INST_LOAD_SEQ_CST,
         MIR_INST_LOAD,
         MIR_INST_MEMCPY,
         MIR_INST_MEMMOVE,
@@ -466,6 +470,9 @@ struct MirInst {
         MIR_INST_SSHR,
         MIR_INST_SSUB_OVERFLOW,
         MIR_INST_SSUB_SAT,
+        MIR_INST_STORE_RELAXED,
+        MIR_INST_STORE_RELEASE,
+        MIR_INST_STORE_SEQ_CST,
         MIR_INST_STORE,
         MIR_INST_SWITCH,
         MIR_INST_TAN,
@@ -603,16 +610,6 @@ struct MirPhiIncoming {
 
 void mir_phi_add_incoming(struct MirBuilder *ctx, struct MirValue *phi, struct MirBlock *block, struct MirValue *value);
 
-enum MirAtomicKind {
-    MIR_ATOMIC_NONE,
-    MIR_ATOMIC_RELAXED,
-    MIR_ATOMIC_CONSUME,
-    MIR_ATOMIC_ACQUIRE,
-    MIR_ATOMIC_RELEASE,
-    MIR_ATOMIC_ACQ_REL,
-    MIR_ATOMIC_SEQ_CST,
-};
-
 struct StoreInst {
     union {
         struct MirInst;
@@ -622,13 +619,18 @@ struct StoreInst {
     u64 align;
     struct MirValue *ptr;
     struct MirValue *src;
-    enum MirAtomicKind atomic;
 };
 
 struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 align);
 
-struct MirInst *mir_emit_atomic_store(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 align,
-                                      enum MirAtomicKind atomic);
+struct MirInst *mir_emit_store_relaxed(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                       u64 align);
+
+struct MirInst *mir_emit_store_release(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                       u64 align);
+
+struct MirInst *mir_emit_store_seq_cst(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                       u64 align);
 
 struct MemCpyInst {
     union {
@@ -734,13 +736,17 @@ struct LoadInst {
     u64 align;
     struct MirValue *ptr;
     struct MirType *type;
-    enum MirAtomicKind atomic;
 };
 
 struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align);
 
-struct MirValue *mir_emit_atomic_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align,
-                                      enum MirAtomicKind atomic);
+struct MirValue *mir_emit_load_relaxed(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align);
+
+struct MirValue *mir_emit_load_consume(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align);
+
+struct MirValue *mir_emit_load_acquire(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align);
+
+struct MirValue *mir_emit_load_seq_cst(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align);
 
 struct GetElementPtrInst {
     union {

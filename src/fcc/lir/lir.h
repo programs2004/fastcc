@@ -279,6 +279,10 @@ struct LirInst {
         LIR_INST_IREDUCE,
         LIR_INST_ISHL,
         LIR_INST_ISUB,
+        LIR_INST_LOAD_ACQUIRE,
+        LIR_INST_LOAD_CONSUME,
+        LIR_INST_LOAD_RELAXED,
+        LIR_INST_LOAD_SEQ_CST,
         LIR_INST_LOAD,
         LIR_INST_PARAM,
         LIR_INST_PHI,
@@ -298,6 +302,9 @@ struct LirInst {
         LIR_INST_SREM,
         LIR_INST_SSHR,
         LIR_INST_SSUB_OVERFLOW,
+        LIR_INST_STORE_RELAXED,
+        LIR_INST_STORE_RELEASE,
+        LIR_INST_STORE_SEQ_CST,
         LIR_INST_STORE,
         LIR_INST_SWITCH,
         LIR_INST_UADD_OVERFLOW,
@@ -462,7 +469,6 @@ struct LirStoreInst {
         struct LirInst inst;
     };
 
-    bool atomic;
     u64 alignment;
     struct LirValue *dst;
     struct LirValue *src;
@@ -470,8 +476,14 @@ struct LirStoreInst {
 
 struct LirInst *lir_emit_store(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src, u64 alignment);
 
-struct LirInst *lir_emit_atomic_store(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src,
-                                      u64 alignment);
+struct LirInst *lir_emit_store_relaxed(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src,
+                                       u64 alignment);
+
+struct LirInst *lir_emit_store_release(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src,
+                                       u64 alignment);
+
+struct LirInst *lir_emit_store_seq_cst(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src,
+                                       u64 alignment);
 
 struct LirReturnInst {
     union {
@@ -514,7 +526,6 @@ struct LirLoadInst {
         struct LirInst inst;
     };
 
-    bool atomic;
     u64 alignment;
     struct LirType *type;
     struct LirValue *ptr;
@@ -522,8 +533,17 @@ struct LirLoadInst {
 
 struct LirValue *lir_emit_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr, u64 alignment);
 
-struct LirValue *lir_emit_atomic_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr,
-                                      u64 alignment);
+struct LirValue *lir_emit_load_relaxed(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr,
+                                       u64 alignment);
+
+struct LirValue *lir_emit_load_consume(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr,
+                                       u64 alignment);
+
+struct LirValue *lir_emit_load_acquire(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr,
+                                       u64 alignment);
+
+struct LirValue *lir_emit_load_seq_cst(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr,
+                                       u64 alignment);
 
 struct LirUnaryInst {
     union {

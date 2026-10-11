@@ -699,10 +699,17 @@ static struct MirValue **mir_inst_operand(struct MirInst *inst, size_t index)
 {
     switch (inst->kind) {
     case MIR_INST_LOAD:
+    case MIR_INST_LOAD_RELAXED:
+    case MIR_INST_LOAD_CONSUME:
+    case MIR_INST_LOAD_ACQUIRE:
+    case MIR_INST_LOAD_SEQ_CST:
         assert(index == 0);
         return &container_of(inst, struct LoadInst, inst)->ptr;
 
-    case MIR_INST_STORE: {
+    case MIR_INST_STORE:
+    case MIR_INST_STORE_RELAXED:
+    case MIR_INST_STORE_RELEASE:
+    case MIR_INST_STORE_SEQ_CST: {
         assert(index < 2);
         auto derived = container_of(inst, struct StoreInst, inst);
         return index == 0 ? &derived->src : &derived->ptr;
@@ -981,13 +988,20 @@ static inline void mir_values_use(struct MirValue *dest[], struct MirValue *valu
 static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
 {
     switch (inst->kind) {
-    case MIR_INST_LOAD: {
+    case MIR_INST_LOAD:
+    case MIR_INST_LOAD_RELAXED:
+    case MIR_INST_LOAD_CONSUME:
+    case MIR_INST_LOAD_ACQUIRE:
+    case MIR_INST_LOAD_SEQ_CST: {
         auto derived = container_of(inst, struct LoadInst, inst);
         mir_emit_unuse(derived->ptr);
         break;
     }
 
-    case MIR_INST_STORE: {
+    case MIR_INST_STORE:
+    case MIR_INST_STORE_RELAXED:
+    case MIR_INST_STORE_RELEASE:
+    case MIR_INST_STORE_SEQ_CST: {
         auto derived = container_of(inst, struct StoreInst, inst);
         mir_emit_unuse(derived->ptr);
         mir_emit_unuse(derived->src);
@@ -1480,16 +1494,15 @@ void mir_phi_add_incoming(struct MirBuilder *ctx, struct MirValue *phi, struct M
     list_add_tail(&new->node, &derived->incomings);
 }
 
-struct MirInst *mir_emit_atomic_store(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 align,
-                                      enum MirAtomicKind atomic)
+static struct MirInst *mir_emit_store_impl(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                           u64 align, enum MirInstKind kind)
 {
     if (block_terminated(ctx))
         return nullptr;
 
     struct StoreInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    mir_inst_init(ctx, &new->inst, MIR_INST_STORE);
+    mir_inst_init(ctx, &new->inst, kind);
     new->align = align;
-    new->atomic = atomic;
     mir_emit_use(&new->ptr, addr);
     mir_emit_use(&new->src, value);
     return &new->inst;
@@ -1497,7 +1510,22 @@ struct MirInst *mir_emit_atomic_store(struct MirBuilder *ctx, struct MirValue *a
 
 struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 align)
 {
-    return mir_emit_atomic_store(ctx, addr, value, align, MIR_ATOMIC_NONE);
+    return mir_emit_store_impl(ctx, addr, value, align, MIR_INST_STORE);
+}
+
+struct MirInst *mir_emit_store_relaxed(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 align)
+{
+    return mir_emit_store_impl(ctx, addr, value, align, MIR_INST_STORE_RELAXED);
+}
+
+struct MirInst *mir_emit_store_release(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 align)
+{
+    return mir_emit_store_impl(ctx, addr, value, align, MIR_INST_STORE_RELEASE);
+}
+
+struct MirInst *mir_emit_store_seq_cst(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value, u64 align)
+{
+    return mir_emit_store_impl(ctx, addr, value, align, MIR_INST_STORE_SEQ_CST);
 }
 
 struct MirInst *mir_emit_memcpy(struct MirBuilder *ctx, struct MirValue *dst, u64 dst_align, struct MirValue *src,
@@ -1620,24 +1648,43 @@ struct MirValue *mir_emit_alloca(struct MirBuilder *ctx, struct MirType *type, u
     return mir_emit_new(ctx->module, &new->inst, mir_type_ptr());
 }
 
-struct MirValue *mir_emit_atomic_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align,
-                                      enum MirAtomicKind atomic)
+static struct MirValue *mir_emit_load_impl(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,
+                                           u64 align, enum MirInstKind kind)
 {
     if (block_terminated(ctx))
         return nullptr;
 
     struct LoadInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    mir_inst_init(ctx, &new->inst, MIR_INST_LOAD);
+    mir_inst_init(ctx, &new->inst, kind);
     new->type = type;
     new->align = align;
-    new->atomic = atomic;
     mir_emit_use(&new->ptr, addr);
     return mir_emit_new(ctx->module, &new->inst, type);
 }
 
 struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align)
 {
-    return mir_emit_atomic_load(ctx, type, addr, align, MIR_ATOMIC_NONE);
+    return mir_emit_load_impl(ctx, type, addr, align, MIR_INST_LOAD);
+}
+
+struct MirValue *mir_emit_load_relaxed(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align)
+{
+    return mir_emit_load_impl(ctx, type, addr, align, MIR_INST_LOAD_RELAXED);
+}
+
+struct MirValue *mir_emit_load_consume(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align)
+{
+    return mir_emit_load_impl(ctx, type, addr, align, MIR_INST_LOAD_CONSUME);
+}
+
+struct MirValue *mir_emit_load_acquire(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align)
+{
+    return mir_emit_load_impl(ctx, type, addr, align, MIR_INST_LOAD_ACQUIRE);
+}
+
+struct MirValue *mir_emit_load_seq_cst(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 align)
+{
+    return mir_emit_load_impl(ctx, type, addr, align, MIR_INST_LOAD_SEQ_CST);
 }
 
 static struct MirValue *mir_getelementptr(struct MirBuilder *ctx, enum MirInstKind kind, struct MirType *type,

@@ -330,8 +330,11 @@ void hir_phi_add_incoming(struct HirBuilder *ctx, struct HirValue phi, struct Mi
 
 struct MirInst *hir_emit_store(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value);
 
-struct MirInst *hir_emit_atomic_store(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
-                                      enum MirAtomicKind atomic);
+struct MirInst *hir_emit_store_relaxed(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value);
+
+struct MirInst *hir_emit_store_release(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value);
+
+struct MirInst *hir_emit_store_seq_cst(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value);
 
 struct HirValue hir_emit_get_bitfield(struct HirBuilder *ctx, struct HirValue addr, struct BitFieldInfo *field);
 
@@ -359,7 +362,13 @@ struct HirValue hir_emit_alloca(struct HirBuilder *ctx, struct HirType *type);
 
 struct HirValue hir_emit_load(struct HirBuilder *ctx, struct HirValue addr);
 
-struct HirValue hir_emit_atomic_load(struct HirBuilder *ctx, struct HirValue addr, enum MirAtomicKind atomic);
+struct HirValue hir_emit_load_relaxed(struct HirBuilder *ctx, struct HirValue addr);
+
+struct HirValue hir_emit_load_consume(struct HirBuilder *ctx, struct HirValue addr);
+
+struct HirValue hir_emit_load_acquire(struct HirBuilder *ctx, struct HirValue addr);
+
+struct HirValue hir_emit_load_seq_cst(struct HirBuilder *ctx, struct HirValue addr);
 
 struct HirValue hir_emit_ptr_stride(struct HirBuilder *ctx, struct HirValue addr, struct HirValue index);
 

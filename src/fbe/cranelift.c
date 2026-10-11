@@ -916,7 +916,7 @@ static CraneliftValue cl_address(struct CLBuilder *ctx, struct LirValue *value, 
 static void cl_emit_store(struct CLBuilder *ctx, struct LirStoreInst *inst)
 {
     CraneliftValue src = cl_value(ctx, inst->src);
-    if (inst->atomic) {
+    if (inst->kind != LIR_INST_STORE) {
         CraneliftValue dst = cl_value(ctx, inst->dst);
         cranelift_atomic_store(ctx->builder, dst, src, inst->alignment);
         return;
@@ -1121,7 +1121,7 @@ static CraneliftValue cl_emit_alloca(struct CLBuilder *ctx, struct LirAllocaInst
 static CraneliftValue cl_emit_load(struct CLBuilder *ctx, struct LirLoadInst *inst)
 {
     CraneliftType type = cl_builtin_type(ctx->module, inst->type);
-    if (inst->atomic) {
+    if (inst->kind != LIR_INST_LOAD) {
         CraneliftValue src = cl_value(ctx, inst->ptr);
         return cranelift_atomic_load(ctx->builder, type, src, inst->alignment);
     }
@@ -1424,7 +1424,11 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_LOAD: {
+    case LIR_INST_LOAD:
+    case LIR_INST_LOAD_RELAXED:
+    case LIR_INST_LOAD_CONSUME:
+    case LIR_INST_LOAD_ACQUIRE:
+    case LIR_INST_LOAD_SEQ_CST: {
         auto derived = container_of(inst, struct LirLoadInst, inst);
         CraneliftValue value = cl_emit_load(ctx, derived);
         cl_result_put(ctx, inst, 0, value);
@@ -1532,7 +1536,10 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_STORE: {
+    case LIR_INST_STORE:
+    case LIR_INST_STORE_RELAXED:
+    case LIR_INST_STORE_RELEASE:
+    case LIR_INST_STORE_SEQ_CST: {
         auto derived = container_of(inst, struct LirStoreInst, inst);
         cl_emit_store(ctx, derived);
         break;

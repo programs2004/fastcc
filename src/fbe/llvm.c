@@ -498,22 +498,22 @@ static LLVMValueRef llvm_emit_phi(struct LLVMBuilder *ctx, struct PhiInst *inst)
     return LLVMBuildPhi(ctx->builder, llvm_type(ctx->module, inst->type), "");
 }
 
-static LLVMAtomicOrdering llvm_atomic_order(enum MirAtomicKind atomic)
+static LLVMAtomicOrdering llvm_atomic_order(enum MirInstKind kind)
 {
-    switch (atomic) {
-    case MIR_ATOMIC_NONE:
+    switch (kind) {
+    case MIR_INST_LOAD:
+    case MIR_INST_STORE:
         return LLVMAtomicOrderingNotAtomic;
-    case MIR_ATOMIC_RELAXED:
+    case MIR_INST_LOAD_RELAXED:
+    case MIR_INST_STORE_RELAXED:
         return LLVMAtomicOrderingMonotonic;
-    case MIR_ATOMIC_CONSUME:
+    case MIR_INST_LOAD_CONSUME:
+    case MIR_INST_LOAD_ACQUIRE:
         return LLVMAtomicOrderingAcquire;
-    case MIR_ATOMIC_ACQUIRE:
-        return LLVMAtomicOrderingAcquire;
-    case MIR_ATOMIC_RELEASE:
+    case MIR_INST_STORE_RELEASE:
         return LLVMAtomicOrderingRelease;
-    case MIR_ATOMIC_ACQ_REL:
-        return LLVMAtomicOrderingAcquireRelease;
-    case MIR_ATOMIC_SEQ_CST:
+    case MIR_INST_LOAD_SEQ_CST:
+    case MIR_INST_STORE_SEQ_CST:
         return LLVMAtomicOrderingSequentiallyConsistent;
     default:
         unreachable();
@@ -524,7 +524,7 @@ static LLVMValueRef llvm_emit_store(struct LLVMBuilder *ctx, struct StoreInst *i
 {
     LLVMValueRef value =
         LLVMBuildStore(ctx->builder, llvm_value(ctx->module, inst->src), llvm_value(ctx->module, inst->ptr));
-    LLVMSetOrdering(value, llvm_atomic_order(inst->atomic));
+    LLVMSetOrdering(value, llvm_atomic_order(inst->kind));
     LLVMSetAlignment(value, inst->align);
     return value;
 }
@@ -648,7 +648,7 @@ static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *ins
 {
     LLVMValueRef value =
         LLVMBuildLoad2(ctx->builder, llvm_type(ctx->module, inst->type), llvm_value(ctx->module, inst->ptr), "");
-    LLVMSetOrdering(value, llvm_atomic_order(inst->atomic));
+    LLVMSetOrdering(value, llvm_atomic_order(inst->kind));
     LLVMSetAlignment(value, inst->align);
     return value;
 }
@@ -1340,9 +1340,16 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     }
 
     case MIR_INST_LOAD:
+    case MIR_INST_LOAD_RELAXED:
+    case MIR_INST_LOAD_CONSUME:
+    case MIR_INST_LOAD_ACQUIRE:
+    case MIR_INST_LOAD_SEQ_CST:
         return llvm_emit_load(ctx, container_of(inst, struct LoadInst, inst));
 
     case MIR_INST_STORE:
+    case MIR_INST_STORE_RELAXED:
+    case MIR_INST_STORE_RELEASE:
+    case MIR_INST_STORE_SEQ_CST:
         return llvm_emit_store(ctx, container_of(inst, struct StoreInst, inst));
 
     case MIR_INST_BR:

@@ -462,26 +462,38 @@ void lir_phi_add_incoming(struct LirBuilder *ctx, struct LirValue *phi, struct L
     list_add_tail(&new->node, &derived->incomings);
 }
 
-struct LirInst *lir_emit_store(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src, u64 alignment)
+static struct LirInst *lir_emit_store_impl(struct LirBuilder *ctx, enum LirInstKind kind, struct LirValue *dst,
+                                           struct LirValue *src, u64 alignment)
 {
     struct LirStoreInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    lir_inst_init(ctx, &new->inst, LIR_INST_STORE);
+    lir_inst_init(ctx, &new->inst, kind);
     new->dst = dst;
     new->src = src;
-    new->atomic = false;
     new->alignment = alignment;
     return &new->inst;
 }
 
-struct LirInst *lir_emit_atomic_store(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src, u64 alignment)
+struct LirInst *lir_emit_store(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src, u64 alignment)
 {
-    struct LirStoreInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    lir_inst_init(ctx, &new->inst, LIR_INST_STORE);
-    new->dst = dst;
-    new->src = src;
-    new->atomic = true;
-    new->alignment = alignment;
-    return &new->inst;
+    return lir_emit_store_impl(ctx, LIR_INST_STORE, dst, src, alignment);
+}
+
+struct LirInst *lir_emit_store_relaxed(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src,
+                                       u64 alignment)
+{
+    return lir_emit_store_impl(ctx, LIR_INST_STORE_RELAXED, dst, src, alignment);
+}
+
+struct LirInst *lir_emit_store_release(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src,
+                                       u64 alignment)
+{
+    return lir_emit_store_impl(ctx, LIR_INST_STORE_RELEASE, dst, src, alignment);
+}
+
+struct LirInst *lir_emit_store_seq_cst(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src,
+                                       u64 alignment)
+{
+    return lir_emit_store_impl(ctx, LIR_INST_STORE_SEQ_CST, dst, src, alignment);
 }
 
 struct LirInst *lir_emit_return(struct LirBuilder *ctx, struct LirValue *values[], size_t count)
@@ -510,26 +522,44 @@ struct LirValue *lir_emit_alloca(struct LirBuilder *ctx, u64 size, u64 alignemnt
     return lir_value_new(ctx->module, &new->inst, lir_type_i64(), 0);
 }
 
-struct LirValue *lir_emit_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr, u64 alignment)
+static struct LirValue *lir_emit_load_impl(struct LirBuilder *ctx, enum LirInstKind kind, struct LirType *type,
+                                           struct LirValue *ptr, u64 alignment)
 {
     struct LirLoadInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    lir_inst_init(ctx, &new->inst, LIR_INST_LOAD);
+    lir_inst_init(ctx, &new->inst, kind);
     new->ptr = ptr;
     new->type = type;
-    new->atomic = false;
     new->alignment = alignment;
     return lir_value_new(ctx->module, &new->inst, type, 0);
 }
 
-struct LirValue *lir_emit_atomic_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr, u64 alignment)
+struct LirValue *lir_emit_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr, u64 alignment)
 {
-    struct LirLoadInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    lir_inst_init(ctx, &new->inst, LIR_INST_LOAD);
-    new->ptr = ptr;
-    new->type = type;
-    new->atomic = true;
-    new->alignment = alignment;
-    return lir_value_new(ctx->module, &new->inst, type, 0);
+    return lir_emit_load_impl(ctx, LIR_INST_LOAD, type, ptr, alignment);
+}
+
+struct LirValue *lir_emit_load_relaxed(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr,
+                                       u64 alignment)
+{
+    return lir_emit_load_impl(ctx, LIR_INST_LOAD_RELAXED, type, ptr, alignment);
+}
+
+struct LirValue *lir_emit_load_consume(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr,
+                                       u64 alignment)
+{
+    return lir_emit_load_impl(ctx, LIR_INST_LOAD_CONSUME, type, ptr, alignment);
+}
+
+struct LirValue *lir_emit_load_acquire(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr,
+                                       u64 alignment)
+{
+    return lir_emit_load_impl(ctx, LIR_INST_LOAD_ACQUIRE, type, ptr, alignment);
+}
+
+struct LirValue *lir_emit_load_seq_cst(struct LirBuilder *ctx, struct LirType *type, struct LirValue *ptr,
+                                       u64 alignment)
+{
+    return lir_emit_load_impl(ctx, LIR_INST_LOAD_SEQ_CST, type, ptr, alignment);
 }
 
 static struct LirValue *lir_unary(struct LirBuilder *ctx, enum LirInstKind kind, struct LirValue *value)
