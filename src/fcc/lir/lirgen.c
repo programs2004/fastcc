@@ -14,7 +14,7 @@ struct Lirgen {
     struct arena arena;
     struct LirModule *module;
     struct LirBuilder builder;
-    DECLARE_HASHTABLE(entries, 10);
+    DECLARE_HASHTABLE(entries, 16);
 };
 
 static void lirgen_init(struct Lirgen *ctx, struct LirModule *module)

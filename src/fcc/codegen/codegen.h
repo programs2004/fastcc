@@ -3,6 +3,7 @@
 
 #include "ast_decl.h"
 #include "ast_expr.h"
+#include "hashtable.h"
 #include "hir.h"
 
 struct codegen {
@@ -17,11 +18,12 @@ struct codegen {
 
     struct rb_root types;
     struct rb_root blocks;
-    struct rb_root values;
     struct rb_root globals;
     struct rb_root strings;
     struct rb_root functions;
     struct list_head deferred;
+
+    DECLARE_HASHTABLE(values, 12);
 };
 
 void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule *module);

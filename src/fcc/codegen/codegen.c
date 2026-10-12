@@ -4,6 +4,7 @@
 #include "codegen_type.h"
 
 #include "align.h"
+#include "ilog2.h"
 
 #include <assert.h>
 #include <string.h>
@@ -207,11 +208,11 @@ void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule 
 
     ctx->types = RB_ROOT;
     ctx->blocks = RB_ROOT;
-    ctx->values = RB_ROOT;
     ctx->globals = RB_ROOT;
     ctx->strings = RB_ROOT;
     ctx->functions = RB_ROOT;
 
+    hash_init(ctx->values);
     arena_init(&ctx->arena);
     INIT_LIST_HEAD(&ctx->deferred);
 }
@@ -294,18 +295,37 @@ void codegen_put_block(struct codegen *ctx, struct Decl *key, struct MirBlock *a
     found->value = addr;
 }
 
+struct value_entry {
+    struct Decl *key;
+    struct HirValue value;
+    struct hlist_node node;
+};
+
 struct HirValue codegen_get_value(struct codegen *ctx, struct Decl *key)
 {
-    struct decl_entry *found = decl_get(&ctx->values, key);
-    return found ? *(struct HirValue *)found->value : (struct HirValue){};
+    struct value_entry *entry;
+    hash_for_each_possible (ctx->values, entry, node, (uintptr_t)key) {
+        if (entry->key == key)
+            return entry->value;
+    }
+    return (struct HirValue){};
 }
 
 void codegen_put_value(struct codegen *ctx, struct Decl *key, struct HirValue addr)
 {
-    struct decl_entry *found = decl_put(ctx, &ctx->values, key);
-    struct HirValue *stored = arena_bump(&ctx->arena, sizeof *stored);
-    *stored = addr;
-    found->value = stored;
+    struct value_entry *entry;
+    hash_for_each_possible (ctx->values, entry, node, (uintptr_t)key) {
+        if (entry->key == key) {
+            entry->value = addr;
+            return;
+        }
+    }
+
+    struct value_entry *new = arena_bump(&ctx->arena, sizeof *new);
+    new->key = key;
+    new->value = addr;
+
+    hash_add(ctx->values, &new->node, (uintptr_t)key);
 }
 
 struct HirGlobal *codegen_get_global(struct codegen *ctx, struct Decl *key)

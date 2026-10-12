@@ -1,4 +1,6 @@
 #include "driver.h"
+#include "hashtable.h"
+#include "ilog2.h"
 #include "mir.h"
 
 #include <string.h>
@@ -47,19 +49,44 @@ static void ptr_entry_put(struct arena *arena, struct rb_root *entries, void *ke
 }
 
 struct LLVMModule {
-    struct arena arena;
-    struct rb_root types;
-    struct rb_root values;
-    struct rb_root globals;
-    struct rb_root functions;
-
     LLVMModuleRef module;
     LLVMContextRef context;
     LLVMTargetDataRef layout;
     LLVMTargetMachineRef machine;
+
+    struct arena arena;
+    struct rb_root types;
+    struct rb_root globals;
+    struct rb_root functions;
+
+    DECLARE_HASHTABLE(values, 16);
 };
 
 static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type);
+
+struct value_entry {
+    const void *key;
+    LLVMValueRef value;
+    struct hlist_node node;
+};
+
+static LLVMValueRef llvm_value_get(struct LLVMModule *ctx, const void *key)
+{
+    struct value_entry *entry;
+    hash_for_each_possible (ctx->values, entry, node, (uintptr_t)key) {
+        if (entry->key == key)
+            return entry->value;
+    }
+    return nullptr;
+}
+
+static void llvm_value_put(struct LLVMModule *ctx, const void *key, LLVMValueRef value)
+{
+    struct value_entry *new = arena_bump(&ctx->arena, sizeof *new);
+    new->key = key;
+    new->value = value;
+    hash_add(ctx->values, &new->node, (uintptr_t)key);
+}
 
 static inline LLVMCodeGenOptLevel llvm_codegen_level(enum opt_level level)
 {
@@ -86,9 +113,10 @@ static inline LLVMCodeGenOptLevel llvm_codegen_level(enum opt_level level)
 static bool llvm_module_init(struct LLVMModule *ctx, struct driver *driver)
 {
     ctx->types = RB_ROOT;
-    ctx->values = RB_ROOT;
     ctx->globals = RB_ROOT;
     ctx->functions = RB_ROOT;
+
+    hash_init(ctx->values);
     arena_init(&ctx->arena);
 
     LLVMInitializeAllTargetInfos();
@@ -158,7 +186,7 @@ static void llvm_builder_init(struct LLVMBuilder *ctx, struct LLVMModule *module
     struct MirParamValue *it;
     list_for_each_entry (it, &function->params, node) {
         LLVMValueRef value = LLVMGetParam(ctx->function, index++);
-        ptr_entry_put(&module->arena, &module->values, it, value);
+        llvm_value_put(module, it, value);
     }
 }
 
@@ -388,12 +416,12 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
 
     case MIR_VALUE_INST: {
         auto derived = container_of(value, struct MirInstValue, value);
-        return ptr_entry_lookup(&ctx->values, derived->inst);
+        return llvm_value_get(ctx, derived->inst);
     }
 
     case MIR_VALUE_PARAM: {
         auto derived = container_of(value, struct MirParamValue, value);
-        return ptr_entry_lookup(&ctx->values, derived);
+        return llvm_value_get(ctx, derived);
     }
     }
 }
@@ -1619,7 +1647,7 @@ static LLVMBasicBlockRef llvm_block(struct LLVMBuilder *ctx, struct MirBlock *bl
 
 static void llvm_complete_phi(struct LLVMBuilder *builder, struct PhiInst *inst)
 {
-    LLVMValueRef phi = ptr_entry_lookup(&builder->module->values, &inst->inst);
+    LLVMValueRef phi = llvm_value_get(builder->module, &inst->inst);
 
     struct MirPhiIncoming *it;
     list_for_each_entry (it, &inst->incomings, node) {
@@ -1702,7 +1730,7 @@ static void llvm_emit_functions(struct LLVMModule *ctx, struct MirModule *module
             struct MirInst *inst;
             list_for_each_entry (inst, &block->insts, node) {
                 LLVMValueRef value = llvm_emit_inst(&builder, inst);
-                ptr_entry_put(&ctx->arena, &ctx->values, inst, value);
+                llvm_value_put(ctx, inst, value);
             }
 
             list_for_each_entry (inst, &block->insts, node) {
