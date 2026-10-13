@@ -32,6 +32,16 @@ static const char *str_cast[] = {
     [CE_IntegralToFloating] = "IntegralToFloating",
     [CE_FloatingToIntegral] = "FloatingToIntegral",
     [CE_FloatingCast] = "FloatingCast",
+    [CE_IntegralRealToComplex] = "IntegralRealToComplex",
+    [CE_FloatingRealToComplex] = "FloatingRealToComplex",
+    [CE_IntegralComplexToReal] = "IntegralComplexToReal",
+    [CE_FloatingComplexToReal] = "FloatingComplexToReal",
+    [CE_IntegralComplexCast] = "IntegralComplexCast",
+    [CE_FloatingComplexCast] = "FloatingComplexCast",
+    [CE_IntegralComplexToFloatingComplex] = "IntegralComplexToFloatingComplex",
+    [CE_FloatingComplexToIntegralComplex] = "FloatingComplexToIntegralComplex",
+    [CE_IntegralComplexToBoolean] = "IntegralComplexToBoolean",
+    [CE_FloatingComplexToBoolean] = "FloatingComplexToBoolean",
     [CE_IntegralToBoolean] = "IntegralToBoolean",
     [CE_FloatingToBoolean] = "FloatingToBoolean",
     [CE_PointerToBoolean] = "PointerToBoolean",
@@ -1402,6 +1412,14 @@ static void ast_dump_flush_type(struct ASTDumper *ctx, struct QualType *type)
         ast_dump_type_name(ctx, "BuiltinType", type);
         fcc_printf("\n");
         break;
+
+    case ComplexType: {
+        auto derived = type_container_of(type, struct ComplexType);
+        ast_dump_type_name(ctx, "ComplexType", type);
+        fcc_printf("\n");
+        ast_dump_type(ctx, derived->elem);
+        break;
+    }
 
     case NullptrType:
         ast_dump_type_name(ctx, "NullptrType", type);

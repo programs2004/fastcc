@@ -11,6 +11,7 @@ struct Type {
         AutoType,
         BitIntType,
         BuiltinType,
+        ComplexType,
         ErrorType,
         ConstantArray,
         VariableArray,
@@ -40,6 +41,10 @@ bool IsUnsignedInteger(struct Type *type);
 bool IsUnsignedIntegerOrEnumerationType(struct ASTContext *ctx, struct Type *type);
 
 bool IsFloatingType(struct Type *type);
+
+bool IsComplexIntegerType(struct Type *type);
+
+bool IsComplexFloatingType(struct Type *type);
 
 bool IsArithmeticType(struct Type *type);
 
@@ -355,6 +360,22 @@ static inline struct QualType *GetFloat128Type(struct ASTContext *ctx)
 static inline struct QualType *GetNullptrType(struct ASTContext *ctx)
 {
     return CreateBuiltinType(ctx, Nullptr);
+}
+
+struct ComplexType {
+    union {
+        struct Type;
+        struct Type type;
+    };
+
+    struct QualType *elem;
+};
+
+struct QualType *CreateComplexType(struct ASTContext *ctx, struct QualType *elem);
+
+static inline bool IsComplexType(struct Type *type)
+{
+    return type->kind == ComplexType;
 }
 
 struct PointerType {

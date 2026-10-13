@@ -113,7 +113,25 @@ bool IsFloatingType(struct Type *type)
 
 bool IsArithmeticType(struct Type *type)
 {
-    return IsIntegerType(type) || IsFloatingType(type);
+    return IsIntegerType(type) || IsFloatingType(type) || IsComplexType(type);
+}
+
+bool IsComplexIntegerType(struct Type *type)
+{
+    if (!IsComplexType(type))
+        return false;
+
+    auto complex = container_of(type, struct ComplexType, type);
+    return IsIntegerType(complex->elem->base);
+}
+
+bool IsComplexFloatingType(struct Type *type)
+{
+    if (!IsComplexType(type))
+        return false;
+
+    auto complex = container_of(type, struct ComplexType, type);
+    return IsFloatingType(complex->elem->base);
 }
 
 bool IsObjectType(struct ASTContext *ctx, struct Type *type)
@@ -375,6 +393,13 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
         return;
     }
 
+    case ComplexType: {
+        auto derived = type_container_of(type, struct ComplexType);
+        fcc_puts(ctx, "_Complex ");
+        type_prefix(ctx, derived->elem, empty);
+        return;
+    }
+
     case TypeOfType: {
         auto derived = type_container_of(type, struct TypeOfType);
         fcc_putf(ctx, "%s(%T)", derived->is_unqual ? "typeof_unqual" : "typeof", derived->operand);
@@ -626,6 +651,11 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
     struct Type *canon = type_desugar(type);
 
     switch (canon->kind) {
+    case ComplexType: {
+        auto derived = container_of(canon, struct ComplexType, type);
+        return type_sizeof(ctx, derived->elem->base) * 2;
+    }
+
     case BuiltinType: {
         auto derived = container_of(canon, struct BuiltinType, type);
         switch (derived->class) {
@@ -724,6 +754,11 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
 size_t type_alignof(struct ASTContext *ctx, struct Type *type)
 {
     switch (type->kind) {
+    case ComplexType: {
+        auto derived = container_of(type, struct ComplexType, type);
+        return type_alignof(ctx, derived->elem->base);
+    }
+
     case ParenType: {
         auto derived = container_of(type, struct ParenType, type);
         return type_alignof(ctx, derived->sub->base);
@@ -845,6 +880,7 @@ bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
 
     case BuiltinType:
     case BitIntType:
+    case ComplexType:
     case EnumType:
     case RecordType:
         return type_unqual_equals(ctx, a->base, b->base);
@@ -914,6 +950,12 @@ bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b)
         return false;
 
     switch (a->kind) {
+    case ComplexType: {
+        auto ta = container_of(a, struct ComplexType, type);
+        auto tb = container_of(b, struct ComplexType, type);
+        return type_unqual_equals(ctx, ta->elem->base, tb->elem->base);
+    }
+
     case ErrorType:
         return true;
 
@@ -1339,14 +1381,14 @@ static struct QualType *CommonIntegerType(struct ASTContext *ctx, struct QualTyp
     if (a == b)
         return a;
 
-    if (IsSignedInteger(a->base) && IsSignedInteger(b->base))
+    if (IsSignedIntegerOrEnumerationType(ctx, a->base) && IsSignedIntegerOrEnumerationType(ctx, b->base))
         return ra > rb ? a : b;
 
-    if (IsUnsignedInteger(a->base) && IsUnsignedInteger(b->base))
+    if (IsUnsignedIntegerOrEnumerationType(ctx, a->base) && IsUnsignedIntegerOrEnumerationType(ctx, b->base))
         return ra > rb ? a : b;
 
     struct QualType *st, *ut;
-    if (IsSignedInteger(a->base)) {
+    if (IsSignedIntegerOrEnumerationType(ctx, a->base)) {
         st = a;
         ut = b;
     } else {
@@ -1376,6 +1418,23 @@ struct QualType *UsualArithmeticConversions(struct ASTContext *ctx, struct QualT
 
     if (type_unqual_equals(ctx, a->base, b->base))
         return a;
+
+    if (IsComplexType(a->base) || IsComplexType(b->base)) {
+        struct QualType *ra = IsComplexType(a->base) ? GetElementType(ctx, a) : a;
+        struct QualType *rb = IsComplexType(b->base) ? GetElementType(ctx, b) : b;
+
+        struct QualType *elem;
+        if (IsFloatingType(ra->base) || IsFloatingType(rb->base)) {
+            if (IsFloatingType(ra->base) && IsFloatingType(rb->base))
+                elem = CommonRealType(ctx, ra, rb);
+            else
+                elem = IsFloatingType(ra->base) ? ra : rb;
+        } else {
+            elem = CommonIntegerType(ctx, ra, rb);
+        }
+
+        return CreateComplexType(ctx, elem);
+    }
 
     if (IsFloatingType(a->base) || IsFloatingType(b->base)) {
         if (IsFloatingType(a->base) && IsFloatingType(b->base))
@@ -1416,6 +1475,17 @@ struct QualType *CreateBitintType(struct ASTContext *ctx, size_t bit_width, bool
     type_init(&new->type, BitIntType);
     new->is_unsigned = is_unsigned;
     new->bit_width = bit_width;
+    return CreateQualType(ctx, &new->type, TQ_NONE);
+}
+
+struct QualType *CreateComplexType(struct ASTContext *ctx, struct QualType *elem)
+{
+    elem = type_unqual(ctx, type_canonical(ctx, elem));
+    assert(IsIntegerType(elem->base) || IsFloatingType(elem->base));
+
+    struct ComplexType *new = arena_bump(&ctx->arena, sizeof *new);
+    type_init(&new->type, ComplexType);
+    new->elem = elem;
     return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
@@ -1672,6 +1742,11 @@ struct QualType *GetElementType(struct ASTContext *ctx, struct QualType *type)
     struct QualType *canon = type_canonical(ctx, type);
     if (IsErrorType(canon->base))
         return canon;
+
+    if (IsComplexType(canon->base)) {
+        auto complex = type_container_of(canon, struct ComplexType);
+        return complex->elem;
+    }
 
     if (IsArrayType(canon->base)) {
         auto arr_ty = type_container_of(canon, struct IncompleteArrayType);

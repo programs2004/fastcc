@@ -34,6 +34,27 @@ bool declspec_empty(struct declspec *spec)
 
 static struct QualType *declspec_to_type(struct parser *ctx, struct declspec *spec, u32 TS)
 {
+    if (TS & TS_Complex) {
+        TS &= ~TS_Complex;
+
+        if (TS == TS_None) {
+            report_warning(ctx->report, spec->Loc,
+                           "plain '_Complex' requires a type specifier; assuming '_Complex double'");
+            return CreateComplexType(ctx->ast, GetDoubleType(ctx->ast));
+        }
+
+        struct QualType *elem = declspec_to_type(ctx, spec, TS);
+        if (!elem)
+            return nullptr;
+
+        if (IsVoidType(elem->base) || IsBoolType(elem->base)) {
+            report_error(ctx->report, spec->Loc, "'_Complex %T' is invalid", elem);
+            return elem;
+        }
+
+        return CreateComplexType(ctx->ast, elem);
+    }
+
     switch (TS) {
     case TS_None:
         return nullptr;
@@ -124,6 +145,11 @@ struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
     enum typespec TS = spec->specs;
 
     if (spec->type) {
+        if (IsBitIntType(spec->type->base) && (TS & TS_Complex)) {
+            report_error(ctx->report, spec->Loc, "'_Complex _BitInt' is invalid");
+            return spec->type;
+        }
+
         if (IsBitIntType(spec->type->base) && (TS == TS_None || TS == TS_Signed || TS == TS_Unsigned)) {
             auto bit_ty = type_container_of(spec->type, struct BitIntType);
 
@@ -1315,7 +1341,7 @@ void parse_primary_specifier(struct parser *ctx, struct declspec *spec)
         return;
 
     case ComplexToken:
-        report_error(ctx->report, tt.Loc, "complex types are not supported");
+        add_spec(ctx, spec, TS_Complex, tt.Loc);
         return;
 
     case ImaginaryToken:

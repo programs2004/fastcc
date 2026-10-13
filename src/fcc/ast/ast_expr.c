@@ -982,6 +982,46 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
     if (IsNullptrType(dst->base) && IsNullPointerConstant(ctx, expr))
         return ImpCastExprToType(ctx, expr, type, CE_NoOp);
 
+    if (IsComplexIntegerType(src->base)) {
+        if (IsBoolType(dst->base))
+            return ImpCastExprToType(ctx, expr, type, CE_IntegralComplexToBoolean);
+
+        if (IsComplexIntegerType(dst->base))
+            return ImpCastExprToType(ctx, expr, type, CE_IntegralComplexCast);
+
+        if (IsComplexFloatingType(dst->base))
+            return ImpCastExprToType(ctx, expr, type, CE_IntegralComplexToFloatingComplex);
+
+        if (IsIntegerType(dst->base) || IsFloatingType(dst->base)) {
+            struct QualType *elem = GetElementType(ctx, src);
+            if (type_unqual_equals(ctx, elem->base, dst->base))
+                return ImpCastExprToType(ctx, expr, type, CE_IntegralComplexToReal);
+
+            expr = CreateImplicitCastExpr(ctx, CE_IntegralComplexToReal, elem, expr);
+            return TryImplicitConversion(ctx, expr, type);
+        }
+    }
+
+    if (IsComplexFloatingType(src->base)) {
+        if (IsBoolType(dst->base))
+            return ImpCastExprToType(ctx, expr, type, CE_FloatingComplexToBoolean);
+
+        if (IsComplexFloatingType(dst->base))
+            return ImpCastExprToType(ctx, expr, type, CE_FloatingComplexCast);
+
+        if (IsComplexIntegerType(dst->base))
+            return ImpCastExprToType(ctx, expr, type, CE_FloatingComplexToIntegralComplex);
+
+        if (IsIntegerType(dst->base) || IsFloatingType(dst->base)) {
+            struct QualType *elem = GetElementType(ctx, src);
+            if (type_unqual_equals(ctx, elem->base, dst->base))
+                return ImpCastExprToType(ctx, expr, type, CE_FloatingComplexToReal);
+
+            expr = CreateImplicitCastExpr(ctx, CE_FloatingComplexToReal, elem, expr);
+            return TryImplicitConversion(ctx, expr, type);
+        }
+    }
+
     if (IsIntegerType(src->base)) {
         if (IsBoolType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralToBoolean);
@@ -991,6 +1031,16 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
 
         if (IsFloatingType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralToFloating);
+
+        if (IsComplexIntegerType(dst->base)) {
+            expr = TryImplicitConversion(ctx, expr, GetElementType(ctx, dst));
+            return ImpCastExprToType(ctx, expr, type, CE_IntegralRealToComplex);
+        }
+
+        if (IsComplexFloatingType(dst->base)) {
+            expr = TryImplicitConversion(ctx, expr, GetElementType(ctx, dst));
+            return ImpCastExprToType(ctx, expr, type, CE_FloatingRealToComplex);
+        }
 
         if (IsPointerType(dst->base) && IsNullPointerConstant(ctx, expr))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralToPointer);
@@ -1005,6 +1055,16 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
 
         if (IsIntegerType(dst->base))
             return ImpCastExprToType(ctx, expr, type, CE_FloatingToIntegral);
+
+        if (IsComplexFloatingType(dst->base)) {
+            expr = TryImplicitConversion(ctx, expr, GetElementType(ctx, dst));
+            return ImpCastExprToType(ctx, expr, type, CE_FloatingRealToComplex);
+        }
+
+        if (IsComplexIntegerType(dst->base)) {
+            expr = TryImplicitConversion(ctx, expr, GetElementType(ctx, dst));
+            return ImpCastExprToType(ctx, expr, type, CE_IntegralRealToComplex);
+        }
     }
 
     if (IsPointerType(src->base)) {
@@ -1074,6 +1134,16 @@ static inline struct QualType *E_UsualArithmeticConversions(struct ASTContext *c
                                                             struct Expr **RHS)
 {
     struct QualType *ResultTy = UsualArithmeticConversions(ctx, (*LHS)->type, (*RHS)->type);
+    struct QualType *canonLT = type_canonical(ctx, (*LHS)->type);
+    struct QualType *canonRT = type_canonical(ctx, (*RHS)->type);
+
+    if (IsComplexFloatingType(canonLT->base) || IsComplexFloatingType(canonRT->base)) {
+        struct QualType *elem = GetElementType(ctx, ResultTy);
+        *LHS = TryImplicitConversion(ctx, *LHS, IsComplexType(canonLT->base) ? ResultTy : elem);
+        *RHS = TryImplicitConversion(ctx, *RHS, IsComplexType(canonRT->base) ? ResultTy : elem);
+        return ResultTy;
+    }
+
     *LHS = TryImplicitConversion(ctx, *LHS, ResultTy);
     *RHS = TryImplicitConversion(ctx, *RHS, ResultTy);
     return ResultTy;
@@ -1432,7 +1502,8 @@ static inline struct QualType *CheckNotExpr(struct ASTContext *ctx, struct SrcLo
     struct QualType *T = (*sub)->type;
     E_UsualUnaryConversions(ctx, sub);
 
-    if (!IsIntegerExpr(ctx, *sub)) {
+    struct QualType *canon = type_canonical(ctx, (*sub)->type);
+    if (!IsIntegerType(canon->base) && !IsComplexType(canon->base)) {
         report_error(ctx->report, Loc, "invalid argument type '%T' to unary expression", T);
         return nullptr;
     }
@@ -1740,16 +1811,23 @@ static inline struct QualType *CheckRelExpr(struct ASTContext *ctx, struct SrcLo
     E_UsualUnaryConversions(ctx, LHS);
     E_UsualUnaryConversions(ctx, RHS);
 
-    if (IsPointerExpr(ctx, *LHS) && IsPointerExpr(ctx, *RHS)) {
-        if (!type_unqual_equals(ctx, (*LHS)->type->base, (*RHS)->type->base)) {
-            report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
-            return nullptr;
-        }
+    struct QualType *canonLT = type_canonical(ctx, (*LHS)->type);
+    struct QualType *canonRT = type_canonical(ctx, (*RHS)->type);
 
-        return GetIntType(ctx);
+    if (IsPointerType(canonLT->base) && IsPointerType(canonRT->base)) {
+        if (type_unqual_equals(ctx, canonLT->base, canonRT->base))
+            return GetIntType(ctx);
+
+        report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
+        return nullptr;
     }
 
-    if (IsArithmeticExpr(ctx, *LHS) && IsArithmeticExpr(ctx, *RHS)) {
+    if (IsComplexType(canonLT->base) || IsComplexType(canonRT->base)) {
+        report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
+        return nullptr;
+    }
+
+    if (IsArithmeticType(canonLT->base) && IsArithmeticType(canonRT->base)) {
         E_UsualArithmeticConversions(ctx, LHS, RHS);
         return GetIntType(ctx);
     }
@@ -2049,8 +2127,12 @@ static struct QualType *CheckConditionalOperands(struct ASTContext *ctx, struct 
         return nullptr;
     }
 
-    if (IsArithmeticExpr(ctx, *LHS) && IsArithmeticExpr(ctx, *RHS))
-        return E_UsualArithmeticConversions(ctx, LHS, RHS);
+    if (IsArithmeticExpr(ctx, *LHS) && IsArithmeticExpr(ctx, *RHS)) {
+        struct QualType *ResultTy = UsualArithmeticConversions(ctx, (*LHS)->type, (*RHS)->type);
+        *LHS = TryImplicitConversion(ctx, *LHS, ResultTy);
+        *RHS = TryImplicitConversion(ctx, *RHS, ResultTy);
+        return ResultTy;
+    }
 
     if (IsRecordExpr(ctx, *LHS) && IsRecordExpr(ctx, *RHS)) {
         if (!type_unqual_equals(ctx, (*LHS)->type->base, (*RHS)->type->base)) {
@@ -2964,10 +3046,29 @@ static void CheckScalarType(struct ASTContext *ctx, struct InitReader *src, stru
     writer_put(dst, ctx, expr);
 }
 
+static void CheckComplexType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst)
+{
+    if (list_empty(src->head))
+        return;
+
+    if (list_is_singular(src->head)) {
+        CheckScalarType(ctx, src, dst);
+        return;
+    }
+
+    struct QualType *elem = GetElementType(ctx, dst->init->type);
+    for (size_t i = 0; i < 2; i++) {
+        struct Expr *expr = CheckSubElementType(ctx, src, elem);
+        writer_put(dst, ctx, expr);
+    }
+}
+
 static void CheckListElementTypes(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst, bool top)
 {
     struct QualType *canon = type_canonical(ctx, dst->init->type);
-    if (IsArrayType(canon->base)) {
+    if (top && IsComplexType(canon->base)) {
+        CheckComplexType(ctx, src, dst);
+    } else if (IsArrayType(canon->base)) {
         CheckArrayType(ctx, src, dst, top);
     } else if (IsRecordType(canon->base)) {
         CheckRecordType(ctx, src, dst, top);
@@ -3284,6 +3385,56 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
     if (IsVoidType(dst->base))
         return NewCastExpr(ctx, Loc, CE_ToVoid, type, expr);
 
+    if (IsComplexIntegerType(src->base)) {
+        if (IsBoolType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_IntegralComplexToBoolean, type, expr);
+
+        if (IsComplexIntegerType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_IntegralComplexCast, type, expr);
+
+        if (IsComplexFloatingType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_IntegralComplexToFloatingComplex, type, expr);
+
+        if (IsIntegerType(dst->base) || IsFloatingType(dst->base)) {
+            struct QualType *elem = GetElementType(ctx, src);
+            if (type_unqual_equals(ctx, elem->base, dst->base))
+                return NewCastExpr(ctx, Loc, CE_IntegralComplexToReal, type, expr);
+
+            expr = CreateImplicitCastExpr(ctx, CE_IntegralComplexToReal, elem, expr);
+            return CreateCastExpr(ctx, Loc, type, expr);
+        }
+
+        if (IsPointerType(dst->base)) {
+            report_error(ctx->report, Loc, "operand of type '%T' cannot be cast to a pointer type", expr->type);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+    }
+
+    if (IsComplexFloatingType(src->base)) {
+        if (IsBoolType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_FloatingComplexToBoolean, type, expr);
+
+        if (IsComplexFloatingType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_FloatingComplexCast, type, expr);
+
+        if (IsComplexIntegerType(dst->base))
+            return NewCastExpr(ctx, Loc, CE_FloatingComplexToIntegralComplex, type, expr);
+
+        if (IsIntegerType(dst->base) || IsFloatingType(dst->base)) {
+            struct QualType *elem = GetElementType(ctx, src);
+            if (type_unqual_equals(ctx, elem->base, dst->base))
+                return NewCastExpr(ctx, Loc, CE_FloatingComplexToReal, type, expr);
+
+            expr = CreateImplicitCastExpr(ctx, CE_FloatingComplexToReal, elem, expr);
+            return CreateCastExpr(ctx, Loc, type, expr);
+        }
+
+        if (IsPointerType(dst->base)) {
+            report_error(ctx->report, Loc, "operand of type '%T' cannot be cast to a pointer type", expr->type);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+    }
+
     if (IsIntegerType(src->base)) {
         if (IsBoolType(dst->base))
             return NewCastExpr(ctx, Loc, CE_IntegralToBoolean, type, expr);
@@ -3293,6 +3444,16 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
 
         if (IsFloatingType(dst->base))
             return NewCastExpr(ctx, Loc, CE_IntegralToFloating, type, expr);
+
+        if (IsComplexIntegerType(dst->base)) {
+            expr = TryImplicitConversion(ctx, expr, GetElementType(ctx, dst));
+            return NewCastExpr(ctx, Loc, CE_IntegralRealToComplex, type, expr);
+        }
+
+        if (IsComplexFloatingType(dst->base)) {
+            expr = TryImplicitConversion(ctx, expr, GetElementType(ctx, dst));
+            return NewCastExpr(ctx, Loc, CE_FloatingRealToComplex, type, expr);
+        }
 
         if (IsPointerType(dst->base))
             return NewCastExpr(ctx, Loc, CE_IntegralToPointer, type, expr);
@@ -3307,6 +3468,16 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
 
         if (IsIntegerType(dst->base))
             return NewCastExpr(ctx, Loc, CE_FloatingToIntegral, type, expr);
+
+        if (IsComplexFloatingType(dst->base)) {
+            expr = TryImplicitConversion(ctx, expr, GetElementType(ctx, dst));
+            return NewCastExpr(ctx, Loc, CE_FloatingRealToComplex, type, expr);
+        }
+
+        if (IsComplexIntegerType(dst->base)) {
+            expr = TryImplicitConversion(ctx, expr, GetElementType(ctx, dst));
+            return NewCastExpr(ctx, Loc, CE_IntegralRealToComplex, type, expr);
+        }
 
         if (IsPointerType(dst->base)) {
             report_error(ctx->report, Loc, "operand of type '%T' cannot be cast to a pointer type", expr->type);
@@ -3324,7 +3495,7 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
         if (IsIntegerType(dst->base))
             return NewCastExpr(ctx, Loc, CE_PointerToIntegral, type, expr);
 
-        if (IsFloatingType(dst->base)) {
+        if (IsFloatingType(dst->base) || IsComplexType(dst->base)) {
             report_error(ctx->report, Loc, "pointer cannot be cast to type '%T'", type);
             return CreateRecoveryExpr(ctx, Loc);
         }
@@ -5632,6 +5803,9 @@ bool IsAPConst(struct APValue *value)
 static struct APValue *APValue_Zero(struct ASTContext *ctx, struct Type *type)
 {
     struct Type *canon = type_desugar(type);
+
+    if (IsComplexType(canon))
+        return CreateAPInvalid(ctx);
 
     if (IsPointerType(canon))
         return apint_u64(ctx, GetUIntPtrType(ctx)->base, 0);
@@ -8420,6 +8594,18 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
     struct APValue *value = eval_expr(ctx, sub);
 
     switch (expr->opcode) {
+    case CE_IntegralRealToComplex:
+    case CE_FloatingRealToComplex:
+    case CE_IntegralComplexToReal:
+    case CE_FloatingComplexToReal:
+    case CE_IntegralComplexCast:
+    case CE_FloatingComplexCast:
+    case CE_IntegralComplexToFloatingComplex:
+    case CE_FloatingComplexToIntegralComplex:
+    case CE_IntegralComplexToBoolean:
+    case CE_FloatingComplexToBoolean:
+        return CreateAPInvalid(ctx);
+
     case CE_NoOp:
     case CE_FunctionToPointerDecay:
         return value;
@@ -8621,6 +8807,9 @@ struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
         auto derived = container_of(expr, struct InitListExpr, expr);
 
         struct QualType *canon = type_canonical(ctx, derived->type);
+        if (IsComplexType(canon->base))
+            return CreateAPInvalid(ctx);
+
         if (IsRecordType(canon->base)) {
             auto record_ty = type_container_of(canon, struct RecordType);
             return eval_init_record(ctx, derived, record_ty);
