@@ -1558,6 +1558,20 @@ static void ast_dump_apvalue(struct APValue *value)
             return;
         }
 
+        case APV_ComplexInt: {
+            auto derived = container_of(value, struct APComplexInt, base);
+            report_printf(AEC_CYAN, "ComplexInt ");
+            report_printf(AEC_CYAN_BOLD, "%I + %Ii", derived->real, derived->imag);
+            return;
+        }
+
+        case APV_ComplexFloat: {
+            auto derived = container_of(value, struct APComplexFloat, base);
+            report_printf(AEC_CYAN, "ComplexFloat ");
+            report_printf(AEC_CYAN_BOLD, "%e + %ei", mpf_to_f64(derived->real), mpf_to_f64(derived->imag));
+            return;
+        }
+
         case APV_Array: {
             auto derived = container_of(value, struct APArray, base);
             report_printf(AEC_CYAN, "Array size=%zu", derived->count);

@@ -636,14 +636,16 @@ struct Expr *CreateOffsetOfExpr(struct ASTContext *ctx, struct SrcLoc Loc, struc
 struct APValue {
     enum APValueKind {
         APV_Invalid,
-        APV_Int,
-        APV_Float,
-        APV_String,
-        APV_WideString,
         APV_Array,
+        APV_ComplexFloat,
+        APV_ComplexInt,
+        APV_Float,
+        APV_Int,
+        APV_LValue,
+        APV_String,
         APV_Struct,
         APV_Union,
-        APV_LValue,
+        APV_WideString,
     } kind;
 };
 
@@ -697,6 +699,38 @@ static inline bool IsAPFloat(struct APValue *value)
 }
 
 struct APValue *CreateAPFloat(struct ASTContext *ctx, struct mpf value);
+
+struct APComplexInt {
+    union {
+        struct APValue;
+        struct APValue base;
+    };
+
+    struct mps real, imag;
+};
+
+static inline bool IsAPComplexInt(struct APValue *value)
+{
+    return value->kind == APV_ComplexInt;
+}
+
+struct APValue *CreateAPComplexInt(struct ASTContext *ctx, struct mps real, struct mps imag);
+
+struct APComplexFloat {
+    union {
+        struct APValue;
+        struct APValue base;
+    };
+
+    struct mpf real, imag;
+};
+
+static inline bool IsAPComplexFloat(struct APValue *value)
+{
+    return value->kind == APV_ComplexFloat;
+}
+
+struct APValue *CreateAPComplexFloat(struct ASTContext *ctx, struct mpf real, struct mpf imag);
 
 struct APString {
     union {

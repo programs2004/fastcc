@@ -20,6 +20,8 @@ struct mpf {
     struct mpi mantissa;
 };
 
+struct mpf_type mpf_typeof(struct mpf n);
+
 struct mpf mpf_new(bool sign, struct mpi exponent, struct mpi mantissa);
 
 struct mpf mpf_inf(bool sign, struct mpf_type type);
@@ -80,6 +82,10 @@ enum mpf_fpclass {
 };
 
 bool mpf_isfpclass(struct mpf n, enum mpf_fpclass mask);
+
+struct mps mpf_ilogb(struct mpf n);
+
+struct mpf mpf_scalbn(struct mpf n, struct mps exponent);
 
 struct mpf mpf_abs(struct mpf n);
 

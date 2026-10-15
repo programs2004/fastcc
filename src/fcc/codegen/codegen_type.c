@@ -146,6 +146,12 @@ struct HirType *codegen_type(struct codegen *ctx, struct Type *type)
         return hir_type_integer(ctx->module, derived->bit_width, alignment, true, !derived->is_unsigned);
     }
 
+    case ComplexType: {
+        auto derived = container_of(canon, struct ComplexType, type);
+        struct HirType *elem = codegen_type(ctx, derived->elem->base);
+        return hir_type_complex(ctx->module, elem);
+    }
+
     case ConstantArray: {
         auto derived = container_of(canon, struct ConstantArrayType, type);
         struct HirType *elem = codegen_type(ctx, derived->elem->base);

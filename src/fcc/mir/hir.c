@@ -871,6 +871,13 @@ struct HirValue hir_emit_float(struct HirModule *ctx, struct HirType *type, stru
     return hir_value(mir_emit_float(&ctx->module, hir_type_convert(ctx, type), value), type);
 }
 
+struct HirValue hir_emit_complex(struct HirModule *ctx, struct HirType *type, struct HirValue real, struct HirValue imag)
+{
+    auto struct_ty = container_of(hir_type_convert(ctx, type), struct MirStructType, type);
+    struct MirValue *fields[] = {real.value, imag.value};
+    return hir_value(mir_emit_struct(&ctx->module, struct_ty, fields), type);
+}
+
 struct HirValue hir_emit_string(struct HirModule *ctx, struct sv value)
 {
     struct HirType *type = hir_type_array(ctx, hir_type_i8(), value.size + 1);

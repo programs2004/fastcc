@@ -3592,6 +3592,22 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
         return codegen_fconst(ctx, type->base, derived->value);
     }
 
+    case APV_ComplexInt: {
+        auto derived = container_of(value, struct APComplexInt, base);
+        struct QualType *elem = GetElementType(ctx->ast, type);
+        struct HirValue real = codegen_iconst(ctx, elem->base, derived->real.mpi);
+        struct HirValue imag = codegen_iconst(ctx, elem->base, derived->imag.mpi);
+        return hir_emit_complex(ctx->module, codegen_type(ctx, type->base), real, imag);
+    }
+
+    case APV_ComplexFloat: {
+        auto derived = container_of(value, struct APComplexFloat, base);
+        struct QualType *elem = GetElementType(ctx->ast, type);
+        struct HirValue real = codegen_fconst(ctx, elem->base, derived->real);
+        struct HirValue imag = codegen_fconst(ctx, elem->base, derived->imag);
+        return hir_emit_complex(ctx->module, codegen_type(ctx, type->base), real, imag);
+    }
+
     case APV_String: {
         auto derived = container_of(value, struct APString, base);
         return codegen_string_literal(ctx, derived->value, derived->offset);

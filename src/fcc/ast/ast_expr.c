@@ -5662,6 +5662,28 @@ struct APValue *CreateAPFloat(struct ASTContext *ctx, struct mpf value)
     return &new->base;
 }
 
+struct APValue *CreateAPComplexInt(struct ASTContext *ctx, struct mps real, struct mps imag)
+{
+    assert(real.size == imag.size && real.sign == imag.sign);
+
+    struct APComplexInt *new = arena_bump(&ctx->arena, sizeof *new);
+    InitAPValue(&new->base, APV_ComplexInt);
+    new->real = real;
+    new->imag = imag;
+    return &new->base;
+}
+
+struct APValue *CreateAPComplexFloat(struct ASTContext *ctx, struct mpf real, struct mpf imag)
+{
+    assert(real.exponent.size == imag.exponent.size && real.mantissa.size == imag.mantissa.size);
+
+    struct APComplexFloat *new = arena_bump(&ctx->arena, sizeof *new);
+    InitAPValue(&new->base, APV_ComplexFloat);
+    new->real = real;
+    new->imag = imag;
+    return &new->base;
+}
+
 struct APValue *CreateAPString(struct ASTContext *ctx, struct sv value, size_t offset)
 {
     struct APString *new = arena_bump(&ctx->arena, sizeof *new);
@@ -5727,6 +5749,16 @@ bool IsAPZero(struct APValue *value)
         return !mpf_sign(derived->value);
     }
 
+    case APV_ComplexInt: {
+        auto derived = container_of(value, struct APComplexInt, base);
+        return !mps_sign(derived->real) && !mps_sign(derived->imag);
+    }
+
+    case APV_ComplexFloat: {
+        auto derived = container_of(value, struct APComplexFloat, base);
+        return mpf_iszero(derived->real) && mpf_iszero(derived->imag);
+    }
+
     case APV_Array: {
         auto derived = container_of(value, struct APArray, base);
         for (size_t i = 0; i < derived->count; i++) {
@@ -5760,6 +5792,8 @@ bool IsAPConst(struct APValue *value)
     switch (value->kind) {
     case APV_Int:
     case APV_Float:
+    case APV_ComplexInt:
+    case APV_ComplexFloat:
     case APV_String:
     case APV_WideString:
         return true;
@@ -5804,8 +5838,16 @@ static struct APValue *APValue_Zero(struct ASTContext *ctx, struct Type *type)
 {
     struct Type *canon = type_desugar(type);
 
-    if (IsComplexType(canon))
-        return CreateAPInvalid(ctx);
+    if (IsComplexType(canon)) {
+        auto complex = container_of(canon, struct ComplexType, type);
+        if (IsIntegerType(complex->elem->base)) {
+            struct mps zero = apint_cast(ctx, u64_to_mps(0), complex->elem->base);
+            return CreateAPComplexInt(ctx, zero, zero);
+        }
+
+        struct mpf zero = f64_to_mpf(0.0, type_float_semantics(ctx, complex->elem->base));
+        return CreateAPComplexFloat(ctx, zero, zero);
+    }
 
     if (IsPointerType(canon))
         return apint_u64(ctx, GetUIntPtrType(ctx)->base, 0);
@@ -5939,6 +5981,42 @@ static struct APValue *eval_init_record(struct ASTContext *ctx, struct InitListE
     }
 }
 
+static struct APValue *eval_init_complex(struct ASTContext *ctx, struct InitListExpr *init)
+{
+    if (list_empty(&init->inits))
+        return APValue_Zero(ctx, init->type->base);
+
+    auto first = list_first_entry(&init->inits, struct Expr, node);
+    struct APValue *real = eval_expr(ctx, first);
+
+    if (list_is_singular(&init->inits))
+        return real;
+
+    auto second = list_next_entry(first, node);
+    struct APValue *imag = eval_expr(ctx, second);
+
+    struct QualType *canon = type_canonical(ctx, init->type);
+    if (IsComplexIntegerType(canon->base)) {
+        if (!IsAPInt(real) || !IsAPInt(imag))
+            return CreateAPInvalid(ctx);
+
+        auto a = container_of(real, struct APInt, base);
+        auto b = container_of(imag, struct APInt, base);
+        return CreateAPComplexInt(ctx, a->value, b->value);
+    }
+
+    if (IsComplexFloatingType(canon->base)) {
+        if (!IsAPFloat(real) || !IsAPFloat(imag))
+            return CreateAPInvalid(ctx);
+
+        auto a = container_of(real, struct APFloat, base);
+        auto b = container_of(imag, struct APFloat, base);
+        return CreateAPComplexFloat(ctx, a->value, b->value);
+    }
+
+    unreachable();
+}
+
 static struct APValue *eval_unary_expr_or_type_trait(struct ASTContext *ctx, struct UnaryExprOrTypeTraitExpr *expr)
 {
     struct QualType *type = expr->SubType ? expr->SubType : expr->SubExpr->type;
@@ -6044,6 +6122,22 @@ static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr 
         return eval_lvalue_address(ctx, expr->sub);
 
     struct APValue *value = eval_expr(ctx, expr->sub);
+    if (IsAPInt(value)) {
+        auto ival = container_of(value, struct APInt, base);
+        switch (expr->opcode) {
+        case UE_Plus:
+            return CreateAPInt(ctx, ival->value);
+        case UE_Minus:
+            return CreateAPInt(ctx, mps_neg(ival->value));
+        case UE_Not:
+            return CreateAPInt(ctx, mps_not(ival->value));
+        case UE_LNot:
+            return apint_u64(ctx, expr->type->base, !mps_sign(ival->value));
+        default:
+            return CreateAPInvalid(ctx);
+        }
+    }
+
     if (IsAPFloat(value)) {
         auto fval = container_of(value, struct APFloat, base);
         switch (expr->opcode) {
@@ -6058,17 +6152,33 @@ static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr 
         }
     }
 
-    if (IsAPInt(value)) {
-        auto ival = container_of(value, struct APInt, base);
+    if (IsAPComplexInt(value)) {
+        auto complex = container_of(value, struct APComplexInt, base);
         switch (expr->opcode) {
         case UE_Plus:
-            return CreateAPInt(ctx, ival->value);
+            return value;
         case UE_Minus:
-            return CreateAPInt(ctx, mps_neg(ival->value));
+            return CreateAPComplexInt(ctx, mps_neg(complex->real), mps_neg(complex->imag));
         case UE_Not:
-            return CreateAPInt(ctx, mps_not(ival->value));
+            return CreateAPComplexInt(ctx, complex->real, mps_neg(complex->imag));
         case UE_LNot:
-            return apint_u64(ctx, expr->type->base, !mps_sign(ival->value));
+            return apint_u64(ctx, expr->type->base, IsAPZero(value));
+        default:
+            return CreateAPInvalid(ctx);
+        }
+    }
+
+    if (IsAPComplexFloat(value)) {
+        auto complex = container_of(value, struct APComplexFloat, base);
+        switch (expr->opcode) {
+        case UE_Plus:
+            return value;
+        case UE_Minus:
+            return CreateAPComplexFloat(ctx, mpf_neg(complex->real), mpf_neg(complex->imag));
+        case UE_Not:
+            return CreateAPComplexFloat(ctx, complex->real, mpf_neg(complex->imag));
+        case UE_LNot:
+            return apint_u64(ctx, expr->type->base, IsAPZero(value));
         default:
             return CreateAPInvalid(ctx);
         }
@@ -6121,11 +6231,208 @@ static struct APValue *eval_pointer_arithmetic(struct ASTContext *ctx, struct Bi
     return CreateAPLValue(ctx, lvalue->symbol, lvalue->offset + offset);
 }
 
+static struct mpf complex_float_normalize_inf(struct mpf value)
+{
+    struct mpf_type type = mpf_typeof(value);
+    return mpf_copysign(f64_to_mpf(mpf_isinf(value), type), value);
+}
+
+static struct mpf complex_float_normalize_nan(struct mpf value)
+{
+    struct mpf_type type = mpf_typeof(value);
+    struct mpf zero = f64_to_mpf(0.0, type);
+    return mpf_isnan(value) ? mpf_copysign(zero, value) : value;
+}
+
+static struct APValue *eval_complex_float_mul(struct ASTContext *ctx, struct mpf a, struct mpf b, struct mpf c,
+                                              struct mpf d)
+{
+    struct mpf ac = mpf_mul(a, c);
+    struct mpf bd = mpf_mul(b, d);
+    struct mpf ad = mpf_mul(a, d);
+    struct mpf bc = mpf_mul(b, c);
+
+    struct mpf real = mpf_sub(ac, bd);
+    struct mpf imag = mpf_add(ad, bc);
+
+    if (mpf_isnan(real) && mpf_isnan(imag)) {
+        bool recalculate = false;
+        if (mpf_isinf(a) || mpf_isinf(b)) {
+            recalculate = true;
+            a = complex_float_normalize_inf(a);
+            b = complex_float_normalize_inf(b);
+            c = complex_float_normalize_nan(c);
+            d = complex_float_normalize_nan(d);
+        }
+
+        if (mpf_isinf(c) || mpf_isinf(d)) {
+            recalculate = true;
+            a = complex_float_normalize_nan(a);
+            b = complex_float_normalize_nan(b);
+            c = complex_float_normalize_inf(c);
+            d = complex_float_normalize_inf(d);
+        }
+
+        if (!recalculate && (mpf_isinf(ac) || mpf_isinf(bd) || mpf_isinf(ad) || mpf_isinf(bc))) {
+            recalculate = true;
+            a = complex_float_normalize_nan(a);
+            b = complex_float_normalize_nan(b);
+            c = complex_float_normalize_nan(c);
+            d = complex_float_normalize_nan(d);
+        }
+
+        if (recalculate) {
+            struct mpf_type type = mpf_typeof(a);
+            struct mpf infinity = mpf_inf(false, type);
+            real = mpf_mul(infinity, mpf_sub(mpf_mul(a, c), mpf_mul(b, d)));
+            imag = mpf_mul(infinity, mpf_add(mpf_mul(a, d), mpf_mul(b, c)));
+        }
+    }
+
+    return CreateAPComplexFloat(ctx, real, imag);
+}
+
+static struct APValue *eval_complex_float_div(struct ASTContext *ctx, struct mpf a, struct mpf b, struct mpf c,
+                                              struct mpf d)
+{
+    struct mps scale = s64_to_mps(0);
+    struct mpf maximum = mpf_maxnum(mpf_abs(c), mpf_abs(d));
+    if (mpf_isfinite(maximum) && !mpf_iszero(maximum)) {
+        scale = mps_neg(mpf_ilogb(maximum));
+        c = mpf_scalbn(c, scale);
+        d = mpf_scalbn(d, scale);
+    }
+
+    struct mpf denominator = mpf_add(mpf_mul(c, c), mpf_mul(d, d));
+    struct mpf real = mpf_scalbn(mpf_div(mpf_add(mpf_mul(a, c), mpf_mul(b, d)), denominator), scale);
+    struct mpf imag = mpf_scalbn(mpf_div(mpf_sub(mpf_mul(b, c), mpf_mul(a, d)), denominator), scale);
+
+    if (mpf_isnan(real) && mpf_isnan(imag)) {
+        struct mpf_type type = mpf_typeof(a);
+        if (mpf_iszero(denominator) && (!mpf_isnan(a) || !mpf_isnan(b))) {
+            struct mpf infinity = mpf_inf(mpf_signbit(c), type);
+            real = mpf_mul(infinity, a);
+            imag = mpf_mul(infinity, b);
+        } else if ((mpf_isinf(a) || mpf_isinf(b)) && mpf_isfinite(c) && mpf_isfinite(d)) {
+            a = complex_float_normalize_inf(a);
+            b = complex_float_normalize_inf(b);
+
+            struct mpf infinity = mpf_inf(false, type);
+            real = mpf_mul(infinity, mpf_add(mpf_mul(a, c), mpf_mul(b, d)));
+            imag = mpf_mul(infinity, mpf_sub(mpf_mul(b, c), mpf_mul(a, d)));
+        } else if (mpf_isinf(maximum) && mpf_isfinite(a) && mpf_isfinite(b)) {
+            c = complex_float_normalize_inf(c);
+            d = complex_float_normalize_inf(d);
+
+            struct mpf zero = f64_to_mpf(0.0, type);
+            real = mpf_mul(zero, mpf_add(mpf_mul(a, c), mpf_mul(b, d)));
+            imag = mpf_mul(zero, mpf_sub(mpf_mul(b, c), mpf_mul(a, d)));
+        }
+    }
+
+    return CreateAPComplexFloat(ctx, real, imag);
+}
+
+static struct APValue *eval_complex_int_binary(struct ASTContext *ctx, struct BinaryExpr *expr, struct APValue *LHS,
+                                               struct APValue *RHS)
+{
+    auto iLHS = container_of(LHS, struct APComplexInt, base);
+    auto iRHS = container_of(RHS, struct APComplexInt, base);
+
+    struct mps a = iLHS->real, b = iLHS->imag;
+    struct mps c = iRHS->real, d = iRHS->imag;
+
+    switch (expr->opcode) {
+    case BE_Add:
+        return CreateAPComplexInt(ctx, mps_add(a, c), mps_add(b, d));
+    case BE_Sub:
+        return CreateAPComplexInt(ctx, mps_sub(a, c), mps_sub(b, d));
+    case BE_Mul: {
+        struct mps real = mps_sub(mps_mul(a, c), mps_mul(b, d));
+        struct mps imag = mps_add(mps_mul(a, d), mps_mul(b, c));
+        return CreateAPComplexInt(ctx, real, imag);
+    }
+    case BE_Div: {
+        struct mps denominator = mps_add(mps_mul(c, c), mps_mul(d, d));
+        if (!mps_sign(denominator))
+            return CreateAPInvalid(ctx);
+
+        struct mps real = mps_div(mps_add(mps_mul(a, c), mps_mul(b, d)), denominator);
+        struct mps imag = mps_div(mps_sub(mps_mul(b, c), mps_mul(a, d)), denominator);
+        return CreateAPComplexInt(ctx, real, imag);
+    }
+    case BE_EQ:
+        return apint_u64(ctx, expr->type->base, mps_eq(a, c) && mps_eq(b, d));
+    case BE_NE:
+        return apint_u64(ctx, expr->type->base, mps_ne(a, c) || mps_ne(b, d));
+    default:
+        return CreateAPInvalid(ctx);
+    }
+}
+
+static struct APValue *eval_complex_float_binary(struct ASTContext *ctx, struct BinaryExpr *expr, struct APValue *LHS,
+                                                 struct APValue *RHS)
+{
+    auto fLHS = container_of(LHS, struct APComplexFloat, base);
+    auto fRHS = container_of(RHS, struct APComplexFloat, base);
+
+    struct mpf a = fLHS->real, b = fLHS->imag;
+    struct mpf c = fRHS->real, d = fRHS->imag;
+
+    switch (expr->opcode) {
+    case BE_Add:
+        return CreateAPComplexFloat(ctx, mpf_add(a, c), mpf_add(b, d));
+    case BE_Sub:
+        return CreateAPComplexFloat(ctx, mpf_sub(a, c), mpf_sub(b, d));
+    case BE_Mul:
+        return eval_complex_float_mul(ctx, a, b, c, d);
+    case BE_Div:
+        return eval_complex_float_div(ctx, a, b, c, d);
+    case BE_EQ:
+        return apint_u64(ctx, expr->type->base, mpf_oeq(a, c) && mpf_oeq(b, d));
+    case BE_NE:
+        return apint_u64(ctx, expr->type->base, mpf_une(a, c) || mpf_une(b, d));
+    default:
+        return CreateAPInvalid(ctx);
+    }
+}
+
+static struct APValue *eval_complex_float_real_binary(struct ASTContext *ctx, struct BinaryExpr *expr,
+                                                      struct APFloat *real, struct APComplexFloat *complex,
+                                                      bool RealLHS)
+{
+    struct mpf a = real->value;
+    struct mpf c = complex->real, d = complex->imag;
+
+    switch (expr->opcode) {
+    case BE_Add:
+        return CreateAPComplexFloat(ctx, mpf_add(a, c), d);
+    case BE_Sub:
+        return CreateAPComplexFloat(ctx, RealLHS ? mpf_sub(a, c) : mpf_sub(c, a), RealLHS ? mpf_neg(d) : d);
+    case BE_Mul:
+        return CreateAPComplexFloat(ctx, mpf_mul(a, c), mpf_mul(a, d));
+    case BE_Div:
+        if (RealLHS) {
+            struct mpf_type semantics = mpf_typeof(a);
+            struct mpf zero = f64_to_mpf(0.0, semantics);
+            return eval_complex_float_div(ctx, a, zero, c, d);
+        }
+
+        return CreateAPComplexFloat(ctx, mpf_div(c, a), mpf_div(d, a));
+    case BE_EQ:
+        return apint_u64(ctx, expr->type->base, mpf_oeq(a, c) && mpf_iszero(d));
+    case BE_NE:
+        return apint_u64(ctx, expr->type->base, mpf_une(a, c) || !mpf_iszero(d));
+    default:
+        return CreateAPInvalid(ctx);
+    }
+}
+
 static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExpr *expr)
 {
     if (expr->opcode == BE_LAnd || expr->opcode == BE_LOr) {
         struct APValue *LHS = eval_expr(ctx, expr->LHS);
-        if (!IsAPInt(LHS) && !IsAPFloat(LHS) && !IsAPString(LHS) && !IsAPWideString(LHS))
+        if (IsAPInvalid(LHS) || IsAPArray(LHS) || IsAPLValue(LHS) || IsAPStruct(LHS) || IsAPUnion(LHS))
             return CreateAPInvalid(ctx);
 
         bool iLHS = !IsAPZero(LHS);
@@ -6133,7 +6440,7 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
             return apint_u64(ctx, expr->type->base, iLHS);
 
         struct APValue *RHS = eval_expr(ctx, expr->RHS);
-        if (!IsAPInt(RHS) && !IsAPFloat(RHS) && !IsAPString(RHS) && !IsAPWideString(RHS))
+        if (IsAPInvalid(RHS) || IsAPArray(RHS) || IsAPLValue(RHS) || IsAPStruct(RHS) || IsAPUnion(RHS))
             return CreateAPInvalid(ctx);
 
         bool iRHS = !IsAPZero(RHS);
@@ -6143,13 +6450,13 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
     struct APValue *LHS = eval_expr(ctx, expr->LHS);
     struct APValue *RHS = eval_expr(ctx, expr->RHS);
 
+    if (expr->opcode == BE_Comma)
+        return RHS;
+
     if (IsAPInvalid(LHS) || IsAPInvalid(RHS))
         return CreateAPInvalid(ctx);
 
     if (IsAPString(LHS) || IsAPWideString(LHS) || IsAPString(RHS) || IsAPWideString(RHS)) {
-        if (expr->opcode == BE_Comma)
-            return RHS;
-
         if (expr->opcode != BE_EQ && expr->opcode != BE_NE)
             return CreateAPInvalid(ctx);
 
@@ -6173,100 +6480,95 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
     }
 
     if (IsAPLValue(LHS) || IsAPLValue(RHS)) {
-        if (expr->opcode == BE_Comma)
-            return RHS;
-
         return eval_pointer_arithmetic(ctx, expr, LHS, RHS);
     }
 
-    if (IsAPFloat(LHS) || IsAPFloat(RHS)) {
-        struct mpf fLHS, fRHS;
+    if (IsAPComplexInt(LHS) || IsAPComplexInt(RHS))
+        return eval_complex_int_binary(ctx, expr, LHS, RHS);
+
+    if (IsAPComplexFloat(LHS) || IsAPComplexFloat(RHS)) {
         if (IsAPFloat(LHS)) {
-            auto fval = container_of(LHS, struct APFloat, base);
-            fLHS = mpf_convert(fval->value, type_float_semantics(ctx, expr->LHS->type->base));
-        } else {
-            auto ival = container_of(LHS, struct APInt, base);
-            fLHS = mps_to_mpf(ival->value, type_float_semantics(ctx, expr->RHS->type->base));
+            auto fLHS = container_of(LHS, struct APFloat, base);
+            auto fRHS = container_of(RHS, struct APComplexFloat, base);
+            return eval_complex_float_real_binary(ctx, expr, fLHS, fRHS, true);
         }
 
         if (IsAPFloat(RHS)) {
-            auto fval = container_of(RHS, struct APFloat, base);
-            fRHS = mpf_convert(fval->value, type_float_semantics(ctx, expr->RHS->type->base));
-        } else {
-            auto ival = container_of(RHS, struct APInt, base);
-            fRHS = mps_to_mpf(ival->value, type_float_semantics(ctx, expr->LHS->type->base));
+            auto fLHS = container_of(LHS, struct APComplexFloat, base);
+            auto fRHS = container_of(RHS, struct APFloat, base);
+            return eval_complex_float_real_binary(ctx, expr, fRHS, fLHS, false);
         }
+
+        return eval_complex_float_binary(ctx, expr, LHS, RHS);
+    }
+
+    if (IsAPFloat(LHS)) {
+        auto fLHS = container_of(LHS, struct APFloat, base);
+        auto fRHS = container_of(RHS, struct APFloat, base);
 
         switch (expr->opcode) {
         case BE_Mul:
-            return CreateAPFloat(ctx, mpf_mul(fLHS, fRHS));
+            return CreateAPFloat(ctx, mpf_mul(fLHS->value, fRHS->value));
         case BE_Div:
-            return CreateAPFloat(ctx, mpf_div(fLHS, fRHS));
+            return CreateAPFloat(ctx, mpf_div(fLHS->value, fRHS->value));
         case BE_Add:
-            return CreateAPFloat(ctx, mpf_add(fLHS, fRHS));
+            return CreateAPFloat(ctx, mpf_add(fLHS->value, fRHS->value));
         case BE_Sub:
-            return CreateAPFloat(ctx, mpf_sub(fLHS, fRHS));
+            return CreateAPFloat(ctx, mpf_sub(fLHS->value, fRHS->value));
         case BE_LT:
-            return apint_u64(ctx, expr->type->base, mpf_olt(fLHS, fRHS));
+            return apint_u64(ctx, expr->type->base, mpf_olt(fLHS->value, fRHS->value));
         case BE_GT:
-            return apint_u64(ctx, expr->type->base, mpf_ogt(fLHS, fRHS));
+            return apint_u64(ctx, expr->type->base, mpf_ogt(fLHS->value, fRHS->value));
         case BE_LE:
-            return apint_u64(ctx, expr->type->base, mpf_ole(fLHS, fRHS));
+            return apint_u64(ctx, expr->type->base, mpf_ole(fLHS->value, fRHS->value));
         case BE_GE:
-            return apint_u64(ctx, expr->type->base, mpf_oge(fLHS, fRHS));
+            return apint_u64(ctx, expr->type->base, mpf_oge(fLHS->value, fRHS->value));
         case BE_EQ:
-            return apint_u64(ctx, expr->type->base, mpf_oeq(fLHS, fRHS));
+            return apint_u64(ctx, expr->type->base, mpf_oeq(fLHS->value, fRHS->value));
         case BE_NE:
-            return apint_u64(ctx, expr->type->base, mpf_une(fLHS, fRHS));
-        case BE_Comma:
-            return RHS;
+            return apint_u64(ctx, expr->type->base, mpf_une(fLHS->value, fRHS->value));
         default:
             unreachable();
         }
     }
 
-    if (IsAPInt(LHS) || IsAPInt(RHS)) {
+    if (IsAPInt(LHS)) {
         auto iLHS = container_of(LHS, struct APInt, base);
         auto iRHS = container_of(RHS, struct APInt, base);
 
-        struct mps lhs = apint_cast(ctx, iLHS->value, expr->LHS->type->base);
-        struct mps rhs = apint_cast(ctx, iRHS->value, expr->RHS->type->base);
-
         switch (expr->opcode) {
         case BE_Mul:
-            return CreateAPInt(ctx, mps_mul(lhs, rhs));
+            return CreateAPInt(ctx, mps_mul(iLHS->value, iRHS->value));
         case BE_Div:
-            return CreateAPInt(ctx, mps_div(lhs, rhs));
+            return CreateAPInt(ctx, mps_div(iLHS->value, iRHS->value));
         case BE_Rem:
-            return CreateAPInt(ctx, mps_rem(lhs, rhs));
+            return CreateAPInt(ctx, mps_rem(iLHS->value, iRHS->value));
         case BE_Add:
-            return CreateAPInt(ctx, mps_add(lhs, rhs));
+            return CreateAPInt(ctx, mps_add(iLHS->value, iRHS->value));
         case BE_Sub:
-            return CreateAPInt(ctx, mps_sub(lhs, rhs));
+            return CreateAPInt(ctx, mps_sub(iLHS->value, iRHS->value));
         case BE_Shl:
-            return CreateAPInt(ctx, mps_shl(lhs, rhs));
+            return CreateAPInt(ctx, mps_shl(iLHS->value, iRHS->value));
         case BE_Shr:
-            return CreateAPInt(ctx, mps_shr(lhs, rhs));
+            return CreateAPInt(ctx, mps_shr(iLHS->value, iRHS->value));
         case BE_LT:
-            return apint_u64(ctx, expr->type->base, mps_lt(lhs, rhs));
+            return apint_u64(ctx, expr->type->base, mps_lt(iLHS->value, iRHS->value));
         case BE_GT:
-            return apint_u64(ctx, expr->type->base, mps_gt(lhs, rhs));
+            return apint_u64(ctx, expr->type->base, mps_gt(iLHS->value, iRHS->value));
         case BE_LE:
-            return apint_u64(ctx, expr->type->base, mps_le(lhs, rhs));
+            return apint_u64(ctx, expr->type->base, mps_le(iLHS->value, iRHS->value));
         case BE_GE:
-            return apint_u64(ctx, expr->type->base, mps_ge(lhs, rhs));
+            return apint_u64(ctx, expr->type->base, mps_ge(iLHS->value, iRHS->value));
         case BE_EQ:
-            return apint_u64(ctx, expr->type->base, mps_eq(lhs, rhs));
+            return apint_u64(ctx, expr->type->base, mps_eq(iLHS->value, iRHS->value));
         case BE_NE:
-            return apint_u64(ctx, expr->type->base, mps_ne(lhs, rhs));
+            return apint_u64(ctx, expr->type->base, mps_ne(iLHS->value, iRHS->value));
         case BE_And:
-            return CreateAPInt(ctx, mps_and(lhs, rhs));
+            return CreateAPInt(ctx, mps_and(iLHS->value, iRHS->value));
         case BE_Xor:
-            return CreateAPInt(ctx, mps_xor(lhs, rhs));
+            return CreateAPInt(ctx, mps_xor(iLHS->value, iRHS->value));
         case BE_Or:
-            return CreateAPInt(ctx, mps_or(lhs, rhs));
-        case BE_Comma:
-            return RHS;
+            return CreateAPInt(ctx, mps_or(iLHS->value, iRHS->value));
         default:
             unreachable();
         }
@@ -6278,23 +6580,10 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
 static struct APValue *eval_conditional_expr(struct ASTContext *ctx, struct ConditionalExpr *expr)
 {
     struct APValue *cond = eval_expr(ctx, expr->Cond);
-
     if (IsAPInvalid(cond) || IsAPLValue(cond))
         return CreateAPInvalid(ctx);
 
-    bool b_true;
-    if (IsAPInt(cond)) {
-        auto ival = container_of(cond, struct APInt, base);
-        b_true = mps_sign(ival->value);
-    } else if (IsAPFloat(cond)) {
-        auto fval = container_of(cond, struct APFloat, base);
-        b_true = mpf_sign(fval->value);
-    } else {
-        assert(IsAPString(cond) || IsAPWideString(cond));
-        b_true = true;
-    }
-
-    return eval_expr(ctx, b_true ? expr->LHS : expr->RHS);
+    return eval_expr(ctx, !IsAPZero(cond) ? expr->LHS : expr->RHS);
 }
 
 static struct APValue *eval_decl_ref_expr(struct ASTContext *ctx, struct DeclRefExpr *expr)
@@ -8594,18 +8883,6 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
     struct APValue *value = eval_expr(ctx, sub);
 
     switch (expr->opcode) {
-    case CE_IntegralRealToComplex:
-    case CE_FloatingRealToComplex:
-    case CE_IntegralComplexToReal:
-    case CE_FloatingComplexToReal:
-    case CE_IntegralComplexCast:
-    case CE_FloatingComplexCast:
-    case CE_IntegralComplexToFloatingComplex:
-    case CE_FloatingComplexToIntegralComplex:
-    case CE_IntegralComplexToBoolean:
-    case CE_FloatingComplexToBoolean:
-        return CreateAPInvalid(ctx);
-
     case CE_NoOp:
     case CE_FunctionToPointerDecay:
         return value;
@@ -8711,6 +8988,107 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
         return CreateAPInvalid(ctx);
     }
 
+    case CE_IntegralRealToComplex: {
+        if (!IsAPInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto integer = container_of(value, struct APInt, base);
+        struct QualType *elem = GetElementType(ctx, expr->type);
+        struct mps zero = apint_cast(ctx, u64_to_mps(0), elem->base);
+        return CreateAPComplexInt(ctx, integer->value, zero);
+    }
+
+    case CE_FloatingRealToComplex: {
+        if (!IsAPFloat(value))
+            return CreateAPInvalid(ctx);
+
+        auto floating = container_of(value, struct APFloat, base);
+        struct QualType *elem = GetElementType(ctx, expr->type);
+        struct mpf zero = f64_to_mpf(0.0, type_float_semantics(ctx, elem->base));
+        return CreateAPComplexFloat(ctx, floating->value, zero);
+    }
+
+    case CE_IntegralComplexToReal: {
+        if (!IsAPComplexInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto complex = container_of(value, struct APComplexInt, base);
+        return CreateAPInt(ctx, complex->real);
+    }
+
+    case CE_FloatingComplexToReal: {
+        if (!IsAPComplexFloat(value))
+            return CreateAPInvalid(ctx);
+
+        auto complex = container_of(value, struct APComplexFloat, base);
+        return CreateAPFloat(ctx, complex->real);
+    }
+
+    case CE_IntegralComplexCast: {
+        if (!IsAPComplexInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto complex = container_of(value, struct APComplexInt, base);
+        struct QualType *elem = GetElementType(ctx, expr->type);
+
+        struct mps real = apint_cast(ctx, complex->real, elem->base);
+        struct mps imag = apint_cast(ctx, complex->imag, elem->base);
+        return CreateAPComplexInt(ctx, real, imag);
+    }
+
+    case CE_FloatingComplexCast: {
+        if (!IsAPComplexFloat(value))
+            return CreateAPInvalid(ctx);
+
+        auto complex = container_of(value, struct APComplexFloat, base);
+        struct QualType *elem = GetElementType(ctx, expr->type);
+        struct mpf_type semantics = type_float_semantics(ctx, elem->base);
+
+        struct mpf real = mpf_convert(complex->real, semantics);
+        struct mpf imag = mpf_convert(complex->imag, semantics);
+        return CreateAPComplexFloat(ctx, real, imag);
+    }
+
+    case CE_IntegralComplexToFloatingComplex: {
+        if (!IsAPComplexInt(value))
+            return CreateAPInvalid(ctx);
+
+        auto complex = container_of(value, struct APComplexInt, base);
+        struct QualType *elem = GetElementType(ctx, expr->type);
+        struct mpf_type semantics = type_float_semantics(ctx, elem->base);
+
+        struct mpf real = mps_to_mpf(complex->real, semantics);
+        struct mpf imag = mps_to_mpf(complex->imag, semantics);
+        return CreateAPComplexFloat(ctx, real, imag);
+    }
+
+    case CE_FloatingComplexToIntegralComplex: {
+        if (!IsAPComplexFloat(value))
+            return CreateAPInvalid(ctx);
+
+        auto complex = container_of(value, struct APComplexFloat, base);
+        struct QualType *elem = GetElementType(ctx, expr->type);
+
+        size_t bits = type_bitsof(ctx, elem->base);
+        bool is_signed = IsSignedIntegerOrEnumerationType(ctx, elem->base);
+
+        struct mps real = mpf_to_mps(complex->real, bits, is_signed);
+        struct mps imag = mpf_to_mps(complex->imag, bits, is_signed);
+        return CreateAPComplexInt(ctx, real, imag);
+    }
+
+    case CE_IntegralComplexToBoolean:
+        if (!IsAPComplexInt(value))
+            return CreateAPInvalid(ctx);
+
+        return apint_u64(ctx, expr->type->base, !IsAPZero(value));
+
+    case CE_FloatingComplexToBoolean:
+        if (!IsAPComplexFloat(value))
+            return CreateAPInvalid(ctx);
+
+        return apint_u64(ctx, expr->type->base, !IsAPZero(value));
+
     default:
         unreachable();
     }
@@ -8779,7 +9157,7 @@ struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
 
     case FloatingLiteral: {
         auto derived = container_of(expr, struct FloatingLiteral, expr);
-        return CreateAPFloat(ctx, mpf_convert(derived->value, type_float_semantics(ctx, derived->type->base)));
+        return CreateAPFloat(ctx, derived->value);
     }
 
     case StringLiteral:
@@ -8808,7 +9186,7 @@ struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
 
         struct QualType *canon = type_canonical(ctx, derived->type);
         if (IsComplexType(canon->base))
-            return CreateAPInvalid(ctx);
+            return eval_init_complex(ctx, derived);
 
         if (IsRecordType(canon->base)) {
             auto record_ty = type_container_of(canon, struct RecordType);
@@ -8902,10 +9280,9 @@ struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
 bool eval_bool_expr(struct ASTContext *ctx, struct Expr *expr, bool *eval)
 {
     struct APValue *value = eval_expr(ctx, expr);
-    if (!IsAPInt(value))
+    if (!IsAPInt(value) && !IsAPFloat(value) && !IsAPComplexInt(value) && !IsAPComplexFloat(value))
         return false;
 
-    auto ival = container_of(value, struct APInt, base);
-    *eval = mps_sign(ival->value);
+    *eval = !IsAPZero(value);
     return true;
 }

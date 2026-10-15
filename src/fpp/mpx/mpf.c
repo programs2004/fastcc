@@ -8,11 +8,6 @@
 
 #define mpf_assert(a, b) assert((a).exponent.size == (b).exponent.size && (a).mantissa.size == (b).mantissa.size)
 
-static struct mpf_type mpf_typeof(struct mpf n)
-{
-    return (struct mpf_type){n.exponent.size, n.mantissa.size};
-}
-
 static struct mpf mpf_unbiased(struct mpf n)
 {
     size_t shift = mpi_to_u64(mpi_clz(n.mantissa));
@@ -152,6 +147,11 @@ static struct mpf mpf_add_unbiased(struct mpf a, struct mpf b, struct mpf_type t
 
     struct mpi exponent = mpi_iadd_imm_u(a.exponent, 1);
     return mpf_rounding(mpf_biased(sign, exponent, mantissa, type), type);
+}
+
+struct mpf_type mpf_typeof(struct mpf n)
+{
+    return (struct mpf_type){n.exponent.size, n.mantissa.size};
 }
 
 struct mpf mpf_new(bool sign, struct mpi exponent, struct mpi mantissa)
@@ -329,6 +329,25 @@ bool mpf_isfpclass(struct mpf n, enum mpf_fpclass mask)
     return mask & (n.sign ? MPF_FPCLASS_NZERO : MPF_FPCLASS_PZERO);
 }
 
+struct mps mpf_ilogb(struct mpf n)
+{
+    return mps_new(mpf_unbiased(n).exponent, true);
+}
+
+struct mpf mpf_scalbn(struct mpf n, struct mps exponent)
+{
+    if (mpf_isnan(n))
+        return mpf_quiet(n);
+
+    if (mpf_isinf(n) || mpf_iszero(n))
+        return n;
+
+    struct mpf_type type = mpf_typeof(n);
+    n = mpf_unbiased(n);
+    n.exponent = mpi_iadd(n.exponent, exponent.mpi);
+    return mpf_rounding(mpf_biased(n.sign, n.exponent, n.mantissa, type), type);
+}
+
 struct mpf mpf_abs(struct mpf n)
 {
     return mpf_new(false, n.exponent, n.mantissa);
@@ -362,7 +381,7 @@ struct mpf mpf_round(struct mpf n)
     struct mpf trunc = mpf_trunc(n);
 
     s64 M = n.mantissa.size;
-    s64 exponent = mps_to_s64(mps_new(mpf_unbiased(n).exponent, true));
+    s64 exponent = mps_to_s64(mpf_ilogb(n));
 
     if (!mpf_isfinite(n) || exponent < -1 || exponent >= M - 1)
         return trunc;
@@ -380,7 +399,7 @@ struct mpf mpf_trunc(struct mpf n)
         return mpf_quiet(n);
 
     s64 M = n.mantissa.size;
-    s64 exponent = mps_to_s64(mps_new(mpf_unbiased(n).exponent, true));
+    s64 exponent = mps_to_s64(mpf_ilogb(n));
 
     if (mpf_isinf(n) || exponent >= M - 1)
         return n;
