@@ -21,12 +21,12 @@ void value_slot_ignore(struct AggValueSlot *slot)
     slot->zeroed = false;
     slot->potentially_aliased = false;
     slot->addr.type = nullptr;
-    slot->addr.value = nullptr;
+    slot->addr.real = nullptr;
 }
 
 bool value_slot_empty(struct AggValueSlot *slot)
 {
-    return slot->addr.value == nullptr;
+    return slot->addr.real == nullptr;
 }
 
 void value_slot_ensure(struct codegen *ctx, struct Expr *expr, struct AggValueSlot *slot)
@@ -37,25 +37,23 @@ void value_slot_ensure(struct codegen *ctx, struct Expr *expr, struct AggValueSl
     }
 }
 
-void codegen_zero_init(struct codegen *ctx, struct AggValueSlot *dst)
+void codegen_zero_init(struct codegen *ctx, struct LValue dst)
 {
-    if (dst->zeroed)
-        return;
+    auto pointer = container_of(dst.addr.type, struct HirPointerType, type);
 
-    auto ptr_ty = container_of(dst->addr.type, struct HirPointerType, type);
-    struct HirType *type = ptr_ty->pointee;
+    struct HirType *type = pointer->pointee;
+    if (dst.bitfield)
+        type = dst.bitfield->type;
 
-    if (type_array(type) || type_record(type)) {
+    if (hir_type_is_scalar(type)) {
+        struct HirValue zero = hir_emit_zero(ctx->module, type);
+        lvalue_store(ctx, dst, zero);
+    } else {
         u64 size = ALIGN((type->size + 7) / 8, type->alignment);
         struct HirValue val = hir_emit_integer(ctx->module, hir_type_i8(), u64_to_mpi(0));
         struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
-        hir_emit_memset(&ctx->builder, dst->addr, val, len);
-    } else {
-        struct HirValue zero = hir_emit_zero(ctx->module, type);
-        hir_emit_store(&ctx->builder, dst->addr, zero);
+        hir_emit_memset(&ctx->builder, dst.addr, val, len);
     }
-
-    dst->zeroed = true;
 }
 
 struct HirValue lvalue_load(struct codegen *ctx, struct LValue lvalue)
@@ -70,6 +68,14 @@ struct HirValue lvalue_store(struct codegen *ctx, struct LValue lvalue, struct H
 {
     if (lvalue.bitfield)
         return hir_emit_set_bitfield(&ctx->builder, lvalue.addr, value, lvalue.bitfield);
+
+    if (hir_type_is_complex(value.type)) {
+        struct HirValue real = hir_emit_complex_real_ptr(&ctx->builder, lvalue.addr);
+        struct HirValue imag = hir_emit_complex_imag_ptr(&ctx->builder, lvalue.addr);
+        hir_emit_store(&ctx->builder, real, hir_emit_complex_real(&ctx->builder, value));
+        hir_emit_store(&ctx->builder, imag, hir_emit_complex_imag(&ctx->builder, value));
+        return value;
+    }
 
     hir_emit_store(&ctx->builder, lvalue.addr, value);
     return value;
@@ -135,13 +141,13 @@ static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallE
         struct HirType *type = codegen_type(ctx, it->type->base);
 
         struct HirValue value;
-        if (expr && type_aggregate(type)) {
+        if (expr && hir_type_is_aggregate(type)) {
             value = codegen_lvalue(ctx, expr).addr;
         } else {
             value = codegen_expr(ctx, it);
         }
 
-        if (type_aggregate(type))
+        if (hir_type_is_aggregate(type))
             value = hir_emit_load(&ctx->builder, value);
 
         args[index] = value;

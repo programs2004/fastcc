@@ -1213,6 +1213,13 @@ struct QualType *type_promotion(struct ASTContext *ctx, struct QualType *type)
     if (target_x86_64(ctx->target) && IsBuiltinClass(canon, Float16))
         return GetFloatType(ctx);
 
+    if (target_x86_64(ctx->target) && IsComplexType(canon)) {
+        auto complex = container_of(canon, struct ComplexType, type);
+        struct Type *canon = type_desugar(complex->elem->base);
+        if (IsBuiltinClass(canon, Float16))
+            return CreateComplexType(ctx, GetFloatType(ctx));
+    }
+
     return nullptr;
 }
 

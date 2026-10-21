@@ -25,12 +25,12 @@ struct ArgInfo abi_init_extend(struct HirType *type)
     struct ArgInfo abi = abi_init(Extend);
     abi.coercion = type;
 
-    if (type_bool(type)) {
+    if (hir_type_is_bool(type)) {
         abi.ZeroExt = true;
         return abi;
     }
 
-    assert(type_integer(type));
+    assert(hir_type_is_integer(type));
     auto integer_ty = container_of(type, struct HirIntegerType, type);
 
     if (integer_ty->IsSigned)

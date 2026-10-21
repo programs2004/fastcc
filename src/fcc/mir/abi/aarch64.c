@@ -18,12 +18,12 @@ static inline u64 type_sizeof(struct HirType *type)
 
 static bool type_empty(struct HirType *type)
 {
-    if (type_array(type)) {
+    if (hir_type_is_array(type)) {
         auto array_ty = container_of(type, struct HirArrayType, type);
         return array_ty->count == 0 || type_empty(array_ty->elem);
     }
 
-    if (type_record(type)) {
+    if (hir_type_is_record(type)) {
         auto record_ty = container_of(type, struct HirRecordType, type);
 
         struct HirFieldInfo *it;
@@ -46,13 +46,13 @@ static bool type_same(struct HirType *lhs, struct HirType *rhs)
     if (lhs->kind != rhs->kind || lhs->size != rhs->size)
         return false;
 
-    if (type_integer(lhs)) {
+    if (hir_type_is_integer(lhs)) {
         auto lhs_ty = container_of(lhs, struct HirIntegerType, type);
         auto rhs_ty = container_of(rhs, struct HirIntegerType, type);
         return lhs_ty->IsBitInt == rhs_ty->IsBitInt && lhs_ty->IsSigned == rhs_ty->IsSigned;
     }
 
-    if (type_vector(lhs)) {
+    if (hir_type_is_vector(lhs)) {
         auto lhs_ty = container_of(lhs, struct HirVectorType, type);
         auto rhs_ty = container_of(rhs, struct HirVectorType, type);
         return lhs_ty->count == rhs_ty->count && type_same(lhs_ty->elem, rhs_ty->elem);
@@ -63,7 +63,7 @@ static bool type_same(struct HirType *lhs, struct HirType *rhs)
 
 static bool type_collect_homogeneous(struct HirType *type, struct HirType **member, size_t *count)
 {
-    if (type_array(type)) {
+    if (hir_type_is_array(type)) {
         auto array_ty = container_of(type, struct HirArrayType, type);
         if (array_ty->count == 0)
             return false;
@@ -75,7 +75,7 @@ static bool type_collect_homogeneous(struct HirType *type, struct HirType **memb
         return true;
     }
 
-    if (type_complex(type)) {
+    if (hir_type_is_complex(type)) {
         auto complex_ty = container_of(type, struct HirComplexType, type);
         if (!type_collect_homogeneous(complex_ty->elem, member, count))
             return false;
@@ -84,14 +84,14 @@ static bool type_collect_homogeneous(struct HirType *type, struct HirType **memb
         return true;
     }
 
-    if (type_record(type)) {
+    if (hir_type_is_record(type)) {
         auto record_ty = container_of(type, struct HirRecordType, type);
         *count = 0;
 
         struct HirFieldInfo *it;
         list_for_each_entry (it, &record_ty->fields, node) {
             struct HirType *field = it->type;
-            while (type_array(field)) {
+            while (hir_type_is_array(field)) {
                 auto array_ty = container_of(field, struct HirArrayType, type);
                 if (array_ty->count == 0)
                     return false;
@@ -119,7 +119,7 @@ static bool type_collect_homogeneous(struct HirType *type, struct HirType **memb
         return true;
     }
 
-    if (type_floating(type)) {
+    if (hir_type_is_floating(type)) {
         if (*member == nullptr)
             *member = type;
 
@@ -130,7 +130,7 @@ static bool type_collect_homogeneous(struct HirType *type, struct HirType **memb
         return true;
     }
 
-    if (type_vector(type)) {
+    if (hir_type_is_vector(type)) {
         if (type->size != 64 && type->size != 128)
             return false;
 
@@ -166,7 +166,7 @@ static bool type_contains_only_pointers(struct HirType *type)
     if (type_empty(type))
         return false;
 
-    if (!type_record(type))
+    if (!hir_type_is_record(type))
         return false;
 
     auto record_ty = container_of(type, struct HirRecordType, type);
@@ -177,7 +177,7 @@ static bool type_contains_only_pointers(struct HirType *type)
             return false;
 
         struct HirType *field = it->type;
-        while (type_array(field)) {
+        while (hir_type_is_array(field)) {
             auto array_ty = container_of(field, struct HirArrayType, type);
             if (array_ty->count == 0)
                 return false;
@@ -185,7 +185,7 @@ static bool type_contains_only_pointers(struct HirType *type)
             field = array_ty->elem;
         }
 
-        if (type_pointer(field))
+        if (hir_type_is_pointer(field))
             continue;
 
         if (!type_contains_only_pointers(field))
@@ -244,7 +244,7 @@ static struct ArgInfo classify_scalar(struct HirModule *ctx, struct HirType *typ
     if (type->size >= 32)
         return abi_init_direct(nullptr, 0);
 
-    if (!type_bool_or_integer(type))
+    if (!hir_type_is_bool_or_integer(type))
         return abi_init_direct(nullptr, 0);
 
     return abi_init_extend(type);
@@ -284,14 +284,14 @@ struct ArgInfo aarch64_classify_return(struct HirModule *ctx, struct HirType *ty
     if (type_empty(type))
         return abi_init_ignore();
 
-    if (type_vector(type)) {
+    if (hir_type_is_vector(type)) {
         if (type->size > 128)
             return abi_init_indirect(false);
 
         return abi_init_direct(nullptr, 0);
     }
 
-    if (type_scalar(type)) {
+    if (hir_type_is_scalar(type)) {
         assert(type->size <= 128);
         return classify_scalar(ctx, type);
     }
@@ -315,12 +315,12 @@ static struct ArgInfo aarch64_classify_argument(struct HirModule *ctx, struct Hi
     if (type_empty(type))
         return abi_init_ignore();
 
-    if (type_vector(type)) {
+    if (hir_type_is_vector(type)) {
         auto vector_ty = container_of(type, struct HirVectorType, type);
         return classify_vector_argument(ctx, vector_ty);
     }
 
-    if (type_scalar(type)) {
+    if (hir_type_is_scalar(type)) {
         assert(type->size <= 128);
         return classify_scalar(ctx, type);
     }
@@ -362,21 +362,21 @@ static void classify_va_arg(struct HirType *type, struct ArgInfo *abi, size_t *n
     }
 
     struct HirType *coercion = abi->coercion ? abi->coercion : type;
-    if (type_floating(coercion)) {
+    if (hir_type_is_floating(coercion)) {
         *num_fp = 1;
         *member = coercion;
         return;
     }
 
-    if (type_vector(coercion)) {
+    if (hir_type_is_vector(coercion)) {
         *num_fp = 1;
         *member = coercion;
         return;
     }
 
-    if (type_array(coercion)) {
+    if (hir_type_is_array(coercion)) {
         auto array = container_of(coercion, struct HirArrayType, type);
-        if (type_floating(array->elem) || type_vector(array->elem)) {
+        if (hir_type_is_floating(array->elem) || hir_type_is_vector(array->elem)) {
             *member = array->elem;
             *num_fp = array->count;
         } else {
@@ -506,7 +506,7 @@ static struct HirValue va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue ad
         result = hir_emit_load(ctx, result);
     }
 
-    return type_scalar(type) ? hir_emit_load(ctx, result) : result;
+    return hir_type_is_aggregate(type) ? result : hir_emit_load(ctx, result);
 }
 
 static struct HirValue va_arg_apple_aapcs64(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type)
@@ -526,7 +526,7 @@ static struct HirValue va_arg_apple_aapcs64(struct HirBuilder *ctx, struct HirVa
         result = hir_emit_bitcast(ctx, result, hir_type_pointer(module, ty_ptr));
 
         result = hir_emit_load(ctx, result);
-        return type_scalar(type) ? hir_emit_load(ctx, result) : result;
+        return hir_type_is_aggregate(type) ? result : hir_emit_load(ctx, result);
     }
 
     u64 alignment = max(type->alignment, u64(8));
@@ -540,7 +540,7 @@ static struct HirValue va_arg_apple_aapcs64(struct HirBuilder *ctx, struct HirVa
     hir_emit_store(ctx, addr, next);
 
     result = hir_emit_bitcast(ctx, result, hir_type_pointer(module, type));
-    return type_scalar(type) ? hir_emit_load(ctx, result) : result;
+    return hir_type_is_aggregate(type) ? result : hir_emit_load(ctx, result);
 }
 
 struct HirValue aarch64_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type)

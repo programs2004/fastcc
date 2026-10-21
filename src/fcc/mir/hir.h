@@ -36,24 +36,18 @@ struct HirType {
     u64 alignment;
 };
 
-static inline bool type_bool(struct HirType *type)
+struct HirType *hir_type_bool(void);
+
+static inline bool hir_type_is_bool(struct HirType *type)
 {
     return type->kind == HIR_TYPE_BOOL;
 }
 
-struct HirType *hir_type_bool(void);
-
-static inline bool type_void(struct HirType *type)
-{
-    return type->kind == HIR_TYPE_VOID;
-}
-
 struct HirType *hir_type_void(void);
 
-static inline bool type_floating(struct HirType *type)
+static inline bool hir_type_is_void(struct HirType *type)
 {
-    return type->kind == HIR_TYPE_F16 || type->kind == HIR_TYPE_F32 || type->kind == HIR_TYPE_F64 ||
-           type->kind == HIR_TYPE_F80 || type->kind == HIR_TYPE_F128;
+    return type->kind == HIR_TYPE_VOID;
 }
 
 struct HirType *hir_type_f16(void);
@@ -66,6 +60,12 @@ struct HirType *hir_type_f80(void);
 
 struct HirType *hir_type_f128(void);
 
+static inline bool hir_type_is_floating(struct HirType *type)
+{
+    return type->kind == HIR_TYPE_F16 || type->kind == HIR_TYPE_F32 || type->kind == HIR_TYPE_F64 ||
+           type->kind == HIR_TYPE_F80 || type->kind == HIR_TYPE_F128;
+}
+
 struct HirPointerType {
     union {
         struct HirType;
@@ -75,12 +75,12 @@ struct HirPointerType {
     struct HirType *pointee;
 };
 
-static inline bool type_pointer(struct HirType *type)
+struct HirType *hir_type_pointer(struct HirModule *ctx, struct HirType *pointee);
+
+static inline bool hir_type_is_pointer(struct HirType *type)
 {
     return type->kind == HIR_TYPE_POINTER;
 }
-
-struct HirType *hir_type_pointer(struct HirModule *ctx, struct HirType *pointee);
 
 struct HirIntegerType {
     union {
@@ -112,17 +112,17 @@ struct HirType *hir_type_i128(void);
 
 struct HirType *hir_type_u128(void);
 
-static inline bool type_integer(struct HirType *type)
+struct HirType *hir_type_integer(struct HirModule *ctx, u64 size, u64 alignment, bool IsBitInt, bool IsSigned);
+
+static inline bool hir_type_is_integer(struct HirType *type)
 {
     return type->kind == HIR_TYPE_INTEGER;
 }
 
-static inline bool type_bool_or_integer(struct HirType *type)
+static inline bool hir_type_is_bool_or_integer(struct HirType *type)
 {
-    return type_bool(type) || type_integer(type);
+    return hir_type_is_bool(type) || hir_type_is_integer(type);
 }
-
-struct HirType *hir_type_integer(struct HirModule *ctx, u64 size, u64 alignment, bool IsBitInt, bool IsSigned);
 
 struct HirComplexType {
     union {
@@ -133,12 +133,12 @@ struct HirComplexType {
     struct HirType *elem;
 };
 
-static inline bool type_complex(struct HirType *type)
+struct HirType *hir_type_complex(struct HirModule *ctx, struct HirType *elem);
+
+static inline bool hir_type_is_complex(struct HirType *type)
 {
     return type->kind == HIR_TYPE_COMPLEX;
 }
-
-struct HirType *hir_type_complex(struct HirModule *ctx, struct HirType *elem);
 
 struct HirArrayType {
     union {
@@ -150,12 +150,12 @@ struct HirArrayType {
     struct HirType *elem;
 };
 
-static inline bool type_array(struct HirType *type)
+struct HirType *hir_type_array(struct HirModule *ctx, struct HirType *elem, u64 count);
+
+static inline bool hir_type_is_array(struct HirType *type)
 {
     return type->kind == HIR_TYPE_ARRAY;
 }
-
-struct HirType *hir_type_array(struct HirModule *ctx, struct HirType *elem, u64 count);
 
 struct HirFieldInfo {
     u64 size;
@@ -188,14 +188,14 @@ struct HirRecordType {
     struct list_head fields;
 };
 
-static inline bool type_record(struct HirType *type)
-{
-    return type->kind == HIR_TYPE_RECORD;
-}
-
 struct HirType *hir_type_struct(struct HirModule *ctx, u64 size, u64 alignment);
 
 struct HirType *hir_type_union(struct HirModule *ctx, u64 size, u64 alignment);
+
+static inline bool hir_type_is_record(struct HirType *type)
+{
+    return type->kind == HIR_TYPE_RECORD;
+}
 
 struct HirVectorType {
     union {
@@ -207,12 +207,12 @@ struct HirVectorType {
     struct HirType *elem;
 };
 
-static inline bool type_vector(struct HirType *type)
+struct HirType *hir_type_vector(struct HirModule *ctx, struct HirType *elem, u32 count);
+
+static inline bool hir_type_is_vector(struct HirType *type)
 {
     return type->kind == HIR_TYPE_VECTOR;
 }
-
-struct HirType *hir_type_vector(struct HirModule *ctx, struct HirType *elem, u32 count);
 
 struct HirFunctionType {
     union {
@@ -226,29 +226,30 @@ struct HirFunctionType {
     struct HirType *params[];
 };
 
-static inline bool type_function(struct HirType *type)
+struct HirType *hir_type_function(struct HirModule *ctx, struct HirType *result, struct HirType *params[], size_t count,
+                                  bool variadic);
+
+static inline bool hir_type_is_function(struct HirType *type)
 {
     return type->kind == HIR_TYPE_FUNCTION;
 }
 
-struct HirType *hir_type_function(struct HirModule *ctx, struct HirType *result, struct HirType *params[], size_t count,
-                                  bool variadic);
-
-static inline bool type_aggregate(struct HirType *type)
+static inline bool hir_type_is_aggregate(struct HirType *type)
 {
-    return type_array(type) || type_record(type);
+    return hir_type_is_array(type) || hir_type_is_record(type);
 }
 
-static inline bool type_scalar(struct HirType *type)
+static inline bool hir_type_is_scalar(struct HirType *type)
 {
-    return !type_complex(type) && !type_aggregate(type);
+    return !hir_type_is_complex(type) && !hir_type_is_aggregate(type);
 }
 
 struct MirType *hir_type_convert(struct HirModule *ctx, struct HirType *type);
 
 struct HirValue {
     struct HirType *type;
-    struct MirValue *value;
+    struct MirValue *real;
+    struct MirValue *imag;
 };
 
 struct HirValue hir_emit_zero(struct HirModule *ctx, struct HirType *type);
@@ -259,7 +260,7 @@ struct HirValue hir_emit_integer(struct HirModule *ctx, struct HirType *type, st
 
 struct HirValue hir_emit_float(struct HirModule *ctx, struct HirType *type, struct mpf value);
 
-struct HirValue hir_emit_complex(struct HirModule *ctx, struct HirType *type, struct HirValue real, struct HirValue imag);
+struct HirValue hir_emit_complex(struct HirModule *ctx, struct HirValue real, struct HirValue imag);
 
 struct HirValue hir_emit_string(struct HirModule *ctx, struct sv value);
 
@@ -347,6 +348,16 @@ struct HirValue hir_emit_ptr_stride(struct HirBuilder *ctx, struct HirValue addr
 struct HirValue hir_emit_get_element(struct HirBuilder *ctx, struct HirValue addr, struct HirValue index);
 
 struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr, size_t index);
+
+struct HirValue hir_emit_complex_real(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_complex_imag(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_complex_real_ptr(struct HirBuilder *ctx, struct HirValue addr);
+
+struct HirValue hir_emit_complex_imag_ptr(struct HirBuilder *ctx, struct HirValue addr);
+
+struct HirValue hir_emit_complex_create(struct HirBuilder *ctx, struct HirValue real, struct HirValue imag);
 
 struct HirValue hir_emit_ptrmask(struct HirBuilder *ctx, struct HirValue addr, struct HirValue mask);
 
@@ -509,29 +520,51 @@ struct HirValue hir_emit_fshl(struct HirBuilder *ctx, struct HirValue lhs, struc
 
 struct HirValue hir_emit_fshr(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirValue amount);
 
+struct HirValue hir_emit_bitcast(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_int_to_ptr(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_ptr_to_int(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_ptr_to_bool(struct HirBuilder *ctx, struct HirValue value);
+
 struct HirValue hir_emit_integral(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
 
-struct HirValue hir_emit_floating(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+struct HirValue hir_emit_int_to_bool(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_int_to_float(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
 
 struct HirValue hir_emit_float_to_int(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
 
-struct HirValue hir_emit_ptr_to_int(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
-
-struct HirValue hir_emit_int_to_ptr(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
-
-struct HirValue hir_emit_ptr_to_bool(struct HirBuilder *ctx, struct HirValue value);
-
-struct HirValue hir_emit_int_to_bool(struct HirBuilder *ctx, struct HirValue value);
-
 struct HirValue hir_emit_float_to_bool(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_bool_to_int(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
 
-struct HirValue hir_emit_bool_to_float(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+struct HirValue hir_emit_floating(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
 
-struct HirValue hir_emit_bitcast(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+struct HirValue hir_emit_float_to_complex(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_float_complex_to_real(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_float_complex_to_bool(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_float_complex(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_float_complex_to_int_complex(struct HirBuilder *ctx, struct HirValue value,
+                                                      struct HirType *type);
+
+struct HirValue hir_emit_int_to_complex(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_int_complex_to_real(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_int_complex_to_bool(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_int_complex(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_int_complex_to_float_complex(struct HirBuilder *ctx, struct HirValue value,
+                                                      struct HirType *type);
+
+struct HirValue hir_emit_bool_to_float(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
 
 struct HirValue hir_emit_select(struct HirBuilder *ctx, struct HirValue cond, struct HirValue then_value,
                                 struct HirValue else_value);

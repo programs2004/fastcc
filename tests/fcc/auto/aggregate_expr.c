@@ -20,6 +20,21 @@ struct Large make_large(long value)
     return (struct Large){{value, value + 1, value + 2}};
 }
 
+struct Large return_empty(void)
+{
+    return (struct Large){};
+}
+
+void assign_empty(struct Large *dst)
+{
+    *dst = (struct Large){};
+}
+
+void assign_conditional_empty(int cond, struct Large *dst, struct Large *src)
+{
+    *dst = cond ? (struct Large){} : *src;
+}
+
 void discard_conditional(int cond, struct Large *lhs, struct Large *rhs)
 {
     cond ? *lhs : *rhs;

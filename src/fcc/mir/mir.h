@@ -32,12 +32,12 @@ struct MirType {
     } kind;
 };
 
+struct MirType *mir_type_ptr(void);
+
 static inline bool mir_type_is_pointer(struct MirType *type)
 {
     return type->kind == MIR_TYPE_PTR || type->kind == MIR_TYPE_FUNCTION;
 }
-
-struct MirType *mir_type_ptr(void);
 
 struct MirType *mir_type_f16(void);
 
@@ -48,6 +48,12 @@ struct MirType *mir_type_f64(void);
 struct MirType *mir_type_f80(void);
 
 struct MirType *mir_type_f128(void);
+
+static inline bool mir_type_is_floating(struct MirType *type)
+{
+    return type->kind == MIR_TYPE_F16 || type->kind == MIR_TYPE_F32 || type->kind == MIR_TYPE_F64 ||
+           type->kind == MIR_TYPE_F80 || type->kind == MIR_TYPE_F128;
+}
 
 u64 mir_type_sizeof(struct MirType *type);
 
@@ -78,6 +84,11 @@ struct MirType *mir_type_i128(void);
 
 struct MirIntegerType *mir_type_integer(struct MirModule *ctx, u32 size);
 
+static inline bool mir_type_is_integer(struct MirType *type)
+{
+    return type->kind == MIR_TYPE_INTEGER;
+}
+
 struct MirArrayType {
     union {
         struct MirType;
@@ -89,6 +100,11 @@ struct MirArrayType {
 };
 
 struct MirArrayType *mir_type_array(struct MirModule *ctx, struct MirType *elem, u64 count);
+
+static inline bool mir_type_is_array(struct MirType *type)
+{
+    return type->kind == MIR_TYPE_ARRAY;
+}
 
 struct MirStructType {
     union {
@@ -103,6 +119,11 @@ struct MirStructType {
 
 struct MirStructType *mir_type_struct(struct MirModule *ctx, struct MirType *fields[], size_t count, bool packed);
 
+static inline bool mir_type_is_struct(struct MirType *type)
+{
+    return type->kind == MIR_TYPE_STRUCT;
+}
+
 struct MirVectorType {
     union {
         struct MirType;
@@ -114,6 +135,21 @@ struct MirVectorType {
 };
 
 struct MirVectorType *mir_type_vector(struct MirModule *ctx, struct MirType *elem, u32 count);
+
+static inline bool mir_type_is_vector(struct MirType *type)
+{
+    return type->kind == MIR_TYPE_VECTOR;
+}
+
+static inline bool mir_type_is_aggregate(struct MirType *type)
+{
+    return mir_type_is_array(type) || mir_type_is_struct(type);
+}
+
+static inline bool mir_type_is_scalar(struct MirType *type)
+{
+    return !mir_type_is_aggregate(type);
+}
 
 enum MirAbiKind {
     MIR_ABI_NONE,
@@ -149,6 +185,11 @@ struct MirFunctionType {
     size_t count;
     struct MirAbiType params[];
 };
+
+static inline bool mir_type_is_function(struct MirType *type)
+{
+    return type->kind == MIR_TYPE_FUNCTION;
+}
 
 struct MirFunctionType *mir_type_function(struct MirModule *ctx, struct MirAbiType result, struct MirAbiType params[],
                                           size_t count, bool variadic);

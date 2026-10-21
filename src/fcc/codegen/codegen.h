@@ -56,7 +56,7 @@ bool value_slot_empty(struct AggValueSlot *slot);
 
 void value_slot_ensure(struct codegen *ctx, struct Expr *expr, struct AggValueSlot *slot);
 
-void codegen_zero_init(struct codegen *ctx, struct AggValueSlot *slot);
+void codegen_zero_init(struct codegen *ctx, struct LValue dst);
 
 struct break_ctx {
     enum break_kind {

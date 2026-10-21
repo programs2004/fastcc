@@ -18,12 +18,12 @@ static inline u64 type_sizeof(struct HirType *type)
 
 static inline bool type_promotable_integer(struct HirType *type)
 {
-    return type_bool_or_integer(type) && type->size < 32;
+    return hir_type_is_bool_or_integer(type) && type->size < 32;
 }
 
 static inline bool type_bitint(struct HirType *type)
 {
-    if (!type_integer(type))
+    if (!hir_type_is_integer(type))
         return false;
 
     auto integer_ty = container_of(type, struct HirIntegerType, type);
@@ -32,12 +32,12 @@ static inline bool type_bitint(struct HirType *type)
 
 static inline bool type_illegal_vector(struct HirType *type)
 {
-    return type_vector(type) && (type->size <= 64 || type->size > 128);
+    return hir_type_is_vector(type) && (type->size <= 64 || type->size > 128);
 }
 
 static inline bool type_incomplete_array(struct HirType *type)
 {
-    if (!type_array(type))
+    if (!hir_type_is_array(type))
         return false;
 
     auto array_ty = container_of(type, struct HirArrayType, type);
@@ -134,14 +134,14 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, u64 base_o
         auto derived = container_of(type, struct HirComplexType, type);
         struct HirType *elem = derived->elem;
 
-        if (type_integer(elem)) {
+        if (hir_type_is_integer(elem)) {
             if (type->size <= 64) {
                 *current = X86_INTEGER;
             } else if (type->size <= 128) {
                 *lo = X86_INTEGER;
                 *hi = X86_INTEGER;
             }
-        } else if (type_floating(elem)) {
+        } else if (hir_type_is_floating(elem)) {
             switch (elem->kind) {
             case HIR_TYPE_F16:
             case HIR_TYPE_F32:
@@ -208,12 +208,12 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, u64 base_o
         }
 
         if (size == 64) {
-            if (derived->count == 1 && type_floating(derived->elem)) {
+            if (derived->count == 1 && hir_type_is_floating(derived->elem)) {
                 if (derived->elem->kind == HIR_TYPE_F64)
                     return;
             }
 
-            if (target_darwin(ctx->module.target) && derived->count == 1 && type_integer(derived->elem)) {
+            if (target_darwin(ctx->module.target) && derived->count == 1 && hir_type_is_integer(derived->elem)) {
                 *current = X86_INTEGER;
             } else {
                 *current = X86_SSE;
@@ -341,7 +341,7 @@ static bool bits_contain_no_user_data(struct HirType *type, u64 start, u64 end)
     if (type->size <= start)
         return true;
 
-    if (type_array(type)) {
+    if (hir_type_is_array(type)) {
         auto array_ty = container_of(type, struct HirArrayType, type);
         u64 size = type_sizeof(array_ty->elem) * 8;
 
@@ -358,7 +358,7 @@ static bool bits_contain_no_user_data(struct HirType *type, u64 start, u64 end)
         return true;
     }
 
-    if (type_record(type)) {
+    if (hir_type_is_record(type)) {
         auto record_ty = container_of(type, struct HirRecordType, type);
 
         struct HirFieldInfo *it;
@@ -419,19 +419,19 @@ static struct HirType *get_integer_type_at_offset(struct HirType *abi_type, u64 
                                                   u64 src_offset)
 {
     if (abi_offset == 0) {
-        if (type_pointer(abi_type))
+        if (hir_type_is_pointer(abi_type))
             return abi_type;
 
-        if (type_integer(abi_type) && abi_type->size == 64)
+        if (hir_type_is_integer(abi_type) && abi_type->size == 64)
             return abi_type;
 
-        if (type_integer(abi_type) &&
+        if (hir_type_is_integer(abi_type) &&
             (abi_type->size == 1 || abi_type->size == 8 || abi_type->size == 16 || abi_type->size == 32) &&
             bits_contain_no_user_data(src_type, src_offset * 8 + abi_type->size, src_offset * 8 + 64))
             return abi_type;
     }
 
-    if (type_record(abi_type)) {
+    if (hir_type_is_record(abi_type)) {
         auto record_ty = container_of(abi_type, struct HirRecordType, type);
         if (record_ty->IsUnion) {
             struct HirFieldInfo *field = type_reduce_union(record_ty);
@@ -444,7 +444,7 @@ static struct HirType *get_integer_type_at_offset(struct HirType *abi_type, u64 
         }
     }
 
-    if (type_array(abi_type)) {
+    if (hir_type_is_array(abi_type)) {
         auto array_ty = container_of(abi_type, struct HirArrayType, type);
         u64 element_size = type_sizeof(array_ty->elem);
         if (element_size > 0) {
@@ -453,7 +453,7 @@ static struct HirType *get_integer_type_at_offset(struct HirType *abi_type, u64 
         }
     }
 
-    if (type_integer(abi_type) && abi_type->size == 128) {
+    if (hir_type_is_integer(abi_type) && abi_type->size == 128) {
         assert(abi_offset == 0);
         return abi_type;
     }
@@ -465,10 +465,20 @@ static struct HirType *get_integer_type_at_offset(struct HirType *abi_type, u64 
 
 static struct HirType *get_fp_type_at_offset(struct HirType *type, u64 offset)
 {
-    if (offset == 0 && type_floating(type))
+    if (offset == 0 && hir_type_is_floating(type))
         return type;
 
-    if (type_record(type)) {
+    if (hir_type_is_complex(type)) {
+        auto complex = container_of(type, struct HirComplexType, type);
+
+        u64 size = type_sizeof(complex->elem);
+        if (offset >= size * 2)
+            return nullptr;
+
+        return get_fp_type_at_offset(complex->elem, offset % size);
+    }
+
+    if (hir_type_is_record(type)) {
         auto record_ty = container_of(type, struct HirRecordType, type);
         if (record_ty->IsUnion) {
             struct HirFieldInfo *field = type_reduce_union(record_ty);
@@ -480,7 +490,7 @@ static struct HirType *get_fp_type_at_offset(struct HirType *type, u64 offset)
             return get_fp_type_at_offset(field->type, offset - field->offset / 8);
     }
 
-    if (type_array(type)) {
+    if (hir_type_is_array(type)) {
         auto array_ty = container_of(type, struct HirArrayType, type);
         u64 element_size = type_sizeof(array_ty->elem);
         if (element_size > 0)
@@ -525,7 +535,7 @@ static struct HirType *create_pair_type(struct HirModule *ctx, struct HirType *l
     assert(hi_start > 0 && hi_start <= 8);
 
     if (hi_start != 8) {
-        if (type_floating(lo))
+        if (hir_type_is_floating(lo))
             lo = hir_type_f64();
         else
             lo = hir_type_u64();
@@ -542,10 +552,10 @@ static struct HirType *create_pair_type(struct HirModule *ctx, struct HirType *l
 
 static struct HirType *create_complex_x87_type(struct HirModule *ctx)
 {
-    struct HirType *result = hir_type_struct(ctx, 160, 16);
+    struct HirType *result = hir_type_struct(ctx, 256, 16);
     auto record_ty = container_of(result, struct HirRecordType, type);
     struct HirFieldInfo *real = hir_type_field(ctx, hir_type_f80(), 0, 0, false, false);
-    struct HirFieldInfo *imag = hir_type_field(ctx, hir_type_f80(), 0, 80, false, false);
+    struct HirFieldInfo *imag = hir_type_field(ctx, hir_type_f80(), 0, 128, false, false);
     list_add_tail(&real->node, &record_ty->fields);
     list_add_tail(&imag->node, &record_ty->fields);
     return result;
@@ -561,7 +571,7 @@ static struct ArgInfo classify_scalar(struct HirType *type)
 
 static struct ArgInfo get_indirect_result(struct HirType *type)
 {
-    if (type_scalar(type) && !type_bitint(type) && !type_illegal_vector(type))
+    if (hir_type_is_scalar(type) && !type_bitint(type) && !type_illegal_vector(type))
         return classify_scalar(type);
 
     return abi_init_indirect(true);
@@ -569,7 +579,7 @@ static struct ArgInfo get_indirect_result(struct HirType *type)
 
 static struct ArgInfo get_indirect_return_result(struct HirType *type)
 {
-    if (type_scalar(type)) {
+    if (hir_type_is_scalar(type)) {
         if (type_bitint(type))
             return abi_init_indirect(true);
 
@@ -609,7 +619,7 @@ struct ArgInfo x86_classify_return(struct HirModule *ctx, struct HirType *type)
         if (hi == X86_NO_CLASS && type_promotable_integer(type))
             return abi_init_extend(type);
 
-        if (type_integer(result) && result->size == 128) {
+        if (hir_type_is_integer(result) && result->size == 128) {
             assert(hi == X86_INTEGER);
             return abi_init_direct(result, 0);
         }
@@ -655,7 +665,7 @@ struct ArgInfo x86_classify_return(struct HirModule *ctx, struct HirType *type)
 
     case X86_SSE_UP:
         assert(lo == X86_SSE);
-        result = type_vector(type) ? type : hir_type_f128();
+        result = hir_type_is_vector(type) ? type : hir_type_f128();
         break;
 
     case X86_X87_UP:
@@ -709,7 +719,7 @@ static struct ArgInfo x86_classify_argument_type(struct HirModule *ctx, struct H
         if (*hi == X86_NO_CLASS && type_promotable_integer(type))
             return abi_init_extend(type);
 
-        if (type_integer(result) && result->size == 128) {
+        if (hir_type_is_integer(result) && result->size == 128) {
             assert(*hi == X86_INTEGER);
             (*needed_int)++;
             return abi_init_direct(result, 0);
@@ -751,7 +761,7 @@ static struct ArgInfo x86_classify_argument_type(struct HirModule *ctx, struct H
 
     case X86_SSE_UP:
         assert(*lo == X86_SSE);
-        result = type_vector(type) ? type : hir_type_f128();
+        result = hir_type_is_vector(type) ? type : hir_type_f128();
         break;
     }
 
@@ -850,7 +860,7 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
 
     if (!needed_int && !needed_sse) {
         struct HirValue result = va_arg_memory(ctx, addr, type);
-        return type_scalar(type) ? hir_emit_load(ctx, result) : result;
+        return hir_type_is_aggregate(type) ? result : hir_emit_load(ctx, result);
     }
 
     struct HirValue is_inregs = {};
@@ -867,7 +877,7 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
         fp_offset_p = hir_emit_get_member(ctx, addr, 1);
         fp_offset = hir_emit_load(ctx, fp_offset_p);
         struct HirValue is_infp = hir_emit_le(ctx, fp_offset, imm32(ctx, 176 - needed_sse * 16));
-        is_inregs = is_inregs.value ? hir_emit_and(ctx, is_inregs, is_infp) : is_infp;
+        is_inregs = is_inregs.real ? hir_emit_and(ctx, is_inregs, is_infp) : is_infp;
     }
 
     struct MirBlock *bb_inreg = hir_block_new(ctx);
@@ -970,5 +980,5 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     hir_phi_add_incoming(ctx, result, inreg_pred, reg_addr);
     hir_phi_add_incoming(ctx, result, inmem_pred, overflow_arg_area);
 
-    return type_scalar(type) ? hir_emit_load(ctx, result) : result;
+    return hir_type_is_aggregate(type) ? result : hir_emit_load(ctx, result);
 }
