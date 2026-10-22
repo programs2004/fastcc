@@ -115,3 +115,18 @@ _Bool smulll_overflow(long long x, long long y, long long *result)
 {
     return __builtin_smulll_overflow(x, y, result);
 }
+
+_Bool saddl_overflow_converted(double x, short y, long *result)
+{
+    return __builtin_saddl_overflow(x, y, result);
+}
+
+_Bool usubll_overflow_converted(unsigned char x, int y, unsigned long long *result)
+{
+    return __builtin_usubll_overflow(x, y, result);
+}
+
+_Bool smul_overflow_converted(float x, int y, int *result)
+{
+    return __builtin_smul_overflow(x, y, result);
+}

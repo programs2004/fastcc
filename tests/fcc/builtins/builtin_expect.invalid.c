@@ -19,3 +19,9 @@ void expect_with_probability_greater_than_one(long value, long expected)
 {
     __builtin_expect_with_probability(value, expected, 1.1);
 }
+
+void expect_with_probability_integer_out_of_range(long value, long expected)
+{
+    // CHECK: error: probability argument to __builtin_expect_with_probability is outside the range [0.0, 1.0]
+    __builtin_expect_with_probability(value, expected, 2);
+}

@@ -55,6 +55,16 @@ static_assert(__builtin_classify_type((_BitInt(17))0) == 18);
 static_assert(__builtin_classify_type((struct classify_type_record){0}) == 12);
 static_assert(__builtin_classify_type((union classify_type_union){0}) == 13);
 static_assert(__builtin_classify_type(nullptr) == -1);
+static_assert(__builtin_classify_type((_Complex signed char){0}) == 9);
+static_assert(__builtin_classify_type((_Complex short){0}) == 9);
+static_assert(__builtin_classify_type((_Complex int){0}) == 9);
+static_assert(__builtin_classify_type((_Complex unsigned){0}) == 9);
+static_assert(__builtin_classify_type((_Complex long){0}) == 9);
+static_assert(__builtin_classify_type((_Complex long long){0}) == 9);
+static_assert(__builtin_classify_type((_Complex float){0}) == 9);
+static_assert(__builtin_classify_type((_Complex double){0}) == 9);
+static_assert(__builtin_classify_type((_Complex long double){0}) == 9);
+static_assert(__builtin_classify_type((_Complex _Float16){0}) == 9);
 
 int classify_type_array(void)
 {

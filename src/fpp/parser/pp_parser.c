@@ -1231,6 +1231,9 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
         !sv_strcmp(name, sv("__builtin_clzg")))
         return sv("1");
 
+    if (!sv_strcmp(name, sv("__builtin_complex")))
+        return sv("1");
+
     if (!sv_strcmp(name, sv("__builtin_constant_p")))
         return sv("1");
 

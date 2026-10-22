@@ -22,10 +22,16 @@ static_assert(__builtin_stdc_bit_ceil((unsigned char)1) == (unsigned char)1);
 static_assert(__builtin_stdc_bit_ceil((unsigned char)3) == (unsigned char)4);
 static_assert(__builtin_stdc_bit_ceil((unsigned char)0xff) == (unsigned char)0);
 static_assert(stdc_bit_ceil_uc(3) == 4);
+static_assert(_Generic(stdc_bit_ceil_uc(3), unsigned char: 1, default: 0));
 
 unsigned int stdc_bit_ceil_generic(unsigned int value)
 {
     return __builtin_stdc_bit_ceil(value);
+}
+
+unsigned char stdc_bit_ceil_uc_from_signed(int value)
+{
+    return stdc_bit_ceil_uc(value);
 }
 
 unsigned long long stdc_bit_ceil_suffixed(unsigned char uc, unsigned short us, unsigned int ui, unsigned long ul,

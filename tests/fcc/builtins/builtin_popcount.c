@@ -17,6 +17,9 @@ static_assert(__builtin_popcount(3u) == 2);
 static_assert(__builtin_popcountl(0UL) == 0);
 static_assert(__builtin_popcountl(3UL) == 2);
 static_assert(__builtin_popcountll(3ULL) == 2);
+static_assert(__builtin_popcount(-1) == sizeof(unsigned int) * 8);
+static_assert(__builtin_popcountl(-1) == sizeof(unsigned long) * 8);
+static_assert(__builtin_popcountll(-1) == sizeof(unsigned long long) * 8);
 static_assert(__builtin_popcountg((unsigned short)0) == 0);
 static_assert(__builtin_popcountg((unsigned short)3) == 2);
 
@@ -58,4 +61,14 @@ int popcountg(unsigned short value)
 int popcountg_zero(void)
 {
     return __builtin_popcountg((unsigned short)0);
+}
+
+int popcount_from_wide(unsigned long long value)
+{
+    return __builtin_popcount(value);
+}
+
+int popcountl_from_signed(int value)
+{
+    return __builtin_popcountl(value);
 }

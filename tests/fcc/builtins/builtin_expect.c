@@ -17,6 +17,7 @@ static_assert(__builtin_expect(1, side()) == 1);
 static_assert(__builtin_expect(0, side()) == 0);
 static_assert(__builtin_expect_with_probability(1, side(), 0.75) == 1);
 static_assert(__builtin_expect_with_probability(0, side(), 1) == 0);
+static_assert(__builtin_expect_with_probability(1, side(), 0.5f) == 1);
 
 long expect_long(long value, long expected)
 {
@@ -41,6 +42,11 @@ long expect_with_probability(long value, long expected)
 int expect_with_probability_int(int value, int expected)
 {
     return __builtin_expect_with_probability(value, expected, 1);
+}
+
+long expect_with_probability_float(long value, long expected)
+{
+    return __builtin_expect_with_probability(value, expected, 0.5f);
 }
 
 long expect_with_probability_side_effect(long value)

@@ -3285,6 +3285,14 @@ struct Expr *CreateAtomicExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum At
         return CreateRecoveryExpr(ctx, Loc);
     }
 
+    struct QualType *qualified = type_canonical(ctx, GetPointeeType(ctx, canon));
+    if (opcode == AtomicStore && (qualified->quals & TQ_CONST)) {
+        report_error(ctx->report, Loc,
+                     "address argument to atomic operation must be a pointer to non-const type ('%T' invalid)",
+                     ptr->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
     struct QualType *unqual = type_unqual(ctx, GetPointeeType(ctx, canon));
     struct QualType *pointee = type_canonical(ctx, unqual);
     if (!IsCompleteType(ctx, pointee->base)) {
@@ -3299,10 +3307,15 @@ struct Expr *CreateAtomicExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum At
         return CreateRecoveryExpr(ctx, Loc);
     }
 
-    if (!IsIntegerType(pointee->base) && !IsPointerType(pointee->base)) {
-        report_error(ctx->report, Loc,
-                     "address argument to atomic operation must be a pointer to integer or pointer ('%T' invalid)",
-                     ptr->type);
+    bool floating = IsFloatingType(pointee->base) || IsComplexFloatingType(pointee->base);
+    if (IsBuiltinClass(pointee->base, LongDouble) && ctx->target->bits_long_double == 80)
+        floating = false;
+
+    if (!IsPointerType(pointee->base) && !IsIntegerType(pointee->base) && !floating) {
+        report_error(
+            ctx->report, Loc,
+            "address argument to atomic operation must be a pointer to integer, pointer or supported floating point type ('%T' invalid)",
+            ptr->type);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
@@ -3610,6 +3623,16 @@ panic:
     return NewArraySubscriptExpr(ctx, Loc, LHS, RHS, false, CreateErrorType(ctx));
 }
 
+static struct FunctionProtoType *call_function_type(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    struct QualType *canon = type_canonical(ctx, expr->callee->type);
+    if (IsPointerType(canon->base)) {
+        canon = type_canonical(ctx, GetPointeeType(ctx, canon));
+    }
+
+    return type_container_of(canon, struct FunctionProtoType);
+}
+
 static enum BuiltinFunctionClass expr_builtin_function(struct Expr *expr)
 {
     if (expr->kind != DeclRefExpr)
@@ -3627,21 +3650,37 @@ static enum BuiltinFunctionClass expr_builtin_function(struct Expr *expr)
     return container_of(attr, struct BuiltinAttr, attr)->builtin;
 }
 
-static struct Expr *CreateBuiltinOverflow(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                          struct FunctionProtoType *proto, struct list_head *args)
+static bool CheckArgCountRange(struct ASTContext *ctx, struct CallExpr *expr, size_t minimum, size_t maximum)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 3) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 3, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
+    size_t num_args = list_count_nodes(&expr->args);
+    if (num_args < minimum) {
+        report_error(ctx->report, expr->Loc, "too few arguments to function call, expected %zu, have %zu", minimum,
+                     num_args);
+        return false;
     }
 
-    if (num_args > 3) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 3, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
+    if (num_args > maximum) {
+        report_error(ctx->report, expr->Loc,
+                     minimum == maximum ? "too many arguments to function call, expected %zu, have %zu"
+                                        : "too many arguments to function call, expected at most %zu, have %zu",
+                     maximum, num_args);
+        return false;
     }
 
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    return true;
+}
+
+static bool CheckArgCount(struct ASTContext *ctx, struct CallExpr *expr, size_t expected)
+{
+    return CheckArgCountRange(ctx, expr, expected, expected);
+}
+
+static bool CheckBuiltinOverflow(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 3))
+        return false;
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
@@ -3653,14 +3692,14 @@ static struct Expr *CreateBuiltinOverflow(struct ASTContext *ctx, struct SrcLoc 
     if (!IsIntegerType(LT->base)) {
         report_error(ctx->report, arg1->Loc,
                      "operand argument to overflow builtin must be an integer type ('%T' invalid)", arg1->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     struct QualType *RT = type_canonical(ctx, arg2->type);
     if (!IsIntegerType(RT->base)) {
         report_error(ctx->report, arg2->Loc,
                      "operand argument to overflow builtin must be an integer type ('%T' invalid)", arg2->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     struct QualType *ResultTy = type_canonical(ctx, arg3->type);
@@ -3668,7 +3707,7 @@ static struct Expr *CreateBuiltinOverflow(struct ASTContext *ctx, struct SrcLoc 
         report_error(ctx->report, arg3->Loc,
                      "result argument to overflow builtin must be a pointer to a non-const integer type ('%T' invalid)",
                      arg3->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     struct QualType *pointee = type_canonical(ctx, GetPointeeType(ctx, ResultTy));
@@ -3676,67 +3715,41 @@ static struct Expr *CreateBuiltinOverflow(struct ASTContext *ctx, struct SrcLoc 
         report_error(ctx->report, arg3->Loc,
                      "result argument to overflow builtin must be a pointer to a non-const integer type ('%T' invalid)",
                      arg3->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg1->node, &expr->args);
+    list_add_tail(&arg2->node, &expr->args);
+    list_add_tail(&arg3->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-
-    list_add_tail(&arg1->node, &new->args);
-    list_add_tail(&arg2->node, &new->args);
-    list_add_tail(&arg3->node, &new->args);
-
-    return &new->expr;
+    return true;
 }
 
-static struct Expr *CreateBuiltinAddressof(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                           struct list_head *args)
+static bool CheckBuiltinAddressof(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
-    struct QualType *type = CheckAddrOfExpr(ctx, Loc, &arg);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct QualType *type = CheckAddrOfExpr(ctx, expr->Loc, &arg);
 
     if (!type)
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&arg->node, &new->args);
-
-    return &new->expr;
+    expr->type = type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinAlignDown(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                           struct list_head *args)
+static bool CheckBuiltinAlignDown(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 2) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct QualType *operand = arg1->type;
@@ -3751,18 +3764,18 @@ static struct Expr *CreateBuiltinAlignDown(struct ASTContext *ctx, struct SrcLoc
         if (IsFunctionProtoType(canon)) {
             report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
                          operand);
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
     } else if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
         report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
                      operand);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     canon = type_desugar(arg2->type->base);
     if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
         report_error(ctx->report, arg2->Loc, "used type '%T' where integer is required", arg2->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     struct APValue *alignment = eval_expr(ctx, arg2);
@@ -3770,7 +3783,7 @@ static struct Expr *CreateBuiltinAlignDown(struct ASTContext *ctx, struct SrcLoc
         auto ivalue = container_of(alignment, struct APInt, base);
         if (mps_sign(ivalue->value) <= 0) {
             report_error(ctx->report, arg2->Loc, "requested alignment must be 1 or greater");
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
 
         size_t bits = type_bitsof(ctx, canon);
@@ -3782,43 +3795,31 @@ static struct Expr *CreateBuiltinAlignDown(struct ASTContext *ctx, struct SrcLoc
 
         if (mps_gt(value, maximum)) {
             report_error(ctx->report, arg2->Loc, "requested alignment must be %I or smaller", maximum);
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
 
         if (mps_sign(mps_and(value, mps_sub_imm_u(value, 1)))) {
             report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
     }
 
     arg2 = TryImplicitConversion(ctx, arg2, GetSizeType(ctx));
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, arg1->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg1->node, &expr->args);
+    list_add_tail(&arg2->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&arg1->node, &new->args);
-    list_add_tail(&arg2->node, &new->args);
-
-    return &new->expr;
+    expr->type = arg1->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinAlignUp(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                         struct list_head *args)
+static bool CheckBuiltinAlignUp(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 2) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct QualType *operand = arg1->type;
@@ -3833,18 +3834,18 @@ static struct Expr *CreateBuiltinAlignUp(struct ASTContext *ctx, struct SrcLoc L
         if (IsFunctionProtoType(canon)) {
             report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
                          operand);
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
     } else if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
         report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
                      operand);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     canon = type_desugar(arg2->type->base);
     if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
         report_error(ctx->report, arg2->Loc, "used type '%T' where integer is required", arg2->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     struct APValue *alignment = eval_expr(ctx, arg2);
@@ -3852,7 +3853,7 @@ static struct Expr *CreateBuiltinAlignUp(struct ASTContext *ctx, struct SrcLoc L
         auto ivalue = container_of(alignment, struct APInt, base);
         if (mps_sign(ivalue->value) <= 0) {
             report_error(ctx->report, arg2->Loc, "requested alignment must be 1 or greater");
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
 
         size_t bits = type_bitsof(ctx, canon);
@@ -3864,89 +3865,66 @@ static struct Expr *CreateBuiltinAlignUp(struct ASTContext *ctx, struct SrcLoc L
 
         if (mps_gt(value, maximum)) {
             report_error(ctx->report, arg2->Loc, "requested alignment must be %I or smaller", maximum);
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
 
         if (mps_sign(mps_and(value, mps_sub_imm_u(value, 1)))) {
             report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
     }
 
     arg2 = TryImplicitConversion(ctx, arg2, GetSizeType(ctx));
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, arg1->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg1->node, &expr->args);
+    list_add_tail(&arg2->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&arg1->node, &new->args);
-    list_add_tail(&arg2->node, &new->args);
-
-    return &new->expr;
+    expr->type = arg1->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinArithmeticFence(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                 struct list_head *args)
+static bool CheckBuiltinArithmeticFence(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 1) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     arg = FunctionArrayLValueConversion(ctx, arg);
 
     struct QualType *canon = type_canonical(ctx, arg->type);
-    if (!IsFloatingType(canon->base)) {
+    if (!IsFloatingType(canon->base) && !IsComplexFloatingType(canon->base)) {
         report_error(ctx->report, arg->Loc,
                      "invalid operand of type '%T' where floating, complex or a vector of such types is required",
                      arg->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, arg->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&arg->node, &new->args);
-
-    return &new->expr;
+    expr->type = arg->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinEhReturnDataRegno(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                   struct FunctionProtoType *proto, struct list_head *args)
+static bool CheckBuiltinEhReturnDataRegno(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 1) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    struct FunctionProtoType *proto = call_function_type(ctx, expr);
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
 
     struct QualType *canon = type_canonical(ctx, arg->type);
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, arg->Loc, "argument to '__builtin_eh_return_data_regno' must be a constant integer");
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     struct APValue *value = eval_expr(ctx, arg);
     if (!IsAPInt(value)) {
         report_error(ctx->report, arg->Loc, "argument to '__builtin_eh_return_data_regno' must be a constant integer");
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     arg = FunctionArrayLValueConversion(ctx, arg);
@@ -3954,31 +3932,19 @@ static struct Expr *CreateBuiltinEhReturnDataRegno(struct ASTContext *ctx, struc
     struct QualType *param = proto_next(ctx, nullptr, proto);
     arg = TryImplicitConversion(ctx, arg, param);
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&arg->node, &new->args);
-
-    return &new->expr;
+    return true;
 }
 
-static struct Expr *CreateBuiltinAssumeAligned(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                               struct FunctionProtoType *proto, struct list_head *args)
+static bool CheckBuiltinAssumeAligned(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 2) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    size_t num_args = list_count_nodes(&expr->args);
+    if (!CheckArgCountRange(ctx, expr, 2, 3))
+        return false;
 
-    if (num_args > 3) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected at most 3, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
@@ -3988,43 +3954,39 @@ static struct Expr *CreateBuiltinAssumeAligned(struct ASTContext *ctx, struct Sr
     struct QualType *canon = type_canonical(ctx, arg1->type);
     if (!IsPointerType(canon->base)) {
         report_error(ctx->report, arg1->Loc, "non-pointer argument to '__builtin_assume_aligned' is not allowed");
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     canon = type_canonical(ctx, arg2->type);
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, arg2->Loc, "argument to '__builtin_assume_aligned' must be a constant integer");
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     struct APValue *alignment = eval_expr(ctx, arg2);
     if (!IsAPInt(alignment)) {
         report_error(ctx->report, arg2->Loc, "argument to '__builtin_assume_aligned' must be a constant integer");
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     auto ival = container_of(alignment, struct APInt, base);
     if (mps_sign(ival->value) <= 0 || mps_sign(mps_and(ival->value, mps_sub_imm_u(ival->value, 1)))) {
         report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
+    struct FunctionProtoType *proto = call_function_type(ctx, expr);
     struct QualType *param = proto_next(ctx, nullptr, proto);
     arg1 = TryImplicitConversion(ctx, arg1, param);
 
     param = proto_next(ctx, param, proto);
     arg2 = TryImplicitConversion(ctx, arg2, param);
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg1->node, &expr->args);
+    list_add_tail(&arg2->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-
-    list_add_tail(&arg1->node, &new->args);
-    list_add_tail(&arg2->node, &new->args);
-
-    if (!list_is_head(&arg3->node, args)) {
+    if (num_args == 3) {
         arg3 = FunctionArrayLValueConversion(ctx, arg3);
 
         struct QualType *size = GetSizeType(ctx);
@@ -4036,75 +3998,54 @@ static struct Expr *CreateBuiltinAssumeAligned(struct ASTContext *ctx, struct Sr
                 report_error(ctx->report, arg3->Loc,
                              "incompatible pointer to integer conversion passing '%T' to parameter of type '%T'",
                              arg3->type, dst);
-                return CreateRecoveryExpr(ctx, Loc);
+                return false;
             }
 
             report_error(ctx->report, arg3->Loc, "passing '%T' to parameter of incompatible type '%T'", arg3->type,
                          dst);
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
 
         arg3 = TryImplicitConversion(ctx, arg3, size);
-        list_add_tail(&arg3->node, &new->args);
+        list_add_tail(&arg3->node, &expr->args);
     }
 
-    return &new->expr;
+    return true;
 }
 
-static struct Expr *CreateBuiltinBitreverse(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                            struct list_head *args)
+static bool CheckBuiltinBitreverseg(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct Expr *decayed = FunctionArrayLValueConversion(ctx, arg);
 
     struct QualType *canon = type_canonical(ctx, decayed->type);
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, decayed->Loc, "1st argument must be a scalar integer type (was '%T')", arg->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, decayed->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&decayed->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&decayed->node, &new->args);
-
-    return &new->expr;
+    expr->type = decayed->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinBswap(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                       struct list_head *args)
+static bool CheckBuiltinBswapg(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct Expr *decayed = FunctionArrayLValueConversion(ctx, arg);
 
     struct QualType *canon = type_canonical(ctx, decayed->type);
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, decayed->Loc, "1st argument must be a scalar integer type (was '%T')", arg->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     size_t bits = type_bitsof(ctx, canon->base);
@@ -4112,34 +4053,23 @@ static struct Expr *CreateBuiltinBswap(struct ASTContext *ctx, struct SrcLoc Loc
         report_error(ctx->report, decayed->Loc,
                      "_BitInt type '%T' (%zu bits) must be a multiple of 16 bits for byte swapping", decayed->type,
                      bits);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, decayed->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&decayed->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&decayed->node, &new->args);
-
-    return &new->expr;
+    expr->type = decayed->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinCountZero(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                           struct FunctionProtoType *proto, struct list_head *args)
+static bool CheckBuiltinCountZeroGeneric(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    size_t num_args = list_count_nodes(&expr->args);
+    if (!CheckArgCountRange(ctx, expr, 1, 2))
+        return false;
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected at most 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct Expr *decayed = FunctionArrayConversion(ctx, arg1);
@@ -4148,49 +4078,34 @@ static struct Expr *CreateBuiltinCountZero(struct ASTContext *ctx, struct SrcLoc
     if (!IsUnsignedIntegerOrEnumerationType(ctx, canon->base)) {
         report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
                      arg1->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    LIST_HEAD(casted);
-    list_add_tail(&decayed->node, &casted);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&decayed->node, &expr->args);
 
-    if (!list_is_singular(args)) {
+    if (num_args == 2) {
         struct Expr *decayed = FunctionArrayConversion(ctx, arg2);
 
         struct QualType *promoted = UsualUnaryConversions(ctx, decayed->type);
         if (!IsBuiltinClass(promoted->base, Int)) {
             report_error(ctx->report, decayed->Loc, "2nd argument must be a scalar 'int' type (was '%T')", promoted);
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
 
         decayed = TryImplicitConversion(ctx, decayed, GetIntType(ctx));
-        list_add_tail(&decayed->node, &casted);
+        list_add_tail(&decayed->node, &expr->args);
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
-
-    new->callee = callee;
-    list_cut_before(&new->args, &casted, &casted);
-
-    return &new->expr;
+    return true;
 }
 
-static struct Expr *CreateBuiltinElementwiseAbs(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                struct list_head *args)
+static bool CheckBuiltinElementwiseAbs(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct Expr *value = FunctionArrayLValueConversion(ctx, arg);
 
     struct QualType *canon = type_canonical(ctx, value->type);
@@ -4198,34 +4113,22 @@ static struct Expr *CreateBuiltinElementwiseAbs(struct ASTContext *ctx, struct S
         report_error(ctx->report, value->Loc,
                      "1st argument must be a scalar or vector of signed integer or floating-point types (was '%T')",
                      value->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, value->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&value->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&value->node, &new->args);
-
-    return &new->expr;
+    expr->type = value->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinElementwiseSaturate(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                     struct list_head *args)
+static bool CheckBuiltinElementwiseSaturate(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 2) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct Expr *lhs = FunctionArrayLValueConversion(ctx, arg1);
@@ -4235,74 +4138,50 @@ static struct Expr *CreateBuiltinElementwiseSaturate(struct ASTContext *ctx, str
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, lhs->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      lhs->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     if (!type_unqual_equals(ctx, lhs->type->base, rhs->type->base)) {
-        report_error(ctx->report, Loc, "arguments are of different types ('%T' vs '%T')", lhs->type, rhs->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", lhs->type, rhs->type);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, lhs->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&lhs->node, &expr->args);
+    list_add_tail(&rhs->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&lhs->node, &new->args);
-    list_add_tail(&rhs->node, &new->args);
-
-    return &new->expr;
+    expr->type = lhs->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinElementwiseBitreverse(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                       struct list_head *args)
+static bool CheckBuiltinElementwiseBitreverse(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct Expr *value = FunctionArrayLValueConversion(ctx, arg);
 
     struct QualType *canon = type_canonical(ctx, value->type);
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, value->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      value->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, value->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&value->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&value->node, &new->args);
-
-    return &new->expr;
+    expr->type = value->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinElementwiseClmul(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                  struct list_head *args)
+static bool CheckBuiltinElementwiseClmul(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 2) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct Expr *lhs = FunctionArrayLValueConversion(ctx, arg1);
@@ -4312,40 +4191,29 @@ static struct Expr *CreateBuiltinElementwiseClmul(struct ASTContext *ctx, struct
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, lhs->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      lhs->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     if (!type_unqual_equals(ctx, lhs->type->base, rhs->type->base)) {
-        report_error(ctx->report, Loc, "arguments are of different types ('%T' vs '%T')", lhs->type, rhs->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", lhs->type, rhs->type);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, lhs->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&lhs->node, &expr->args);
+    list_add_tail(&rhs->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&lhs->node, &new->args);
-    list_add_tail(&rhs->node, &new->args);
-
-    return &new->expr;
+    expr->type = lhs->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinElementwiseCountZero(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                      struct list_head *args)
+static bool CheckBuiltinElementwiseCountZero(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    size_t num_args = list_count_nodes(&expr->args);
+    if (!CheckArgCount(ctx, expr, num_args < 2 ? 1 : 2))
+        return false;
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     struct Expr *value = FunctionArrayLValueConversion(ctx, arg1);
 
@@ -4353,45 +4221,33 @@ static struct Expr *CreateBuiltinElementwiseCountZero(struct ASTContext *ctx, st
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, value->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      value->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, value->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&value->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&value->node, &new->args);
-
-    if (!list_is_singular(args)) {
+    if (num_args == 2) {
         struct Expr *fallback = FunctionArrayLValueConversion(ctx, arg2);
         if (!type_unqual_equals(ctx, value->type->base, fallback->type->base)) {
-            report_error(ctx->report, Loc, "arguments are of different types ('%T' vs '%T')", value->type,
+            report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", value->type,
                          fallback->type);
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
 
-        list_add_tail(&fallback->node, &new->args);
+        list_add_tail(&fallback->node, &expr->args);
     }
 
-    return &new->expr;
+    expr->type = value->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinElementwiseFma(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                struct list_head *args)
+static bool CheckBuiltinElementwiseFma(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 3) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 3, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 3))
+        return false;
 
-    if (num_args > 3) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 3, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
@@ -4403,46 +4259,34 @@ static struct Expr *CreateBuiltinElementwiseFma(struct ASTContext *ctx, struct S
     if (!IsFloatingType(canon->base)) {
         report_error(ctx->report, value->Loc,
                      "1st argument must be a scalar or vector of floating-point types (was '%T')", value->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     if (!type_unqual_equals(ctx, value->type->base, mul->type->base)) {
-        report_error(ctx->report, Loc, "arguments are of different types ('%T' vs '%T')", value->type, mul->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", value->type, mul->type);
+        return false;
     }
 
     if (!type_unqual_equals(ctx, value->type->base, add->type->base)) {
-        report_error(ctx->report, Loc, "arguments are of different types ('%T' vs '%T')", value->type, add->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", value->type, add->type);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, value->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&value->node, &expr->args);
+    list_add_tail(&mul->node, &expr->args);
+    list_add_tail(&add->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&value->node, &new->args);
-    list_add_tail(&mul->node, &new->args);
-    list_add_tail(&add->node, &new->args);
-
-    return &new->expr;
+    expr->type = value->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinElementwiseFunnelShift(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                        struct list_head *args)
+static bool CheckBuiltinElementwiseFunnelShift(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 3) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 3, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 3))
+        return false;
 
-    if (num_args > 3) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 3, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
@@ -4454,46 +4298,35 @@ static struct Expr *CreateBuiltinElementwiseFunnelShift(struct ASTContext *ctx, 
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, lhs->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      lhs->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     if (!type_unqual_equals(ctx, lhs->type->base, rhs->type->base)) {
-        report_error(ctx->report, Loc, "arguments are of different types ('%T' vs '%T')", lhs->type, rhs->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", lhs->type, rhs->type);
+        return false;
     }
 
     if (!type_unqual_equals(ctx, lhs->type->base, amount->type->base)) {
-        report_error(ctx->report, Loc, "arguments are of different types ('%T' vs '%T')", lhs->type, amount->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", lhs->type,
+                     amount->type);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, lhs->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&lhs->node, &expr->args);
+    list_add_tail(&rhs->node, &expr->args);
+    list_add_tail(&amount->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&lhs->node, &new->args);
-    list_add_tail(&rhs->node, &new->args);
-    list_add_tail(&amount->node, &new->args);
-
-    return &new->expr;
+    expr->type = lhs->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinElementwiseMinMax(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                   struct list_head *args)
+static bool CheckBuiltinElementwiseMinMax(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 2) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct Expr *lhs = FunctionArrayLValueConversion(ctx, arg1);
@@ -4504,40 +4337,28 @@ static struct Expr *CreateBuiltinElementwiseMinMax(struct ASTContext *ctx, struc
         (!IsIntegerType(canon->base) || IsBoolType(canon->base) || IsEnumType(canon->base))) {
         report_error(ctx->report, lhs->Loc, "1st argument must be a vector, integer or floating-point type (was '%T')",
                      lhs->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     if (!type_unqual_equals(ctx, lhs->type->base, rhs->type->base)) {
-        report_error(ctx->report, Loc, "arguments are of different types ('%T' vs '%T')", lhs->type, rhs->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", lhs->type, rhs->type);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, lhs->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&lhs->node, &expr->args);
+    list_add_tail(&rhs->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&lhs->node, &new->args);
-    list_add_tail(&rhs->node, &new->args);
-
-    return &new->expr;
+    expr->type = lhs->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinElementwisePdep(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                 struct list_head *args)
+static bool CheckBuiltinElementwisePdep(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 2) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct Expr *lhs = FunctionArrayLValueConversion(ctx, arg1);
@@ -4547,40 +4368,28 @@ static struct Expr *CreateBuiltinElementwisePdep(struct ASTContext *ctx, struct 
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, lhs->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      lhs->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     if (!type_unqual_equals(ctx, lhs->type->base, rhs->type->base)) {
-        report_error(ctx->report, Loc, "arguments are of different types ('%T' vs '%T')", lhs->type, rhs->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", lhs->type, rhs->type);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, lhs->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&lhs->node, &expr->args);
+    list_add_tail(&rhs->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&lhs->node, &new->args);
-    list_add_tail(&rhs->node, &new->args);
-
-    return &new->expr;
+    expr->type = lhs->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinElementwisePext(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                 struct list_head *args)
+static bool CheckBuiltinElementwisePext(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 2) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct Expr *lhs = FunctionArrayLValueConversion(ctx, arg1);
@@ -4590,82 +4399,52 @@ static struct Expr *CreateBuiltinElementwisePext(struct ASTContext *ctx, struct 
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, lhs->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      lhs->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     if (!type_unqual_equals(ctx, lhs->type->base, rhs->type->base)) {
-        report_error(ctx->report, Loc, "arguments are of different types ('%T' vs '%T')", lhs->type, rhs->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", lhs->type, rhs->type);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, lhs->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&lhs->node, &expr->args);
+    list_add_tail(&rhs->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&lhs->node, &new->args);
-    list_add_tail(&rhs->node, &new->args);
-
-    return &new->expr;
+    expr->type = lhs->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinElementwisePopcount(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                     struct list_head *args)
+static bool CheckBuiltinElementwisePopcount(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct Expr *value = FunctionArrayLValueConversion(ctx, arg);
 
     struct QualType *canon = type_canonical(ctx, value->type);
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, value->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      value->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, value->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&value->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&value->node, &new->args);
-
-    return &new->expr;
+    expr->type = value->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinFpclassify(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                            struct FunctionProtoType *proto, struct list_head *args)
+static bool CheckBuiltinFpclassify(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 6) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 6, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    if (num_args > 6) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 6, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
-
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
+    if (!CheckArgCount(ctx, expr, 6))
+        return false;
 
     struct Expr *it, *next;
-    list_for_each_entry_safe (it, next, args, node) {
-        if (list_is_last(&it->node, args)) {
+    list_for_each_entry_safe (it, next, &expr->args, node) {
+        if (list_is_last(&it->node, &expr->args)) {
             struct Expr *decayed = FunctionArrayLValueConversion(ctx, it);
 
             struct QualType *canon = type_canonical(ctx, decayed->type);
@@ -4673,10 +4452,10 @@ static struct Expr *CreateBuiltinFpclassify(struct ASTContext *ctx, struct SrcLo
                 report_error(ctx->report, decayed->Loc,
                              "floating point classification requires argument of floating point type (passed in '%T')",
                              decayed->type);
-                return CreateRecoveryExpr(ctx, Loc);
+                return false;
             }
 
-            list_add_tail(&decayed->node, &new->args);
+            list_replace(&it->node, &decayed->node);
             continue;
         }
 
@@ -4690,45 +4469,34 @@ static struct Expr *CreateBuiltinFpclassify(struct ASTContext *ctx, struct SrcLo
             } else {
                 report_error(ctx->report, it->Loc, "passing '%T' to parameter of incompatible type 'int'", it->type);
             }
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
 
         decayed = TryImplicitConversion(ctx, decayed, GetIntType(ctx));
-        list_add_tail(&decayed->node, &new->args);
+        list_replace(&it->node, &decayed->node);
     }
-
-    return &new->expr;
+    return true;
 }
 
-static struct Expr *CreateBuiltinInvoke(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *,
-                                        struct list_head *args)
+static struct Expr *BuildBuiltinInvoke(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    if (list_empty(args)) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected at least 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
+    if (list_empty(&expr->args)) {
+        report_error(ctx->report, expr->Loc, "too few arguments to function call, expected at least 1, have 0");
+        return CreateRecoveryExpr(ctx, expr->Loc);
     }
 
-    auto callee = list_first_entry(args, struct Expr, node);
+    auto callee = list_first_entry(&expr->args, struct Expr, node);
     list_del_init(&callee->node);
 
-    return CreateCallExpr(ctx, Loc, callee, args);
+    return CreateCallExpr(ctx, expr->Loc, callee, &expr->args);
 }
 
-static struct Expr *CreateBuiltinIsAligned(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                           struct list_head *args)
+static bool CheckBuiltinIsAligned(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 2) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct QualType *operand = arg1->type;
@@ -4743,18 +4511,18 @@ static struct Expr *CreateBuiltinIsAligned(struct ASTContext *ctx, struct SrcLoc
         if (IsFunctionProtoType(canon)) {
             report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
                          operand);
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
     } else if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
         report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
                      operand);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     canon = type_desugar(arg2->type->base);
     if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
         report_error(ctx->report, arg2->Loc, "used type '%T' where integer is required", arg2->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     struct APValue *alignment = eval_expr(ctx, arg2);
@@ -4762,7 +4530,7 @@ static struct Expr *CreateBuiltinIsAligned(struct ASTContext *ctx, struct SrcLoc
         auto ivalue = container_of(alignment, struct APInt, base);
         if (mps_sign(ivalue->value) <= 0) {
             report_error(ctx->report, arg2->Loc, "requested alignment must be 1 or greater");
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
 
         size_t bits = type_bitsof(ctx, canon);
@@ -4774,49 +4542,37 @@ static struct Expr *CreateBuiltinIsAligned(struct ASTContext *ctx, struct SrcLoc
 
         if (mps_gt(value, maximum)) {
             report_error(ctx->report, arg2->Loc, "requested alignment must be %I or smaller", maximum);
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
 
         if (mps_sign(mps_and(value, mps_sub_imm_u(value, 1)))) {
             report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
-            return CreateRecoveryExpr(ctx, Loc);
+            return false;
         }
     }
 
     arg2 = TryImplicitConversion(ctx, arg2, GetSizeType(ctx));
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, GetBoolType(ctx), CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg1->node, &expr->args);
+    list_add_tail(&arg2->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&arg1->node, &new->args);
-    list_add_tail(&arg2->node, &new->args);
-
-    return &new->expr;
+    expr->type = GetBoolType(ctx);
+    return true;
 }
 
-static struct Expr *CreateBuiltinLaunder(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                         struct list_head *args)
+static bool CheckBuiltinLaunder(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 1) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     arg = FunctionArrayLValueConversion(ctx, arg);
 
     struct QualType *canon = type_canonical(ctx, arg->type);
     if (!IsPointerType(canon->base)) {
         report_error(ctx->report, arg->Loc, "non-pointer argument to '__builtin_launder' is not allowed");
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     struct QualType *pointee = GetPointeeType(ctx, canon);
@@ -4825,44 +4581,32 @@ static struct Expr *CreateBuiltinLaunder(struct ASTContext *ctx, struct SrcLoc L
     canon = type_canonical(ctx, unqual);
     if (IsVoidType(canon->base)) {
         report_error(ctx->report, arg->Loc, "void pointer argument to '__builtin_launder' is not allowed");
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     if (IsFunctionProtoType(canon->base)) {
         report_error(ctx->report, arg->Loc, "function pointer argument to '__builtin_launder' is not allowed");
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     if (!IsCompleteType(ctx, canon->base)) {
         report_error(ctx->report, arg->Loc, "incomplete type '%T' where a complete type is required", unqual);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, arg->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&arg->node, &new->args);
-
-    return &new->expr;
+    expr->type = arg->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinFloatClassification(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                     struct FunctionProtoType *proto, struct list_head *args)
+static bool CheckBuiltinFloatClassification(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     arg = FunctionArrayLValueConversion(ctx, arg);
 
     struct QualType *type = type_canonical(ctx, arg->type);
@@ -4870,34 +4614,20 @@ static struct Expr *CreateBuiltinFloatClassification(struct ASTContext *ctx, str
         report_error(ctx->report, arg->Loc,
                      "floating point classification requires argument of floating point type (passed in '%T')",
                      arg->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
-
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&arg->node, &new->args);
-
-    return &new->expr;
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg->node, &expr->args);
+    return true;
 }
 
-static struct Expr *CreateBuiltinIsfpclass(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                           struct FunctionProtoType *proto, struct list_head *args)
+static bool CheckBuiltinIsfpclass(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 2) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     arg1 = FunctionArrayLValueConversion(ctx, arg1);
@@ -4908,54 +4638,42 @@ static struct Expr *CreateBuiltinIsfpclass(struct ASTContext *ctx, struct SrcLoc
         report_error(ctx->report, arg1->Loc,
                      "floating point classification requires argument of floating point type (passed in '%T')",
                      arg1->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     canon = type_canonical(ctx, arg2->type);
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, arg2->Loc, "argument to '__builtin_isfpclass' must be a constant integer");
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     struct APValue *value = eval_expr(ctx, arg2);
     if (!IsAPInt(value)) {
         report_error(ctx->report, arg2->Loc, "argument to '__builtin_isfpclass' must be a constant integer");
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     auto mask = container_of(value, struct APInt, base);
     if (mps_sign(mask->value) < 0 || mps_log2(mask->value) >= 10) {
         report_error(ctx->report, arg2->Loc, "argument value %I is outside the valid range [0, 1023]", mask->value);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     arg2 = TryImplicitConversion(ctx, arg2, GetIntType(ctx));
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg1->node, &expr->args);
+    list_add_tail(&arg2->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&arg1->node, &new->args);
-    list_add_tail(&arg2->node, &new->args);
-    return &new->expr;
+    return true;
 }
 
-static struct Expr *CreateBuiltinFloatCompare(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                              struct FunctionProtoType *proto, struct list_head *args)
+static bool CheckBuiltinFloatCompare(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 2) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     arg1 = FunctionArrayLValueConversion(ctx, arg1);
@@ -4965,81 +4683,55 @@ static struct Expr *CreateBuiltinFloatCompare(struct ASTContext *ctx, struct Src
     struct QualType *RT = type_canonical(ctx, arg2->type);
 
     if (!IsFloatingType(LT->base) && !IsFloatingType(RT->base)) {
-        report_error(ctx->report, Loc, "ordered compare requires two args of floating point type ('%T' and '%T')",
+        report_error(ctx->report, expr->Loc, "ordered compare requires two args of floating point type ('%T' and '%T')",
                      arg1->type, arg2->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     if (!IsArithmeticType(LT->base) || !IsArithmeticType(RT->base)) {
-        report_error(ctx->report, Loc, "ordered compare requires two args of floating point type ('%T' and '%T')",
+        report_error(ctx->report, expr->Loc, "ordered compare requires two args of floating point type ('%T' and '%T')",
                      arg1->type, arg2->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     struct QualType *type = UsualArithmeticConversions(ctx, arg1->type, arg2->type);
     arg1 = TryImplicitConversion(ctx, arg1, type);
     arg2 = TryImplicitConversion(ctx, arg2, type);
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg1->node, &expr->args);
+    list_add_tail(&arg2->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&arg1->node, &new->args);
-    list_add_tail(&arg2->node, &new->args);
-
-    return &new->expr;
+    return true;
 }
 
-static struct Expr *CreateBuiltinPopcount(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                          struct FunctionProtoType *proto, struct list_head *args)
+static bool CheckBuiltinPopcountg(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct Expr *decayed = FunctionArrayConversion(ctx, arg);
 
     struct QualType *canon = type_canonical(ctx, decayed->type);
     if (!IsUnsignedIntegerOrEnumerationType(ctx, canon->base)) {
         report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
                      arg->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&decayed->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&decayed->node, &new->args);
-
-    return &new->expr;
+    return true;
 }
 
-static struct Expr *CreateBuiltinRotate(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                        struct list_head *args)
+static bool CheckBuiltinStdcRotate(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args < 2) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
 
-    if (num_args > 2) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 2, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg1 = list_first_entry(args, struct Expr, node);
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct Expr *value = FunctionArrayLValueConversion(ctx, arg1);
@@ -5049,188 +4741,163 @@ static struct Expr *CreateBuiltinRotate(struct ASTContext *ctx, struct SrcLoc Lo
     if (!IsUnsignedIntegerOrEnumerationType(ctx, canon->base)) {
         report_error(ctx->report, value->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
                      arg1->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
     canon = type_canonical(ctx, amount->type);
     if (!IsIntegerType(canon->base)) {
         report_error(ctx->report, amount->Loc, "2nd argument must be a scalar integer type (was '%T')", arg2->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, value->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&value->node, &expr->args);
+    list_add_tail(&amount->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&value->node, &new->args);
-    list_add_tail(&amount->node, &new->args);
-
-    return &new->expr;
+    expr->type = value->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinStdcBitFloorCeil(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                  struct list_head *args)
+static bool CheckBuiltinStdcBitFloorCeil(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct Expr *decayed = FunctionArrayLValueConversion(ctx, arg);
 
     struct QualType *canon = type_canonical(ctx, decayed->type);
     if (!IsUnsignedInteger(canon->base) || IsBoolType(canon->base)) {
         report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
                      arg->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, decayed->type, CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&decayed->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&decayed->node, &new->args);
-
-    return &new->expr;
+    expr->type = decayed->type;
+    return true;
 }
 
-static struct Expr *CreateBuiltinStdcBitCount(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                              struct list_head *args)
+static bool CheckBuiltinStdcBitCount(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct Expr *decayed = FunctionArrayLValueConversion(ctx, arg);
 
     struct QualType *canon = type_canonical(ctx, decayed->type);
     if (!IsUnsignedInteger(canon->base) || IsBoolType(canon->base)) {
         report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
                      arg->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, GetUIntType(ctx), CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&decayed->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&decayed->node, &new->args);
-
-    return &new->expr;
+    expr->type = GetUIntType(ctx);
+    return true;
 }
 
-static struct Expr *CreateBuiltinStdcHasSingleBit(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                                  struct list_head *args)
+static bool CheckBuiltinStdcHasSingleBit(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct Expr *decayed = FunctionArrayLValueConversion(ctx, arg);
 
     struct QualType *canon = type_canonical(ctx, decayed->type);
     if (!IsUnsignedInteger(canon->base) || IsBoolType(canon->base)) {
         report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
                      arg->type);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, GetBoolType(ctx), CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&decayed->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&decayed->node, &new->args);
-
-    return &new->expr;
+    expr->type = GetBoolType(ctx);
+    return true;
 }
 
-static struct Expr *CreateBuiltinClassifyType(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                              struct list_head *args)
+static bool CheckBuiltinClassifyType(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     arg = FunctionArrayLValueConversion(ctx, arg);
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, GetIntType(ctx), CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&arg->node, &new->args);
-
-    return &new->expr;
+    expr->type = GetIntType(ctx);
+    return true;
 }
 
-static struct Expr *CreateBuiltinConstantP(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee,
-                                           struct list_head *args)
+static bool CheckBuiltinConstantP(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    size_t num_args = list_count_nodes(args);
-    if (num_args == 0) {
-        report_error(ctx->report, Loc, "too few arguments to function call, expected 1, have 0");
-        return CreateRecoveryExpr(ctx, Loc);
-    }
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
 
-    if (num_args > 1) {
-        report_error(ctx->report, Loc, "too many arguments to function call, expected 1, have %zu", num_args);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    auto arg = list_first_entry(args, struct Expr, node);
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
     arg = FunctionArrayLValueConversion(ctx, arg);
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, GetIntType(ctx), CallExpr, false, false, false);
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg->node, &expr->args);
 
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
-    list_add_tail(&arg->node, &new->args);
-
-    return &new->expr;
+    expr->type = GetIntType(ctx);
+    return true;
 }
 
-static bool CheckBuiltinExpectWithProbability(struct ASTContext *ctx, struct Expr *expr)
+static bool CheckBuiltinComplex(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    struct APValue *value = eval_expr(ctx, expr);
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct QualType *LT = type_canonical(ctx, arg1->type);
+    if (!IsFloatingType(LT->base)) {
+        report_error(ctx->report, arg1->Loc, "argument type '%T' is not a real floating point type", arg1->type);
+        return false;
+    }
+
+    struct QualType *RT = type_canonical(ctx, arg2->type);
+    if (!IsFloatingType(RT->base)) {
+        report_error(ctx->report, arg2->Loc, "argument type '%T' is not a real floating point type", arg2->type);
+        return false;
+    }
+
+    if (!type_unqual_equals(ctx, LT->base, RT->base)) {
+        report_error(ctx->report, arg1->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg2->type);
+        return false;
+    }
+
+    arg1 = FunctionArrayLValueConversion(ctx, arg1);
+    arg2 = FunctionArrayLValueConversion(ctx, arg2);
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg1->node, &expr->args);
+    list_add_tail(&arg2->node, &expr->args);
+
+    expr->type = CreateComplexType(ctx, arg1->type);
+    return true;
+}
+
+static bool CheckBuiltinExpectWithProbability(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_last_entry(&expr->args, struct Expr, node);
+
+    struct APValue *value = eval_expr(ctx, arg1);
     if (!IsAPFloat(value)) {
         report_error(
-            ctx->report, expr->Loc,
+            ctx->report, arg1->Loc,
             "probability argument to __builtin_expect_with_probability must be constant floating-point expression");
         return false;
     }
@@ -5241,7 +4908,7 @@ static bool CheckBuiltinExpectWithProbability(struct ASTContext *ctx, struct Exp
 
     auto fvalue = container_of(value, struct APFloat, base);
     if (!mpf_oge(fvalue->value, minimum) || !mpf_ole(fvalue->value, maximum)) {
-        report_error(ctx->report, expr->Loc,
+        report_error(ctx->report, arg1->Loc,
                      "probability argument to __builtin_expect_with_probability is outside the range [0.0, 1.0]");
         return false;
     }
@@ -5249,214 +4916,65 @@ static bool CheckBuiltinExpectWithProbability(struct ASTContext *ctx, struct Exp
     return true;
 }
 
-static bool CheckBuiltinObjectSize(struct ASTContext *ctx, struct Expr *expr, enum BuiltinFunctionClass builtin)
+static bool CheckBuiltinObjectSize(struct ASTContext *ctx, struct CallExpr *expr)
 {
+    auto arg1 = list_last_entry(&expr->args, struct Expr, node);
+
+    enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
     const char *name = (builtin == BuiltinObjectSize ? "__builtin_object_size" : "__builtin_dynamic_object_size");
 
-    struct QualType *canon = type_canonical(ctx, expr->type);
+    struct QualType *canon = type_canonical(ctx, arg1->type);
     if (!IsIntegerType(canon->base)) {
-        report_error(ctx->report, expr->Loc, "argument to '%s' must be a constant integer", name);
+        report_error(ctx->report, arg1->Loc, "argument to '%s' must be a constant integer", name);
         return false;
     }
 
-    struct APValue *value = eval_expr(ctx, expr);
+    struct APValue *value = eval_expr(ctx, arg1);
     if (!IsAPInt(value)) {
-        report_error(ctx->report, expr->Loc, "argument to '%s' must be a constant integer", name);
+        report_error(ctx->report, arg1->Loc, "argument to '%s' must be a constant integer", name);
         return false;
     }
 
     auto ivalue = container_of(value, struct APInt, base);
     if (mps_sign(ivalue->value) < 0 || mps_log2(ivalue->value) >= 2) {
-        report_error(ctx->report, expr->Loc, "argument value %I is outside the valid range [0, 3]", ivalue->value);
+        report_error(ctx->report, arg1->Loc, "argument value %I is outside the valid range [0, 3]", ivalue->value);
         return false;
     }
 
     return true;
 }
 
-struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee, struct list_head *args)
+static bool CheckCallArguments(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    if (IsErrorExpr(callee))
-        return CreateRecoveryExpr(ctx, Loc);
+    struct FunctionProtoType *type = call_function_type(ctx, expr);
 
-    struct QualType *canon = type_canonical(ctx, callee->type);
-    if (IsPointerType(canon->base)) {
-        canon = GetPointeeType(ctx, canon);
-        canon = type_canonical(ctx, canon);
-    }
+    size_t num_args = list_count_nodes(&expr->args);
+    size_t num_params = type->num_params;
 
-    auto proto = type_container_of(canon, struct FunctionProtoType);
-    if (proto->kind != FunctionProto) {
-        report_error(ctx->report, callee->Loc, "called object type '%T' is not a function or function pointer",
-                     callee->type);
-        return CreateRecoveryExpr(ctx, Loc);
-    }
-
-    enum BuiltinFunctionClass builtin = expr_builtin_function(callee);
-    switch (builtin) {
-    case BuiltinArithmeticFence:
-        return CreateBuiltinArithmeticFence(ctx, Loc, callee, args);
-    case BuiltinEhReturnDataRegno:
-        return CreateBuiltinEhReturnDataRegno(ctx, Loc, callee, proto, args);
-    case BuiltinLaunder:
-        return CreateBuiltinLaunder(ctx, Loc, callee, args);
-    case BuiltinOperatorDelete:
-        report_error(ctx->report, callee->Loc, "'__builtin_operator_delete' is only available in C++");
-        return CreateRecoveryExpr(ctx, Loc);
-    case BuiltinOperatorNew:
-        report_error(ctx->report, callee->Loc, "'__builtin_operator_new' is only available in C++");
-        return CreateRecoveryExpr(ctx, Loc);
-    default:
-        break;
-    }
-
-    if (proto->is_vararg) {
-        switch (builtin) {
-        case BuiltinAddOverflow:
-            return CreateBuiltinOverflow(ctx, Loc, callee, proto, args);
-        case BuiltinAddressof:
-            return CreateBuiltinAddressof(ctx, Loc, callee, args);
-        case BuiltinAlignDown:
-            return CreateBuiltinAlignDown(ctx, Loc, callee, args);
-        case BuiltinAlignUp:
-            return CreateBuiltinAlignUp(ctx, Loc, callee, args);
-        case BuiltinAssumeAligned:
-            return CreateBuiltinAssumeAligned(ctx, Loc, callee, proto, args);
-        case BuiltinBitreverse:
-            return CreateBuiltinBitreverse(ctx, Loc, callee, args);
-        case BuiltinBswap:
-            return CreateBuiltinBswap(ctx, Loc, callee, args);
-        case BuiltinClassifyType:
-            return CreateBuiltinClassifyType(ctx, Loc, callee, args);
-        case BuiltinClz:
-        case BuiltinCtz:
-            return CreateBuiltinCountZero(ctx, Loc, callee, proto, args);
-        case BuiltinConstantP:
-            return CreateBuiltinConstantP(ctx, Loc, callee, args);
-        case BuiltinElementwiseAbs:
-            return CreateBuiltinElementwiseAbs(ctx, Loc, callee, args);
-        case BuiltinElementwiseAddSat:
-        case BuiltinElementwiseSubSat:
-            return CreateBuiltinElementwiseSaturate(ctx, Loc, callee, args);
-        case BuiltinElementwiseBitreverse:
-            return CreateBuiltinElementwiseBitreverse(ctx, Loc, callee, args);
-        case BuiltinElementwiseClmul:
-            return CreateBuiltinElementwiseClmul(ctx, Loc, callee, args);
-        case BuiltinElementwiseClz:
-        case BuiltinElementwiseCtz:
-            return CreateBuiltinElementwiseCountZero(ctx, Loc, callee, args);
-        case BuiltinElementwiseFma:
-            return CreateBuiltinElementwiseFma(ctx, Loc, callee, args);
-        case BuiltinElementwiseFshl:
-        case BuiltinElementwiseFshr:
-            return CreateBuiltinElementwiseFunnelShift(ctx, Loc, callee, args);
-        case BuiltinElementwiseMax:
-        case BuiltinElementwiseMin:
-            return CreateBuiltinElementwiseMinMax(ctx, Loc, callee, args);
-        case BuiltinElementwisePdep:
-            return CreateBuiltinElementwisePdep(ctx, Loc, callee, args);
-        case BuiltinElementwisePext:
-            return CreateBuiltinElementwisePext(ctx, Loc, callee, args);
-        case BuiltinElementwisePopcount:
-            return CreateBuiltinElementwisePopcount(ctx, Loc, callee, args);
-        case BuiltinFpclassify:
-            return CreateBuiltinFpclassify(ctx, Loc, callee, proto, args);
-        case BuiltinInvoke:
-            return CreateBuiltinInvoke(ctx, Loc, callee, args);
-        case BuiltinIsAligned:
-            return CreateBuiltinIsAligned(ctx, Loc, callee, args);
-        case BuiltinIsfinite:
-            return CreateBuiltinFloatClassification(ctx, Loc, callee, proto, args);
-        case BuiltinIsfpclass:
-            return CreateBuiltinIsfpclass(ctx, Loc, callee, proto, args);
-        case BuiltinIsgreater:
-        case BuiltinIsgreaterequal:
-            return CreateBuiltinFloatCompare(ctx, Loc, callee, proto, args);
-        case BuiltinIsinf:
-        case BuiltinIsinfSign:
-            return CreateBuiltinFloatClassification(ctx, Loc, callee, proto, args);
-        case BuiltinIsless:
-        case BuiltinIslessequal:
-        case BuiltinIslessgreater:
-            return CreateBuiltinFloatCompare(ctx, Loc, callee, proto, args);
-        case BuiltinIsnan:
-        case BuiltinIsnormal:
-        case BuiltinIssignaling:
-        case BuiltinIssubnormal:
-            return CreateBuiltinFloatClassification(ctx, Loc, callee, proto, args);
-        case BuiltinIsunordered:
-            return CreateBuiltinFloatCompare(ctx, Loc, callee, proto, args);
-        case BuiltinIszero:
-            return CreateBuiltinFloatClassification(ctx, Loc, callee, proto, args);
-        case BuiltinMulOverflow:
-            return CreateBuiltinOverflow(ctx, Loc, callee, proto, args);
-        case BuiltinPopcount:
-            return CreateBuiltinPopcount(ctx, Loc, callee, proto, args);
-        case BuiltinRotateLeft:
-        case BuiltinRotateRight:
-            return CreateBuiltinRotate(ctx, Loc, callee, args);
-        case BuiltinSignbit:
-            return CreateBuiltinFloatClassification(ctx, Loc, callee, proto, args);
-        case BuiltinStdcBitCeil:
-        case BuiltinStdcBitFloor:
-            return CreateBuiltinStdcBitFloorCeil(ctx, Loc, callee, args);
-        case BuiltinStdcBitWidth:
-        case BuiltinStdcCountOnes:
-        case BuiltinStdcCountZeros:
-        case BuiltinStdcFirstLeadingOne:
-        case BuiltinStdcFirstLeadingZero:
-        case BuiltinStdcFirstTrailingOne:
-        case BuiltinStdcFirstTrailingZero:
-            return CreateBuiltinStdcBitCount(ctx, Loc, callee, args);
-        case BuiltinStdcHasSingleBit:
-            return CreateBuiltinStdcHasSingleBit(ctx, Loc, callee, args);
-        case BuiltinStdcLeadingOnes:
-        case BuiltinStdcLeadingZeros:
-        case BuiltinStdcTrailingOnes:
-        case BuiltinStdcTrailingZeros:
-            return CreateBuiltinStdcBitCount(ctx, Loc, callee, args);
-        case BuiltinSubOverflow:
-            return CreateBuiltinOverflow(ctx, Loc, callee, proto, args);
-        default:
-            break;
-        }
-    }
-
-    size_t num_args = list_count_nodes(args);
-    size_t num_params = proto->num_params;
-
-    if (!proto->is_vararg) {
-        if (num_args < num_params) {
-            report_error(ctx->report, Loc, "too few arguments to function call, expected %zu, have %zu", num_params,
-                         num_args);
-            return CreateRecoveryExpr(ctx, Loc);
-        } else if (num_args > num_params) {
-            report_error(ctx->report, Loc, "too many arguments to function call, expected %zu, have %zu", num_params,
-                         num_args);
-            return CreateRecoveryExpr(ctx, Loc);
-        }
-    } else if (num_args < num_params) {
-        report_error(ctx->report, Loc, "Too few arguments to function call, expected at least %zu, have %zu",
+    if (num_args < num_params) {
+        report_error(ctx->report, expr->Loc,
+                     type->is_vararg ? "too few arguments to function call, expected at least %zu, have %zu"
+                                     : "too few arguments to function call, expected %zu, have %zu",
                      num_params, num_args);
-        return CreateRecoveryExpr(ctx, Loc);
+        return false;
     }
 
-    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, proto->return_ty, CallExpr, false, false, false);
-
-    new->callee = callee;
-    INIT_LIST_HEAD(&new->args);
+    if (num_args > num_params && !type->is_vararg) {
+        report_error(ctx->report, expr->Loc, "too many arguments to function call, expected %zu, have %zu", num_params,
+                     num_args);
+        return false;
+    }
 
     size_t i = 0;
     struct QualType *param = nullptr;
 
     struct Expr *it, *next;
-    list_for_each_entry_safe (it, next, args, node) {
+    list_for_each_entry_safe (it, next, &expr->args, node) {
         struct Expr *decayed = FunctionArrayConversion(ctx, it);
 
         bool is_vaarg = (i++ >= num_params);
         if (!is_vaarg) {
-            param = proto_next(ctx, param, proto);
+            param = proto_next(ctx, param, type);
             if (IsExprDiscardsQualifiers(ctx, param, decayed->type)) {
                 report_warning(ctx->report, decayed->Loc, "passing '%T' to parameter of type '%T' discards qualifiers",
                                decayed->type, param);
@@ -5479,7 +4997,7 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
                                  decayed->type, param);
                 }
 
-                return CreateRecoveryExpr(ctx, Loc);
+                return false;
             }
 
             decayed = TryImplicitConversion(ctx, decayed, param);
@@ -5492,26 +5010,184 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
             decayed = TryImplicitConversion(ctx, decayed, promoted);
         }
 
-        switch (builtin) {
-        case BuiltinExpectWithProbability:
-            if (i != 3 || CheckBuiltinExpectWithProbability(ctx, decayed))
-                break;
-
-            return CreateRecoveryExpr(ctx, Loc);
-
-        case BuiltinObjectSize:
-        case BuiltinDynamicObjectSize:
-            if (i != 2 || CheckBuiltinObjectSize(ctx, it, builtin))
-                break;
-
-            return CreateRecoveryExpr(ctx, Loc);
-
-        default:
-            break;
-        }
-
-        list_add_tail(&decayed->node, &new->args);
+        list_replace(&it->node, &decayed->node);
     }
+
+    return true;
+}
+
+static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
+    switch (builtin) {
+    case BuiltinAddOverflow:
+        return CheckBuiltinOverflow(ctx, expr);
+    case BuiltinAddressof:
+        return CheckBuiltinAddressof(ctx, expr);
+    case BuiltinAlignDown:
+        return CheckBuiltinAlignDown(ctx, expr);
+    case BuiltinAlignUp:
+        return CheckBuiltinAlignUp(ctx, expr);
+    case BuiltinArithmeticFence:
+        return CheckBuiltinArithmeticFence(ctx, expr);
+    case BuiltinAssumeAligned:
+        return CheckBuiltinAssumeAligned(ctx, expr);
+    case BuiltinBitreverseg:
+        return CheckBuiltinBitreverseg(ctx, expr);
+    case BuiltinBswapg:
+        return CheckBuiltinBswapg(ctx, expr);
+    case BuiltinClassifyType:
+        return CheckBuiltinClassifyType(ctx, expr);
+    case BuiltinClzg:
+    case BuiltinCtzg:
+        return CheckBuiltinCountZeroGeneric(ctx, expr);
+    case BuiltinComplex:
+        return CheckBuiltinComplex(ctx, expr);
+    case BuiltinConstantP:
+        return CheckBuiltinConstantP(ctx, expr);
+    case BuiltinEhReturnDataRegno:
+        return CheckBuiltinEhReturnDataRegno(ctx, expr);
+    case BuiltinElementwiseAbs:
+        return CheckBuiltinElementwiseAbs(ctx, expr);
+    case BuiltinElementwiseAddSat:
+    case BuiltinElementwiseSubSat:
+        return CheckBuiltinElementwiseSaturate(ctx, expr);
+    case BuiltinElementwiseBitreverse:
+        return CheckBuiltinElementwiseBitreverse(ctx, expr);
+    case BuiltinElementwiseClmul:
+        return CheckBuiltinElementwiseClmul(ctx, expr);
+    case BuiltinElementwiseClzg:
+    case BuiltinElementwiseCtzg:
+        return CheckBuiltinElementwiseCountZero(ctx, expr);
+    case BuiltinElementwiseFma:
+        return CheckBuiltinElementwiseFma(ctx, expr);
+    case BuiltinElementwiseFshl:
+    case BuiltinElementwiseFshr:
+        return CheckBuiltinElementwiseFunnelShift(ctx, expr);
+    case BuiltinElementwiseMax:
+    case BuiltinElementwiseMin:
+        return CheckBuiltinElementwiseMinMax(ctx, expr);
+    case BuiltinElementwisePdep:
+        return CheckBuiltinElementwisePdep(ctx, expr);
+    case BuiltinElementwisePext:
+        return CheckBuiltinElementwisePext(ctx, expr);
+    case BuiltinElementwisePopcount:
+        return CheckBuiltinElementwisePopcount(ctx, expr);
+    case BuiltinFpclassify:
+        return CheckBuiltinFpclassify(ctx, expr);
+    case BuiltinIsAligned:
+        return CheckBuiltinIsAligned(ctx, expr);
+    case BuiltinIsfinite:
+        return CheckBuiltinFloatClassification(ctx, expr);
+    case BuiltinIsfpclass:
+        return CheckBuiltinIsfpclass(ctx, expr);
+    case BuiltinIsgreater:
+    case BuiltinIsgreaterequal:
+        return CheckBuiltinFloatCompare(ctx, expr);
+    case BuiltinIsinf:
+    case BuiltinIsinfSign:
+        return CheckBuiltinFloatClassification(ctx, expr);
+    case BuiltinIsless:
+    case BuiltinIslessequal:
+    case BuiltinIslessgreater:
+        return CheckBuiltinFloatCompare(ctx, expr);
+    case BuiltinIsnan:
+    case BuiltinIsnormal:
+    case BuiltinIssignaling:
+    case BuiltinIssubnormal:
+        return CheckBuiltinFloatClassification(ctx, expr);
+    case BuiltinIsunordered:
+        return CheckBuiltinFloatCompare(ctx, expr);
+    case BuiltinIszero:
+        return CheckBuiltinFloatClassification(ctx, expr);
+    case BuiltinLaunder:
+        return CheckBuiltinLaunder(ctx, expr);
+    case BuiltinMulOverflow:
+        return CheckBuiltinOverflow(ctx, expr);
+    case BuiltinOperatorDelete:
+        report_error(ctx->report, expr->Loc, "'__builtin_operator_delete' is only available in C++");
+        return false;
+    case BuiltinOperatorNew:
+        report_error(ctx->report, expr->Loc, "'__builtin_operator_new' is only available in C++");
+        return false;
+    case BuiltinPopcountg:
+        return CheckBuiltinPopcountg(ctx, expr);
+    case BuiltinSignbit:
+        return CheckBuiltinFloatClassification(ctx, expr);
+    case BuiltinStdcBitCeil:
+    case BuiltinStdcBitFloor:
+        return CheckBuiltinStdcBitFloorCeil(ctx, expr);
+    case BuiltinStdcBitWidth:
+    case BuiltinStdcCountOnes:
+    case BuiltinStdcCountZeros:
+    case BuiltinStdcFirstLeadingOne:
+    case BuiltinStdcFirstLeadingZero:
+    case BuiltinStdcFirstTrailingOne:
+    case BuiltinStdcFirstTrailingZero:
+        return CheckBuiltinStdcBitCount(ctx, expr);
+    case BuiltinStdcHasSingleBit:
+        return CheckBuiltinStdcHasSingleBit(ctx, expr);
+    case BuiltinStdcLeadingOnes:
+    case BuiltinStdcLeadingZeros:
+    case BuiltinStdcTrailingOnes:
+    case BuiltinStdcTrailingZeros:
+        return CheckBuiltinStdcBitCount(ctx, expr);
+    case BuiltinStdcRotateLeft:
+    case BuiltinStdcRotateRight:
+        return CheckBuiltinStdcRotate(ctx, expr);
+    case BuiltinSubOverflow:
+        return CheckBuiltinOverflow(ctx, expr);
+    default:
+        return CheckCallArguments(ctx, expr);
+    }
+}
+
+static bool CheckBuiltinConstantArguments(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
+    switch (builtin) {
+    case BuiltinExpectWithProbability:
+        return CheckBuiltinExpectWithProbability(ctx, expr);
+    case BuiltinObjectSize:
+    case BuiltinDynamicObjectSize:
+        return CheckBuiltinObjectSize(ctx, expr);
+    default:
+        return true;
+    }
+}
+
+struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *callee, struct list_head *args)
+{
+    if (IsErrorExpr(callee))
+        return CreateRecoveryExpr(ctx, Loc);
+
+    struct QualType *canon = type_canonical(ctx, callee->type);
+    if (IsPointerType(canon->base)) {
+        canon = GetPointeeType(ctx, canon);
+        canon = type_canonical(ctx, canon);
+    }
+
+    auto function = type_container_of(canon, struct FunctionProtoType);
+    if (function->kind != FunctionProto) {
+        report_error(ctx->report, callee->Loc, "called object type '%T' is not a function or function pointer",
+                     callee->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, function->return_ty, CallExpr, false, false, false);
+    new->callee = callee;
+    list_cut_before(&new->args, args, args);
+
+    enum BuiltinFunctionClass builtin = expr_builtin_function(callee);
+    if (builtin == BuiltinInvoke)
+        return BuildBuiltinInvoke(ctx, new);
+
+    if (!CheckBuiltinCustomType(ctx, new))
+        return CreateRecoveryExpr(ctx, Loc);
+
+    if (!CheckBuiltinConstantArguments(ctx, new))
+        return CreateRecoveryExpr(ctx, Loc);
 
     return &new->expr;
 }
@@ -6776,6 +6452,9 @@ static struct mpi eval_builtin_classify_type(struct ASTContext *ctx, struct Call
     case FunctionProto:
     case PointerType:
         return u64_to_mpi(5);
+
+    case ComplexType:
+        return u64_to_mpi(9);
 
     case RecordType: {
         auto derived = type_container_of(canon, struct RecordType);
@@ -8560,6 +8239,8 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
     switch (builtin) {
     case BuiltinAbs:
+    case BuiltinLabs:
+    case BuiltinLlabs:
         return eval_builtin_abs(ctx, expr);
 
     case BuiltinAddressof: {
@@ -8587,10 +8268,17 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
     case BuiltinBcmp:
         return eval_builtin_memcmp(ctx, expr);
 
-    case BuiltinBitreverse:
+    case BuiltinBitreverse8:
+    case BuiltinBitreverse16:
+    case BuiltinBitreverse32:
+    case BuiltinBitreverse64:
+    case BuiltinBitreverseg:
         return eval_builtin_bitreverse(ctx, expr);
 
-    case BuiltinBswap:
+    case BuiltinBswap16:
+    case BuiltinBswap32:
+    case BuiltinBswap64:
+    case BuiltinBswapg:
         return eval_builtin_bswap(ctx, expr);
 
     case BuiltinC11AtomicIsLockFree:
@@ -8605,10 +8293,31 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
     }
 
     case BuiltinClrsb:
+    case BuiltinClrsbl:
+    case BuiltinClrsbll:
         return eval_builtin_clrsb(ctx, expr);
 
+    case BuiltinClzs:
     case BuiltinClz:
+    case BuiltinClzl:
+    case BuiltinClzll:
+    case BuiltinClzg:
         return eval_builtin_clz(ctx, expr);
+
+    case BuiltinComplex: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+
+        struct APValue *real = eval_expr(ctx, arg1);
+        struct APValue *imag = eval_expr(ctx, arg2);
+
+        if (!IsAPFloat(real) || !IsAPFloat(imag))
+            return CreateAPInvalid(ctx);
+
+        auto a = container_of(real, struct APFloat, base);
+        auto b = container_of(imag, struct APFloat, base);
+        return CreateAPComplexFloat(ctx, a->value, b->value);
+    }
 
     case BuiltinConstantP: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -8616,10 +8325,18 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return apint_u64(ctx, expr->type->base, IsAPConst(value) && !IsAPLValue(value));
     }
 
+    case BuiltinCopysignf:
     case BuiltinCopysign:
+    case BuiltinCopysignl:
+    case BuiltinCopysignf16:
+    case BuiltinCopysignf128:
         return eval_builtin_copysign(ctx, expr);
 
+    case BuiltinCtzs:
     case BuiltinCtz:
+    case BuiltinCtzl:
+    case BuiltinCtzll:
+    case BuiltinCtzg:
         return eval_builtin_ctz(ctx, expr);
 
     case BuiltinDynamicObjectSize:
@@ -8640,10 +8357,10 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
     case BuiltinElementwiseClmul:
         return eval_builtin_elementwise_clmul(ctx, expr);
 
-    case BuiltinElementwiseClz:
+    case BuiltinElementwiseClzg:
         return eval_builtin_clz(ctx, expr);
 
-    case BuiltinElementwiseCtz:
+    case BuiltinElementwiseCtzg:
         return eval_builtin_ctz(ctx, expr);
 
     case BuiltinElementwiseFma:
@@ -8679,28 +8396,62 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return eval_expr(ctx, arg);
     }
 
+    case BuiltinFabsf:
     case BuiltinFabs:
+    case BuiltinFabsl:
+    case BuiltinFabsf16:
+    case BuiltinFabsf128:
+    case BuiltinLibFabsf:
+    case BuiltinLibFabs:
+    case BuiltinLibFabsl:
         return eval_builtin_fabs(ctx, expr);
 
     case BuiltinFfs:
+    case BuiltinFfsl:
+    case BuiltinFfsll:
         return eval_builtin_ffs(ctx, expr);
 
+    case BuiltinFmaxf:
     case BuiltinFmax:
+    case BuiltinFmaxl:
+    case BuiltinFmaxf16:
+    case BuiltinFmaxf128:
         return eval_builtin_fmax(ctx, expr);
 
+    case BuiltinFmaximumNumf:
     case BuiltinFmaximumNum:
+    case BuiltinFmaximumNuml:
+    case BuiltinFmaximumNumf16:
+    case BuiltinFmaximumNumf128:
         return eval_builtin_fmaximum_num(ctx, expr);
 
+    case BuiltinFminf:
     case BuiltinFmin:
+    case BuiltinFminl:
+    case BuiltinFminf16:
+    case BuiltinFminf128:
         return eval_builtin_fmin(ctx, expr);
 
+    case BuiltinFminimumNumf:
     case BuiltinFminimumNum:
+    case BuiltinFminimumNuml:
+    case BuiltinFminimumNumf16:
+    case BuiltinFminimumNumf128:
         return eval_builtin_fminimum_num(ctx, expr);
 
     case BuiltinFpclassify:
         return eval_builtin_fpclassify(ctx, expr);
 
-    case BuiltinInf: {
+    case BuiltinHugeValf:
+    case BuiltinHugeVal:
+    case BuiltinHugeVall:
+    case BuiltinHugeValf16:
+    case BuiltinHugeValf128:
+    case BuiltinInff:
+    case BuiltinInf:
+    case BuiltinInfl:
+    case BuiltinInff16:
+    case BuiltinInff128: {
         struct mpf_type semantics = type_float_semantics(ctx, expr->type->base);
         return CreateAPFloat(ctx, mpf_inf(false, semantics));
     }
@@ -8759,117 +8510,226 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
     }
 
     case BuiltinMemchr:
+    case BuiltinLibMemchr:
         return eval_builtin_memchr(ctx, expr);
 
     case BuiltinMemcmp:
+    case BuiltinLibMemcmp:
         return eval_builtin_memcmp(ctx, expr);
 
     case BuiltinMemcpy:
+    case BuiltinLibMemcpy:
         return eval_builtin_memcpy(ctx, expr);
 
     case BuiltinMemmove:
+    case BuiltinLibMemmove:
         return eval_builtin_memmove(ctx, expr);
 
     case BuiltinWmemcpy:
+    case BuiltinLibWmemcpy:
         return eval_builtin_wmemcpy(ctx, expr);
 
     case BuiltinWmemmove:
+    case BuiltinLibWmemmove:
         return eval_builtin_wmemmove(ctx, expr);
 
+    case BuiltinNanf:
     case BuiltinNan:
+    case BuiltinNanl:
+    case BuiltinNanf16:
+    case BuiltinNanf128:
         return eval_builtin_nan(ctx, expr, false);
 
+    case BuiltinNansf:
     case BuiltinNans:
+    case BuiltinNansl:
+    case BuiltinNansf16:
+    case BuiltinNansf128:
         return eval_builtin_nan(ctx, expr, true);
 
     case BuiltinObjectSize:
         return eval_builtin_object_size(ctx, expr);
 
     case BuiltinParity:
+    case BuiltinParityl:
+    case BuiltinParityll:
         return eval_builtin_parity(ctx, expr);
 
     case BuiltinPopcount:
+    case BuiltinPopcountl:
+    case BuiltinPopcountll:
+    case BuiltinPopcountg:
         return eval_builtin_popcount(ctx, expr);
 
-    case BuiltinRotateLeft:
+    case BuiltinRotateLeft8:
+    case BuiltinRotateLeft16:
+    case BuiltinRotateLeft32:
+    case BuiltinRotateLeft64:
+    case BuiltinStdcRotateLeft:
         return eval_builtin_rotate_left(ctx, expr);
 
-    case BuiltinRotateRight:
+    case BuiltinRotateRight8:
+    case BuiltinRotateRight16:
+    case BuiltinRotateRight32:
+    case BuiltinRotateRight64:
+    case BuiltinStdcRotateRight:
         return eval_builtin_rotate_right(ctx, expr);
 
+    case BuiltinSignbitf:
     case BuiltinSignbit:
+    case BuiltinSignbitl:
         return eval_builtin_signbit(ctx, expr);
 
     case BuiltinStdcBitCeil:
+    case BuiltinStdcBitCeilUc:
+    case BuiltinStdcBitCeilUs:
+    case BuiltinStdcBitCeilUi:
+    case BuiltinStdcBitCeilUl:
+    case BuiltinStdcBitCeilUll:
         return eval_builtin_stdc_bit_ceil(ctx, expr);
 
     case BuiltinStdcBitFloor:
+    case BuiltinStdcBitFloorUc:
+    case BuiltinStdcBitFloorUs:
+    case BuiltinStdcBitFloorUi:
+    case BuiltinStdcBitFloorUl:
+    case BuiltinStdcBitFloorUll:
         return eval_builtin_stdc_bit_floor(ctx, expr);
 
     case BuiltinStdcBitWidth:
+    case BuiltinStdcBitWidthUc:
+    case BuiltinStdcBitWidthUs:
+    case BuiltinStdcBitWidthUi:
+    case BuiltinStdcBitWidthUl:
+    case BuiltinStdcBitWidthUll:
         return eval_builtin_stdc_bit_width(ctx, expr);
 
     case BuiltinStdcCountOnes:
+    case BuiltinStdcCountOnesUc:
+    case BuiltinStdcCountOnesUs:
+    case BuiltinStdcCountOnesUi:
+    case BuiltinStdcCountOnesUl:
+    case BuiltinStdcCountOnesUll:
         return eval_builtin_stdc_count_ones(ctx, expr);
 
     case BuiltinStdcCountZeros:
+    case BuiltinStdcCountZerosUc:
+    case BuiltinStdcCountZerosUs:
+    case BuiltinStdcCountZerosUi:
+    case BuiltinStdcCountZerosUl:
+    case BuiltinStdcCountZerosUll:
         return eval_builtin_stdc_count_zeros(ctx, expr);
 
     case BuiltinStdcFirstLeadingOne:
+    case BuiltinStdcFirstLeadingOneUc:
+    case BuiltinStdcFirstLeadingOneUs:
+    case BuiltinStdcFirstLeadingOneUi:
+    case BuiltinStdcFirstLeadingOneUl:
+    case BuiltinStdcFirstLeadingOneUll:
         return eval_builtin_stdc_first_leading_one(ctx, expr);
 
     case BuiltinStdcFirstLeadingZero:
+    case BuiltinStdcFirstLeadingZeroUc:
+    case BuiltinStdcFirstLeadingZeroUs:
+    case BuiltinStdcFirstLeadingZeroUi:
+    case BuiltinStdcFirstLeadingZeroUl:
+    case BuiltinStdcFirstLeadingZeroUll:
         return eval_builtin_stdc_first_leading_zero(ctx, expr);
 
     case BuiltinStdcFirstTrailingOne:
+    case BuiltinStdcFirstTrailingOneUc:
+    case BuiltinStdcFirstTrailingOneUs:
+    case BuiltinStdcFirstTrailingOneUi:
+    case BuiltinStdcFirstTrailingOneUl:
+    case BuiltinStdcFirstTrailingOneUll:
         return eval_builtin_stdc_first_trailing_one(ctx, expr);
 
     case BuiltinStdcFirstTrailingZero:
+    case BuiltinStdcFirstTrailingZeroUc:
+    case BuiltinStdcFirstTrailingZeroUs:
+    case BuiltinStdcFirstTrailingZeroUi:
+    case BuiltinStdcFirstTrailingZeroUl:
+    case BuiltinStdcFirstTrailingZeroUll:
         return eval_builtin_stdc_first_trailing_zero(ctx, expr);
 
     case BuiltinStdcHasSingleBit:
+    case BuiltinStdcHasSingleBitUc:
+    case BuiltinStdcHasSingleBitUs:
+    case BuiltinStdcHasSingleBitUi:
+    case BuiltinStdcHasSingleBitUl:
+    case BuiltinStdcHasSingleBitUll:
         return eval_builtin_stdc_has_single_bit(ctx, expr);
 
     case BuiltinStdcLeadingOnes:
+    case BuiltinStdcLeadingOnesUc:
+    case BuiltinStdcLeadingOnesUs:
+    case BuiltinStdcLeadingOnesUi:
+    case BuiltinStdcLeadingOnesUl:
+    case BuiltinStdcLeadingOnesUll:
         return eval_builtin_stdc_leading_ones(ctx, expr);
 
     case BuiltinStdcLeadingZeros:
+    case BuiltinStdcLeadingZerosUc:
+    case BuiltinStdcLeadingZerosUs:
+    case BuiltinStdcLeadingZerosUi:
+    case BuiltinStdcLeadingZerosUl:
+    case BuiltinStdcLeadingZerosUll:
         return eval_builtin_stdc_leading_zeros(ctx, expr);
 
     case BuiltinStdcTrailingOnes:
+    case BuiltinStdcTrailingOnesUc:
+    case BuiltinStdcTrailingOnesUs:
+    case BuiltinStdcTrailingOnesUi:
+    case BuiltinStdcTrailingOnesUl:
+    case BuiltinStdcTrailingOnesUll:
         return eval_builtin_stdc_trailing_ones(ctx, expr);
 
     case BuiltinStdcTrailingZeros:
+    case BuiltinStdcTrailingZerosUc:
+    case BuiltinStdcTrailingZerosUs:
+    case BuiltinStdcTrailingZerosUi:
+    case BuiltinStdcTrailingZerosUl:
+    case BuiltinStdcTrailingZerosUll:
         return eval_builtin_stdc_trailing_zeros(ctx, expr);
 
     case BuiltinStrchr:
+    case BuiltinLibStrchr:
         return eval_builtin_strchr(ctx, expr);
 
     case BuiltinStrcmp:
+    case BuiltinLibStrcmp:
         return eval_builtin_strcmp(ctx, expr);
 
     case BuiltinStrlen:
+    case BuiltinLibStrlen:
         return eval_builtin_strlen(ctx, expr);
 
     case BuiltinStrncmp:
+    case BuiltinLibStrncmp:
         return eval_builtin_strncmp(ctx, expr);
 
     case BuiltinWcschr:
+    case BuiltinLibWcschr:
         return eval_builtin_wcschr(ctx, expr);
 
     case BuiltinWcscmp:
+    case BuiltinLibWcscmp:
         return eval_builtin_wcscmp(ctx, expr);
 
     case BuiltinWcslen:
+    case BuiltinLibWcslen:
         return eval_builtin_wcslen(ctx, expr);
 
     case BuiltinWcsncmp:
+    case BuiltinLibWcsncmp:
         return eval_builtin_wcsncmp(ctx, expr);
 
     case BuiltinWmemchr:
+    case BuiltinLibWmemchr:
         return eval_builtin_wmemchr(ctx, expr);
 
     case BuiltinWmemcmp:
+    case BuiltinLibWmemcmp:
         return eval_builtin_wmemcmp(ctx, expr);
 
     default:

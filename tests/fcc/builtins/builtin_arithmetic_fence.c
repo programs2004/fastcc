@@ -35,3 +35,28 @@ _Float16 arithmetic_fence_float16(_Float16 value)
 {
     return __arithmetic_fence(value);
 }
+
+_Complex float arithmetic_fence_complex_float(_Complex float value)
+{
+    return __arithmetic_fence(value);
+}
+
+_Complex double arithmetic_fence_complex_double(_Complex double value)
+{
+    return __arithmetic_fence(value);
+}
+
+_Complex long double arithmetic_fence_complex_long_double(_Complex long double value)
+{
+    return __arithmetic_fence(value);
+}
+
+_Complex _Float16 arithmetic_fence_complex_float16(_Complex _Float16 value)
+{
+    return __arithmetic_fence(value);
+}
+
+_Complex double arithmetic_fence_complex_constant(void)
+{
+    return __arithmetic_fence((_Complex double){1.0, 2.0});
+}

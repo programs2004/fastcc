@@ -427,10 +427,10 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         return BuiltinArithmeticFence;
 
     if (!sv_strcmp(symbol, sv("__atomic_load_n")))
-        return BuiltinAtomicLoad;
+        return BuiltinAtomicLoadN;
 
     if (!sv_strcmp(symbol, sv("__atomic_store_n")))
-        return BuiltinAtomicStore;
+        return BuiltinAtomicStoreN;
 
     if (!sv_strcmp(symbol, sv("__atomic_always_lock_free")))
         return BuiltinAtomicAlwaysLockFree;
@@ -447,23 +447,56 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin___memset_chk")))
         return BuiltinMemsetChk;
 
-    if (!sv_strcmp(symbol, sv("__builtin_abs")) || !sv_strcmp(symbol, sv("__builtin_labs")) ||
-        !sv_strcmp(symbol, sv("__builtin_llabs")))
+    if (!sv_strcmp(symbol, sv("__builtin_abs")))
         return BuiltinAbs;
 
-    if (!sv_strcmp(symbol, sv("__builtin_acosf")) || !sv_strcmp(symbol, sv("__builtin_acos")) ||
-        !sv_strcmp(symbol, sv("__builtin_acosl")) || !sv_strcmp(symbol, sv("__builtin_acosf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_acosf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_labs")))
+        return BuiltinLabs;
+
+    if (!sv_strcmp(symbol, sv("__builtin_llabs")))
+        return BuiltinLlabs;
+
+    if (!sv_strcmp(symbol, sv("__builtin_acosf")))
+        return BuiltinAcosf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_acos")))
         return BuiltinAcos;
 
-    if (!sv_strcmp(symbol, sv("__builtin_acoshf")) || !sv_strcmp(symbol, sv("__builtin_acosh")) ||
-        !sv_strcmp(symbol, sv("__builtin_acoshl")) || !sv_strcmp(symbol, sv("__builtin_acoshf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_acosl")))
+        return BuiltinAcosl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_acosf16")))
+        return BuiltinAcosf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_acosf128")))
+        return BuiltinAcosf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_acoshf")))
+        return BuiltinAcoshf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_acosh")))
         return BuiltinAcosh;
 
-    if (!sv_strcmp(symbol, sv("__builtin_addcb")) || !sv_strcmp(symbol, sv("__builtin_addcs")) ||
-        !sv_strcmp(symbol, sv("__builtin_addc")) || !sv_strcmp(symbol, sv("__builtin_addcl")) ||
-        !sv_strcmp(symbol, sv("__builtin_addcll")))
+    if (!sv_strcmp(symbol, sv("__builtin_acoshl")))
+        return BuiltinAcoshl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_acoshf128")))
+        return BuiltinAcoshf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_addcb")))
+        return BuiltinAddcb;
+
+    if (!sv_strcmp(symbol, sv("__builtin_addcs")))
+        return BuiltinAddcs;
+
+    if (!sv_strcmp(symbol, sv("__builtin_addc")))
         return BuiltinAddc;
+
+    if (!sv_strcmp(symbol, sv("__builtin_addcl")))
+        return BuiltinAddcl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_addcll")))
+        return BuiltinAddcll;
 
     if (!sv_strcmp(symbol, sv("__builtin_add_overflow")))
         return BuiltinAddOverflow;
@@ -477,28 +510,74 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_align_up")))
         return BuiltinAlignUp;
 
-    if (!sv_strcmp(symbol, sv("__builtin_asinf")) || !sv_strcmp(symbol, sv("__builtin_asin")) ||
-        !sv_strcmp(symbol, sv("__builtin_asinl")) || !sv_strcmp(symbol, sv("__builtin_asinf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_asinf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_asinf")))
+        return BuiltinAsinf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_asin")))
         return BuiltinAsin;
 
-    if (!sv_strcmp(symbol, sv("__builtin_asinhf")) || !sv_strcmp(symbol, sv("__builtin_asinh")) ||
-        !sv_strcmp(symbol, sv("__builtin_asinhl")) || !sv_strcmp(symbol, sv("__builtin_asinhf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_asinl")))
+        return BuiltinAsinl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_asinf16")))
+        return BuiltinAsinf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_asinf128")))
+        return BuiltinAsinf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_asinhf")))
+        return BuiltinAsinhf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_asinh")))
         return BuiltinAsinh;
 
-    if (!sv_strcmp(symbol, sv("__builtin_atanf")) || !sv_strcmp(symbol, sv("__builtin_atan")) ||
-        !sv_strcmp(symbol, sv("__builtin_atanl")) || !sv_strcmp(symbol, sv("__builtin_atanf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_atanf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_asinhl")))
+        return BuiltinAsinhl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_asinhf128")))
+        return BuiltinAsinhf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_atanf")))
+        return BuiltinAtanf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_atan")))
         return BuiltinAtan;
 
-    if (!sv_strcmp(symbol, sv("__builtin_atan2f")) || !sv_strcmp(symbol, sv("__builtin_atan2")) ||
-        !sv_strcmp(symbol, sv("__builtin_atan2l")) || !sv_strcmp(symbol, sv("__builtin_atan2f16")) ||
-        !sv_strcmp(symbol, sv("__builtin_atan2f128")))
+    if (!sv_strcmp(symbol, sv("__builtin_atanl")))
+        return BuiltinAtanl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_atanf16")))
+        return BuiltinAtanf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_atanf128")))
+        return BuiltinAtanf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_atan2f")))
+        return BuiltinAtan2f;
+
+    if (!sv_strcmp(symbol, sv("__builtin_atan2")))
         return BuiltinAtan2;
 
-    if (!sv_strcmp(symbol, sv("__builtin_atanhf")) || !sv_strcmp(symbol, sv("__builtin_atanh")) ||
-        !sv_strcmp(symbol, sv("__builtin_atanhl")) || !sv_strcmp(symbol, sv("__builtin_atanhf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_atan2l")))
+        return BuiltinAtan2l;
+
+    if (!sv_strcmp(symbol, sv("__builtin_atan2f16")))
+        return BuiltinAtan2f16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_atan2f128")))
+        return BuiltinAtan2f128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_atanhf")))
+        return BuiltinAtanhf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_atanh")))
         return BuiltinAtanh;
+
+    if (!sv_strcmp(symbol, sv("__builtin_atanhl")))
+        return BuiltinAtanhl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_atanhf128")))
+        return BuiltinAtanhf128;
 
     if (!sv_strcmp(symbol, sv("__builtin_assume")))
         return BuiltinAssume;
@@ -512,14 +591,32 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_bcmp")))
         return BuiltinBcmp;
 
-    if (!sv_strcmp(symbol, sv("__builtin_bitreverse8")) || !sv_strcmp(symbol, sv("__builtin_bitreverse16")) ||
-        !sv_strcmp(symbol, sv("__builtin_bitreverse32")) || !sv_strcmp(symbol, sv("__builtin_bitreverse64")) ||
-        !sv_strcmp(symbol, sv("__builtin_bitreverseg")))
-        return BuiltinBitreverse;
+    if (!sv_strcmp(symbol, sv("__builtin_bitreverse8")))
+        return BuiltinBitreverse8;
 
-    if (!sv_strcmp(symbol, sv("__builtin_bswap16")) || !sv_strcmp(symbol, sv("__builtin_bswap32")) ||
-        !sv_strcmp(symbol, sv("__builtin_bswap64")) || !sv_strcmp(symbol, sv("__builtin_bswapg")))
-        return BuiltinBswap;
+    if (!sv_strcmp(symbol, sv("__builtin_bitreverse16")))
+        return BuiltinBitreverse16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_bitreverse32")))
+        return BuiltinBitreverse32;
+
+    if (!sv_strcmp(symbol, sv("__builtin_bitreverse64")))
+        return BuiltinBitreverse64;
+
+    if (!sv_strcmp(symbol, sv("__builtin_bitreverseg")))
+        return BuiltinBitreverseg;
+
+    if (!sv_strcmp(symbol, sv("__builtin_bswap16")))
+        return BuiltinBswap16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_bswap32")))
+        return BuiltinBswap32;
+
+    if (!sv_strcmp(symbol, sv("__builtin_bswap64")))
+        return BuiltinBswap64;
+
+    if (!sv_strcmp(symbol, sv("__builtin_bswapg")))
+        return BuiltinBswapg;
 
     if (!sv_strcmp(symbol, sv("__builtin_c23_va_start")))
         return BuiltinC23VaStart;
@@ -527,44 +624,107 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_char_memchr")))
         return BuiltinCharMemchr;
 
-    if (!sv_strcmp(symbol, sv("__builtin_cosf")) || !sv_strcmp(symbol, sv("__builtin_cos")) ||
-        !sv_strcmp(symbol, sv("__builtin_cosl")) || !sv_strcmp(symbol, sv("__builtin_cosf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_cosf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_cosf")))
+        return BuiltinCosf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_cos")))
         return BuiltinCos;
 
-    if (!sv_strcmp(symbol, sv("__builtin_coshf")) || !sv_strcmp(symbol, sv("__builtin_cosh")) ||
-        !sv_strcmp(symbol, sv("__builtin_coshl")) || !sv_strcmp(symbol, sv("__builtin_coshf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_coshf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_cosl")))
+        return BuiltinCosl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_cosf16")))
+        return BuiltinCosf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_cosf128")))
+        return BuiltinCosf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_coshf")))
+        return BuiltinCoshf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_cosh")))
         return BuiltinCosh;
 
-    if (!sv_strcmp(symbol, sv("__builtin_copysignf")) || !sv_strcmp(symbol, sv("__builtin_copysign")) ||
-        !sv_strcmp(symbol, sv("__builtin_copysignl")) || !sv_strcmp(symbol, sv("__builtin_copysignf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_copysignf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_coshl")))
+        return BuiltinCoshl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_coshf16")))
+        return BuiltinCoshf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_coshf128")))
+        return BuiltinCoshf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_copysignf")))
+        return BuiltinCopysignf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_copysign")))
         return BuiltinCopysign;
 
-    if (!sv_strcmp(symbol, sv("__builtin_ceil")) || !sv_strcmp(symbol, sv("__builtin_ceilf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_ceilf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_copysignl")))
+        return BuiltinCopysignl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_copysignf16")))
+        return BuiltinCopysignf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_copysignf128")))
+        return BuiltinCopysignf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ceil")))
         return BuiltinCeil;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ceilf16")))
+        return BuiltinCeilf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ceilf128")))
+        return BuiltinCeilf128;
 
     if (!sv_strcmp(symbol, sv("__builtin_classify_type")))
         return BuiltinClassifyType;
 
-    if (!sv_strcmp(symbol, sv("__builtin_clrsb")) || !sv_strcmp(symbol, sv("__builtin_clrsbl")) ||
-        !sv_strcmp(symbol, sv("__builtin_clrsbll")))
+    if (!sv_strcmp(symbol, sv("__builtin_clrsb")))
         return BuiltinClrsb;
 
-    if (!sv_strcmp(symbol, sv("__builtin_clzs")) || !sv_strcmp(symbol, sv("__builtin_clz")) ||
-        !sv_strcmp(symbol, sv("__builtin_clzl")) || !sv_strcmp(symbol, sv("__builtin_clzll")) ||
-        !sv_strcmp(symbol, sv("__builtin_clzg")))
+    if (!sv_strcmp(symbol, sv("__builtin_clrsbl")))
+        return BuiltinClrsbl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_clrsbll")))
+        return BuiltinClrsbll;
+
+    if (!sv_strcmp(symbol, sv("__builtin_clzs")))
+        return BuiltinClzs;
+
+    if (!sv_strcmp(symbol, sv("__builtin_clz")))
         return BuiltinClz;
+
+    if (!sv_strcmp(symbol, sv("__builtin_clzl")))
+        return BuiltinClzl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_clzll")))
+        return BuiltinClzll;
+
+    if (!sv_strcmp(symbol, sv("__builtin_clzg")))
+        return BuiltinClzg;
+
+    if (!sv_strcmp(symbol, sv("__builtin_complex")))
+        return BuiltinComplex;
 
     if (!sv_strcmp(symbol, sv("__builtin_constant_p")))
         return BuiltinConstantP;
 
-    if (!sv_strcmp(symbol, sv("__builtin_ctzs")) || !sv_strcmp(symbol, sv("__builtin_ctz")) ||
-        !sv_strcmp(symbol, sv("__builtin_ctzl")) || !sv_strcmp(symbol, sv("__builtin_ctzll")) ||
-        !sv_strcmp(symbol, sv("__builtin_ctzg")))
+    if (!sv_strcmp(symbol, sv("__builtin_ctzs")))
+        return BuiltinCtzs;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ctz")))
         return BuiltinCtz;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ctzl")))
+        return BuiltinCtzl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ctzll")))
+        return BuiltinCtzll;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ctzg")))
+        return BuiltinCtzg;
 
     if (!sv_strcmp(symbol, sv("__builtin_dynamic_object_size")))
         return BuiltinDynamicObjectSize;
@@ -585,10 +745,10 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         return BuiltinElementwiseClmul;
 
     if (!sv_strcmp(symbol, sv("__builtin_elementwise_clzg")))
-        return BuiltinElementwiseClz;
+        return BuiltinElementwiseClzg;
 
     if (!sv_strcmp(symbol, sv("__builtin_elementwise_ctzg")))
-        return BuiltinElementwiseCtz;
+        return BuiltinElementwiseCtzg;
 
     if (!sv_strcmp(symbol, sv("__builtin_elementwise_fma")))
         return BuiltinElementwiseFma;
@@ -623,49 +783,134 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_expect_with_probability")))
         return BuiltinExpectWithProbability;
 
-    if (!sv_strcmp(symbol, sv("__builtin_fabsf")) || !sv_strcmp(symbol, sv("__builtin_fabs")) ||
-        !sv_strcmp(symbol, sv("__builtin_fabsl")) || !sv_strcmp(symbol, sv("__builtin_fabsf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_fabsf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_fabsf")))
+        return BuiltinFabsf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fabs")))
         return BuiltinFabs;
 
-    if (!sv_strcmp(symbol, sv("__builtin_ffs")) || !sv_strcmp(symbol, sv("__builtin_ffsl")) ||
-        !sv_strcmp(symbol, sv("__builtin_ffsll")))
+    if (!sv_strcmp(symbol, sv("__builtin_fabsl")))
+        return BuiltinFabsl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fabsf16")))
+        return BuiltinFabsf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fabsf128")))
+        return BuiltinFabsf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ffs")))
         return BuiltinFfs;
 
-    if (!sv_strcmp(symbol, sv("__builtin_floorf")) || !sv_strcmp(symbol, sv("__builtin_floor")) ||
-        !sv_strcmp(symbol, sv("__builtin_floorl")) || !sv_strcmp(symbol, sv("__builtin_floorf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_floorf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_ffsl")))
+        return BuiltinFfsl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ffsll")))
+        return BuiltinFfsll;
+
+    if (!sv_strcmp(symbol, sv("__builtin_floorf")))
+        return BuiltinFloorf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_floor")))
         return BuiltinFloor;
 
-    if (!sv_strcmp(symbol, sv("__builtin_fmaxf")) || !sv_strcmp(symbol, sv("__builtin_fmax")) ||
-        !sv_strcmp(symbol, sv("__builtin_fmaxl")) || !sv_strcmp(symbol, sv("__builtin_fmaxf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_fmaxf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_floorl")))
+        return BuiltinFloorl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_floorf16")))
+        return BuiltinFloorf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_floorf128")))
+        return BuiltinFloorf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fmaxf")))
+        return BuiltinFmaxf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fmax")))
         return BuiltinFmax;
 
-    if (!sv_strcmp(symbol, sv("__builtin_fmaximum_numf")) || !sv_strcmp(symbol, sv("__builtin_fmaximum_num")) ||
-        !sv_strcmp(symbol, sv("__builtin_fmaximum_numl")) || !sv_strcmp(symbol, sv("__builtin_fmaximum_numf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_fmaximum_numf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_fmaxl")))
+        return BuiltinFmaxl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fmaxf16")))
+        return BuiltinFmaxf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fmaxf128")))
+        return BuiltinFmaxf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fmaximum_numf")))
+        return BuiltinFmaximumNumf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fmaximum_num")))
         return BuiltinFmaximumNum;
 
-    if (!sv_strcmp(symbol, sv("__builtin_fminf")) || !sv_strcmp(symbol, sv("__builtin_fmin")) ||
-        !sv_strcmp(symbol, sv("__builtin_fminl")) || !sv_strcmp(symbol, sv("__builtin_fminf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_fminf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_fmaximum_numl")))
+        return BuiltinFmaximumNuml;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fmaximum_numf16")))
+        return BuiltinFmaximumNumf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fmaximum_numf128")))
+        return BuiltinFmaximumNumf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fminf")))
+        return BuiltinFminf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fmin")))
         return BuiltinFmin;
 
-    if (!sv_strcmp(symbol, sv("__builtin_fminimum_numf")) || !sv_strcmp(symbol, sv("__builtin_fminimum_num")) ||
-        !sv_strcmp(symbol, sv("__builtin_fminimum_numl")) || !sv_strcmp(symbol, sv("__builtin_fminimum_numf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_fminimum_numf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_fminl")))
+        return BuiltinFminl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fminf16")))
+        return BuiltinFminf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fminf128")))
+        return BuiltinFminf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fminimum_numf")))
+        return BuiltinFminimumNumf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fminimum_num")))
         return BuiltinFminimumNum;
 
-    if (!sv_strcmp(symbol, sv("__builtin_huge_valf")) || !sv_strcmp(symbol, sv("__builtin_huge_val")) ||
-        !sv_strcmp(symbol, sv("__builtin_huge_vall")) || !sv_strcmp(symbol, sv("__builtin_huge_valf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_huge_valf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_fminimum_numl")))
+        return BuiltinFminimumNuml;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fminimum_numf16")))
+        return BuiltinFminimumNumf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_fminimum_numf128")))
+        return BuiltinFminimumNumf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_huge_valf")))
+        return BuiltinHugeValf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_huge_val")))
+        return BuiltinHugeVal;
+
+    if (!sv_strcmp(symbol, sv("__builtin_huge_vall")))
+        return BuiltinHugeVall;
+
+    if (!sv_strcmp(symbol, sv("__builtin_huge_valf16")))
+        return BuiltinHugeValf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_huge_valf128")))
+        return BuiltinHugeValf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_inff")))
+        return BuiltinInff;
+
+    if (!sv_strcmp(symbol, sv("__builtin_inf")))
         return BuiltinInf;
 
-    if (!sv_strcmp(symbol, sv("__builtin_inff")) || !sv_strcmp(symbol, sv("__builtin_inf")) ||
-        !sv_strcmp(symbol, sv("__builtin_infl")) || !sv_strcmp(symbol, sv("__builtin_inff16")) ||
-        !sv_strcmp(symbol, sv("__builtin_inff128")))
-        return BuiltinInf;
+    if (!sv_strcmp(symbol, sv("__builtin_infl")))
+        return BuiltinInfl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_inff16")))
+        return BuiltinInff16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_inff128")))
+        return BuiltinInff128;
 
     if (!sv_strcmp(symbol, sv("__builtin_invoke")))
         return BuiltinInvoke;
@@ -724,9 +969,14 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_launder")))
         return BuiltinLaunder;
 
-    if (!sv_strcmp(symbol, sv("__builtin_signbitf")) || !sv_strcmp(symbol, sv("__builtin_signbit")) ||
-        !sv_strcmp(symbol, sv("__builtin_signbitl")))
+    if (!sv_strcmp(symbol, sv("__builtin_signbitf")))
+        return BuiltinSignbitf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_signbit")))
         return BuiltinSignbit;
+
+    if (!sv_strcmp(symbol, sv("__builtin_signbitl")))
+        return BuiltinSignbitl;
 
     if (!sv_strcmp(symbol, sv("__builtin_memchr")))
         return BuiltinMemchr;
@@ -746,15 +996,35 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_mul_overflow")))
         return BuiltinMulOverflow;
 
-    if (!sv_strcmp(symbol, sv("__builtin_nanf")) || !sv_strcmp(symbol, sv("__builtin_nan")) ||
-        !sv_strcmp(symbol, sv("__builtin_nanl")) || !sv_strcmp(symbol, sv("__builtin_nanf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_nanf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_nanf")))
+        return BuiltinNanf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_nan")))
         return BuiltinNan;
 
-    if (!sv_strcmp(symbol, sv("__builtin_nansf")) || !sv_strcmp(symbol, sv("__builtin_nans")) ||
-        !sv_strcmp(symbol, sv("__builtin_nansl")) || !sv_strcmp(symbol, sv("__builtin_nansf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_nansf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_nanl")))
+        return BuiltinNanl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_nanf16")))
+        return BuiltinNanf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_nanf128")))
+        return BuiltinNanf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_nansf")))
+        return BuiltinNansf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_nans")))
         return BuiltinNans;
+
+    if (!sv_strcmp(symbol, sv("__builtin_nansl")))
+        return BuiltinNansl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_nansf16")))
+        return BuiltinNansf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_nansf128")))
+        return BuiltinNansf128;
 
     if (!sv_strcmp(symbol, sv("__builtin_object_size")))
         return BuiltinObjectSize;
@@ -765,52 +1035,131 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_operator_new")))
         return BuiltinOperatorNew;
 
-    if (!sv_strcmp(symbol, sv("__builtin_parity")) || !sv_strcmp(symbol, sv("__builtin_parityl")) ||
-        !sv_strcmp(symbol, sv("__builtin_parityll")))
+    if (!sv_strcmp(symbol, sv("__builtin_parity")))
         return BuiltinParity;
 
-    if (!sv_strcmp(symbol, sv("__builtin_popcount")) || !sv_strcmp(symbol, sv("__builtin_popcountl")) ||
-        !sv_strcmp(symbol, sv("__builtin_popcountll")) || !sv_strcmp(symbol, sv("__builtin_popcountg")))
+    if (!sv_strcmp(symbol, sv("__builtin_parityl")))
+        return BuiltinParityl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_parityll")))
+        return BuiltinParityll;
+
+    if (!sv_strcmp(symbol, sv("__builtin_popcount")))
         return BuiltinPopcount;
 
-    if (!sv_strcmp(symbol, sv("__builtin_rotateleft8")) || !sv_strcmp(symbol, sv("__builtin_rotateleft16")) ||
-        !sv_strcmp(symbol, sv("__builtin_rotateleft32")) || !sv_strcmp(symbol, sv("__builtin_rotateleft64")))
-        return BuiltinRotateLeft;
+    if (!sv_strcmp(symbol, sv("__builtin_popcountl")))
+        return BuiltinPopcountl;
 
-    if (!sv_strcmp(symbol, sv("__builtin_rotateright8")) || !sv_strcmp(symbol, sv("__builtin_rotateright16")) ||
-        !sv_strcmp(symbol, sv("__builtin_rotateright32")) || !sv_strcmp(symbol, sv("__builtin_rotateright64")))
-        return BuiltinRotateRight;
+    if (!sv_strcmp(symbol, sv("__builtin_popcountll")))
+        return BuiltinPopcountll;
 
-    if (!sv_strcmp(symbol, sv("__builtin_sadd_overflow")) || !sv_strcmp(symbol, sv("__builtin_saddl_overflow")) ||
-        !sv_strcmp(symbol, sv("__builtin_saddll_overflow")))
-        return BuiltinAddOverflow;
+    if (!sv_strcmp(symbol, sv("__builtin_popcountg")))
+        return BuiltinPopcountg;
 
-    if (!sv_strcmp(symbol, sv("__builtin_sinf")) || !sv_strcmp(symbol, sv("__builtin_sin")) ||
-        !sv_strcmp(symbol, sv("__builtin_sinl")) || !sv_strcmp(symbol, sv("__builtin_sinf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_sinf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_rotateleft8")))
+        return BuiltinRotateLeft8;
+
+    if (!sv_strcmp(symbol, sv("__builtin_rotateleft16")))
+        return BuiltinRotateLeft16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_rotateleft32")))
+        return BuiltinRotateLeft32;
+
+    if (!sv_strcmp(symbol, sv("__builtin_rotateleft64")))
+        return BuiltinRotateLeft64;
+
+    if (!sv_strcmp(symbol, sv("__builtin_rotateright8")))
+        return BuiltinRotateRight8;
+
+    if (!sv_strcmp(symbol, sv("__builtin_rotateright16")))
+        return BuiltinRotateRight16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_rotateright32")))
+        return BuiltinRotateRight32;
+
+    if (!sv_strcmp(symbol, sv("__builtin_rotateright64")))
+        return BuiltinRotateRight64;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sadd_overflow")))
+        return BuiltinSaddOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_saddl_overflow")))
+        return BuiltinSaddlOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_saddll_overflow")))
+        return BuiltinSaddllOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sinf")))
+        return BuiltinSinf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sin")))
         return BuiltinSin;
 
-    if (!sv_strcmp(symbol, sv("__builtin_sincosf")) || !sv_strcmp(symbol, sv("__builtin_sincos")) ||
-        !sv_strcmp(symbol, sv("__builtin_sincosl")) || !sv_strcmp(symbol, sv("__builtin_sincosf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_sincosf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_sinl")))
+        return BuiltinSinl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sinf16")))
+        return BuiltinSinf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sinf128")))
+        return BuiltinSinf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincosf")))
+        return BuiltinSincosf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincos")))
         return BuiltinSincos;
 
-    if (!sv_strcmp(symbol, sv("__builtin_sincospif")) || !sv_strcmp(symbol, sv("__builtin_sincospi")) ||
-        !sv_strcmp(symbol, sv("__builtin_sincospil")))
+    if (!sv_strcmp(symbol, sv("__builtin_sincosl")))
+        return BuiltinSincosl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincosf16")))
+        return BuiltinSincosf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincosf128")))
+        return BuiltinSincosf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincospif")))
+        return BuiltinSincospif;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sincospi")))
         return BuiltinSincospi;
 
-    if (!sv_strcmp(symbol, sv("__builtin_sinhf")) || !sv_strcmp(symbol, sv("__builtin_sinh")) ||
-        !sv_strcmp(symbol, sv("__builtin_sinhl")) || !sv_strcmp(symbol, sv("__builtin_sinhf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_sinhf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_sincospil")))
+        return BuiltinSincospil;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sinhf")))
+        return BuiltinSinhf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sinh")))
         return BuiltinSinh;
 
-    if (!sv_strcmp(symbol, sv("__builtin_smul_overflow")) || !sv_strcmp(symbol, sv("__builtin_smull_overflow")) ||
-        !sv_strcmp(symbol, sv("__builtin_smulll_overflow")))
-        return BuiltinMulOverflow;
+    if (!sv_strcmp(symbol, sv("__builtin_sinhl")))
+        return BuiltinSinhl;
 
-    if (!sv_strcmp(symbol, sv("__builtin_ssub_overflow")) || !sv_strcmp(symbol, sv("__builtin_ssubl_overflow")) ||
-        !sv_strcmp(symbol, sv("__builtin_ssubll_overflow")))
-        return BuiltinSubOverflow;
+    if (!sv_strcmp(symbol, sv("__builtin_sinhf16")))
+        return BuiltinSinhf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_sinhf128")))
+        return BuiltinSinhf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_smul_overflow")))
+        return BuiltinSmulOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_smull_overflow")))
+        return BuiltinSmullOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_smulll_overflow")))
+        return BuiltinSmulllOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ssub_overflow")))
+        return BuiltinSsubOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ssubl_overflow")))
+        return BuiltinSsublOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_ssubll_overflow")))
+        return BuiltinSsubllOverflow;
 
     if (!sv_strcmp(symbol, sv("__builtin_stdc_bit_ceil")))
         return BuiltinStdcBitCeil;
@@ -849,10 +1198,10 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         return BuiltinStdcLeadingZeros;
 
     if (!sv_strcmp(symbol, sv("__builtin_stdc_rotate_left")))
-        return BuiltinRotateLeft;
+        return BuiltinStdcRotateLeft;
 
     if (!sv_strcmp(symbol, sv("__builtin_stdc_rotate_right")))
-        return BuiltinRotateRight;
+        return BuiltinStdcRotateRight;
 
     if (!sv_strcmp(symbol, sv("__builtin_stdc_trailing_ones")))
         return BuiltinStdcTrailingOnes;
@@ -875,35 +1224,80 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
     if (!sv_strcmp(symbol, sv("__builtin_sub_overflow")))
         return BuiltinSubOverflow;
 
-    if (!sv_strcmp(symbol, sv("__builtin_subcb")) || !sv_strcmp(symbol, sv("__builtin_subcs")) ||
-        !sv_strcmp(symbol, sv("__builtin_subc")) || !sv_strcmp(symbol, sv("__builtin_subcl")) ||
-        !sv_strcmp(symbol, sv("__builtin_subcll")))
+    if (!sv_strcmp(symbol, sv("__builtin_subcb")))
+        return BuiltinSubcb;
+
+    if (!sv_strcmp(symbol, sv("__builtin_subcs")))
+        return BuiltinSubcs;
+
+    if (!sv_strcmp(symbol, sv("__builtin_subc")))
         return BuiltinSubc;
 
-    if (!sv_strcmp(symbol, sv("__builtin_tanf")) || !sv_strcmp(symbol, sv("__builtin_tan")) ||
-        !sv_strcmp(symbol, sv("__builtin_tanl")) || !sv_strcmp(symbol, sv("__builtin_tanf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_tanf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_subcl")))
+        return BuiltinSubcl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_subcll")))
+        return BuiltinSubcll;
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanf")))
+        return BuiltinTanf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_tan")))
         return BuiltinTan;
 
-    if (!sv_strcmp(symbol, sv("__builtin_tanhf")) || !sv_strcmp(symbol, sv("__builtin_tanh")) ||
-        !sv_strcmp(symbol, sv("__builtin_tanhl")) || !sv_strcmp(symbol, sv("__builtin_tanhf16")) ||
-        !sv_strcmp(symbol, sv("__builtin_tanhf128")))
+    if (!sv_strcmp(symbol, sv("__builtin_tanl")))
+        return BuiltinTanl;
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanf16")))
+        return BuiltinTanf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanf128")))
+        return BuiltinTanf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanhf")))
+        return BuiltinTanhf;
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanh")))
         return BuiltinTanh;
 
-    if (!sv_strcmp(symbol, sv("__builtin_uadd_overflow")) || !sv_strcmp(symbol, sv("__builtin_uaddl_overflow")) ||
-        !sv_strcmp(symbol, sv("__builtin_uaddll_overflow")))
-        return BuiltinAddOverflow;
+    if (!sv_strcmp(symbol, sv("__builtin_tanhl")))
+        return BuiltinTanhl;
 
-    if (!sv_strcmp(symbol, sv("__builtin_umul_overflow")) || !sv_strcmp(symbol, sv("__builtin_umull_overflow")) ||
-        !sv_strcmp(symbol, sv("__builtin_umulll_overflow")))
-        return BuiltinMulOverflow;
+    if (!sv_strcmp(symbol, sv("__builtin_tanhf16")))
+        return BuiltinTanhf16;
+
+    if (!sv_strcmp(symbol, sv("__builtin_tanhf128")))
+        return BuiltinTanhf128;
+
+    if (!sv_strcmp(symbol, sv("__builtin_uadd_overflow")))
+        return BuiltinUaddOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_uaddl_overflow")))
+        return BuiltinUaddlOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_uaddll_overflow")))
+        return BuiltinUaddllOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_umul_overflow")))
+        return BuiltinUmulOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_umull_overflow")))
+        return BuiltinUmullOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_umulll_overflow")))
+        return BuiltinUmulllOverflow;
 
     if (!sv_strcmp(symbol, sv("__builtin_unreachable")))
         return BuiltinUnreachable;
 
-    if (!sv_strcmp(symbol, sv("__builtin_usub_overflow")) || !sv_strcmp(symbol, sv("__builtin_usubl_overflow")) ||
-        !sv_strcmp(symbol, sv("__builtin_usubll_overflow")))
-        return BuiltinSubOverflow;
+    if (!sv_strcmp(symbol, sv("__builtin_usub_overflow")))
+        return BuiltinUsubOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_usubl_overflow")))
+        return BuiltinUsublOverflow;
+
+    if (!sv_strcmp(symbol, sv("__builtin_usubll_overflow")))
+        return BuiltinUsubllOverflow;
 
     if (!sv_strcmp(symbol, sv("__builtin_va_copy")))
         return BuiltinVaCopy;
@@ -942,136 +1336,275 @@ static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct
         return BuiltinSyncSynchronize;
 
     if (!ctx->driver->no_builtin) {
-        if (!sv_strcmp(symbol, sv("fabsf")) || !sv_strcmp(symbol, sv("fabs")) || !sv_strcmp(symbol, sv("fabsl")))
-            return BuiltinFabs;
+        if (!sv_strcmp(symbol, sv("fabsf")))
+            return BuiltinLibFabsf;
+
+        if (!sv_strcmp(symbol, sv("fabs")))
+            return BuiltinLibFabs;
+
+        if (!sv_strcmp(symbol, sv("fabsl")))
+            return BuiltinLibFabsl;
 
         if (!sv_strcmp(symbol, sv("memchr")))
-            return BuiltinMemchr;
+            return BuiltinLibMemchr;
 
         if (!sv_strcmp(symbol, sv("memcmp")))
-            return BuiltinMemcmp;
+            return BuiltinLibMemcmp;
 
         if (!sv_strcmp(symbol, sv("memcpy")))
-            return BuiltinMemcpy;
+            return BuiltinLibMemcpy;
 
         if (!sv_strcmp(symbol, sv("memmove")))
-            return BuiltinMemmove;
+            return BuiltinLibMemmove;
 
         if (!sv_strcmp(symbol, sv("memset")))
-            return BuiltinMemset;
+            return BuiltinLibMemset;
 
-        if (!sv_strcmp(symbol, sv("stdc_bit_ceil_uc")) || !sv_strcmp(symbol, sv("stdc_bit_ceil_us")) ||
-            !sv_strcmp(symbol, sv("stdc_bit_ceil_ui")) || !sv_strcmp(symbol, sv("stdc_bit_ceil_ul")) ||
-            !sv_strcmp(symbol, sv("stdc_bit_ceil_ull")))
-            return BuiltinStdcBitCeil;
+        if (!sv_strcmp(symbol, sv("stdc_bit_ceil_uc")))
+            return BuiltinStdcBitCeilUc;
 
-        if (!sv_strcmp(symbol, sv("stdc_bit_floor_uc")) || !sv_strcmp(symbol, sv("stdc_bit_floor_us")) ||
-            !sv_strcmp(symbol, sv("stdc_bit_floor_ui")) || !sv_strcmp(symbol, sv("stdc_bit_floor_ul")) ||
-            !sv_strcmp(symbol, sv("stdc_bit_floor_ull")))
-            return BuiltinStdcBitFloor;
+        if (!sv_strcmp(symbol, sv("stdc_bit_ceil_us")))
+            return BuiltinStdcBitCeilUs;
 
-        if (!sv_strcmp(symbol, sv("stdc_bit_width_uc")) || !sv_strcmp(symbol, sv("stdc_bit_width_us")) ||
-            !sv_strcmp(symbol, sv("stdc_bit_width_ui")) || !sv_strcmp(symbol, sv("stdc_bit_width_ul")) ||
-            !sv_strcmp(symbol, sv("stdc_bit_width_ull")))
-            return BuiltinStdcBitWidth;
+        if (!sv_strcmp(symbol, sv("stdc_bit_ceil_ui")))
+            return BuiltinStdcBitCeilUi;
 
-        if (!sv_strcmp(symbol, sv("stdc_count_ones_uc")) || !sv_strcmp(symbol, sv("stdc_count_ones_us")) ||
-            !sv_strcmp(symbol, sv("stdc_count_ones_ui")) || !sv_strcmp(symbol, sv("stdc_count_ones_ul")) ||
-            !sv_strcmp(symbol, sv("stdc_count_ones_ull")))
-            return BuiltinStdcCountOnes;
+        if (!sv_strcmp(symbol, sv("stdc_bit_ceil_ul")))
+            return BuiltinStdcBitCeilUl;
 
-        if (!sv_strcmp(symbol, sv("stdc_count_zeros_uc")) || !sv_strcmp(symbol, sv("stdc_count_zeros_us")) ||
-            !sv_strcmp(symbol, sv("stdc_count_zeros_ui")) || !sv_strcmp(symbol, sv("stdc_count_zeros_ul")) ||
-            !sv_strcmp(symbol, sv("stdc_count_zeros_ull")))
-            return BuiltinStdcCountZeros;
+        if (!sv_strcmp(symbol, sv("stdc_bit_ceil_ull")))
+            return BuiltinStdcBitCeilUll;
 
-        if (!sv_strcmp(symbol, sv("stdc_first_leading_one_uc")) ||
-            !sv_strcmp(symbol, sv("stdc_first_leading_one_us")) ||
-            !sv_strcmp(symbol, sv("stdc_first_leading_one_ui")) ||
-            !sv_strcmp(symbol, sv("stdc_first_leading_one_ul")) || !sv_strcmp(symbol, sv("stdc_first_leading_one_ull")))
-            return BuiltinStdcFirstLeadingOne;
+        if (!sv_strcmp(symbol, sv("stdc_bit_floor_uc")))
+            return BuiltinStdcBitFloorUc;
 
-        if (!sv_strcmp(symbol, sv("stdc_first_leading_zero_uc")) ||
-            !sv_strcmp(symbol, sv("stdc_first_leading_zero_us")) ||
-            !sv_strcmp(symbol, sv("stdc_first_leading_zero_ui")) ||
-            !sv_strcmp(symbol, sv("stdc_first_leading_zero_ul")) ||
-            !sv_strcmp(symbol, sv("stdc_first_leading_zero_ull")))
-            return BuiltinStdcFirstLeadingZero;
+        if (!sv_strcmp(symbol, sv("stdc_bit_floor_us")))
+            return BuiltinStdcBitFloorUs;
 
-        if (!sv_strcmp(symbol, sv("stdc_first_trailing_one_uc")) ||
-            !sv_strcmp(symbol, sv("stdc_first_trailing_one_us")) ||
-            !sv_strcmp(symbol, sv("stdc_first_trailing_one_ui")) ||
-            !sv_strcmp(symbol, sv("stdc_first_trailing_one_ul")) ||
-            !sv_strcmp(symbol, sv("stdc_first_trailing_one_ull")))
-            return BuiltinStdcFirstTrailingOne;
+        if (!sv_strcmp(symbol, sv("stdc_bit_floor_ui")))
+            return BuiltinStdcBitFloorUi;
 
-        if (!sv_strcmp(symbol, sv("stdc_first_trailing_zero_uc")) ||
-            !sv_strcmp(symbol, sv("stdc_first_trailing_zero_us")) ||
-            !sv_strcmp(symbol, sv("stdc_first_trailing_zero_ui")) ||
-            !sv_strcmp(symbol, sv("stdc_first_trailing_zero_ul")) ||
-            !sv_strcmp(symbol, sv("stdc_first_trailing_zero_ull")))
-            return BuiltinStdcFirstTrailingZero;
+        if (!sv_strcmp(symbol, sv("stdc_bit_floor_ul")))
+            return BuiltinStdcBitFloorUl;
 
-        if (!sv_strcmp(symbol, sv("stdc_has_single_bit_uc")) || !sv_strcmp(symbol, sv("stdc_has_single_bit_us")) ||
-            !sv_strcmp(symbol, sv("stdc_has_single_bit_ui")) || !sv_strcmp(symbol, sv("stdc_has_single_bit_ul")) ||
-            !sv_strcmp(symbol, sv("stdc_has_single_bit_ull")))
-            return BuiltinStdcHasSingleBit;
+        if (!sv_strcmp(symbol, sv("stdc_bit_floor_ull")))
+            return BuiltinStdcBitFloorUll;
 
-        if (!sv_strcmp(symbol, sv("stdc_leading_ones_uc")) || !sv_strcmp(symbol, sv("stdc_leading_ones_us")) ||
-            !sv_strcmp(symbol, sv("stdc_leading_ones_ui")) || !sv_strcmp(symbol, sv("stdc_leading_ones_ul")) ||
-            !sv_strcmp(symbol, sv("stdc_leading_ones_ull")))
-            return BuiltinStdcLeadingOnes;
+        if (!sv_strcmp(symbol, sv("stdc_bit_width_uc")))
+            return BuiltinStdcBitWidthUc;
 
-        if (!sv_strcmp(symbol, sv("stdc_leading_zeros_uc")) || !sv_strcmp(symbol, sv("stdc_leading_zeros_us")) ||
-            !sv_strcmp(symbol, sv("stdc_leading_zeros_ui")) || !sv_strcmp(symbol, sv("stdc_leading_zeros_ul")) ||
-            !sv_strcmp(symbol, sv("stdc_leading_zeros_ull")))
-            return BuiltinStdcLeadingZeros;
+        if (!sv_strcmp(symbol, sv("stdc_bit_width_us")))
+            return BuiltinStdcBitWidthUs;
 
-        if (!sv_strcmp(symbol, sv("stdc_trailing_ones_uc")) || !sv_strcmp(symbol, sv("stdc_trailing_ones_us")) ||
-            !sv_strcmp(symbol, sv("stdc_trailing_ones_ui")) || !sv_strcmp(symbol, sv("stdc_trailing_ones_ul")) ||
-            !sv_strcmp(symbol, sv("stdc_trailing_ones_ull")))
-            return BuiltinStdcTrailingOnes;
+        if (!sv_strcmp(symbol, sv("stdc_bit_width_ui")))
+            return BuiltinStdcBitWidthUi;
 
-        if (!sv_strcmp(symbol, sv("stdc_trailing_zeros_uc")) || !sv_strcmp(symbol, sv("stdc_trailing_zeros_us")) ||
-            !sv_strcmp(symbol, sv("stdc_trailing_zeros_ui")) || !sv_strcmp(symbol, sv("stdc_trailing_zeros_ul")) ||
-            !sv_strcmp(symbol, sv("stdc_trailing_zeros_ull")))
-            return BuiltinStdcTrailingZeros;
+        if (!sv_strcmp(symbol, sv("stdc_bit_width_ul")))
+            return BuiltinStdcBitWidthUl;
+
+        if (!sv_strcmp(symbol, sv("stdc_bit_width_ull")))
+            return BuiltinStdcBitWidthUll;
+
+        if (!sv_strcmp(symbol, sv("stdc_count_ones_uc")))
+            return BuiltinStdcCountOnesUc;
+
+        if (!sv_strcmp(symbol, sv("stdc_count_ones_us")))
+            return BuiltinStdcCountOnesUs;
+
+        if (!sv_strcmp(symbol, sv("stdc_count_ones_ui")))
+            return BuiltinStdcCountOnesUi;
+
+        if (!sv_strcmp(symbol, sv("stdc_count_ones_ul")))
+            return BuiltinStdcCountOnesUl;
+
+        if (!sv_strcmp(symbol, sv("stdc_count_ones_ull")))
+            return BuiltinStdcCountOnesUll;
+
+        if (!sv_strcmp(symbol, sv("stdc_count_zeros_uc")))
+            return BuiltinStdcCountZerosUc;
+
+        if (!sv_strcmp(symbol, sv("stdc_count_zeros_us")))
+            return BuiltinStdcCountZerosUs;
+
+        if (!sv_strcmp(symbol, sv("stdc_count_zeros_ui")))
+            return BuiltinStdcCountZerosUi;
+
+        if (!sv_strcmp(symbol, sv("stdc_count_zeros_ul")))
+            return BuiltinStdcCountZerosUl;
+
+        if (!sv_strcmp(symbol, sv("stdc_count_zeros_ull")))
+            return BuiltinStdcCountZerosUll;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_leading_one_uc")))
+            return BuiltinStdcFirstLeadingOneUc;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_leading_one_us")))
+            return BuiltinStdcFirstLeadingOneUs;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_leading_one_ui")))
+            return BuiltinStdcFirstLeadingOneUi;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_leading_one_ul")))
+            return BuiltinStdcFirstLeadingOneUl;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_leading_one_ull")))
+            return BuiltinStdcFirstLeadingOneUll;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_leading_zero_uc")))
+            return BuiltinStdcFirstLeadingZeroUc;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_leading_zero_us")))
+            return BuiltinStdcFirstLeadingZeroUs;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_leading_zero_ui")))
+            return BuiltinStdcFirstLeadingZeroUi;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_leading_zero_ul")))
+            return BuiltinStdcFirstLeadingZeroUl;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_leading_zero_ull")))
+            return BuiltinStdcFirstLeadingZeroUll;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_trailing_one_uc")))
+            return BuiltinStdcFirstTrailingOneUc;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_trailing_one_us")))
+            return BuiltinStdcFirstTrailingOneUs;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_trailing_one_ui")))
+            return BuiltinStdcFirstTrailingOneUi;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_trailing_one_ul")))
+            return BuiltinStdcFirstTrailingOneUl;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_trailing_one_ull")))
+            return BuiltinStdcFirstTrailingOneUll;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_trailing_zero_uc")))
+            return BuiltinStdcFirstTrailingZeroUc;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_trailing_zero_us")))
+            return BuiltinStdcFirstTrailingZeroUs;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_trailing_zero_ui")))
+            return BuiltinStdcFirstTrailingZeroUi;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_trailing_zero_ul")))
+            return BuiltinStdcFirstTrailingZeroUl;
+
+        if (!sv_strcmp(symbol, sv("stdc_first_trailing_zero_ull")))
+            return BuiltinStdcFirstTrailingZeroUll;
+
+        if (!sv_strcmp(symbol, sv("stdc_has_single_bit_uc")))
+            return BuiltinStdcHasSingleBitUc;
+
+        if (!sv_strcmp(symbol, sv("stdc_has_single_bit_us")))
+            return BuiltinStdcHasSingleBitUs;
+
+        if (!sv_strcmp(symbol, sv("stdc_has_single_bit_ui")))
+            return BuiltinStdcHasSingleBitUi;
+
+        if (!sv_strcmp(symbol, sv("stdc_has_single_bit_ul")))
+            return BuiltinStdcHasSingleBitUl;
+
+        if (!sv_strcmp(symbol, sv("stdc_has_single_bit_ull")))
+            return BuiltinStdcHasSingleBitUll;
+
+        if (!sv_strcmp(symbol, sv("stdc_leading_ones_uc")))
+            return BuiltinStdcLeadingOnesUc;
+
+        if (!sv_strcmp(symbol, sv("stdc_leading_ones_us")))
+            return BuiltinStdcLeadingOnesUs;
+
+        if (!sv_strcmp(symbol, sv("stdc_leading_ones_ui")))
+            return BuiltinStdcLeadingOnesUi;
+
+        if (!sv_strcmp(symbol, sv("stdc_leading_ones_ul")))
+            return BuiltinStdcLeadingOnesUl;
+
+        if (!sv_strcmp(symbol, sv("stdc_leading_ones_ull")))
+            return BuiltinStdcLeadingOnesUll;
+
+        if (!sv_strcmp(symbol, sv("stdc_leading_zeros_uc")))
+            return BuiltinStdcLeadingZerosUc;
+
+        if (!sv_strcmp(symbol, sv("stdc_leading_zeros_us")))
+            return BuiltinStdcLeadingZerosUs;
+
+        if (!sv_strcmp(symbol, sv("stdc_leading_zeros_ui")))
+            return BuiltinStdcLeadingZerosUi;
+
+        if (!sv_strcmp(symbol, sv("stdc_leading_zeros_ul")))
+            return BuiltinStdcLeadingZerosUl;
+
+        if (!sv_strcmp(symbol, sv("stdc_leading_zeros_ull")))
+            return BuiltinStdcLeadingZerosUll;
+
+        if (!sv_strcmp(symbol, sv("stdc_trailing_ones_uc")))
+            return BuiltinStdcTrailingOnesUc;
+
+        if (!sv_strcmp(symbol, sv("stdc_trailing_ones_us")))
+            return BuiltinStdcTrailingOnesUs;
+
+        if (!sv_strcmp(symbol, sv("stdc_trailing_ones_ui")))
+            return BuiltinStdcTrailingOnesUi;
+
+        if (!sv_strcmp(symbol, sv("stdc_trailing_ones_ul")))
+            return BuiltinStdcTrailingOnesUl;
+
+        if (!sv_strcmp(symbol, sv("stdc_trailing_ones_ull")))
+            return BuiltinStdcTrailingOnesUll;
+
+        if (!sv_strcmp(symbol, sv("stdc_trailing_zeros_uc")))
+            return BuiltinStdcTrailingZerosUc;
+
+        if (!sv_strcmp(symbol, sv("stdc_trailing_zeros_us")))
+            return BuiltinStdcTrailingZerosUs;
+
+        if (!sv_strcmp(symbol, sv("stdc_trailing_zeros_ui")))
+            return BuiltinStdcTrailingZerosUi;
+
+        if (!sv_strcmp(symbol, sv("stdc_trailing_zeros_ul")))
+            return BuiltinStdcTrailingZerosUl;
+
+        if (!sv_strcmp(symbol, sv("stdc_trailing_zeros_ull")))
+            return BuiltinStdcTrailingZerosUll;
 
         if (!sv_strcmp(symbol, sv("strchr")))
-            return BuiltinStrchr;
+            return BuiltinLibStrchr;
 
         if (!sv_strcmp(symbol, sv("strcmp")))
-            return BuiltinStrcmp;
+            return BuiltinLibStrcmp;
 
         if (!sv_strcmp(symbol, sv("strlen")))
-            return BuiltinStrlen;
+            return BuiltinLibStrlen;
 
         if (!sv_strcmp(symbol, sv("strncmp")))
-            return BuiltinStrncmp;
+            return BuiltinLibStrncmp;
 
         if (!sv_strcmp(symbol, sv("wcschr")))
-            return BuiltinWcschr;
+            return BuiltinLibWcschr;
 
         if (!sv_strcmp(symbol, sv("wcscmp")))
-            return BuiltinWcscmp;
+            return BuiltinLibWcscmp;
 
         if (!sv_strcmp(symbol, sv("wcslen")))
-            return BuiltinWcslen;
+            return BuiltinLibWcslen;
 
         if (!sv_strcmp(symbol, sv("wcsncmp")))
-            return BuiltinWcsncmp;
+            return BuiltinLibWcsncmp;
 
         if (!sv_strcmp(symbol, sv("wmemchr")))
-            return BuiltinWmemchr;
+            return BuiltinLibWmemchr;
 
         if (!sv_strcmp(symbol, sv("wmemcmp")))
-            return BuiltinWmemcmp;
+            return BuiltinLibWmemcmp;
 
         if (!sv_strcmp(symbol, sv("wmemcpy")))
-            return BuiltinWmemcpy;
+            return BuiltinLibWmemcpy;
 
         if (!sv_strcmp(symbol, sv("wmemmove")))
-            return BuiltinWmemmove;
+            return BuiltinLibWmemmove;
     }
 
     return BuiltinNone;

@@ -17,6 +17,8 @@ static char dynamic_object_size_buffer[16];
 
 static_assert(__builtin_dynamic_object_size(dynamic_object_size_buffer, 0) == 16);
 static_assert(__builtin_dynamic_object_size(dynamic_object_size_buffer, 3) == 16);
+static_assert(__builtin_object_size(dynamic_object_size_buffer, (int)0.0) == 16);
+static_assert(__builtin_dynamic_object_size(dynamic_object_size_buffer, (int)0.0) == 16);
 
 size_t object_size_local(void)
 {

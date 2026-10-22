@@ -188,3 +188,44 @@ __float128 nansf128_empty(void)
 {
     return __builtin_nansf128("");
 }
+
+static_assert(__builtin_classify_type((__float128 _Complex){0}) == 9);
+
+__float128 _Complex arithmetic_fence_complex_f128(__float128 _Complex value)
+{
+    return __arithmetic_fence(value);
+}
+
+__float128 _Complex atomic_load_complex_f128(__float128 _Complex *ptr)
+{
+    return __atomic_load_n(ptr, __ATOMIC_ACQUIRE);
+}
+
+__float128 _Complex atomic_load_complex_f128_dynamic(__float128 _Complex *ptr, int order)
+{
+    return __atomic_load_n(ptr, order);
+}
+
+void atomic_store_complex_f128(__float128 _Complex *ptr, __float128 _Complex value)
+{
+    __atomic_store_n(ptr, value, __ATOMIC_RELEASE);
+}
+
+void atomic_store_complex_f128_dynamic(__float128 _Complex *ptr, __float128 _Complex value, int order)
+{
+    __atomic_store_n(ptr, value, order);
+}
+
+constexpr __float128 _Complex complex_f128_constant = __builtin_complex(1.0q, -2.0q);
+static_assert(complex_f128_constant == (__float128 _Complex){1.0q, -2.0q});
+static_assert(_Generic(__builtin_complex(1.0q, 2.0q), __float128 _Complex: 1, default: 0));
+
+__float128 _Complex complex_f128(__float128 real, __float128 imag)
+{
+    return __builtin_complex(real, imag);
+}
+
+__float128 _Complex complex_f128_signed_zero(void)
+{
+    return __builtin_complex(-0.0q, -0.0q);
+}

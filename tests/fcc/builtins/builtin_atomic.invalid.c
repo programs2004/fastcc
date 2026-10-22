@@ -38,10 +38,22 @@ void atomic_function_address(void (*ptr)(void))
     __atomic_load_n(ptr, 0);
 }
 
-void atomic_invalid_address(float *ptr)
+void atomic_invalid_address(_Complex int *ptr)
 {
-    // CHECK: error: address argument to atomic operation must be a pointer to integer or pointer ('float *' invalid)
+    // CHECK: error: address argument to atomic operation must be a pointer to integer, pointer or supported floating point type ('_Complex int *' invalid)
     __atomic_load_n(ptr, 0);
+}
+
+void atomic_invalid_store_address(_Complex int *ptr, _Complex int value)
+{
+    // CHECK: error: address argument to atomic operation must be a pointer to integer, pointer or supported floating point type ('_Complex int *' invalid)
+    __atomic_store_n(ptr, value, 0);
+}
+
+void atomic_const_complex_store(const _Complex double *ptr, _Complex double value)
+{
+    // CHECK: error: address argument to atomic operation must be a pointer to non-const type ('const _Complex double *' invalid)
+    __atomic_store_n(ptr, value, 0);
 }
 
 struct AtomicOrder {

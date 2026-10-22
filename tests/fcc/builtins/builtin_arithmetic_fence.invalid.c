@@ -23,3 +23,9 @@ void arithmetic_fence_pointer(void *value)
     // CHECK: error: invalid operand of type 'void *' where floating, complex or a vector of such types is required
     __arithmetic_fence(value);
 }
+
+void arithmetic_fence_complex_integer(_Complex int value)
+{
+    // CHECK: error: invalid operand of type '_Complex int' where floating, complex or a vector of such types is required
+    __arithmetic_fence(value);
+}
