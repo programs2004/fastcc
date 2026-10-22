@@ -1,6 +1,7 @@
 AllowShortBlocksOnASingleLine: Never
 AllowShortFunctionsOnASingleLine: None
 BreakBeforeBraces: Custom
+BreakStringLiterals: false
 
 BraceWrapping:
   AfterFunction: true
