@@ -1471,31 +1471,31 @@ static struct HirValue codegen_builtin_overflow(struct codegen *ctx, struct Call
 
     struct HirValue pair;
     switch (builtin) {
-    case BuiltinAddOverflow:
-    case BuiltinSaddOverflow:
-    case BuiltinSaddlOverflow:
-    case BuiltinSaddllOverflow:
-    case BuiltinUaddOverflow:
-    case BuiltinUaddlOverflow:
-    case BuiltinUaddllOverflow:
+    case BI__builtin_add_overflow:
+    case BI__builtin_sadd_overflow:
+    case BI__builtin_saddl_overflow:
+    case BI__builtin_saddll_overflow:
+    case BI__builtin_uadd_overflow:
+    case BI__builtin_uaddl_overflow:
+    case BI__builtin_uaddll_overflow:
         pair = hir_emit_add_overflow(&ctx->builder, lhs, rhs);
         break;
-    case BuiltinMulOverflow:
-    case BuiltinSmulOverflow:
-    case BuiltinSmullOverflow:
-    case BuiltinSmulllOverflow:
-    case BuiltinUmulOverflow:
-    case BuiltinUmullOverflow:
-    case BuiltinUmulllOverflow:
+    case BI__builtin_mul_overflow:
+    case BI__builtin_smul_overflow:
+    case BI__builtin_smull_overflow:
+    case BI__builtin_smulll_overflow:
+    case BI__builtin_umul_overflow:
+    case BI__builtin_umull_overflow:
+    case BI__builtin_umulll_overflow:
         pair = hir_emit_mul_overflow(&ctx->builder, lhs, rhs);
         break;
-    case BuiltinSsubOverflow:
-    case BuiltinSsublOverflow:
-    case BuiltinSsubllOverflow:
-    case BuiltinSubOverflow:
-    case BuiltinUsubOverflow:
-    case BuiltinUsublOverflow:
-    case BuiltinUsubllOverflow:
+    case BI__builtin_ssub_overflow:
+    case BI__builtin_ssubl_overflow:
+    case BI__builtin_ssubll_overflow:
+    case BI__builtin_sub_overflow:
+    case BI__builtin_usub_overflow:
+    case BI__builtin_usubl_overflow:
+    case BI__builtin_usubll_overflow:
         pair = hir_emit_sub_overflow(&ctx->builder, lhs, rhs);
         break;
     default:
@@ -2027,16 +2027,16 @@ static inline enum BuiltinFunctionClass codegen_builtin_function(struct CallExpr
 {
     struct Expr *callee = expr->callee;
     if (callee->kind != DeclRefExpr)
-        return BuiltinNone;
+        return BI_NONE;
 
     auto ref = container_of(callee, struct DeclRefExpr, expr);
     if (ref->decl->kind != FunctionDecl)
-        return BuiltinNone;
+        return BI_NONE;
 
     auto decl = container_of(ref->decl, struct FunctionDecl, decl);
     struct Attr *attr = attrs_lookup(&decl->attrs, BuiltinAttr);
     if (!attr)
-        return BuiltinNone;
+        return BI_NONE;
 
     return container_of(attr, struct BuiltinAttr, attr)->builtin;
 }
@@ -2051,22 +2051,22 @@ static struct HirValue codegen_builtin_float_compare(struct codegen *ctx, struct
 
     struct HirValue cmp;
     switch (codegen_builtin_function(expr)) {
-    case BuiltinIsgreater:
+    case BI__builtin_isgreater:
         cmp = hir_emit_gt(&ctx->builder, lhs, rhs);
         break;
-    case BuiltinIsgreaterequal:
+    case BI__builtin_isgreaterequal:
         cmp = hir_emit_ge(&ctx->builder, lhs, rhs);
         break;
-    case BuiltinIsless:
+    case BI__builtin_isless:
         cmp = hir_emit_lt(&ctx->builder, lhs, rhs);
         break;
-    case BuiltinIslessequal:
+    case BI__builtin_islessequal:
         cmp = hir_emit_le(&ctx->builder, lhs, rhs);
         break;
-    case BuiltinIslessgreater:
+    case BI__builtin_islessgreater:
         cmp = hir_emit_one(&ctx->builder, lhs, rhs);
         break;
-    case BuiltinIsunordered:
+    case BI__builtin_isunordered:
         cmp = hir_emit_uno(&ctx->builder, lhs, rhs);
         break;
     default:
@@ -2541,10 +2541,10 @@ static struct HirValue codegen_builtin_c11_atomic_is_lock_free(struct codegen *c
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
 {
     enum BuiltinFunctionClass builtin = codegen_builtin_function(expr);
-    if (builtin == BuiltinNone)
+    if (builtin == BI_NONE)
         return false;
 
-    if (builtin != BuiltinConstantP) {
+    if (builtin != BI__builtin_constant_p) {
         struct APValue *value = eval_expr(ctx->ast, &expr->expr);
         if (IsAPInt(value) || IsAPFloat(value)) {
             *result = codegen_constexpr_as(ctx, value, expr->type);
@@ -2553,100 +2553,102 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     }
 
     switch (builtin) {
-    case BuiltinNone:
+    case BI_NONE:
+    case BI__builtin_offsetof:
+    case BI__builtin_va_arg:
         unreachable();
 
-    case BuiltinAbs:
-    case BuiltinLabs:
-    case BuiltinLlabs: {
+    case BI__builtin_abs:
+    case BI__builtin_labs:
+    case BI__builtin_llabs: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue value = codegen_expr(ctx, arg);
         *result = hir_emit_abs(&ctx->builder, value, true);
         return true;
     }
 
-    case BuiltinAcosf:
-    case BuiltinAcos:
-    case BuiltinAcosl:
-    case BuiltinAcosf16:
-    case BuiltinAcosf128:
+    case BI__builtin_acosf:
+    case BI__builtin_acos:
+    case BI__builtin_acosl:
+    case BI__builtin_acosf16:
+    case BI__builtin_acosf128:
         *result = codegen_builtin_acos(ctx, expr);
         return true;
 
-    case BuiltinAcoshf:
-    case BuiltinAcosh:
-    case BuiltinAcoshl:
-    case BuiltinAcoshf128:
+    case BI__builtin_acoshf:
+    case BI__builtin_acosh:
+    case BI__builtin_acoshl:
+    case BI__builtin_acoshf128:
         return false;
 
-    case BuiltinAddcb:
-    case BuiltinAddcs:
-    case BuiltinAddc:
-    case BuiltinAddcl:
-    case BuiltinAddcll:
+    case BI__builtin_addcb:
+    case BI__builtin_addcs:
+    case BI__builtin_addc:
+    case BI__builtin_addcl:
+    case BI__builtin_addcll:
         *result = codegen_builtin_addc(ctx, expr);
         return true;
 
-    case BuiltinAddOverflow:
-    case BuiltinSaddOverflow:
-    case BuiltinSaddlOverflow:
-    case BuiltinSaddllOverflow:
-    case BuiltinUaddOverflow:
-    case BuiltinUaddlOverflow:
-    case BuiltinUaddllOverflow:
-    case BuiltinMulOverflow:
-    case BuiltinSmulOverflow:
-    case BuiltinSmullOverflow:
-    case BuiltinSmulllOverflow:
-    case BuiltinUmulOverflow:
-    case BuiltinUmullOverflow:
-    case BuiltinUmulllOverflow:
-    case BuiltinSsubOverflow:
-    case BuiltinSsublOverflow:
-    case BuiltinSsubllOverflow:
-    case BuiltinSubOverflow:
-    case BuiltinUsubOverflow:
-    case BuiltinUsublOverflow:
-    case BuiltinUsubllOverflow:
+    case BI__builtin_add_overflow:
+    case BI__builtin_sadd_overflow:
+    case BI__builtin_saddl_overflow:
+    case BI__builtin_saddll_overflow:
+    case BI__builtin_uadd_overflow:
+    case BI__builtin_uaddl_overflow:
+    case BI__builtin_uaddll_overflow:
+    case BI__builtin_mul_overflow:
+    case BI__builtin_smul_overflow:
+    case BI__builtin_smull_overflow:
+    case BI__builtin_smulll_overflow:
+    case BI__builtin_umul_overflow:
+    case BI__builtin_umull_overflow:
+    case BI__builtin_umulll_overflow:
+    case BI__builtin_ssub_overflow:
+    case BI__builtin_ssubl_overflow:
+    case BI__builtin_ssubll_overflow:
+    case BI__builtin_sub_overflow:
+    case BI__builtin_usub_overflow:
+    case BI__builtin_usubl_overflow:
+    case BI__builtin_usubll_overflow:
         *result = codegen_builtin_overflow(ctx, expr, builtin);
         return true;
 
-    case BuiltinAddressof: {
+    case BI__builtin_addressof: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         *result = codegen_lvalue(ctx, arg).addr;
         return true;
     }
 
-    case BuiltinAlignDown:
+    case BI__builtin_align_down:
         *result = codegen_builtin_align_down(ctx, expr);
         return true;
 
-    case BuiltinAlignUp:
+    case BI__builtin_align_up:
         *result = codegen_builtin_align_up(ctx, expr);
         return true;
 
-    case BuiltinArithmeticFence:
-    case BuiltinLaunder: {
+    case BI__arithmetic_fence:
+    case BI__builtin_launder: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         *result = codegen_expr(ctx, arg);
         return true;
     }
 
-    case BuiltinAsinf:
-    case BuiltinAsin:
-    case BuiltinAsinl:
-    case BuiltinAsinf16:
-    case BuiltinAsinf128:
+    case BI__builtin_asinf:
+    case BI__builtin_asin:
+    case BI__builtin_asinl:
+    case BI__builtin_asinf16:
+    case BI__builtin_asinf128:
         *result = codegen_builtin_asin(ctx, expr);
         return true;
 
-    case BuiltinAsinhf:
-    case BuiltinAsinh:
-    case BuiltinAsinhl:
-    case BuiltinAsinhf128:
+    case BI__builtin_asinhf:
+    case BI__builtin_asinh:
+    case BI__builtin_asinhl:
+    case BI__builtin_asinhf128:
         return false;
 
-    case BuiltinAssume: {
+    case BI__builtin_assume: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue value = codegen_expr_to_bool(ctx, arg);
         hir_emit_assume(&ctx->builder, value);
@@ -2654,69 +2656,69 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinAssumeAligned:
+    case BI__builtin_assume_aligned:
         *result = codegen_builtin_assume_aligned(ctx, expr);
         return true;
 
-    case BuiltinAssumeSeparateStorage:
+    case BI__builtin_assume_separate_storage:
         *result = codegen_builtin_assume_separate_storage(ctx, expr);
         return true;
 
-    case BuiltinAtanf:
-    case BuiltinAtan:
-    case BuiltinAtanl:
-    case BuiltinAtanf16:
-    case BuiltinAtanf128:
+    case BI__builtin_atanf:
+    case BI__builtin_atan:
+    case BI__builtin_atanl:
+    case BI__builtin_atanf16:
+    case BI__builtin_atanf128:
         *result = codegen_builtin_atan(ctx, expr);
         return true;
 
-    case BuiltinAtan2f:
-    case BuiltinAtan2:
-    case BuiltinAtan2l:
-    case BuiltinAtan2f16:
-    case BuiltinAtan2f128:
+    case BI__builtin_atan2f:
+    case BI__builtin_atan2:
+    case BI__builtin_atan2l:
+    case BI__builtin_atan2f16:
+    case BI__builtin_atan2f128:
         *result = codegen_builtin_atan2(ctx, expr);
         return true;
 
-    case BuiltinAtanhf:
-    case BuiltinAtanh:
-    case BuiltinAtanhl:
-    case BuiltinAtanhf128:
+    case BI__builtin_atanhf:
+    case BI__builtin_atanh:
+    case BI__builtin_atanhl:
+    case BI__builtin_atanhf128:
         return false;
 
-    case BuiltinAtomicLoadN:
+    case BI__atomic_load_n:
         unreachable();
 
-    case BuiltinAtomicStoreN:
+    case BI__atomic_store_n:
         unreachable();
 
-    case BuiltinBitreverse8:
-    case BuiltinBitreverse16:
-    case BuiltinBitreverse32:
-    case BuiltinBitreverse64:
-    case BuiltinBitreverseg:
-    case BuiltinElementwiseBitreverse: {
+    case BI__builtin_bitreverse8:
+    case BI__builtin_bitreverse16:
+    case BI__builtin_bitreverse32:
+    case BI__builtin_bitreverse64:
+    case BI__builtin_bitreverseg:
+    case BI__builtin_elementwise_bitreverse: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue value = codegen_expr(ctx, arg);
         *result = hir_emit_bitrev(&ctx->builder, value);
         return true;
     }
 
-    case BuiltinBswap16:
-    case BuiltinBswap32:
-    case BuiltinBswap64:
-    case BuiltinBswapg: {
+    case BI__builtin_bswap16:
+    case BI__builtin_bswap32:
+    case BI__builtin_bswap64:
+    case BI__builtin_bswapg: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue value = codegen_expr(ctx, arg);
         *result = hir_emit_bswap(&ctx->builder, value);
         return true;
     }
 
-    case BuiltinC11AtomicIsLockFree:
+    case BI__c11_atomic_is_lock_free:
         *result = codegen_builtin_c11_atomic_is_lock_free(ctx, expr);
         return true;
 
-    case BuiltinC23VaStart: {
+    case BI__builtin_c23_va_start: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue ptr = codegen_lvalue(ctx, arg).addr;
         hir_emit_va_start(&ctx->builder, ptr);
@@ -2724,39 +2726,39 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinCharMemchr:
+    case BI__builtin_char_memchr:
         return false;
 
-    case BuiltinCeil:
-    case BuiltinCeilf16:
-    case BuiltinCeilf128: {
+    case BI__builtin_ceil:
+    case BI__builtin_ceilf16:
+    case BI__builtin_ceilf128: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue value = codegen_expr(ctx, arg);
         *result = hir_emit_ceil(&ctx->builder, value);
         return true;
     }
 
-    case BuiltinClassifyType: {
+    case BI__builtin_classify_type: {
         struct APValue *value = eval_expr(ctx->ast, &expr->expr);
         *result = codegen_constexpr_as(ctx, value, expr->type);
         return true;
     }
 
-    case BuiltinClrsb:
-    case BuiltinClrsbl:
-    case BuiltinClrsbll:
+    case BI__builtin_clrsb:
+    case BI__builtin_clrsbl:
+    case BI__builtin_clrsbll:
         *result = codegen_builtin_count_signbit(ctx, expr);
         return true;
 
-    case BuiltinClzs:
-    case BuiltinClz:
-    case BuiltinClzl:
-    case BuiltinClzll:
-    case BuiltinClzg:
+    case BI__builtin_clzs:
+    case BI__builtin_clz:
+    case BI__builtin_clzl:
+    case BI__builtin_clzll:
+    case BI__builtin_clzg:
         *result = codegen_builtin_count_zero(ctx, expr, true);
         return true;
 
-    case BuiltinComplex: {
+    case BI__builtin_complex: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue real = codegen_expr(ctx, arg1);
@@ -2765,15 +2767,15 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinConstantP:
+    case BI__builtin_constant_p:
         *result = codegen_builtin_constant_p(ctx, expr);
         return true;
 
-    case BuiltinCopysignf:
-    case BuiltinCopysign:
-    case BuiltinCopysignl:
-    case BuiltinCopysignf16:
-    case BuiltinCopysignf128: {
+    case BI__builtin_copysignf:
+    case BI__builtin_copysign:
+    case BI__builtin_copysignl:
+    case BI__builtin_copysignf16:
+    case BI__builtin_copysignf128: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue value = codegen_expr(ctx, arg1);
@@ -2782,45 +2784,45 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinCosf:
-    case BuiltinCos:
-    case BuiltinCosl:
-    case BuiltinCosf16:
-    case BuiltinCosf128:
+    case BI__builtin_cosf:
+    case BI__builtin_cos:
+    case BI__builtin_cosl:
+    case BI__builtin_cosf16:
+    case BI__builtin_cosf128:
         *result = codegen_builtin_cos(ctx, expr);
         return true;
 
-    case BuiltinCoshf:
-    case BuiltinCosh:
-    case BuiltinCoshl:
-    case BuiltinCoshf16:
-    case BuiltinCoshf128:
+    case BI__builtin_coshf:
+    case BI__builtin_cosh:
+    case BI__builtin_coshl:
+    case BI__builtin_coshf16:
+    case BI__builtin_coshf128:
         *result = codegen_builtin_cosh(ctx, expr);
         return true;
 
-    case BuiltinCtzs:
-    case BuiltinCtz:
-    case BuiltinCtzl:
-    case BuiltinCtzll:
-    case BuiltinCtzg:
+    case BI__builtin_ctzs:
+    case BI__builtin_ctz:
+    case BI__builtin_ctzl:
+    case BI__builtin_ctzll:
+    case BI__builtin_ctzg:
         *result = codegen_builtin_count_zero(ctx, expr, false);
         return true;
 
-    case BuiltinDynamicObjectSize:
+    case BI__builtin_dynamic_object_size:
         *result = codegen_builtin_object_size(ctx, expr, true);
         return true;
 
-    case BuiltinEhReturnDataRegno: {
+    case BI__builtin_eh_return_data_regno: {
         struct APValue *value = eval_expr(ctx->ast, &expr->expr);
         *result = codegen_constexpr_as(ctx, value, expr->type);
         return true;
     }
 
-    case BuiltinElementwiseAbs:
+    case BI__builtin_elementwise_abs:
         *result = codegen_builtin_elementwise_abs(ctx, expr);
         return true;
 
-    case BuiltinElementwiseAddSat: {
+    case BI__builtin_elementwise_add_sat: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
@@ -2829,7 +2831,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinElementwiseClmul: {
+    case BI__builtin_elementwise_clmul: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
@@ -2838,15 +2840,15 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinElementwiseClzg:
+    case BI__builtin_elementwise_clzg:
         *result = codegen_builtin_elementwise_count_zero(ctx, expr, true);
         return true;
 
-    case BuiltinElementwiseCtzg:
+    case BI__builtin_elementwise_ctzg:
         *result = codegen_builtin_elementwise_count_zero(ctx, expr, false);
         return true;
 
-    case BuiltinElementwiseFma: {
+    case BI__builtin_elementwise_fma: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         auto arg3 = list_next_entry(arg2, node);
@@ -2857,15 +2859,15 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinElementwiseFshl:
+    case BI__builtin_elementwise_fshl:
         *result = codegen_builtin_elementwise_funnel_shift(ctx, expr, true);
         return true;
 
-    case BuiltinElementwiseFshr:
+    case BI__builtin_elementwise_fshr:
         *result = codegen_builtin_elementwise_funnel_shift(ctx, expr, false);
         return true;
 
-    case BuiltinElementwiseMax: {
+    case BI__builtin_elementwise_max: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
@@ -2874,7 +2876,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinElementwiseMin: {
+    case BI__builtin_elementwise_min: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
@@ -2883,7 +2885,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinElementwisePdep: {
+    case BI__builtin_elementwise_pdep: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
@@ -2892,7 +2894,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinElementwisePext: {
+    case BI__builtin_elementwise_pext: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
@@ -2901,14 +2903,14 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinElementwisePopcount: {
+    case BI__builtin_elementwise_popcount: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue value = codegen_expr(ctx, arg);
         *result = hir_emit_popcnt(&ctx->builder, value);
         return true;
     }
 
-    case BuiltinElementwiseSubSat: {
+    case BI__builtin_elementwise_sub_sat: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
@@ -2917,8 +2919,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinExpect:
-    case BuiltinExpectWithProbability: {
+    case BI__builtin_expect:
+    case BI__builtin_expect_with_probability: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         *result = codegen_expr(ctx, arg1);
@@ -2926,45 +2928,45 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinFabsf:
-    case BuiltinFabs:
-    case BuiltinFabsl:
-    case BuiltinFabsf16:
-    case BuiltinFabsf128:
-    case BuiltinLibFabsf:
-    case BuiltinLibFabs:
-    case BuiltinLibFabsl: {
+    case BI__builtin_fabsf:
+    case BI__builtin_fabs:
+    case BI__builtin_fabsl:
+    case BI__builtin_fabsf16:
+    case BI__builtin_fabsf128:
+    case BIfabsf:
+    case BIfabs:
+    case BIfabsl: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue value = codegen_expr(ctx, arg);
         *result = hir_emit_fabs(&ctx->builder, value);
         return true;
     }
 
-    case BuiltinFfs:
-    case BuiltinFfsl:
-    case BuiltinFfsll: {
+    case BI__builtin_ffs:
+    case BI__builtin_ffsl:
+    case BI__builtin_ffsll: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue value = codegen_expr(ctx, arg);
         *result = hir_emit_ffs(&ctx->builder, value);
         return true;
     }
 
-    case BuiltinFloorf:
-    case BuiltinFloor:
-    case BuiltinFloorl:
-    case BuiltinFloorf16:
-    case BuiltinFloorf128: {
+    case BI__builtin_floorf:
+    case BI__builtin_floor:
+    case BI__builtin_floorl:
+    case BI__builtin_floorf16:
+    case BI__builtin_floorf128: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue value = codegen_expr(ctx, arg);
         *result = hir_emit_floor(&ctx->builder, value);
         return true;
     }
 
-    case BuiltinFmaxf:
-    case BuiltinFmax:
-    case BuiltinFmaxl:
-    case BuiltinFmaxf16:
-    case BuiltinFmaxf128: {
+    case BI__builtin_fmaxf:
+    case BI__builtin_fmax:
+    case BI__builtin_fmaxl:
+    case BI__builtin_fmaxf16:
+    case BI__builtin_fmaxf128: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
@@ -2973,11 +2975,11 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinFmaximumNumf:
-    case BuiltinFmaximumNum:
-    case BuiltinFmaximumNuml:
-    case BuiltinFmaximumNumf16:
-    case BuiltinFmaximumNumf128: {
+    case BI__builtin_fmaximum_numf:
+    case BI__builtin_fmaximum_num:
+    case BI__builtin_fmaximum_numl:
+    case BI__builtin_fmaximum_numf16:
+    case BI__builtin_fmaximum_numf128: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
@@ -2986,11 +2988,11 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinFminf:
-    case BuiltinFmin:
-    case BuiltinFminl:
-    case BuiltinFminf16:
-    case BuiltinFminf128: {
+    case BI__builtin_fminf:
+    case BI__builtin_fmin:
+    case BI__builtin_fminl:
+    case BI__builtin_fminf16:
+    case BI__builtin_fminf128: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
@@ -2999,11 +3001,11 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinFminimumNumf:
-    case BuiltinFminimumNum:
-    case BuiltinFminimumNuml:
-    case BuiltinFminimumNumf16:
-    case BuiltinFminimumNumf128: {
+    case BI__builtin_fminimum_numf:
+    case BI__builtin_fminimum_num:
+    case BI__builtin_fminimum_numl:
+    case BI__builtin_fminimum_numf16:
+    case BI__builtin_fminimum_numf128: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
@@ -3012,34 +3014,34 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinFpclassify:
+    case BI__builtin_fpclassify:
         *result = codegen_builtin_fpclassify(ctx, expr);
         return true;
 
-    case BuiltinHugeValf:
-    case BuiltinHugeVal:
-    case BuiltinHugeVall:
-    case BuiltinHugeValf16:
-    case BuiltinHugeValf128:
-    case BuiltinInff:
-    case BuiltinInf:
-    case BuiltinInfl:
-    case BuiltinInff16:
-    case BuiltinInff128:
+    case BI__builtin_huge_valf:
+    case BI__builtin_huge_val:
+    case BI__builtin_huge_vall:
+    case BI__builtin_huge_valf16:
+    case BI__builtin_huge_valf128:
+    case BI__builtin_inff:
+    case BI__builtin_inf:
+    case BI__builtin_infl:
+    case BI__builtin_inff16:
+    case BI__builtin_inff128:
         return false;
 
-    case BuiltinInvoke:
+    case BI__builtin_invoke:
         unreachable();
 
-    case BuiltinIsAligned:
+    case BI__builtin_is_aligned:
         *result = codegen_builtin_is_aligned(ctx, expr);
         return true;
 
-    case BuiltinIsfinite:
+    case BI__builtin_isfinite:
         *result = codegen_builtin_isfpclass(ctx, expr, MPF_FPCLASS_FINITE);
         return true;
 
-    case BuiltinIsfpclass: {
+    case BI__builtin_isfpclass: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct APInt *mask = EvalIntegerExpr(ctx->ast, arg2);
@@ -3047,70 +3049,70 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinIsgreater:
-    case BuiltinIsgreaterequal:
-    case BuiltinIsless:
-    case BuiltinIslessequal:
-    case BuiltinIslessgreater:
-    case BuiltinIsunordered:
+    case BI__builtin_isgreater:
+    case BI__builtin_isgreaterequal:
+    case BI__builtin_isless:
+    case BI__builtin_islessequal:
+    case BI__builtin_islessgreater:
+    case BI__builtin_isunordered:
         *result = codegen_builtin_float_compare(ctx, expr);
         return true;
 
-    case BuiltinIsinf:
+    case BI__builtin_isinf:
         *result = codegen_builtin_isfpclass(ctx, expr, MPF_FPCLASS_INF);
         return true;
 
-    case BuiltinIsinfSign:
+    case BI__builtin_isinf_sign:
         *result = codegen_builtin_isinf_sign(ctx, expr);
         return true;
 
-    case BuiltinIsnan:
+    case BI__builtin_isnan:
         *result = codegen_builtin_isfpclass(ctx, expr, MPF_FPCLASS_NAN);
         return true;
 
-    case BuiltinIsnormal:
+    case BI__builtin_isnormal:
         *result = codegen_builtin_isfpclass(ctx, expr, MPF_FPCLASS_NORMAL);
         return true;
 
-    case BuiltinIssignaling:
+    case BI__builtin_issignaling:
         *result = codegen_builtin_isfpclass(ctx, expr, MPF_FPCLASS_SNAN);
         return true;
 
-    case BuiltinIssubnormal:
+    case BI__builtin_issubnormal:
         *result = codegen_builtin_isfpclass(ctx, expr, MPF_FPCLASS_SUBNORMAL);
         return true;
 
-    case BuiltinIszero:
+    case BI__builtin_iszero:
         *result = codegen_builtin_isfpclass(ctx, expr, MPF_FPCLASS_ZERO);
         return true;
 
-    case BuiltinAtomicAlwaysLockFree:
-    case BuiltinAtomicIsLockFree:
-    case BuiltinBcmp:
-    case BuiltinMemchr:
-    case BuiltinLibMemchr:
-    case BuiltinMemcmp:
-    case BuiltinLibMemcmp:
-    case BuiltinStrchr:
-    case BuiltinLibStrchr:
-    case BuiltinStrcmp:
-    case BuiltinLibStrcmp:
-    case BuiltinStrlen:
-    case BuiltinLibStrlen:
-    case BuiltinStrncmp:
-    case BuiltinLibStrncmp:
-    case BuiltinWcschr:
-    case BuiltinLibWcschr:
-    case BuiltinWcscmp:
-    case BuiltinLibWcscmp:
-    case BuiltinWcslen:
-    case BuiltinLibWcslen:
-    case BuiltinWcsncmp:
-    case BuiltinLibWcsncmp:
-    case BuiltinWmemchr:
-    case BuiltinLibWmemchr:
-    case BuiltinWmemcmp:
-    case BuiltinLibWmemcmp: {
+    case BI__atomic_always_lock_free:
+    case BI__atomic_is_lock_free:
+    case BI__builtin_bcmp:
+    case BI__builtin_memchr:
+    case BImemchr:
+    case BI__builtin_memcmp:
+    case BImemcmp:
+    case BI__builtin_strchr:
+    case BIstrchr:
+    case BI__builtin_strcmp:
+    case BIstrcmp:
+    case BI__builtin_strlen:
+    case BIstrlen:
+    case BI__builtin_strncmp:
+    case BIstrncmp:
+    case BI__builtin_wcschr:
+    case BIwcschr:
+    case BI__builtin_wcscmp:
+    case BIwcscmp:
+    case BI__builtin_wcslen:
+    case BIwcslen:
+    case BI__builtin_wcsncmp:
+    case BIwcsncmp:
+    case BI__builtin_wmemchr:
+    case BIwmemchr:
+    case BI__builtin_wmemcmp:
+    case BIwmemcmp: {
         struct APValue *value = eval_expr(ctx->ast, &expr->expr);
         if (!IsAPConst(value))
             return false;
@@ -3119,73 +3121,73 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinMemcpy:
-    case BuiltinLibMemcpy:
+    case BI__builtin_memcpy:
+    case BImemcpy:
         return codegen_builtin_memcpy(ctx, expr, result);
 
-    case BuiltinMemcpyChk:
+    case BI__builtin___memcpy_chk:
         return codegen_builtin_memcpy_chk(ctx, expr, result);
 
-    case BuiltinMemmove:
-    case BuiltinLibMemmove:
+    case BI__builtin_memmove:
+    case BImemmove:
         return codegen_builtin_memmove(ctx, expr, result);
 
-    case BuiltinMemmoveChk:
+    case BI__builtin___memmove_chk:
         return codegen_builtin_memmove_chk(ctx, expr, result);
 
-    case BuiltinMemset:
-    case BuiltinLibMemset:
+    case BI__builtin_memset:
+    case BImemset:
         return codegen_builtin_memset(ctx, expr, result);
 
-    case BuiltinMemsetChk:
+    case BI__builtin___memset_chk:
         return codegen_builtin_memset_chk(ctx, expr, result);
 
-    case BuiltinNanf:
-    case BuiltinNan:
-    case BuiltinNanl:
-    case BuiltinNanf16:
-    case BuiltinNanf128:
+    case BI__builtin_nanf:
+    case BI__builtin_nan:
+    case BI__builtin_nanl:
+    case BI__builtin_nanf16:
+    case BI__builtin_nanf128:
         return false;
 
-    case BuiltinNansf:
-    case BuiltinNans:
-    case BuiltinNansl:
-    case BuiltinNansf16:
-    case BuiltinNansf128:
+    case BI__builtin_nansf:
+    case BI__builtin_nans:
+    case BI__builtin_nansl:
+    case BI__builtin_nansf16:
+    case BI__builtin_nansf128:
         return false;
 
-    case BuiltinObjectSize:
+    case BI__builtin_object_size:
         *result = codegen_builtin_object_size(ctx, expr, false);
         return true;
 
-    case BuiltinOperatorDelete:
-    case BuiltinOperatorNew:
+    case BI__builtin_operator_delete:
+    case BI__builtin_operator_new:
         unreachable();
 
-    case BuiltinParity:
-    case BuiltinParityl:
-    case BuiltinParityll:
+    case BI__builtin_parity:
+    case BI__builtin_parityl:
+    case BI__builtin_parityll:
         *result = codegen_builtin_parity(ctx, expr);
         return true;
 
-    case BuiltinPopcount:
-    case BuiltinPopcountl:
-    case BuiltinPopcountll:
-    case BuiltinPopcountg:
-    case BuiltinStdcCountOnes:
-    case BuiltinStdcCountOnesUc:
-    case BuiltinStdcCountOnesUs:
-    case BuiltinStdcCountOnesUi:
-    case BuiltinStdcCountOnesUl:
-    case BuiltinStdcCountOnesUll:
+    case BI__builtin_popcount:
+    case BI__builtin_popcountl:
+    case BI__builtin_popcountll:
+    case BI__builtin_popcountg:
+    case BI__builtin_stdc_count_ones:
+    case BIstdc_count_ones_uc:
+    case BIstdc_count_ones_us:
+    case BIstdc_count_ones_ui:
+    case BIstdc_count_ones_ul:
+    case BIstdc_count_ones_ull:
         *result = codegen_builtin_popcount(ctx, expr);
         return true;
 
-    case BuiltinRotateLeft8:
-    case BuiltinRotateLeft16:
-    case BuiltinRotateLeft32:
-    case BuiltinRotateLeft64:
-    case BuiltinStdcRotateLeft: {
+    case BI__builtin_rotateleft8:
+    case BI__builtin_rotateleft16:
+    case BI__builtin_rotateleft32:
+    case BI__builtin_rotateleft64:
+    case BI__builtin_stdc_rotate_left: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue value = codegen_expr(ctx, arg1);
@@ -3194,11 +3196,11 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinRotateRight8:
-    case BuiltinRotateRight16:
-    case BuiltinRotateRight32:
-    case BuiltinRotateRight64:
-    case BuiltinStdcRotateRight: {
+    case BI__builtin_rotateright8:
+    case BI__builtin_rotateright16:
+    case BI__builtin_rotateright32:
+    case BI__builtin_rotateright64:
+    case BI__builtin_stdc_rotate_right: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue value = codegen_expr(ctx, arg1);
@@ -3207,194 +3209,194 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinSignbitf:
-    case BuiltinSignbit:
-    case BuiltinSignbitl:
+    case BI__builtin_signbitf:
+    case BI__builtin_signbit:
+    case BI__builtin_signbitl:
         *result = codegen_builtin_signbit(ctx, expr);
         return true;
 
-    case BuiltinSinf:
-    case BuiltinSin:
-    case BuiltinSinl:
-    case BuiltinSinf16:
-    case BuiltinSinf128:
+    case BI__builtin_sinf:
+    case BI__builtin_sin:
+    case BI__builtin_sinl:
+    case BI__builtin_sinf16:
+    case BI__builtin_sinf128:
         *result = codegen_builtin_sin(ctx, expr);
         return true;
 
-    case BuiltinSincosf:
-    case BuiltinSincos:
-    case BuiltinSincosl:
-    case BuiltinSincosf16:
-    case BuiltinSincosf128:
+    case BI__builtin_sincosf:
+    case BI__builtin_sincos:
+    case BI__builtin_sincosl:
+    case BI__builtin_sincosf16:
+    case BI__builtin_sincosf128:
         *result = codegen_builtin_sincos(ctx, expr);
         return true;
 
-    case BuiltinSincospif:
-    case BuiltinSincospi:
-    case BuiltinSincospil:
+    case BI__builtin_sincospif:
+    case BI__builtin_sincospi:
+    case BI__builtin_sincospil:
         *result = codegen_builtin_sincospi(ctx, expr);
         return true;
 
-    case BuiltinSinhf:
-    case BuiltinSinh:
-    case BuiltinSinhl:
-    case BuiltinSinhf16:
-    case BuiltinSinhf128:
+    case BI__builtin_sinhf:
+    case BI__builtin_sinh:
+    case BI__builtin_sinhl:
+    case BI__builtin_sinhf16:
+    case BI__builtin_sinhf128:
         *result = codegen_builtin_sinh(ctx, expr);
         return true;
 
-    case BuiltinStdcBitCeil:
-    case BuiltinStdcBitCeilUc:
-    case BuiltinStdcBitCeilUs:
-    case BuiltinStdcBitCeilUi:
-    case BuiltinStdcBitCeilUl:
-    case BuiltinStdcBitCeilUll:
+    case BI__builtin_stdc_bit_ceil:
+    case BIstdc_bit_ceil_uc:
+    case BIstdc_bit_ceil_us:
+    case BIstdc_bit_ceil_ui:
+    case BIstdc_bit_ceil_ul:
+    case BIstdc_bit_ceil_ull:
         *result = codegen_builtin_stdc_bit_ceil(ctx, expr);
         return true;
 
-    case BuiltinStdcBitFloor:
-    case BuiltinStdcBitFloorUc:
-    case BuiltinStdcBitFloorUs:
-    case BuiltinStdcBitFloorUi:
-    case BuiltinStdcBitFloorUl:
-    case BuiltinStdcBitFloorUll:
+    case BI__builtin_stdc_bit_floor:
+    case BIstdc_bit_floor_uc:
+    case BIstdc_bit_floor_us:
+    case BIstdc_bit_floor_ui:
+    case BIstdc_bit_floor_ul:
+    case BIstdc_bit_floor_ull:
         *result = codegen_builtin_stdc_bit_floor(ctx, expr);
         return true;
 
-    case BuiltinStdcBitWidth:
-    case BuiltinStdcBitWidthUc:
-    case BuiltinStdcBitWidthUs:
-    case BuiltinStdcBitWidthUi:
-    case BuiltinStdcBitWidthUl:
-    case BuiltinStdcBitWidthUll:
+    case BI__builtin_stdc_bit_width:
+    case BIstdc_bit_width_uc:
+    case BIstdc_bit_width_us:
+    case BIstdc_bit_width_ui:
+    case BIstdc_bit_width_ul:
+    case BIstdc_bit_width_ull:
         *result = codegen_builtin_stdc_bit_width(ctx, expr);
         return true;
 
-    case BuiltinStdcCountZeros:
-    case BuiltinStdcCountZerosUc:
-    case BuiltinStdcCountZerosUs:
-    case BuiltinStdcCountZerosUi:
-    case BuiltinStdcCountZerosUl:
-    case BuiltinStdcCountZerosUll:
+    case BI__builtin_stdc_count_zeros:
+    case BIstdc_count_zeros_uc:
+    case BIstdc_count_zeros_us:
+    case BIstdc_count_zeros_ui:
+    case BIstdc_count_zeros_ul:
+    case BIstdc_count_zeros_ull:
         *result = codegen_builtin_stdc_count_zeros(ctx, expr);
         return true;
 
-    case BuiltinStdcFirstLeadingOne:
-    case BuiltinStdcFirstLeadingOneUc:
-    case BuiltinStdcFirstLeadingOneUs:
-    case BuiltinStdcFirstLeadingOneUi:
-    case BuiltinStdcFirstLeadingOneUl:
-    case BuiltinStdcFirstLeadingOneUll:
+    case BI__builtin_stdc_first_leading_one:
+    case BIstdc_first_leading_one_uc:
+    case BIstdc_first_leading_one_us:
+    case BIstdc_first_leading_one_ui:
+    case BIstdc_first_leading_one_ul:
+    case BIstdc_first_leading_one_ull:
         *result = codegen_builtin_stdc_first_leading_one(ctx, expr);
         return true;
 
-    case BuiltinStdcFirstLeadingZero:
-    case BuiltinStdcFirstLeadingZeroUc:
-    case BuiltinStdcFirstLeadingZeroUs:
-    case BuiltinStdcFirstLeadingZeroUi:
-    case BuiltinStdcFirstLeadingZeroUl:
-    case BuiltinStdcFirstLeadingZeroUll:
+    case BI__builtin_stdc_first_leading_zero:
+    case BIstdc_first_leading_zero_uc:
+    case BIstdc_first_leading_zero_us:
+    case BIstdc_first_leading_zero_ui:
+    case BIstdc_first_leading_zero_ul:
+    case BIstdc_first_leading_zero_ull:
         *result = codegen_builtin_stdc_first_leading_zero(ctx, expr);
         return true;
 
-    case BuiltinStdcFirstTrailingOne:
-    case BuiltinStdcFirstTrailingOneUc:
-    case BuiltinStdcFirstTrailingOneUs:
-    case BuiltinStdcFirstTrailingOneUi:
-    case BuiltinStdcFirstTrailingOneUl:
-    case BuiltinStdcFirstTrailingOneUll:
+    case BI__builtin_stdc_first_trailing_one:
+    case BIstdc_first_trailing_one_uc:
+    case BIstdc_first_trailing_one_us:
+    case BIstdc_first_trailing_one_ui:
+    case BIstdc_first_trailing_one_ul:
+    case BIstdc_first_trailing_one_ull:
         *result = codegen_builtin_stdc_first_trailing_one(ctx, expr);
         return true;
 
-    case BuiltinStdcFirstTrailingZero:
-    case BuiltinStdcFirstTrailingZeroUc:
-    case BuiltinStdcFirstTrailingZeroUs:
-    case BuiltinStdcFirstTrailingZeroUi:
-    case BuiltinStdcFirstTrailingZeroUl:
-    case BuiltinStdcFirstTrailingZeroUll:
+    case BI__builtin_stdc_first_trailing_zero:
+    case BIstdc_first_trailing_zero_uc:
+    case BIstdc_first_trailing_zero_us:
+    case BIstdc_first_trailing_zero_ui:
+    case BIstdc_first_trailing_zero_ul:
+    case BIstdc_first_trailing_zero_ull:
         *result = codegen_builtin_stdc_first_trailing_zero(ctx, expr);
         return true;
 
-    case BuiltinStdcHasSingleBit:
-    case BuiltinStdcHasSingleBitUc:
-    case BuiltinStdcHasSingleBitUs:
-    case BuiltinStdcHasSingleBitUi:
-    case BuiltinStdcHasSingleBitUl:
-    case BuiltinStdcHasSingleBitUll:
+    case BI__builtin_stdc_has_single_bit:
+    case BIstdc_has_single_bit_uc:
+    case BIstdc_has_single_bit_us:
+    case BIstdc_has_single_bit_ui:
+    case BIstdc_has_single_bit_ul:
+    case BIstdc_has_single_bit_ull:
         *result = codegen_builtin_stdc_has_single_bit(ctx, expr);
         return true;
 
-    case BuiltinStdcLeadingOnes:
-    case BuiltinStdcLeadingOnesUc:
-    case BuiltinStdcLeadingOnesUs:
-    case BuiltinStdcLeadingOnesUi:
-    case BuiltinStdcLeadingOnesUl:
-    case BuiltinStdcLeadingOnesUll:
+    case BI__builtin_stdc_leading_ones:
+    case BIstdc_leading_ones_uc:
+    case BIstdc_leading_ones_us:
+    case BIstdc_leading_ones_ui:
+    case BIstdc_leading_ones_ul:
+    case BIstdc_leading_ones_ull:
         *result = codegen_builtin_stdc_leading_ones(ctx, expr);
         return true;
 
-    case BuiltinStdcLeadingZeros:
-    case BuiltinStdcLeadingZerosUc:
-    case BuiltinStdcLeadingZerosUs:
-    case BuiltinStdcLeadingZerosUi:
-    case BuiltinStdcLeadingZerosUl:
-    case BuiltinStdcLeadingZerosUll:
+    case BI__builtin_stdc_leading_zeros:
+    case BIstdc_leading_zeros_uc:
+    case BIstdc_leading_zeros_us:
+    case BIstdc_leading_zeros_ui:
+    case BIstdc_leading_zeros_ul:
+    case BIstdc_leading_zeros_ull:
         *result = codegen_builtin_stdc_leading_zeros(ctx, expr);
         return true;
 
-    case BuiltinStdcTrailingOnes:
-    case BuiltinStdcTrailingOnesUc:
-    case BuiltinStdcTrailingOnesUs:
-    case BuiltinStdcTrailingOnesUi:
-    case BuiltinStdcTrailingOnesUl:
-    case BuiltinStdcTrailingOnesUll:
+    case BI__builtin_stdc_trailing_ones:
+    case BIstdc_trailing_ones_uc:
+    case BIstdc_trailing_ones_us:
+    case BIstdc_trailing_ones_ui:
+    case BIstdc_trailing_ones_ul:
+    case BIstdc_trailing_ones_ull:
         *result = codegen_builtin_stdc_trailing_ones(ctx, expr);
         return true;
 
-    case BuiltinStdcTrailingZeros:
-    case BuiltinStdcTrailingZerosUc:
-    case BuiltinStdcTrailingZerosUs:
-    case BuiltinStdcTrailingZerosUi:
-    case BuiltinStdcTrailingZerosUl:
-    case BuiltinStdcTrailingZerosUll:
+    case BI__builtin_stdc_trailing_zeros:
+    case BIstdc_trailing_zeros_uc:
+    case BIstdc_trailing_zeros_us:
+    case BIstdc_trailing_zeros_ui:
+    case BIstdc_trailing_zeros_ul:
+    case BIstdc_trailing_zeros_ull:
         *result = codegen_builtin_stdc_trailing_zeros(ctx, expr);
         return true;
 
-    case BuiltinSubcb:
-    case BuiltinSubcs:
-    case BuiltinSubc:
-    case BuiltinSubcl:
-    case BuiltinSubcll:
+    case BI__builtin_subcb:
+    case BI__builtin_subcs:
+    case BI__builtin_subc:
+    case BI__builtin_subcl:
+    case BI__builtin_subcll:
         *result = codegen_builtin_subc(ctx, expr);
         return true;
 
-    case BuiltinSyncSynchronize:
+    case BI__sync_synchronize:
         hir_emit_fence(&ctx->builder);
         *result = (struct HirValue){};
         return true;
 
-    case BuiltinTanf:
-    case BuiltinTan:
-    case BuiltinTanl:
-    case BuiltinTanf16:
-    case BuiltinTanf128:
+    case BI__builtin_tanf:
+    case BI__builtin_tan:
+    case BI__builtin_tanl:
+    case BI__builtin_tanf16:
+    case BI__builtin_tanf128:
         *result = codegen_builtin_tan(ctx, expr);
         return true;
 
-    case BuiltinTanhf:
-    case BuiltinTanh:
-    case BuiltinTanhl:
-    case BuiltinTanhf16:
-    case BuiltinTanhf128:
+    case BI__builtin_tanhf:
+    case BI__builtin_tanh:
+    case BI__builtin_tanhl:
+    case BI__builtin_tanhf16:
+    case BI__builtin_tanhf128:
         *result = codegen_builtin_tanh(ctx, expr);
         return true;
 
-    case BuiltinUnreachable:
+    case BI__builtin_unreachable:
         hir_emit_unreachable(&ctx->builder);
         *result = (struct HirValue){};
         return true;
 
-    case BuiltinVaCopy: {
+    case BI__builtin_va_copy: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue dst = codegen_lvalue(ctx, arg1).addr;
@@ -3404,7 +3406,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinVaEnd: {
+    case BI__builtin_va_end: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue ptr = codegen_lvalue(ctx, arg).addr;
         hir_emit_va_end(&ctx->builder, ptr);
@@ -3412,10 +3414,23 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
     }
 
-    case BuiltinWmemcpy:
-    case BuiltinLibWmemcpy:
-    case BuiltinWmemmove:
-    case BuiltinLibWmemmove:
+    case BI__builtin___memccpy_chk:
+    case BI__builtin___snprintf_chk:
+    case BI__builtin___sprintf_chk:
+    case BI__builtin___stpcpy_chk:
+    case BI__builtin___stpncpy_chk:
+    case BI__builtin___strcat_chk:
+    case BI__builtin___strcpy_chk:
+    case BI__builtin___strlcat_chk:
+    case BI__builtin___strlcpy_chk:
+    case BI__builtin___strncat_chk:
+    case BI__builtin___strncpy_chk:
+    case BI__builtin___vsnprintf_chk:
+    case BI__builtin___vsprintf_chk:
+    case BI__builtin_wmemcpy:
+    case BIwmemcpy:
+    case BI__builtin_wmemmove:
+    case BIwmemmove:
         return false;
     }
 }

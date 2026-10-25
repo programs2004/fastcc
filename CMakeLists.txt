@@ -29,10 +29,10 @@ set(FCC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ast
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/codegen
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/lexer
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/lir
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/mir
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/mir/abi
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/lexer
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/parser
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/driver
@@ -41,6 +41,7 @@ set(FCC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/mpx
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/parser
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/report
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/include
 )
 
 set(FCC_QUOTE_INCLUDE_FLAGS

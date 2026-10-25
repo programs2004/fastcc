@@ -3636,16 +3636,16 @@ static struct FunctionProtoType *call_function_type(struct ASTContext *ctx, stru
 static enum BuiltinFunctionClass expr_builtin_function(struct Expr *expr)
 {
     if (expr->kind != DeclRefExpr)
-        return BuiltinNone;
+        return BI_NONE;
 
     auto ref = container_of(expr, struct DeclRefExpr, expr);
     if (ref->decl->kind != FunctionDecl)
-        return BuiltinNone;
+        return BI_NONE;
 
     auto fn = container_of(ref->decl, struct FunctionDecl, decl);
     struct Attr *attr = attrs_lookup(&fn->attrs, BuiltinAttr);
     if (!attr)
-        return BuiltinNone;
+        return BI_NONE;
 
     return container_of(attr, struct BuiltinAttr, attr)->builtin;
 }
@@ -4921,7 +4921,7 @@ static bool CheckBuiltinObjectSize(struct ASTContext *ctx, struct CallExpr *expr
     auto arg1 = list_last_entry(&expr->args, struct Expr, node);
 
     enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
-    const char *name = (builtin == BuiltinObjectSize ? "__builtin_object_size" : "__builtin_dynamic_object_size");
+    const char *name = (builtin == BI__builtin_object_size ? "__builtin_object_size" : "__builtin_dynamic_object_size");
 
     struct QualType *canon = type_canonical(ctx, arg1->type);
     if (!IsIntegerType(canon->base)) {
@@ -5020,122 +5020,122 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
 {
     enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
     switch (builtin) {
-    case BuiltinAddOverflow:
+    case BI__builtin_add_overflow:
         return CheckBuiltinOverflow(ctx, expr);
-    case BuiltinAddressof:
+    case BI__builtin_addressof:
         return CheckBuiltinAddressof(ctx, expr);
-    case BuiltinAlignDown:
+    case BI__builtin_align_down:
         return CheckBuiltinAlignDown(ctx, expr);
-    case BuiltinAlignUp:
+    case BI__builtin_align_up:
         return CheckBuiltinAlignUp(ctx, expr);
-    case BuiltinArithmeticFence:
+    case BI__arithmetic_fence:
         return CheckBuiltinArithmeticFence(ctx, expr);
-    case BuiltinAssumeAligned:
+    case BI__builtin_assume_aligned:
         return CheckBuiltinAssumeAligned(ctx, expr);
-    case BuiltinBitreverseg:
+    case BI__builtin_bitreverseg:
         return CheckBuiltinBitreverseg(ctx, expr);
-    case BuiltinBswapg:
+    case BI__builtin_bswapg:
         return CheckBuiltinBswapg(ctx, expr);
-    case BuiltinClassifyType:
+    case BI__builtin_classify_type:
         return CheckBuiltinClassifyType(ctx, expr);
-    case BuiltinClzg:
-    case BuiltinCtzg:
+    case BI__builtin_clzg:
+    case BI__builtin_ctzg:
         return CheckBuiltinCountZeroGeneric(ctx, expr);
-    case BuiltinComplex:
+    case BI__builtin_complex:
         return CheckBuiltinComplex(ctx, expr);
-    case BuiltinConstantP:
+    case BI__builtin_constant_p:
         return CheckBuiltinConstantP(ctx, expr);
-    case BuiltinEhReturnDataRegno:
+    case BI__builtin_eh_return_data_regno:
         return CheckBuiltinEhReturnDataRegno(ctx, expr);
-    case BuiltinElementwiseAbs:
+    case BI__builtin_elementwise_abs:
         return CheckBuiltinElementwiseAbs(ctx, expr);
-    case BuiltinElementwiseAddSat:
-    case BuiltinElementwiseSubSat:
+    case BI__builtin_elementwise_add_sat:
+    case BI__builtin_elementwise_sub_sat:
         return CheckBuiltinElementwiseSaturate(ctx, expr);
-    case BuiltinElementwiseBitreverse:
+    case BI__builtin_elementwise_bitreverse:
         return CheckBuiltinElementwiseBitreverse(ctx, expr);
-    case BuiltinElementwiseClmul:
+    case BI__builtin_elementwise_clmul:
         return CheckBuiltinElementwiseClmul(ctx, expr);
-    case BuiltinElementwiseClzg:
-    case BuiltinElementwiseCtzg:
+    case BI__builtin_elementwise_clzg:
+    case BI__builtin_elementwise_ctzg:
         return CheckBuiltinElementwiseCountZero(ctx, expr);
-    case BuiltinElementwiseFma:
+    case BI__builtin_elementwise_fma:
         return CheckBuiltinElementwiseFma(ctx, expr);
-    case BuiltinElementwiseFshl:
-    case BuiltinElementwiseFshr:
+    case BI__builtin_elementwise_fshl:
+    case BI__builtin_elementwise_fshr:
         return CheckBuiltinElementwiseFunnelShift(ctx, expr);
-    case BuiltinElementwiseMax:
-    case BuiltinElementwiseMin:
+    case BI__builtin_elementwise_max:
+    case BI__builtin_elementwise_min:
         return CheckBuiltinElementwiseMinMax(ctx, expr);
-    case BuiltinElementwisePdep:
+    case BI__builtin_elementwise_pdep:
         return CheckBuiltinElementwisePdep(ctx, expr);
-    case BuiltinElementwisePext:
+    case BI__builtin_elementwise_pext:
         return CheckBuiltinElementwisePext(ctx, expr);
-    case BuiltinElementwisePopcount:
+    case BI__builtin_elementwise_popcount:
         return CheckBuiltinElementwisePopcount(ctx, expr);
-    case BuiltinFpclassify:
+    case BI__builtin_fpclassify:
         return CheckBuiltinFpclassify(ctx, expr);
-    case BuiltinIsAligned:
+    case BI__builtin_is_aligned:
         return CheckBuiltinIsAligned(ctx, expr);
-    case BuiltinIsfinite:
+    case BI__builtin_isfinite:
         return CheckBuiltinFloatClassification(ctx, expr);
-    case BuiltinIsfpclass:
+    case BI__builtin_isfpclass:
         return CheckBuiltinIsfpclass(ctx, expr);
-    case BuiltinIsgreater:
-    case BuiltinIsgreaterequal:
+    case BI__builtin_isgreater:
+    case BI__builtin_isgreaterequal:
         return CheckBuiltinFloatCompare(ctx, expr);
-    case BuiltinIsinf:
-    case BuiltinIsinfSign:
+    case BI__builtin_isinf:
+    case BI__builtin_isinf_sign:
         return CheckBuiltinFloatClassification(ctx, expr);
-    case BuiltinIsless:
-    case BuiltinIslessequal:
-    case BuiltinIslessgreater:
+    case BI__builtin_isless:
+    case BI__builtin_islessequal:
+    case BI__builtin_islessgreater:
         return CheckBuiltinFloatCompare(ctx, expr);
-    case BuiltinIsnan:
-    case BuiltinIsnormal:
-    case BuiltinIssignaling:
-    case BuiltinIssubnormal:
+    case BI__builtin_isnan:
+    case BI__builtin_isnormal:
+    case BI__builtin_issignaling:
+    case BI__builtin_issubnormal:
         return CheckBuiltinFloatClassification(ctx, expr);
-    case BuiltinIsunordered:
+    case BI__builtin_isunordered:
         return CheckBuiltinFloatCompare(ctx, expr);
-    case BuiltinIszero:
+    case BI__builtin_iszero:
         return CheckBuiltinFloatClassification(ctx, expr);
-    case BuiltinLaunder:
+    case BI__builtin_launder:
         return CheckBuiltinLaunder(ctx, expr);
-    case BuiltinMulOverflow:
+    case BI__builtin_mul_overflow:
         return CheckBuiltinOverflow(ctx, expr);
-    case BuiltinOperatorDelete:
+    case BI__builtin_operator_delete:
         report_error(ctx->report, expr->Loc, "'__builtin_operator_delete' is only available in C++");
         return false;
-    case BuiltinOperatorNew:
+    case BI__builtin_operator_new:
         report_error(ctx->report, expr->Loc, "'__builtin_operator_new' is only available in C++");
         return false;
-    case BuiltinPopcountg:
+    case BI__builtin_popcountg:
         return CheckBuiltinPopcountg(ctx, expr);
-    case BuiltinSignbit:
+    case BI__builtin_signbit:
         return CheckBuiltinFloatClassification(ctx, expr);
-    case BuiltinStdcBitCeil:
-    case BuiltinStdcBitFloor:
+    case BI__builtin_stdc_bit_ceil:
+    case BI__builtin_stdc_bit_floor:
         return CheckBuiltinStdcBitFloorCeil(ctx, expr);
-    case BuiltinStdcBitWidth:
-    case BuiltinStdcCountOnes:
-    case BuiltinStdcCountZeros:
-    case BuiltinStdcFirstLeadingOne:
-    case BuiltinStdcFirstLeadingZero:
-    case BuiltinStdcFirstTrailingOne:
-    case BuiltinStdcFirstTrailingZero:
+    case BI__builtin_stdc_bit_width:
+    case BI__builtin_stdc_count_ones:
+    case BI__builtin_stdc_count_zeros:
+    case BI__builtin_stdc_first_leading_one:
+    case BI__builtin_stdc_first_leading_zero:
+    case BI__builtin_stdc_first_trailing_one:
+    case BI__builtin_stdc_first_trailing_zero:
         return CheckBuiltinStdcBitCount(ctx, expr);
-    case BuiltinStdcHasSingleBit:
+    case BI__builtin_stdc_has_single_bit:
         return CheckBuiltinStdcHasSingleBit(ctx, expr);
-    case BuiltinStdcLeadingOnes:
-    case BuiltinStdcLeadingZeros:
-    case BuiltinStdcTrailingOnes:
-    case BuiltinStdcTrailingZeros:
+    case BI__builtin_stdc_leading_ones:
+    case BI__builtin_stdc_leading_zeros:
+    case BI__builtin_stdc_trailing_ones:
+    case BI__builtin_stdc_trailing_zeros:
         return CheckBuiltinStdcBitCount(ctx, expr);
-    case BuiltinStdcRotateLeft:
-    case BuiltinStdcRotateRight:
+    case BI__builtin_stdc_rotate_left:
+    case BI__builtin_stdc_rotate_right:
         return CheckBuiltinStdcRotate(ctx, expr);
-    case BuiltinSubOverflow:
+    case BI__builtin_sub_overflow:
         return CheckBuiltinOverflow(ctx, expr);
     default:
         return CheckCallArguments(ctx, expr);
@@ -5146,10 +5146,10 @@ static bool CheckBuiltinConstantArguments(struct ASTContext *ctx, struct CallExp
 {
     enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
     switch (builtin) {
-    case BuiltinExpectWithProbability:
+    case BI__builtin_expect_with_probability:
         return CheckBuiltinExpectWithProbability(ctx, expr);
-    case BuiltinObjectSize:
-    case BuiltinDynamicObjectSize:
+    case BI__builtin_object_size:
+    case BI__builtin_dynamic_object_size:
         return CheckBuiltinObjectSize(ctx, expr);
     default:
         return true;
@@ -5180,7 +5180,7 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
     list_cut_before(&new->args, args, args);
 
     enum BuiltinFunctionClass builtin = expr_builtin_function(callee);
-    if (builtin == BuiltinInvoke)
+    if (builtin == BI__builtin_invoke)
         return BuildBuiltinInvoke(ctx, new);
 
     if (!CheckBuiltinCustomType(ctx, new))
@@ -8234,77 +8234,77 @@ static struct APValue *eval_builtin_wmemcmp(struct ASTContext *ctx, struct CallE
 static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *expr)
 {
     enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
-    if (builtin == BuiltinNone)
+    if (builtin == BI_NONE)
         return CreateAPInvalid(ctx);
 
     switch (builtin) {
-    case BuiltinAbs:
-    case BuiltinLabs:
-    case BuiltinLlabs:
+    case BI__builtin_abs:
+    case BI__builtin_labs:
+    case BI__builtin_llabs:
         return eval_builtin_abs(ctx, expr);
 
-    case BuiltinAddressof: {
+    case BI__builtin_addressof: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         return eval_lvalue_address(ctx, arg);
     }
 
-    case BuiltinAlignDown:
+    case BI__builtin_align_down:
         return eval_builtin_align_down(ctx, expr);
 
-    case BuiltinAlignUp:
+    case BI__builtin_align_up:
         return eval_builtin_align_up(ctx, expr);
 
-    case BuiltinArithmeticFence: {
+    case BI__arithmetic_fence: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         return eval_expr(ctx, arg);
     }
 
-    case BuiltinAtomicAlwaysLockFree:
+    case BI__atomic_always_lock_free:
         return eval_builtin_atomic_always_lock_free(ctx, expr);
 
-    case BuiltinAtomicIsLockFree:
+    case BI__atomic_is_lock_free:
         return eval_builtin_atomic_is_lock_free(ctx, expr);
 
-    case BuiltinBcmp:
+    case BI__builtin_bcmp:
         return eval_builtin_memcmp(ctx, expr);
 
-    case BuiltinBitreverse8:
-    case BuiltinBitreverse16:
-    case BuiltinBitreverse32:
-    case BuiltinBitreverse64:
-    case BuiltinBitreverseg:
+    case BI__builtin_bitreverse8:
+    case BI__builtin_bitreverse16:
+    case BI__builtin_bitreverse32:
+    case BI__builtin_bitreverse64:
+    case BI__builtin_bitreverseg:
         return eval_builtin_bitreverse(ctx, expr);
 
-    case BuiltinBswap16:
-    case BuiltinBswap32:
-    case BuiltinBswap64:
-    case BuiltinBswapg:
+    case BI__builtin_bswap16:
+    case BI__builtin_bswap32:
+    case BI__builtin_bswap64:
+    case BI__builtin_bswapg:
         return eval_builtin_bswap(ctx, expr);
 
-    case BuiltinC11AtomicIsLockFree:
+    case BI__c11_atomic_is_lock_free:
         return eval_builtin_c11_atomic_is_lock_free(ctx, expr);
 
-    case BuiltinCharMemchr:
+    case BI__builtin_char_memchr:
         return eval_builtin_memchr(ctx, expr);
 
-    case BuiltinClassifyType: {
+    case BI__builtin_classify_type: {
         struct mpi value = eval_builtin_classify_type(ctx, expr);
         return apint_mpi(ctx, expr->type->base, value);
     }
 
-    case BuiltinClrsb:
-    case BuiltinClrsbl:
-    case BuiltinClrsbll:
+    case BI__builtin_clrsb:
+    case BI__builtin_clrsbl:
+    case BI__builtin_clrsbll:
         return eval_builtin_clrsb(ctx, expr);
 
-    case BuiltinClzs:
-    case BuiltinClz:
-    case BuiltinClzl:
-    case BuiltinClzll:
-    case BuiltinClzg:
+    case BI__builtin_clzs:
+    case BI__builtin_clz:
+    case BI__builtin_clzl:
+    case BI__builtin_clzll:
+    case BI__builtin_clzg:
         return eval_builtin_clz(ctx, expr);
 
-    case BuiltinComplex: {
+    case BI__builtin_complex: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
 
@@ -8319,417 +8319,417 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
         return CreateAPComplexFloat(ctx, a->value, b->value);
     }
 
-    case BuiltinConstantP: {
+    case BI__builtin_constant_p: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct APValue *value = eval_expr(ctx, arg);
         return apint_u64(ctx, expr->type->base, IsAPConst(value) && !IsAPLValue(value));
     }
 
-    case BuiltinCopysignf:
-    case BuiltinCopysign:
-    case BuiltinCopysignl:
-    case BuiltinCopysignf16:
-    case BuiltinCopysignf128:
+    case BI__builtin_copysignf:
+    case BI__builtin_copysign:
+    case BI__builtin_copysignl:
+    case BI__builtin_copysignf16:
+    case BI__builtin_copysignf128:
         return eval_builtin_copysign(ctx, expr);
 
-    case BuiltinCtzs:
-    case BuiltinCtz:
-    case BuiltinCtzl:
-    case BuiltinCtzll:
-    case BuiltinCtzg:
+    case BI__builtin_ctzs:
+    case BI__builtin_ctz:
+    case BI__builtin_ctzl:
+    case BI__builtin_ctzll:
+    case BI__builtin_ctzg:
         return eval_builtin_ctz(ctx, expr);
 
-    case BuiltinDynamicObjectSize:
+    case BI__builtin_dynamic_object_size:
         return eval_builtin_object_size(ctx, expr);
 
-    case BuiltinEhReturnDataRegno:
+    case BI__builtin_eh_return_data_regno:
         return eval_builtin_eh_return_data_regno(ctx, expr);
 
-    case BuiltinElementwiseAbs:
+    case BI__builtin_elementwise_abs:
         return eval_builtin_elementwise_abs(ctx, expr);
 
-    case BuiltinElementwiseAddSat:
+    case BI__builtin_elementwise_add_sat:
         return eval_builtin_elementwise_add_sat(ctx, expr);
 
-    case BuiltinElementwiseBitreverse:
+    case BI__builtin_elementwise_bitreverse:
         return eval_builtin_bitreverse(ctx, expr);
 
-    case BuiltinElementwiseClmul:
+    case BI__builtin_elementwise_clmul:
         return eval_builtin_elementwise_clmul(ctx, expr);
 
-    case BuiltinElementwiseClzg:
+    case BI__builtin_elementwise_clzg:
         return eval_builtin_clz(ctx, expr);
 
-    case BuiltinElementwiseCtzg:
+    case BI__builtin_elementwise_ctzg:
         return eval_builtin_ctz(ctx, expr);
 
-    case BuiltinElementwiseFma:
+    case BI__builtin_elementwise_fma:
         return eval_builtin_elementwise_fma(ctx, expr);
 
-    case BuiltinElementwiseFshl:
+    case BI__builtin_elementwise_fshl:
         return eval_builtin_elementwise_funnel_shift(ctx, expr, true);
 
-    case BuiltinElementwiseFshr:
+    case BI__builtin_elementwise_fshr:
         return eval_builtin_elementwise_funnel_shift(ctx, expr, false);
 
-    case BuiltinElementwiseMax:
+    case BI__builtin_elementwise_max:
         return eval_builtin_elementwise_max(ctx, expr);
 
-    case BuiltinElementwiseMin:
+    case BI__builtin_elementwise_min:
         return eval_builtin_elementwise_min(ctx, expr);
 
-    case BuiltinElementwisePdep:
+    case BI__builtin_elementwise_pdep:
         return eval_builtin_elementwise_pdep(ctx, expr);
 
-    case BuiltinElementwisePext:
+    case BI__builtin_elementwise_pext:
         return eval_builtin_elementwise_pext(ctx, expr);
 
-    case BuiltinElementwisePopcount:
+    case BI__builtin_elementwise_popcount:
         return eval_builtin_popcount(ctx, expr);
 
-    case BuiltinElementwiseSubSat:
+    case BI__builtin_elementwise_sub_sat:
         return eval_builtin_elementwise_sub_sat(ctx, expr);
 
-    case BuiltinExpect:
-    case BuiltinExpectWithProbability: {
+    case BI__builtin_expect:
+    case BI__builtin_expect_with_probability: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         return eval_expr(ctx, arg);
     }
 
-    case BuiltinFabsf:
-    case BuiltinFabs:
-    case BuiltinFabsl:
-    case BuiltinFabsf16:
-    case BuiltinFabsf128:
-    case BuiltinLibFabsf:
-    case BuiltinLibFabs:
-    case BuiltinLibFabsl:
+    case BI__builtin_fabsf:
+    case BI__builtin_fabs:
+    case BI__builtin_fabsl:
+    case BI__builtin_fabsf16:
+    case BI__builtin_fabsf128:
+    case BIfabsf:
+    case BIfabs:
+    case BIfabsl:
         return eval_builtin_fabs(ctx, expr);
 
-    case BuiltinFfs:
-    case BuiltinFfsl:
-    case BuiltinFfsll:
+    case BI__builtin_ffs:
+    case BI__builtin_ffsl:
+    case BI__builtin_ffsll:
         return eval_builtin_ffs(ctx, expr);
 
-    case BuiltinFmaxf:
-    case BuiltinFmax:
-    case BuiltinFmaxl:
-    case BuiltinFmaxf16:
-    case BuiltinFmaxf128:
+    case BI__builtin_fmaxf:
+    case BI__builtin_fmax:
+    case BI__builtin_fmaxl:
+    case BI__builtin_fmaxf16:
+    case BI__builtin_fmaxf128:
         return eval_builtin_fmax(ctx, expr);
 
-    case BuiltinFmaximumNumf:
-    case BuiltinFmaximumNum:
-    case BuiltinFmaximumNuml:
-    case BuiltinFmaximumNumf16:
-    case BuiltinFmaximumNumf128:
+    case BI__builtin_fmaximum_numf:
+    case BI__builtin_fmaximum_num:
+    case BI__builtin_fmaximum_numl:
+    case BI__builtin_fmaximum_numf16:
+    case BI__builtin_fmaximum_numf128:
         return eval_builtin_fmaximum_num(ctx, expr);
 
-    case BuiltinFminf:
-    case BuiltinFmin:
-    case BuiltinFminl:
-    case BuiltinFminf16:
-    case BuiltinFminf128:
+    case BI__builtin_fminf:
+    case BI__builtin_fmin:
+    case BI__builtin_fminl:
+    case BI__builtin_fminf16:
+    case BI__builtin_fminf128:
         return eval_builtin_fmin(ctx, expr);
 
-    case BuiltinFminimumNumf:
-    case BuiltinFminimumNum:
-    case BuiltinFminimumNuml:
-    case BuiltinFminimumNumf16:
-    case BuiltinFminimumNumf128:
+    case BI__builtin_fminimum_numf:
+    case BI__builtin_fminimum_num:
+    case BI__builtin_fminimum_numl:
+    case BI__builtin_fminimum_numf16:
+    case BI__builtin_fminimum_numf128:
         return eval_builtin_fminimum_num(ctx, expr);
 
-    case BuiltinFpclassify:
+    case BI__builtin_fpclassify:
         return eval_builtin_fpclassify(ctx, expr);
 
-    case BuiltinHugeValf:
-    case BuiltinHugeVal:
-    case BuiltinHugeVall:
-    case BuiltinHugeValf16:
-    case BuiltinHugeValf128:
-    case BuiltinInff:
-    case BuiltinInf:
-    case BuiltinInfl:
-    case BuiltinInff16:
-    case BuiltinInff128: {
+    case BI__builtin_huge_valf:
+    case BI__builtin_huge_val:
+    case BI__builtin_huge_vall:
+    case BI__builtin_huge_valf16:
+    case BI__builtin_huge_valf128:
+    case BI__builtin_inff:
+    case BI__builtin_inf:
+    case BI__builtin_infl:
+    case BI__builtin_inff16:
+    case BI__builtin_inff128: {
         struct mpf_type semantics = type_float_semantics(ctx, expr->type->base);
         return CreateAPFloat(ctx, mpf_inf(false, semantics));
     }
 
-    case BuiltinIsAligned:
+    case BI__builtin_is_aligned:
         return eval_builtin_is_aligned(ctx, expr);
 
-    case BuiltinIsfinite:
+    case BI__builtin_isfinite:
         return eval_builtin_isfinite(ctx, expr);
 
-    case BuiltinIsfpclass:
+    case BI__builtin_isfpclass:
         return eval_builtin_isfpclass(ctx, expr);
 
-    case BuiltinIsgreater:
+    case BI__builtin_isgreater:
         return eval_builtin_isgreater(ctx, expr);
 
-    case BuiltinIsgreaterequal:
+    case BI__builtin_isgreaterequal:
         return eval_builtin_isgreaterequal(ctx, expr);
 
-    case BuiltinIsless:
+    case BI__builtin_isless:
         return eval_builtin_isless(ctx, expr);
 
-    case BuiltinIslessequal:
+    case BI__builtin_islessequal:
         return eval_builtin_islessequal(ctx, expr);
 
-    case BuiltinIslessgreater:
+    case BI__builtin_islessgreater:
         return eval_builtin_islessgreater(ctx, expr);
 
-    case BuiltinIsunordered:
+    case BI__builtin_isunordered:
         return eval_builtin_isunordered(ctx, expr);
 
-    case BuiltinIsinf:
+    case BI__builtin_isinf:
         return eval_builtin_isinf(ctx, expr);
 
-    case BuiltinIsinfSign:
+    case BI__builtin_isinf_sign:
         return eval_builtin_isinf_sign(ctx, expr);
 
-    case BuiltinIsnan:
+    case BI__builtin_isnan:
         return eval_builtin_isnan(ctx, expr);
 
-    case BuiltinIsnormal:
+    case BI__builtin_isnormal:
         return eval_builtin_isnormal(ctx, expr);
 
-    case BuiltinIssignaling:
+    case BI__builtin_issignaling:
         return eval_builtin_issignaling(ctx, expr);
 
-    case BuiltinIssubnormal:
+    case BI__builtin_issubnormal:
         return eval_builtin_issubnormal(ctx, expr);
 
-    case BuiltinIszero:
+    case BI__builtin_iszero:
         return eval_builtin_iszero(ctx, expr);
 
-    case BuiltinLaunder: {
+    case BI__builtin_launder: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         return eval_expr(ctx, arg);
     }
 
-    case BuiltinMemchr:
-    case BuiltinLibMemchr:
+    case BI__builtin_memchr:
+    case BImemchr:
         return eval_builtin_memchr(ctx, expr);
 
-    case BuiltinMemcmp:
-    case BuiltinLibMemcmp:
+    case BI__builtin_memcmp:
+    case BImemcmp:
         return eval_builtin_memcmp(ctx, expr);
 
-    case BuiltinMemcpy:
-    case BuiltinLibMemcpy:
+    case BI__builtin_memcpy:
+    case BImemcpy:
         return eval_builtin_memcpy(ctx, expr);
 
-    case BuiltinMemmove:
-    case BuiltinLibMemmove:
+    case BI__builtin_memmove:
+    case BImemmove:
         return eval_builtin_memmove(ctx, expr);
 
-    case BuiltinWmemcpy:
-    case BuiltinLibWmemcpy:
+    case BI__builtin_wmemcpy:
+    case BIwmemcpy:
         return eval_builtin_wmemcpy(ctx, expr);
 
-    case BuiltinWmemmove:
-    case BuiltinLibWmemmove:
+    case BI__builtin_wmemmove:
+    case BIwmemmove:
         return eval_builtin_wmemmove(ctx, expr);
 
-    case BuiltinNanf:
-    case BuiltinNan:
-    case BuiltinNanl:
-    case BuiltinNanf16:
-    case BuiltinNanf128:
+    case BI__builtin_nanf:
+    case BI__builtin_nan:
+    case BI__builtin_nanl:
+    case BI__builtin_nanf16:
+    case BI__builtin_nanf128:
         return eval_builtin_nan(ctx, expr, false);
 
-    case BuiltinNansf:
-    case BuiltinNans:
-    case BuiltinNansl:
-    case BuiltinNansf16:
-    case BuiltinNansf128:
+    case BI__builtin_nansf:
+    case BI__builtin_nans:
+    case BI__builtin_nansl:
+    case BI__builtin_nansf16:
+    case BI__builtin_nansf128:
         return eval_builtin_nan(ctx, expr, true);
 
-    case BuiltinObjectSize:
+    case BI__builtin_object_size:
         return eval_builtin_object_size(ctx, expr);
 
-    case BuiltinParity:
-    case BuiltinParityl:
-    case BuiltinParityll:
+    case BI__builtin_parity:
+    case BI__builtin_parityl:
+    case BI__builtin_parityll:
         return eval_builtin_parity(ctx, expr);
 
-    case BuiltinPopcount:
-    case BuiltinPopcountl:
-    case BuiltinPopcountll:
-    case BuiltinPopcountg:
+    case BI__builtin_popcount:
+    case BI__builtin_popcountl:
+    case BI__builtin_popcountll:
+    case BI__builtin_popcountg:
         return eval_builtin_popcount(ctx, expr);
 
-    case BuiltinRotateLeft8:
-    case BuiltinRotateLeft16:
-    case BuiltinRotateLeft32:
-    case BuiltinRotateLeft64:
-    case BuiltinStdcRotateLeft:
+    case BI__builtin_rotateleft8:
+    case BI__builtin_rotateleft16:
+    case BI__builtin_rotateleft32:
+    case BI__builtin_rotateleft64:
+    case BI__builtin_stdc_rotate_left:
         return eval_builtin_rotate_left(ctx, expr);
 
-    case BuiltinRotateRight8:
-    case BuiltinRotateRight16:
-    case BuiltinRotateRight32:
-    case BuiltinRotateRight64:
-    case BuiltinStdcRotateRight:
+    case BI__builtin_rotateright8:
+    case BI__builtin_rotateright16:
+    case BI__builtin_rotateright32:
+    case BI__builtin_rotateright64:
+    case BI__builtin_stdc_rotate_right:
         return eval_builtin_rotate_right(ctx, expr);
 
-    case BuiltinSignbitf:
-    case BuiltinSignbit:
-    case BuiltinSignbitl:
+    case BI__builtin_signbitf:
+    case BI__builtin_signbit:
+    case BI__builtin_signbitl:
         return eval_builtin_signbit(ctx, expr);
 
-    case BuiltinStdcBitCeil:
-    case BuiltinStdcBitCeilUc:
-    case BuiltinStdcBitCeilUs:
-    case BuiltinStdcBitCeilUi:
-    case BuiltinStdcBitCeilUl:
-    case BuiltinStdcBitCeilUll:
+    case BI__builtin_stdc_bit_ceil:
+    case BIstdc_bit_ceil_uc:
+    case BIstdc_bit_ceil_us:
+    case BIstdc_bit_ceil_ui:
+    case BIstdc_bit_ceil_ul:
+    case BIstdc_bit_ceil_ull:
         return eval_builtin_stdc_bit_ceil(ctx, expr);
 
-    case BuiltinStdcBitFloor:
-    case BuiltinStdcBitFloorUc:
-    case BuiltinStdcBitFloorUs:
-    case BuiltinStdcBitFloorUi:
-    case BuiltinStdcBitFloorUl:
-    case BuiltinStdcBitFloorUll:
+    case BI__builtin_stdc_bit_floor:
+    case BIstdc_bit_floor_uc:
+    case BIstdc_bit_floor_us:
+    case BIstdc_bit_floor_ui:
+    case BIstdc_bit_floor_ul:
+    case BIstdc_bit_floor_ull:
         return eval_builtin_stdc_bit_floor(ctx, expr);
 
-    case BuiltinStdcBitWidth:
-    case BuiltinStdcBitWidthUc:
-    case BuiltinStdcBitWidthUs:
-    case BuiltinStdcBitWidthUi:
-    case BuiltinStdcBitWidthUl:
-    case BuiltinStdcBitWidthUll:
+    case BI__builtin_stdc_bit_width:
+    case BIstdc_bit_width_uc:
+    case BIstdc_bit_width_us:
+    case BIstdc_bit_width_ui:
+    case BIstdc_bit_width_ul:
+    case BIstdc_bit_width_ull:
         return eval_builtin_stdc_bit_width(ctx, expr);
 
-    case BuiltinStdcCountOnes:
-    case BuiltinStdcCountOnesUc:
-    case BuiltinStdcCountOnesUs:
-    case BuiltinStdcCountOnesUi:
-    case BuiltinStdcCountOnesUl:
-    case BuiltinStdcCountOnesUll:
+    case BI__builtin_stdc_count_ones:
+    case BIstdc_count_ones_uc:
+    case BIstdc_count_ones_us:
+    case BIstdc_count_ones_ui:
+    case BIstdc_count_ones_ul:
+    case BIstdc_count_ones_ull:
         return eval_builtin_stdc_count_ones(ctx, expr);
 
-    case BuiltinStdcCountZeros:
-    case BuiltinStdcCountZerosUc:
-    case BuiltinStdcCountZerosUs:
-    case BuiltinStdcCountZerosUi:
-    case BuiltinStdcCountZerosUl:
-    case BuiltinStdcCountZerosUll:
+    case BI__builtin_stdc_count_zeros:
+    case BIstdc_count_zeros_uc:
+    case BIstdc_count_zeros_us:
+    case BIstdc_count_zeros_ui:
+    case BIstdc_count_zeros_ul:
+    case BIstdc_count_zeros_ull:
         return eval_builtin_stdc_count_zeros(ctx, expr);
 
-    case BuiltinStdcFirstLeadingOne:
-    case BuiltinStdcFirstLeadingOneUc:
-    case BuiltinStdcFirstLeadingOneUs:
-    case BuiltinStdcFirstLeadingOneUi:
-    case BuiltinStdcFirstLeadingOneUl:
-    case BuiltinStdcFirstLeadingOneUll:
+    case BI__builtin_stdc_first_leading_one:
+    case BIstdc_first_leading_one_uc:
+    case BIstdc_first_leading_one_us:
+    case BIstdc_first_leading_one_ui:
+    case BIstdc_first_leading_one_ul:
+    case BIstdc_first_leading_one_ull:
         return eval_builtin_stdc_first_leading_one(ctx, expr);
 
-    case BuiltinStdcFirstLeadingZero:
-    case BuiltinStdcFirstLeadingZeroUc:
-    case BuiltinStdcFirstLeadingZeroUs:
-    case BuiltinStdcFirstLeadingZeroUi:
-    case BuiltinStdcFirstLeadingZeroUl:
-    case BuiltinStdcFirstLeadingZeroUll:
+    case BI__builtin_stdc_first_leading_zero:
+    case BIstdc_first_leading_zero_uc:
+    case BIstdc_first_leading_zero_us:
+    case BIstdc_first_leading_zero_ui:
+    case BIstdc_first_leading_zero_ul:
+    case BIstdc_first_leading_zero_ull:
         return eval_builtin_stdc_first_leading_zero(ctx, expr);
 
-    case BuiltinStdcFirstTrailingOne:
-    case BuiltinStdcFirstTrailingOneUc:
-    case BuiltinStdcFirstTrailingOneUs:
-    case BuiltinStdcFirstTrailingOneUi:
-    case BuiltinStdcFirstTrailingOneUl:
-    case BuiltinStdcFirstTrailingOneUll:
+    case BI__builtin_stdc_first_trailing_one:
+    case BIstdc_first_trailing_one_uc:
+    case BIstdc_first_trailing_one_us:
+    case BIstdc_first_trailing_one_ui:
+    case BIstdc_first_trailing_one_ul:
+    case BIstdc_first_trailing_one_ull:
         return eval_builtin_stdc_first_trailing_one(ctx, expr);
 
-    case BuiltinStdcFirstTrailingZero:
-    case BuiltinStdcFirstTrailingZeroUc:
-    case BuiltinStdcFirstTrailingZeroUs:
-    case BuiltinStdcFirstTrailingZeroUi:
-    case BuiltinStdcFirstTrailingZeroUl:
-    case BuiltinStdcFirstTrailingZeroUll:
+    case BI__builtin_stdc_first_trailing_zero:
+    case BIstdc_first_trailing_zero_uc:
+    case BIstdc_first_trailing_zero_us:
+    case BIstdc_first_trailing_zero_ui:
+    case BIstdc_first_trailing_zero_ul:
+    case BIstdc_first_trailing_zero_ull:
         return eval_builtin_stdc_first_trailing_zero(ctx, expr);
 
-    case BuiltinStdcHasSingleBit:
-    case BuiltinStdcHasSingleBitUc:
-    case BuiltinStdcHasSingleBitUs:
-    case BuiltinStdcHasSingleBitUi:
-    case BuiltinStdcHasSingleBitUl:
-    case BuiltinStdcHasSingleBitUll:
+    case BI__builtin_stdc_has_single_bit:
+    case BIstdc_has_single_bit_uc:
+    case BIstdc_has_single_bit_us:
+    case BIstdc_has_single_bit_ui:
+    case BIstdc_has_single_bit_ul:
+    case BIstdc_has_single_bit_ull:
         return eval_builtin_stdc_has_single_bit(ctx, expr);
 
-    case BuiltinStdcLeadingOnes:
-    case BuiltinStdcLeadingOnesUc:
-    case BuiltinStdcLeadingOnesUs:
-    case BuiltinStdcLeadingOnesUi:
-    case BuiltinStdcLeadingOnesUl:
-    case BuiltinStdcLeadingOnesUll:
+    case BI__builtin_stdc_leading_ones:
+    case BIstdc_leading_ones_uc:
+    case BIstdc_leading_ones_us:
+    case BIstdc_leading_ones_ui:
+    case BIstdc_leading_ones_ul:
+    case BIstdc_leading_ones_ull:
         return eval_builtin_stdc_leading_ones(ctx, expr);
 
-    case BuiltinStdcLeadingZeros:
-    case BuiltinStdcLeadingZerosUc:
-    case BuiltinStdcLeadingZerosUs:
-    case BuiltinStdcLeadingZerosUi:
-    case BuiltinStdcLeadingZerosUl:
-    case BuiltinStdcLeadingZerosUll:
+    case BI__builtin_stdc_leading_zeros:
+    case BIstdc_leading_zeros_uc:
+    case BIstdc_leading_zeros_us:
+    case BIstdc_leading_zeros_ui:
+    case BIstdc_leading_zeros_ul:
+    case BIstdc_leading_zeros_ull:
         return eval_builtin_stdc_leading_zeros(ctx, expr);
 
-    case BuiltinStdcTrailingOnes:
-    case BuiltinStdcTrailingOnesUc:
-    case BuiltinStdcTrailingOnesUs:
-    case BuiltinStdcTrailingOnesUi:
-    case BuiltinStdcTrailingOnesUl:
-    case BuiltinStdcTrailingOnesUll:
+    case BI__builtin_stdc_trailing_ones:
+    case BIstdc_trailing_ones_uc:
+    case BIstdc_trailing_ones_us:
+    case BIstdc_trailing_ones_ui:
+    case BIstdc_trailing_ones_ul:
+    case BIstdc_trailing_ones_ull:
         return eval_builtin_stdc_trailing_ones(ctx, expr);
 
-    case BuiltinStdcTrailingZeros:
-    case BuiltinStdcTrailingZerosUc:
-    case BuiltinStdcTrailingZerosUs:
-    case BuiltinStdcTrailingZerosUi:
-    case BuiltinStdcTrailingZerosUl:
-    case BuiltinStdcTrailingZerosUll:
+    case BI__builtin_stdc_trailing_zeros:
+    case BIstdc_trailing_zeros_uc:
+    case BIstdc_trailing_zeros_us:
+    case BIstdc_trailing_zeros_ui:
+    case BIstdc_trailing_zeros_ul:
+    case BIstdc_trailing_zeros_ull:
         return eval_builtin_stdc_trailing_zeros(ctx, expr);
 
-    case BuiltinStrchr:
-    case BuiltinLibStrchr:
+    case BI__builtin_strchr:
+    case BIstrchr:
         return eval_builtin_strchr(ctx, expr);
 
-    case BuiltinStrcmp:
-    case BuiltinLibStrcmp:
+    case BI__builtin_strcmp:
+    case BIstrcmp:
         return eval_builtin_strcmp(ctx, expr);
 
-    case BuiltinStrlen:
-    case BuiltinLibStrlen:
+    case BI__builtin_strlen:
+    case BIstrlen:
         return eval_builtin_strlen(ctx, expr);
 
-    case BuiltinStrncmp:
-    case BuiltinLibStrncmp:
+    case BI__builtin_strncmp:
+    case BIstrncmp:
         return eval_builtin_strncmp(ctx, expr);
 
-    case BuiltinWcschr:
-    case BuiltinLibWcschr:
+    case BI__builtin_wcschr:
+    case BIwcschr:
         return eval_builtin_wcschr(ctx, expr);
 
-    case BuiltinWcscmp:
-    case BuiltinLibWcscmp:
+    case BI__builtin_wcscmp:
+    case BIwcscmp:
         return eval_builtin_wcscmp(ctx, expr);
 
-    case BuiltinWcslen:
-    case BuiltinLibWcslen:
+    case BI__builtin_wcslen:
+    case BIwcslen:
         return eval_builtin_wcslen(ctx, expr);
 
-    case BuiltinWcsncmp:
-    case BuiltinLibWcsncmp:
+    case BI__builtin_wcsncmp:
+    case BIwcsncmp:
         return eval_builtin_wcsncmp(ctx, expr);
 
-    case BuiltinWmemchr:
-    case BuiltinLibWmemchr:
+    case BI__builtin_wmemchr:
+    case BIwmemchr:
         return eval_builtin_wmemchr(ctx, expr);
 
-    case BuiltinWmemcmp:
-    case BuiltinLibWmemcmp:
+    case BI__builtin_wmemcmp:
+    case BIwmemcmp:
         return eval_builtin_wmemcmp(ctx, expr);
 
     default:
