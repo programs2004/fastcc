@@ -57,7 +57,8 @@ struct Stmt *CreateDeclStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct De
 
 struct Stmt *CreateDoStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Stmt *body)
 {
-    if (!IsErrorExpr(cond) && !IsScalarExpr(ctx, cond)) {
+    struct Type *canon = type_canonical(cond->type->base);
+    if (!IsErrorType(cond->type->base) && !IsScalarType(canon)) {
         report_error(ctx->report, cond->Loc, "statement requires expression of scalar type ('%T' invalid)", cond->type);
     }
 
@@ -80,8 +81,12 @@ struct Stmt *CreateExprStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
 struct Stmt *CreateForStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Stmt *Init, struct Expr *Cond,
                            struct Expr *Iter, struct Stmt *body)
 {
-    if (Cond && !IsErrorExpr(Cond) && !IsScalarExpr(ctx, Cond)) {
-        report_error(ctx->report, Cond->Loc, "statement requires expression of scalar type ('%T' invalid)", Cond->type);
+    if (Cond) {
+        struct Type *canon = type_canonical(Cond->type->base);
+        if (!IsErrorType(Cond->type->base) && !IsScalarType(canon)) {
+            report_error(ctx->report, Cond->Loc, "statement requires expression of scalar type ('%T' invalid)",
+                         Cond->type);
+        }
     }
 
     struct ForStmt *new = arena_bump(&ctx->arena, sizeof *new);
@@ -105,7 +110,8 @@ struct Stmt *CreateGotoStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct La
 struct Stmt *CreateIfStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Stmt *Then,
                           struct Stmt *Else)
 {
-    if (!IsErrorExpr(cond) && !IsScalarExpr(ctx, cond)) {
+    struct Type *canon = type_canonical(cond->type->base);
+    if (!IsErrorType(cond->type->base) && !IsScalarType(canon)) {
         report_error(ctx->report, cond->Loc, "statement requires expression of scalar type ('%T' invalid)", cond->type);
     }
 
@@ -151,15 +157,14 @@ static struct VarDecl *return_nrvo_candidate(struct ASTContext *ctx, struct Expr
     if (!IsLocalStorage(&decl->vdecl))
         return nullptr;
 
-    struct QualType *type = type_canonical(ctx, decl->type);
+    struct QualType *type = type_desugar(ctx, decl->type);
     if ((type->quals & TQ_VOLATILE) || !IsRecordType(type->base))
         return nullptr;
 
     return decl;
 }
 
-struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_decl, struct SrcLoc Loc,
-                              struct Expr *result)
+struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *decl, struct SrcLoc Loc, struct Expr *result)
 {
     struct ReturnStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, ReturnStmt);
@@ -168,59 +173,56 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_de
     new->result = result;
     new->nrvo = return_nrvo_candidate(ctx, result);
 
-    auto proto_ty = type_container_of(fn_decl->type, struct FunctionProtoType);
-    struct QualType *return_ty = proto_ty->return_ty;
+    struct Type *function = type_canonical(decl->type->base);
+    auto prototype = container_of(function, struct FunctionProtoType, type);
 
-    struct QualType *canon = type_canonical(ctx, return_ty);
-    if (IsVoidType(canon->base)) {
+    struct QualType *return_ty = prototype->return_ty;
+    struct Type *canon = type_canonical(return_ty->base);
+
+    if (IsVoidType(canon)) {
         if (new->result == nullptr)
             return &new->stmt;
 
         new->result = FunctionArrayLValueConversion(ctx, new->result);
-        struct QualType *result_ty = type_canonical(ctx, new->result->type);
-
-        if (IsVoidType(result_ty->base)) {
-            report_warning(ctx->report, Loc, "void function '%S' should not return void expression", fn_decl->symbol);
+        if (IsVoidType(new->result->type->base)) {
+            report_warning(ctx->report, Loc, "void function '%S' should not return void expression", decl->symbol);
         } else {
-            report_error(ctx->report, Loc, "void function '%S' should not return a value", fn_decl->symbol);
+            report_error(ctx->report, Loc, "void function '%S' should not return a value", decl->symbol);
             return &new->stmt;
         }
     } else {
         if (new->result == nullptr) {
-            report_error(ctx->report, Loc, "non-void function '%S' should return a value", fn_decl->symbol);
+            report_error(ctx->report, Loc, "non-void function '%S' should return a value", decl->symbol);
             return &new->stmt;
         }
 
         new->result = FunctionArrayLValueConversion(ctx, new->result);
-        struct QualType *result_ty = type_canonical(ctx, new->result->type);
+        struct Type *result_ty = type_canonical(new->result->type->base);
 
-        if (IsVoidType(result_ty->base)) {
-            report_error(ctx->report, Loc, "returning 'void' from a function with incompatible result type '%T'",
-                         return_ty);
-            return &new->stmt;
-        }
-
-        if (!IsAssignmentCompatible(ctx, new->result, return_ty)) {
-            struct QualType *canon = type_canonical(ctx, return_ty);
-            if (IsPointerType(canon->base) && IsIntegerType(result_ty->base)) {
+        if (!IsAssignmentCompatible(ctx, new->result, return_ty->base)) {
+            if (IsPointerType(canon) && IsIntegerType(result_ty)) {
                 report_error(
                     ctx->report, Loc,
                     "incompatible integer to pointer conversion returning '%T' from a function with result type '%T'",
                     result->type, return_ty);
-            } else if (IsIntegerType(canon->base) && IsPointerType(result_ty->base)) {
+                return &new->stmt;
+            }
+
+            if (IsIntegerType(canon) && IsPointerType(result_ty)) {
                 report_error(
                     ctx->report, Loc,
                     "incompatible pointer to integer conversion returning '%T' from a function with result type '%T'",
                     result->type, return_ty);
-            } else {
-                report_error(ctx->report, Loc, "incompatible return type '%T' for function result type '%T'",
-                             result->type, return_ty);
+                return &new->stmt;
             }
+
+            report_error(ctx->report, Loc, "returning '%T' from a function with incompatible result type '%T'",
+                         result->type, return_ty);
             return &new->stmt;
         }
     }
 
-    if (IsExprDiscardsQualifiers(ctx, return_ty, new->result->type)) {
+    if (IsExprDiscardsQualifiers(ctx, return_ty->base, new->result->type->base)) {
         report_warning(ctx->report, Loc, "returning '%T' from a function with result type '%T' discards qualifiers",
                        new->result->type, return_ty);
     }
@@ -239,8 +241,9 @@ void InitSwitchContext(struct SwitchContext *ctx, struct ASTContext *ast, struct
 struct Stmt *CreateSwitchStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *cond,
                               struct Stmt *body)
 {
-    if (!IsErrorExpr(cond)) {
-        if (IsIntegerExpr(ctx, cond)) {
+    if (!IsErrorType(cond->type->base)) {
+        struct Type *canon = type_canonical(cond->type->base);
+        if (IsIntegerType(canon)) {
             cond = TryImplicitConversion(ctx, cond, scope->cond);
         } else {
             report_error(ctx->report, cond->Loc, "statement requires expression of integer type ('%T' invalid)",
@@ -283,8 +286,9 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
 
     if (scope == nullptr) {
         report_error(ctx->report, Loc, "'case' statement not in switch statement");
-    } else if (!IsErrorExpr(LHS)) {
-        if (!IsIntegerExpr(ctx, LHS)) {
+    } else if (!IsErrorType(LHS->type->base)) {
+        struct Type *canon = type_canonical(LHS->type->base);
+        if (!IsIntegerType(canon)) {
             report_error(ctx->report, Loc, "integer constant expression must have integer type, not '%T'", LHS->type);
         } else {
             new->Cond = TryImplicitConversion(ctx, LHS, scope->cond);
@@ -321,7 +325,8 @@ struct Stmt *CreateDefaultStmt(struct ASTContext *ctx, struct SwitchContext *sco
 
 struct Stmt *CreateWhileStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Stmt *body)
 {
-    if (!IsErrorExpr(cond) && !IsScalarExpr(ctx, cond)) {
+    struct Type *canon = type_canonical(cond->type->base);
+    if (!IsErrorType(cond->type->base) && !IsScalarType(canon)) {
         report_error(ctx->report, cond->Loc, "statement requires expression of scalar type ('%T' invalid)", cond->type);
     }
 

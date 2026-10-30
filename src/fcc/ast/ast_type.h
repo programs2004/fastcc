@@ -8,11 +8,11 @@
 
 struct Type {
     enum TypeClass {
+        ErrorType,
         AutoType,
         BitIntType,
         BuiltinType,
         ComplexType,
-        ErrorType,
         ConstantArray,
         VariableArray,
         IncompleteArray,
@@ -27,6 +27,11 @@ struct Type {
         TypeOfExprType,
     } kind;
 };
+
+static inline enum TypeClass type_kind(struct Type *type)
+{
+    return type->kind;
+}
 
 bool IsScalarType(struct Type *type);
 
@@ -54,9 +59,9 @@ bool IsCompleteType(struct ASTContext *ctx, struct Type *type);
 
 bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type);
 
-void type_format(FFILE *ctx, va_list *arg);
+struct Type *type_canonical(struct Type *type);
 
-struct Type *type_desugar(struct Type *type);
+struct Type *type_promotion(struct ASTContext *ctx, struct Type *type);
 
 size_t type_bitsof(struct ASTContext *ctx, struct Type *type);
 
@@ -92,10 +97,7 @@ struct QualType {
     struct list_head node;
 };
 
-static inline enum TypeClass type_kind(struct QualType *type)
-{
-    return type->base->kind;
-}
+void type_format(FFILE *ctx, va_list *arg);
 
 struct QualType *CreateQualType(struct ASTContext *ctx, struct Type *type, enum typequal quals);
 
@@ -109,11 +111,9 @@ struct QualType *type_decay(struct ASTContext *ctx, struct QualType *type);
 
 struct QualType *type_unqual(struct ASTContext *ctx, struct QualType *type);
 
-struct QualType *type_canonical(struct ASTContext *ctx, struct QualType *type);
+struct QualType *type_desugar(struct ASTContext *ctx, struct QualType *type);
 
-struct QualType *type_promotion(struct ASTContext *ctx, struct QualType *type);
-
-struct QualType *type_copyqual(struct ASTContext *ctx, struct QualType *dst, struct QualType *src);
+struct QualType *type_copyqual(struct ASTContext *ctx, struct Type *dst, struct QualType *src);
 
 struct QualType *type_mergequal(struct ASTContext *ctx, struct QualType *dst, struct QualType *src);
 
@@ -245,25 +245,25 @@ static inline bool IsBuiltinClass(struct Type *type, enum BuiltinClass class)
 
 static inline bool IsVoidType(struct Type *type)
 {
-    type = type_desugar(type);
+    type = type_canonical(type);
     return IsBuiltinClass(type, Void);
 }
 
 static inline bool IsBoolType(struct Type *type)
 {
-    type = type_desugar(type);
+    type = type_canonical(type);
     return IsBuiltinClass(type, Bool);
 }
 
 static inline bool IsCharType(struct Type *type)
 {
-    type = type_desugar(type);
+    type = type_canonical(type);
     return IsBuiltinClass(type, Char) || IsBuiltinClass(type, SChar) || IsBuiltinClass(type, UChar);
 }
 
 static inline bool IsNullptrType(struct Type *type)
 {
-    type = type_desugar(type);
+    type = type_canonical(type);
     return IsBuiltinClass(type, Nullptr);
 }
 
@@ -371,7 +371,7 @@ struct ComplexType {
     struct QualType *elem;
 };
 
-struct QualType *CreateComplexType(struct ASTContext *ctx, struct QualType *elem);
+struct QualType *CreateComplexType(struct ASTContext *ctx, struct Type *elem);
 
 static inline bool IsComplexType(struct Type *type)
 {
@@ -387,7 +387,7 @@ struct PointerType {
     struct QualType *pointee;
 };
 
-struct QualType *GetPointeeType(struct ASTContext *ctx, struct QualType *ptr_ty);
+struct QualType *GetPointeeType(struct Type *type);
 
 struct QualType *CreatePointerType(struct ASTContext *ctx, struct QualType *pointee);
 
@@ -560,14 +560,14 @@ static inline bool IsArrayType(struct Type *type)
     return IsConstantArrayType(type) || IsVariableArrayType(type) || IsIncompleteArrayType(type);
 }
 
-static inline bool IsCharArrayType(struct ASTContext *ctx, struct QualType *type)
+static inline bool IsCharArrayType(struct Type *type)
 {
-    struct QualType *canon = type_canonical(ctx, type);
-    if (!IsConstantArrayType(canon->base) && !IsIncompleteArrayType(canon->base))
+    struct Type *canon = type_canonical(type);
+    if (!IsConstantArrayType(canon) && !IsIncompleteArrayType(canon))
         return false;
 
-    struct QualType *elem = GetElementType(ctx, canon);
-    return IsCharType(elem->base);
+    auto array = container_of(canon, struct IncompleteArrayType, type);
+    return IsCharType(array->elem->base);
 }
 
 static inline bool IsAggregateType(struct Type *type)

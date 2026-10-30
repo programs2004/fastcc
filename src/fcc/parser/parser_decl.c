@@ -40,6 +40,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
     if (type_invalid(type))
         return nullptr;
 
+    struct Type *canon = type_canonical(type->base);
     if (is_typedef) {
         if (is_inline) {
             report_error(ctx->report, spec->Loc, "'inline' can only appear on functions");
@@ -63,7 +64,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
                          "'alignas' attribute only applies to variables, data members and tag types");
         }
 
-        if (!ctx->fn_scope.fn_decl && IsVariableArrayType(type->base)) {
+        if (!ctx->fn_scope.fn_decl && IsVariableArrayType(canon)) {
             report_error(ctx->report, decl->Loc, "variable length array declaration not allowed at file scope");
         }
 
@@ -73,7 +74,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
         return new;
     }
 
-    if (IsFunctionProtoType(type->base)) {
+    if (IsFunctionProtoType(canon)) {
         struct decltail *it;
         struct function_tail *fn = nullptr;
 
@@ -429,11 +430,11 @@ void parse_member_decls(struct parser *ctx, struct list_head *decls, bool is_uni
         }
 
         struct QualType *type = type_from_declspec(ctx, &spec);
-        struct QualType *canon = type_canonical(ctx->ast, type);
+        struct Type *canon = type ? type_canonical(type->base) : nullptr;
 
         if (lexer_is(ctx->lexer, SemicolonToken)) {
-            if (canon && IsRecordType(canon->base)) {
-                auto record_ty = type_container_of(canon, struct RecordType);
+            if (canon && IsRecordType(canon)) {
+                auto record_ty = container_of(canon, struct RecordType, type);
                 struct RecordDecl *record = type_record_decl(record_ty);
 
                 LIST_HEAD(field_attrs);

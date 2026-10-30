@@ -133,7 +133,7 @@ struct HirFunctionType *codegen_function_type(struct codegen *ctx, struct Functi
 
 struct HirType *codegen_type(struct codegen *ctx, struct Type *type)
 {
-    struct Type *canon = type_desugar(type);
+    struct Type *canon = type_canonical(type);
     switch (canon->kind) {
     case BuiltinType: {
         auto derived = container_of(canon, struct BuiltinType, type);
@@ -183,8 +183,7 @@ struct HirType *codegen_type(struct codegen *ctx, struct Type *type)
 
     case PointerType: {
         auto derived = container_of(canon, struct PointerType, type);
-        struct Type *pointee = type_desugar(derived->pointee->base);
-        return hir_type_pointer(ctx->module, codegen_type(ctx, pointee));
+        return hir_type_pointer(ctx->module, codegen_type(ctx, derived->pointee->base));
     }
 
     case RecordType: {

@@ -162,22 +162,22 @@ struct Expr *parse_initializer(struct parser *ctx, struct QualType *type)
     if (expr_invalid(expr))
         return nullptr;
 
-    struct QualType *canon = type_canonical(ctx->ast, type);
-    if (!IsErrorExpr(expr) && IsScalarType(canon->base)) {
+    struct Type *canon = type_canonical(type->base);
+    if (!IsErrorType(expr->type->base) && IsScalarType(canon)) {
         struct QualType *unqual = type_unqual(ctx->ast, type);
-        if (!IsAssignmentCompatible(ctx->ast, expr, unqual)) {
-            struct QualType *dst = type_canonical(ctx->ast, unqual);
-            struct QualType *src = type_canonical(ctx->ast, expr->type);
-            if (IsNullptrType(dst->base)) {
+        if (!IsAssignmentCompatible(ctx->ast, expr, unqual->base)) {
+            struct Type *dst = type_canonical(unqual->base);
+            struct Type *src = type_canonical(expr->type->base);
+            if (IsNullptrType(dst)) {
                 report_error(ctx->report, expr->Loc,
                              "initializing '%T' (aka 'nullptr_t') with an expression of incompatible type '%T'", unqual,
                              expr->type);
-            } else if (IsPointerType(dst->base) && IsIntegerType(src->base)) {
+            } else if (IsPointerType(dst) && IsIntegerType(src)) {
                 report_error(
                     ctx->report, expr->Loc,
                     "incompatible integer to pointer conversion initializing '%T' with an expression of type '%T'",
                     unqual, expr->type);
-            } else if (IsIntegerType(dst->base) && IsPointerType(src->base)) {
+            } else if (IsIntegerType(dst) && IsPointerType(src)) {
                 report_error(
                     ctx->report, expr->Loc,
                     "incompatible pointer to integer conversion initializing '%T' with an expression of type '%T'",
@@ -490,14 +490,14 @@ static void offsetof_builder_init(struct OffsetOfBuilder *builder, struct ASTCon
 static bool offsetof_builder_field(struct parser *ctx, struct OffsetOfBuilder *builder, struct SrcLoc Loc,
                                    struct sv field_name)
 {
-    struct QualType *type = type_canonical(builder->ast, builder->type);
-    if (!IsRecordType(type->base)) {
+    struct Type *type = type_canonical(builder->type->base);
+    if (!IsRecordType(type)) {
         report_error(builder->ast->report, Loc, "offsetof requires struct, union, or class type, '%T' invalid",
                      builder->type);
         return false;
     }
 
-    auto record_ty = type_container_of(type, struct RecordType);
+    auto record_ty = container_of(type, struct RecordType, type);
     struct RecordDecl *record = type_record_decl(record_ty);
 
     struct ValueDecl *member = record_lookup(record, field_name);
@@ -537,13 +537,13 @@ static bool offsetof_builder_index(struct parser *ctx, struct OffsetOfBuilder *b
 {
     index = LValueConversion(builder->ast, index);
 
-    struct QualType *canon = type_canonical(builder->ast, builder->type);
-    if (!IsArrayType(canon->base)) {
+    struct Type *canon = type_canonical(builder->type->base);
+    if (!IsArrayType(canon)) {
         report_error(builder->ast->report, index->Loc, "subscripted value is not an array");
         return false;
     }
 
-    builder->type = GetElementType(builder->ast, canon);
+    builder->type = GetElementType(builder->ast, builder->type);
 
     struct OffsetOfNode *node = CreateOffsetOfNode(builder->ast, index, nullptr);
     list_add_tail(&node->node, &builder->nodes);

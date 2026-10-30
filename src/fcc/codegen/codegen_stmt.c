@@ -182,15 +182,15 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
     if (!var->expr)
         return;
 
-    struct QualType *canon = type_canonical(ctx->ast, var->type);
+    struct Type *canon = type_canonical(var->type->base);
     if (var->is_constexpr) {
         struct HirValue init = codegen_constexpr(ctx, var->expr);
         hir_emit_store(&ctx->builder, dst, init);
         return;
     }
 
-    if (IsAggregateType(canon->base)) {
-        u64 size = type_sizeof(ctx->ast, canon->base);
+    if (IsAggregateType(canon)) {
+        u64 size = type_sizeof(ctx->ast, canon);
         struct APValue *value = eval_expr(ctx->ast, var->expr);
 
         if (IsAPZero(value)) {
@@ -201,7 +201,7 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
         }
 
         if (IsAPConst(value) && size < expr_nonzero(ctx->ast, var->expr) * 4) {
-            struct HirType *type = codegen_type(ctx, canon->base);
+            struct HirType *type = codegen_type(ctx, canon);
             struct HirValue init = codegen_constexpr(ctx, var->expr);
 
             const char *sym = fcc_aprintf(&ctx->arena, "__const.%S.%S", ctx->fn_decl->symbol, var->symbol);
@@ -248,8 +248,8 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
             continue;
         }
 
-        struct QualType *canon = type_canonical(ctx->ast, var->type);
-        if (IsVariableArrayType(canon->base)) {
+        struct Type *canon = type_canonical(var->type->base);
+        if (IsVariableArrayType(canon)) {
             report_fatal_error(ctx->ast->report, "variable length array used");
         }
 
@@ -273,8 +273,8 @@ static inline void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *s
         return;
     }
 
-    struct QualType *canon = type_canonical(ctx->ast, result->type);
-    if (!IsAggregateType(canon->base)) {
+    struct Type *canon = type_canonical(result->type->base);
+    if (!IsAggregateType(canon)) {
         struct HirValue value = codegen_expr(ctx, result);
         hir_emit_return(&ctx->builder, value);
         return;

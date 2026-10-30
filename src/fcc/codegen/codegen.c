@@ -96,7 +96,8 @@ static struct LValue codegen_member_path(struct codegen *ctx, struct HirValue ad
             break;
         }
 
-        assert(IsRecordType(path->type->base));
+        struct Type *canon = type_canonical(path->type->base);
+        assert(IsRecordType(canon));
     }
 
     return lvalue_new(addr, bitfield);

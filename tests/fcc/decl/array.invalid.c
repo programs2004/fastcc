@@ -89,3 +89,14 @@ void test_incomplete(struct T *p)
     // CHECK: error: subscript of pointer to incomplete type 'struct T'
     p[0];
 }
+
+void invalid_vla_typedef_storage(int size)
+{
+    typedef int VLA[size];
+
+    // CHECK: error: variable length array declaration cannot have 'static' storage duration
+    static VLA static_array;
+
+    // CHECK: error: variable length array declaration cannot have 'extern' linkage
+    extern VLA extern_array;
+}

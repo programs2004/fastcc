@@ -424,8 +424,8 @@ static inline void ast_dump_typename_sugar(struct ASTDumper *ctx, struct QualTyp
 {
     ast_dump_typename(ctx, type);
 
-    struct QualType *canon = type_canonical(ctx->context, type);
-    if (type_kind(type) != type_kind(canon)) {
+    struct QualType *canon = type_desugar(ctx->context, type);
+    if (type_kind(type->base) != type_kind(canon->base)) {
         fcc_printf(":");
         report_printf(AEC_GREEN, "'%T'", canon);
     }
@@ -649,8 +649,8 @@ static void ast_dump_flush_decl(struct ASTDumper *ctx, struct Decl *decl)
         auto derived = container_of(decl, struct FieldDecl, decl);
         ast_dump_name(ctx, AEC_GREEN_BOLD, "FieldDecl", derived, derived->Loc);
 
-        struct QualType *canon = type_canonical(ctx->context, derived->type);
-        bool is_implicit = sv_empty(derived->symbol) && IsRecordType(canon->base);
+        struct Type *canon = type_canonical(derived->type->base);
+        bool is_implicit = sv_empty(derived->symbol) && IsRecordType(canon);
 
         if (is_implicit) {
             fcc_printf(" ");
@@ -746,8 +746,7 @@ static void ast_dump_flush_decl(struct ASTDumper *ctx, struct Decl *decl)
 
     case ParmVarDecl: {
         auto derived = container_of(decl, struct ParmVarDecl, decl);
-        struct QualType *canon = type_canonical(ctx->context, derived->type);
-        if (!IsVoidType(canon->base)) {
+        if (!IsVoidType(derived->type->base)) {
             ast_dump_decl_name(ctx, "ParmVarDecl", &derived->decl, derived->type);
             fcc_printf("\n");
             ast_dump_attrs(ctx, &derived->attrs);
@@ -1404,7 +1403,7 @@ static void ast_dump_flush_type(struct ASTDumper *ctx, struct QualType *type)
         return;
     }
 
-    switch (type_kind(type)) {
+    switch (type_kind(type->base)) {
     case ErrorType:
         break;
 
@@ -1449,7 +1448,7 @@ static void ast_dump_flush_type(struct ASTDumper *ctx, struct QualType *type)
         ast_dump_type_name(ctx, "TypeOfType", type);
         fcc_printf(" sugar");
         fcc_printf("\n");
-        ast_dump_type(ctx, type_canonical(ctx->context, type));
+        ast_dump_type(ctx, type_desugar(ctx->context, type));
         break;
     }
 
@@ -1459,7 +1458,7 @@ static void ast_dump_flush_type(struct ASTDumper *ctx, struct QualType *type)
         fcc_printf(" sugar");
         fcc_printf("\n");
         ast_dump_expr(ctx, derived->expr);
-        ast_dump_type(ctx, type_canonical(ctx->context, type));
+        ast_dump_type(ctx, type_desugar(ctx->context, type));
         break;
     }
 

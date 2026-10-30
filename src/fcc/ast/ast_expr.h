@@ -3,6 +3,7 @@
 
 #include "ast_decl.h"
 #include "ast_stmt.h"
+#include "ast_type.h"
 #include "mpf.h"
 #include "mps.h"
 
@@ -93,21 +94,11 @@ size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr);
 
 bool expr_has_side_effects(struct ASTContext *ctx, struct Expr *expr);
 
-bool IsErrorExpr(struct Expr *expr);
-
-bool IsArrayExpr(struct ASTContext *ctx, struct Expr *expr);
-
-bool IsScalarExpr(struct ASTContext *ctx, struct Expr *expr);
-
-bool IsIntegerExpr(struct ASTContext *ctx, struct Expr *expr);
-
-bool IsPointerExpr(struct ASTContext *ctx, struct Expr *expr);
-
 bool IsNullPointerConstant(struct ASTContext *ctx, struct Expr *expr);
 
-bool IsAssignmentCompatible(struct ASTContext *ctx, struct Expr *expr, struct QualType *type);
+bool IsAssignmentCompatible(struct ASTContext *ctx, struct Expr *expr, struct Type *type);
 
-bool IsExprDiscardsQualifiers(struct ASTContext *ctx, struct QualType *dst, struct QualType *src);
+bool IsExprDiscardsQualifiers(struct ASTContext *ctx, struct Type *dst, struct Type *src);
 
 struct Expr *FunctionArrayConversion(struct ASTContext *ctx, struct Expr *expr);
 

@@ -52,7 +52,7 @@ static void codegen_store_params(struct codegen *ctx, struct FunctionDecl *decl)
 
 static inline bool codegen_is_constant_storage(struct codegen *ctx, struct QualType *type)
 {
-    struct QualType *canon = type_canonical(ctx->ast, type);
+    struct QualType *canon = type_desugar(ctx->ast, type);
     if (canon->quals & TQ_CONST)
         return true;
 
@@ -104,13 +104,13 @@ static inline bool should_defer_function(struct FunctionDecl *decl)
     return decl->body && decl->is_static;
 }
 
-struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct FunctionDecl *fn_decl)
+struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct FunctionDecl *decl)
 {
-    struct Redecl *redecl = redecl_definition(&fn_decl->redecl);
+    struct Redecl *redecl = redecl_definition(&decl->redecl);
     auto def = container_of(redecl, struct FunctionDecl, redecl);
 
-    assert(IsFunctionProtoType(def->type->base));
-    auto proto_ty = type_container_of(def->type, struct FunctionProtoType);
+    struct Type *function = type_canonical(def->type->base);
+    auto proto_ty = container_of(function, struct FunctionProtoType, type);
 
     bool mangling = false;
     const char *name = codegen_builtin_function_name(def->symbol);

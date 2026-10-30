@@ -40,7 +40,7 @@ static struct QualType *declspec_to_type(struct parser *ctx, struct declspec *sp
         if (TS == TS_None) {
             report_warning(ctx->report, spec->Loc,
                            "plain '_Complex' requires a type specifier; assuming '_Complex double'");
-            return CreateComplexType(ctx->ast, GetDoubleType(ctx->ast));
+            return CreateComplexType(ctx->ast, GetDoubleType(ctx->ast)->base);
         }
 
         struct QualType *elem = declspec_to_type(ctx, spec, TS);
@@ -52,7 +52,7 @@ static struct QualType *declspec_to_type(struct parser *ctx, struct declspec *sp
             return elem;
         }
 
-        return CreateComplexType(ctx->ast, elem);
+        return CreateComplexType(ctx->ast, elem->base);
     }
 
     switch (TS) {
@@ -205,8 +205,8 @@ struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
         return nullptr;
 
     if (spec->quals & TQ_RESTRICT) {
-        struct QualType *canon = type_canonical(ctx->ast, type);
-        if (!IsPointerType(canon->base)) {
+        struct Type *canon = type_canonical(type->base);
+        if (!IsPointerType(canon)) {
             report_error(ctx->report, spec->Loc, "restrict requires a pointer or reference ('%T' is invalid)", type);
         }
     }
@@ -269,8 +269,8 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
                 break;
             }
 
-            struct QualType *size_ty = type_canonical(ctx->ast, size->type);
-            if (!IsIntegerType(size_ty->base)) {
+            struct Type *size_ty = type_canonical(size->type->base);
+            if (!IsIntegerType(size_ty)) {
                 report_error(ctx->report, size->Loc, "size of array has non-integer type '%T'", size->type);
                 break;
             }

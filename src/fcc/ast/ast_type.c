@@ -49,7 +49,7 @@ bool IsSignedInteger(struct Type *type)
 
 bool IsSignedIntegerOrEnumerationType(struct ASTContext *ctx, struct Type *type)
 {
-    struct Type *canon = type_desugar(type);
+    struct Type *canon = type_canonical(type);
     if (IsSignedInteger(canon))
         return true;
 
@@ -84,7 +84,7 @@ bool IsUnsignedInteger(struct Type *type)
 
 bool IsUnsignedIntegerOrEnumerationType(struct ASTContext *ctx, struct Type *type)
 {
-    struct Type *canon = type_desugar(type);
+    struct Type *canon = type_canonical(type);
     if (IsUnsignedInteger(canon))
         return true;
 
@@ -136,13 +136,13 @@ bool IsComplexFloatingType(struct Type *type)
 
 bool IsObjectType(struct ASTContext *ctx, struct Type *type)
 {
-    struct Type *canon = type_desugar(type);
+    struct Type *canon = type_canonical(type);
     return !IsVoidType(canon) && !IsFunctionProtoType(canon);
 }
 
 bool IsCompleteType(struct ASTContext *ctx, struct Type *type)
 {
-    struct Type *canon = type_desugar(type);
+    struct Type *canon = type_canonical(type);
 
     switch (canon->kind) {
     case PointerType:
@@ -184,20 +184,20 @@ bool IsCompleteType(struct ASTContext *ctx, struct Type *type)
 
 bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type)
 {
-    struct Type *canon = type_desugar(type);
+    struct Type *canon = type_canonical(type);
     while (true) {
         if (IsVariableArrayType(canon))
             return true;
 
         if (IsArrayType(canon)) {
             auto type = container_of(canon, struct IncompleteArrayType, type);
-            canon = type_desugar(type->elem->base);
+            canon = type_canonical(type->elem->base);
             continue;
         }
 
         if (IsPointerType(canon)) {
             auto type = container_of(canon, struct PointerType, type);
-            canon = type_desugar(type->pointee->base);
+            canon = type_canonical(type->pointee->base);
             continue;
         }
 
@@ -205,7 +205,7 @@ bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type)
     }
 }
 
-struct Type *type_desugar(struct Type *type)
+struct Type *type_canonical(struct Type *type)
 {
     while (type != nullptr) {
         switch (type->kind) {
@@ -256,11 +256,11 @@ static inline void type_space(FFILE *ctx, bool empty)
 
 static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
 {
-    if (type_kind(type) == PointerType) {
+    if (type_kind(type->base) == PointerType) {
         auto derived = type_container_of(type, struct PointerType);
         type_prefix(ctx, derived->pointee, false);
 
-        struct Type *canon = type_desugar(derived->pointee->base);
+        struct Type *canon = type_canonical(derived->pointee->base);
         if (canon->kind == FunctionProto) {
             fcc_putc(ctx, '(');
         }
@@ -297,7 +297,7 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
         fcc_puts(ctx, "volatile ");
     }
 
-    switch (type_kind(type)) {
+    switch (type_kind(type->base)) {
     case ErrorType:
         fcc_puts(ctx, "<error type>");
         return;
@@ -460,7 +460,7 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
     case ParenType: {
         auto derived = type_container_of(type, struct ParenType);
         type_prefix(ctx, derived->sub, empty);
-        struct Type *canon = type_desugar(derived->sub->base);
+        struct Type *canon = type_canonical(derived->sub->base);
         if (!empty && canon->kind != FunctionProto) {
             fcc_putc(ctx, '(');
         }
@@ -498,11 +498,11 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
 
 static void type_suffix(FFILE *ctx, struct QualType *type, bool empty)
 {
-    switch (type_kind(type)) {
+    switch (type_kind(type->base)) {
     case PointerType: {
         auto derived = type_container_of(type, struct PointerType);
 
-        struct Type *canon = type_desugar(derived->pointee->base);
+        struct Type *canon = type_canonical(derived->pointee->base);
         if (canon->kind == FunctionProto) {
             fcc_putc(ctx, ')');
         }
@@ -512,7 +512,7 @@ static void type_suffix(FFILE *ctx, struct QualType *type, bool empty)
 
     case ParenType: {
         auto derived = type_container_of(type, struct ParenType);
-        struct Type *canon = type_desugar(derived->sub->base);
+        struct Type *canon = type_canonical(derived->sub->base);
         if (!empty && canon->kind != FunctionProto) {
             fcc_putc(ctx, ')');
         }
@@ -585,7 +585,7 @@ void type_format(FFILE *ctx, va_list *arg)
 
 size_t type_bitsof(struct ASTContext *ctx, struct Type *type)
 {
-    struct Type *canon = type_desugar(type);
+    struct Type *canon = type_canonical(type);
     if (IsBitIntType(canon)) {
         auto derived = container_of(canon, struct BitIntType, type);
         return derived->bit_width;
@@ -648,12 +648,15 @@ size_t type_bitsof(struct ASTContext *ctx, struct Type *type)
 
 size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
 {
-    struct Type *canon = type_desugar(type);
+    struct Type *canon = type_canonical(type);
 
     switch (canon->kind) {
-    case ComplexType: {
-        auto derived = container_of(canon, struct ComplexType, type);
-        return type_sizeof(ctx, derived->elem->base) * 2;
+    case ErrorType:
+        return 0;
+
+    case BitIntType: {
+        auto derived = container_of(canon, struct BitIntType, type);
+        return ALIGN(derived->bit_width, 8) / 8;
     }
 
     case BuiltinType: {
@@ -710,24 +713,10 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
         unreachable();
     }
 
-    case EnumType: {
-        auto derived = container_of(canon, struct EnumType, type);
-        struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
-
-        auto decl = container_of(redecl, struct EnumDecl, redecl);
-        return type_sizeof(ctx, decl->compatible->base);
+    case ComplexType: {
+        auto derived = container_of(canon, struct ComplexType, type);
+        return type_sizeof(ctx, derived->elem->base) * 2;
     }
-
-    case BitIntType: {
-        auto derived = container_of(canon, struct BitIntType, type);
-        return ALIGN(derived->bit_width, 8) / 8;
-    }
-
-    case PointerType:
-        return 8;
-
-    case FunctionProto:
-        return 1;
 
     case ConstantArray: {
         auto derived = container_of(canon, struct ConstantArrayType, type);
@@ -737,14 +726,25 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
     case IncompleteArray:
         return 0;
 
+    case EnumType: {
+        auto derived = container_of(canon, struct EnumType, type);
+        struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
+
+        auto decl = container_of(redecl, struct EnumDecl, redecl);
+        return type_sizeof(ctx, decl->compatible->base);
+    }
+
+    case FunctionProto:
+        return 1;
+
+    case PointerType:
+        return 8;
+
     case RecordType: {
         auto derived = container_of(canon, struct RecordType, type);
         struct RecordDecl *record = type_record_decl(derived);
         return record->layout ? record->layout->size : 0;
     }
-
-    case ErrorType:
-        return 0;
 
     default:
         unreachable();
@@ -754,6 +754,9 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
 size_t type_alignof(struct ASTContext *ctx, struct Type *type)
 {
     switch (type->kind) {
+    case ErrorType:
+        return 1;
+
     case ComplexType: {
         auto derived = container_of(type, struct ComplexType, type);
         return type_alignof(ctx, derived->elem->base);
@@ -822,9 +825,6 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
         return record->layout ? record->layout->alignment : 1;
     }
 
-    case ErrorType:
-        return 1;
-
     default:
         unreachable();
     }
@@ -832,7 +832,7 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
 
 struct mpf_type type_float_semantics(struct ASTContext *ctx, struct Type *type)
 {
-    struct Type *canon = type_desugar(type);
+    struct Type *canon = type_canonical(type);
     assert(IsBuiltinType(canon));
 
     auto derived = container_of(canon, struct BuiltinType, type);
@@ -865,16 +865,16 @@ struct mpf_type type_float_semantics(struct ASTContext *ctx, struct Type *type)
 
 bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
 {
-    a = type_canonical(ctx, a);
-    b = type_canonical(ctx, b);
+    a = type_desugar(ctx, a);
+    b = type_desugar(ctx, b);
 
-    if (type_kind(a) != type_kind(b))
+    if (type_kind(a->base) != type_kind(b->base))
         return false;
 
     if (a->quals != b->quals)
         return false;
 
-    switch (type_kind(a)) {
+    switch (type_kind(a->base)) {
     case ErrorType:
         return true;
 
@@ -943,8 +943,8 @@ bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
 
 bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b)
 {
-    a = type_desugar(a);
-    b = type_desugar(b);
+    a = type_canonical(a);
+    b = type_canonical(b);
 
     if (a->kind != b->kind)
         return false;
@@ -1040,10 +1040,10 @@ bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b)
 
 bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
 {
-    a = type_canonical(ctx, a);
-    b = type_canonical(ctx, b);
+    a = type_desugar(ctx, a);
+    b = type_desugar(ctx, b);
 
-    if (type_kind(a) != type_kind(b))
+    if (type_kind(a->base) != type_kind(b->base))
         return false;
 
     if (a->quals != b->quals)
@@ -1052,7 +1052,7 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
     if (type_equals(ctx, a, b))
         return true;
 
-    switch (type_kind(a)) {
+    switch (type_kind(a->base)) {
     case PointerType: {
         auto ta = type_container_of(a, struct PointerType);
         auto tb = type_container_of(b, struct PointerType);
@@ -1117,7 +1117,7 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
 
 bool type_representable(struct ASTContext *ctx, struct Type *type, struct mps value)
 {
-    struct Type *canon = type_desugar(type);
+    struct Type *canon = type_canonical(type);
     size_t bits = type_bitsof(ctx, canon);
     size_t width = zu(mps_log2(value)) + 1;
 
@@ -1137,12 +1137,12 @@ struct QualType *type_dup(struct ASTContext *ctx, struct QualType *type)
 
 struct QualType *type_decay(struct ASTContext *ctx, struct QualType *type)
 {
-    struct QualType *canon = type_canonical(ctx, type);
+    struct QualType *canon = type_desugar(ctx, type);
     if (IsArrayType(canon->base)) {
-        auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
-        struct QualType *elem_ty = GetElementType(ctx, canon);
-        struct QualType *ptr_ty = CreatePointerType(ctx, elem_ty);
-        return CreateQualType(ctx, ptr_ty->base, arr_ty->quals);
+        auto array = type_container_of(canon, struct IncompleteArrayType);
+        struct QualType *elem = GetElementType(ctx, canon);
+        struct QualType *pointer = CreatePointerType(ctx, elem);
+        return CreateQualType(ctx, pointer->base, array->quals);
     }
 
     if (IsFunctionProtoType(canon->base)) {
@@ -1160,7 +1160,7 @@ struct QualType *type_unqual(struct ASTContext *ctx, struct QualType *type)
     return CreateQualType(ctx, type->base, TQ_NONE);
 }
 
-struct QualType *type_canonical(struct ASTContext *ctx, struct QualType *type)
+struct QualType *type_desugar(struct ASTContext *ctx, struct QualType *type)
 {
     while (type != nullptr) {
         if (IsParenType(type->base)) {
@@ -1185,6 +1185,7 @@ struct QualType *type_canonical(struct ASTContext *ctx, struct QualType *type)
             auto derived = type_container_of(type, struct TypeOfType);
             struct QualType *operand = derived->operand;
             if (derived->is_unqual) {
+                operand = type_desugar(ctx, operand);
                 operand = type_unqual(ctx, operand);
             }
             type = type_mergequal(ctx, operand, type);
@@ -1195,6 +1196,7 @@ struct QualType *type_canonical(struct ASTContext *ctx, struct QualType *type)
             auto derived = type_container_of(type, struct TypeOfExprType);
             struct QualType *expr_ty = derived->expr->type;
             if (derived->is_unqual) {
+                expr_ty = type_desugar(ctx, expr_ty);
                 expr_ty = type_unqual(ctx, expr_ty);
             }
             type = type_mergequal(ctx, expr_ty, type);
@@ -1207,25 +1209,25 @@ struct QualType *type_canonical(struct ASTContext *ctx, struct QualType *type)
     return type;
 }
 
-struct QualType *type_promotion(struct ASTContext *ctx, struct QualType *type)
+struct Type *type_promotion(struct ASTContext *ctx, struct Type *type)
 {
-    struct Type *canon = type_desugar(type->base);
+    struct Type *canon = type_canonical(type);
     if (target_x86_64(ctx->target) && IsBuiltinClass(canon, Float16))
-        return GetFloatType(ctx);
+        return GetFloatType(ctx)->base;
 
     if (target_x86_64(ctx->target) && IsComplexType(canon)) {
         auto complex = container_of(canon, struct ComplexType, type);
-        struct Type *canon = type_desugar(complex->elem->base);
+        struct Type *canon = type_canonical(complex->elem->base);
         if (IsBuiltinClass(canon, Float16))
-            return CreateComplexType(ctx, GetFloatType(ctx));
+            return CreateComplexType(ctx, GetFloatType(ctx)->base)->base;
     }
 
     return nullptr;
 }
 
-struct QualType *type_copyqual(struct ASTContext *ctx, struct QualType *dst, struct QualType *src)
+struct QualType *type_copyqual(struct ASTContext *ctx, struct Type *dst, struct QualType *src)
 {
-    return CreateQualType(ctx, dst->base, src->quals);
+    return CreateQualType(ctx, dst, src->quals);
 }
 
 struct QualType *type_mergequal(struct ASTContext *ctx, struct QualType *dst, struct QualType *src)
@@ -1235,7 +1237,7 @@ struct QualType *type_mergequal(struct ASTContext *ctx, struct QualType *dst, st
 
 struct QualType *UsualUnaryConversions(struct ASTContext *ctx, struct QualType *type)
 {
-    struct QualType *canon = type_canonical(ctx, type);
+    struct QualType *canon = type_desugar(ctx, type);
 
     if (IsEnumType(canon->base)) {
         auto type = type_container_of(canon, struct EnumType);
@@ -1270,7 +1272,7 @@ struct QualType *UsualUnaryConversions(struct ASTContext *ctx, struct QualType *
 
 static int GetRealRank(struct ASTContext *ctx, struct Type *type)
 {
-    struct Type *canon = type_desugar(type);
+    struct Type *canon = type_canonical(type);
 
     assert(IsBuiltinType(canon));
     auto builtin = container_of(canon, struct BuiltinType, type);
@@ -1303,7 +1305,7 @@ static struct QualType *CommonRealType(struct ASTContext *ctx, struct QualType *
 
 static int GetIntegerRank(struct ASTContext *ctx, struct Type *type)
 {
-    struct Type *canon = type_desugar(type);
+    struct Type *canon = type_canonical(type);
     assert(IsBuiltinType(canon));
 
     auto builtin = container_of(canon, struct BuiltinType, type);
@@ -1365,9 +1367,6 @@ static struct QualType *UnsignedIntegerForRank(struct ASTContext *ctx, int rank)
 
 static struct QualType *CommonIntegerType(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
 {
-    a = type_canonical(ctx, a);
-    b = type_canonical(ctx, b);
-
     if (IsErrorType(a->base) || IsErrorType(b->base))
         return IsErrorType(a->base) ? a : b;
 
@@ -1440,7 +1439,7 @@ struct QualType *UsualArithmeticConversions(struct ASTContext *ctx, struct QualT
             elem = CommonIntegerType(ctx, ra, rb);
         }
 
-        return CreateComplexType(ctx, elem);
+        return CreateComplexType(ctx, elem->base);
     }
 
     if (IsFloatingType(a->base) || IsFloatingType(b->base)) {
@@ -1485,14 +1484,14 @@ struct QualType *CreateBitintType(struct ASTContext *ctx, size_t bit_width, bool
     return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
-struct QualType *CreateComplexType(struct ASTContext *ctx, struct QualType *elem)
+struct QualType *CreateComplexType(struct ASTContext *ctx, struct Type *elem)
 {
-    elem = type_unqual(ctx, type_canonical(ctx, elem));
-    assert(IsIntegerType(elem->base) || IsFloatingType(elem->base));
+    struct Type *canon = type_canonical(elem);
+    assert(IsIntegerType(canon) || IsFloatingType(canon));
 
     struct ComplexType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, ComplexType);
-    new->elem = elem;
+    new->elem = CreateQualType(ctx, canon, TQ_NONE);
     return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
@@ -1632,15 +1631,10 @@ struct QualType *CreateBuiltinType(struct ASTContext *ctx, enum BuiltinClass cla
     return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
-struct QualType *GetPointeeType(struct ASTContext *ctx, struct QualType *type)
+struct QualType *GetPointeeType(struct Type *type)
 {
-    struct QualType *canon = type_canonical(ctx, type);
-    if (IsPointerType(canon->base)) {
-        auto ptr_ty = type_container_of(canon, struct PointerType);
-        return ptr_ty->pointee;
-    }
-
-    return type;
+    struct Type *canon = type_canonical(type);
+    return container_of(canon, struct PointerType, type)->pointee;
 }
 
 struct QualType *CreatePointerType(struct ASTContext *ctx, struct QualType *PointeeTy)
@@ -1709,8 +1703,7 @@ struct QualType *proto_next(struct ASTContext *ctx, struct QualType *param, stru
 {
     struct QualType *it = list_prepare_entry(param, &proto_ty->params, node);
     list_for_each_entry_continue (it, &proto_ty->params, node) {
-        struct QualType *canon = type_canonical(ctx, it);
-        if (!IsVoidType(canon->base))
+        if (!IsVoidType(it->base))
             return it;
     }
 
@@ -1735,8 +1728,7 @@ struct QualType *CreateFunctionProtoType(struct ASTContext *ctx, struct QualType
             list_replace(&it->node, &decay->node);
         }
 
-        struct QualType *param_ty = type_canonical(ctx, decay);
-        if (!IsVoidType(param_ty->base)) {
+        if (!IsVoidType(decay->base)) {
             new->num_params++;
         }
     }
@@ -1746,7 +1738,7 @@ struct QualType *CreateFunctionProtoType(struct ASTContext *ctx, struct QualType
 
 struct QualType *GetElementType(struct ASTContext *ctx, struct QualType *type)
 {
-    struct QualType *canon = type_canonical(ctx, type);
+    struct QualType *canon = type_desugar(ctx, type);
     if (IsErrorType(canon->base))
         return canon;
 
@@ -1756,13 +1748,13 @@ struct QualType *GetElementType(struct ASTContext *ctx, struct QualType *type)
     }
 
     if (IsArrayType(canon->base)) {
-        auto arr_ty = type_container_of(canon, struct IncompleteArrayType);
-        return type_mergequal(ctx, arr_ty->elem, canon);
+        auto array = type_container_of(canon, struct IncompleteArrayType);
+        return type_mergequal(ctx, array->elem, canon);
     }
 
     if (IsPointerType(canon->base)) {
-        auto ptr_ty = type_container_of(canon, struct PointerType);
-        return ptr_ty->pointee;
+        auto pointer = type_container_of(canon, struct PointerType);
+        return pointer->pointee;
     }
 
     unreachable();

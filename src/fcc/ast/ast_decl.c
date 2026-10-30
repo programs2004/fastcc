@@ -13,17 +13,17 @@ static struct FieldDecl *record_flexible(struct ASTContext *ctx, struct RecordDe
 
 static inline bool is_char_pointer_pointer(struct ASTContext *ctx, struct Type *type)
 {
-    struct Type *canon = type_desugar(type);
+    struct Type *canon = type_canonical(type);
     if (!IsPointerType(canon))
         return false;
 
     auto ptr_ty = container_of(canon, struct PointerType, type);
-    struct Type *pointee = type_desugar(ptr_ty->pointee->base);
+    struct Type *pointee = type_canonical(ptr_ty->pointee->base);
     if (!IsPointerType(pointee))
         return false;
 
     ptr_ty = container_of(pointee, struct PointerType, type);
-    struct Type *elem = type_desugar(ptr_ty->pointee->base);
+    struct Type *elem = type_canonical(ptr_ty->pointee->base);
 
     return IsBuiltinClass(elem, Char);
 }
@@ -342,8 +342,7 @@ struct Decl *CreateStaticAssertDecl(struct ASTContext *ctx, struct SrcLoc Loc, s
     }
 
     if (apvalue_is_zero(val)) {
-        struct QualType *type = type_canonical(ctx, cond->type);
-        if (IsNullptrType(type->base)) {
+        if (IsNullptrType(cond->type->base)) {
             report_error(ctx->report, cond->Loc, "static assertion failed due to requirement 'nullptr'");
             return &new->decl;
         }
@@ -361,63 +360,63 @@ struct Decl *CreateStaticAssertDecl(struct ASTContext *ctx, struct SrcLoc Loc, s
     return &new->decl;
 }
 
-static void diagnose_main_signature(struct ASTContext *ctx, struct FunctionDecl *fn_decl)
+static void diagnose_main_signature(struct ASTContext *ctx, struct FunctionDecl *decl)
 {
-    auto proto_ty = type_container_of(fn_decl->type, struct FunctionProtoType);
+    struct Type *canon = type_canonical(decl->type->base);
+    auto prototype = container_of(canon, struct FunctionProtoType, type);
 
-    if (fn_decl->is_inline) {
-        fn_decl->is_invalid = true;
-        report_error(ctx->report, fn_decl->Loc, "'main' is not allowed to be declared inline");
+    if (decl->is_inline) {
+        decl->is_invalid = true;
+        report_error(ctx->report, decl->Loc, "'main' is not allowed to be declared inline");
     }
 
-    if (fn_decl->is_noreturn) {
-        report_warning(ctx->report, fn_decl->Loc, "'main' is not allowed to be declared _Noreturn");
+    if (decl->is_noreturn) {
+        report_warning(ctx->report, decl->Loc, "'main' is not allowed to be declared _Noreturn");
     }
 
-    if (proto_ty->is_vararg) {
-        report_warning(ctx->report, fn_decl->Loc, "'main' is not allowed to be declared variadic");
+    if (prototype->is_vararg) {
+        report_warning(ctx->report, decl->Loc, "'main' is not allowed to be declared variadic");
     }
 
-    struct QualType *return_ty = type_canonical(ctx, proto_ty->return_ty);
-    if (!IsBuiltinClass(return_ty->base, Int)) {
-        fn_decl->is_invalid = true;
-        report_error(ctx->report, fn_decl->Loc, "'main' must return 'int'");
+    struct Type *return_ty = type_canonical(prototype->return_ty->base);
+    if (!IsBuiltinClass(return_ty, Int)) {
+        decl->is_invalid = true;
+        report_error(ctx->report, decl->Loc, "'main' must return 'int'");
     }
 
     struct QualType *it = nullptr;
-    it = proto_next(ctx, it, proto_ty);
+    it = proto_next(ctx, it, prototype);
 
     if (it != nullptr) {
-        struct QualType *canon = type_canonical(ctx, it);
-        if (!IsBuiltinClass(canon->base, Int)) {
-            fn_decl->is_invalid = true;
-            report_error(ctx->report, fn_decl->Loc, "first parameter of 'main' (argument count) must be of type 'int'");
+        struct Type *canon = type_canonical(it->base);
+        if (!IsBuiltinClass(canon, Int)) {
+            decl->is_invalid = true;
+            report_error(ctx->report, decl->Loc, "first parameter of 'main' (argument count) must be of type 'int'");
         }
     }
 
-    it = it ? proto_next(ctx, it, proto_ty) : nullptr;
+    it = it ? proto_next(ctx, it, prototype) : nullptr;
     if (it != nullptr) {
         if (!is_char_pointer_pointer(ctx, it->base)) {
-            fn_decl->is_invalid = true;
-            report_error(ctx->report, fn_decl->Loc,
+            decl->is_invalid = true;
+            report_error(ctx->report, decl->Loc,
                          "second parameter of 'main' (argument array) must be of type 'char **'");
         }
     }
 
-    it = it ? proto_next(ctx, it, proto_ty) : nullptr;
+    it = it ? proto_next(ctx, it, prototype) : nullptr;
     if (it != nullptr) {
         if (!is_char_pointer_pointer(ctx, it->base)) {
-            fn_decl->is_invalid = true;
-            report_error(ctx->report, fn_decl->Loc,
-                         "third parameter of 'main' (environment) must be of type 'char **'");
+            decl->is_invalid = true;
+            report_error(ctx->report, decl->Loc, "third parameter of 'main' (environment) must be of type 'char **'");
         }
     }
 
-    it = it ? proto_next(ctx, it, proto_ty) : nullptr;
+    it = it ? proto_next(ctx, it, prototype) : nullptr;
     if (it != nullptr) {
-        fn_decl->is_invalid = true;
-        report_error(ctx->report, fn_decl->Loc, "too many parameters (%zu) for 'main': must be 0, 2, or 3",
-                     proto_ty->num_params);
+        decl->is_invalid = true;
+        report_error(ctx->report, decl->Loc, "too many parameters (%zu) for 'main': must be 0, 2, or 3",
+                     prototype->num_params);
     }
 }
 
@@ -463,29 +462,30 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struc
         list_add_tail(&attr->node, &new->attrs);
     }
 
-    auto proto_ty = type_container_of(type, struct FunctionProtoType);
-    if (IsAutoType(proto_ty->return_ty->base)) {
+    struct Type *canon = type_canonical(type->base);
+    auto prototype = container_of(canon, struct FunctionProtoType, type);
+
+    if (IsAutoType(prototype->return_ty->base)) {
         report_error(ctx->report, Loc, "'auto' not allowed in function return type");
     }
 
-    struct QualType *return_ty = type_canonical(ctx, proto_ty->return_ty);
-    if (IsArrayType(return_ty->base)) {
+    struct Type *result = type_canonical(prototype->return_ty->base);
+    if (IsArrayType(result)) {
         new->is_invalid = true;
-        report_error(ctx->report, Loc, "function cannot return array type '%T'", proto_ty->return_ty);
+        report_error(ctx->report, Loc, "function cannot return array type '%T'", prototype->return_ty);
     }
 
-    if (IsFunctionProtoType(return_ty->base)) {
+    if (IsFunctionProtoType(result)) {
         new->is_invalid = true;
-        report_error(ctx->report, Loc, "function cannot return function type '%T'", proto_ty->return_ty);
+        report_error(ctx->report, Loc, "function cannot return function type '%T'", prototype->return_ty);
     }
 
     struct ParmVarDecl *it;
     list_for_each_entry (it, &new->params, node) {
-        struct QualType *canon = type_canonical(ctx, it->type);
-        if (!IsVoidType(canon->base))
+        if (!IsVoidType(it->type->base))
             continue;
 
-        if (proto_ty->num_params > 0 || proto_ty->is_vararg) {
+        if (prototype->num_params > 0 || prototype->is_vararg) {
             report_error(ctx->report, it->Loc, "'void' must be the first and only parameter if specified");
         }
     }
@@ -506,7 +506,7 @@ void UpdateFunctionDecl(struct FunctionDecl *decl, struct Stmt *body)
 static void diagnose_array_type(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol,
                                 struct IncompleteArrayType *arr)
 {
-    struct QualType *elem = type_canonical(ctx, arr->elem);
+    struct QualType *elem = type_desugar(ctx, arr->elem);
     if (!IsCompleteType(ctx, elem->base)) {
         report_error(ctx->report, Loc, "array has incomplete element type '%T'", arr->elem);
     }
@@ -541,7 +541,7 @@ static inline void diagnose_decl_alignment(struct ASTContext *ctx, struct QualTy
     }
 }
 
-struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *fn_decl, struct SrcLoc Loc, struct sv symbol,
+struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *decl, struct SrcLoc Loc, struct sv symbol,
                            struct QualType *type, struct list_head *attrs, bool is_static, bool is_extern,
                            bool is_register, bool is_constexpr)
 {
@@ -559,11 +559,13 @@ struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *fn_decl,
     new->is_extern = is_extern;
     new->is_register = is_register;
     new->is_constexpr = is_constexpr;
-    new->is_file_scope = !fn_decl;
+    new->is_file_scope = !decl;
     list_cut_before(&new->attrs, attrs, attrs);
 
-    bool is_vla = IsVariableArrayType(type->base);
-    if (!fn_decl && is_vla) {
+    struct Type *canon = type_canonical(type->base);
+    bool is_vla = IsVariableArrayType(canon);
+
+    if (!decl && is_vla) {
         report_error(ctx->report, Loc, "variable length array declaration not allowed at file scope");
     }
 
@@ -579,13 +581,12 @@ struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *fn_decl,
         report_error(ctx->report, Loc, "variably modified type declaration cannot have 'extern' linkage");
     }
 
-    struct QualType *canon = type_canonical(ctx, type);
-    if (IsVoidType(canon->base)) {
+    if (IsVoidType(canon)) {
         report_error(ctx->report, Loc, "variable has incomplete type '%T'", type);
     }
 
-    if (IsArrayType(canon->base)) {
-        auto arr = type_container_of(canon, struct IncompleteArrayType);
+    if (IsArrayType(canon)) {
+        auto arr = container_of(canon, struct IncompleteArrayType, type);
         diagnose_array_type(ctx, Loc, symbol, arr);
     }
 
@@ -620,8 +621,8 @@ static void complete_incomplete_array(struct ASTContext *ctx, struct VarDecl *de
         return;
     }
 
-    struct QualType *canon = type_canonical(ctx, expr->type);
-    if (!IsConstantArrayType(canon->base)) {
+    struct Type *canon = type_canonical(expr->type->base);
+    if (!IsConstantArrayType(canon)) {
         report_error(ctx->report, expr->Loc, "array initializer must be an initializer list or string literal");
         return;
     }
@@ -639,41 +640,45 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
         return;
     }
 
-    struct QualType *canon = type_canonical(ctx, decl->type);
-    if (IsArrayType(canon->base)) {
+    if (IsErrorType(expr->type->base))
+        return;
+
+    struct Type *canon = type_canonical(decl->type->base);
+    if (IsArrayType(canon)) {
         if (expr->kind != StringLiteral && expr->kind != InitListExpr) {
             report_error(ctx->report, expr->Loc, "array initializer must be an initializer list or string literal");
             return;
         }
-    } else if (!IsErrorExpr(expr)) {
+    } else {
         struct QualType *type = type_unqual(ctx, decl->type);
         struct Expr *conv = FunctionArrayLValueConversion(ctx, expr);
 
-        if (!IsAssignmentCompatible(ctx, conv, type)) {
-            struct QualType *dst = type_canonical(ctx, type);
-            struct QualType *src = type_canonical(ctx, conv->type);
-            if (IsNullptrType(dst->base)) {
-                report_error(ctx->report, expr->Loc,
-                             "initializing '%T' (aka 'nullptr_t') with an expression of incompatible type '%T'", type,
-                             expr->type);
-            } else if (IsPointerType(src->base) && IsIntegerType(dst->base)) {
+        if (!IsAssignmentCompatible(ctx, conv, type->base)) {
+            struct Type *dst = type_canonical(type->base);
+            struct Type *src = type_canonical(conv->type->base);
+
+            if (IsPointerType(src) && IsIntegerType(dst)) {
                 report_error(
                     ctx->report, expr->Loc,
                     "incompatible pointer to integer conversion initializing '%T' with an expression of type '%T'",
                     type, expr->type);
-            } else if (IsIntegerType(src->base) && IsPointerType(dst->base)) {
+                return;
+            }
+
+            if (IsIntegerType(src) && IsPointerType(dst)) {
                 report_error(
                     ctx->report, expr->Loc,
                     "incompatible integer to pointer conversion initializing '%T' with an expression of type '%T'",
                     type, expr->type);
-            } else {
-                report_error(ctx->report, expr->Loc, "incompatible types in initialization ('%T' and '%T')", type,
-                             expr->type);
+                return;
             }
+
+            report_error(ctx->report, expr->Loc, "initializing '%T' with an expression of incompatible type '%T'", type,
+                         expr->type);
             return;
         }
 
-        if (IsExprDiscardsQualifiers(ctx, type, expr->type)) {
+        if (IsExprDiscardsQualifiers(ctx, type->base, expr->type->base)) {
             report_warning(ctx->report, expr->Loc,
                            "initializing '%T' with an expression of type '%T' discards qualifiers", decl->type,
                            expr->type);
@@ -687,7 +692,7 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
 
     if (decl->is_constexpr) {
         decl->value = eval_expr(ctx, expr);
-        if (IsPointerType(canon->base)) {
+        if (IsPointerType(canon)) {
             if (!IsAPInt(decl->value)) {
                 report_error(ctx->report, decl->Loc, "constexpr pointer initializer is not null");
                 return;
@@ -714,8 +719,8 @@ void UpdateVarDecl(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *ex
         complete_auto_type(ctx, decl, expr);
     }
 
-    struct QualType *canon = type_canonical(ctx, decl->type);
-    if (IsIncompleteArrayType(canon->base)) {
+    struct Type *canon = type_canonical(decl->type->base);
+    if (IsIncompleteArrayType(canon)) {
         complete_incomplete_array(ctx, decl, expr);
     }
 
@@ -737,13 +742,13 @@ struct Decl *CreateParmVarDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct
         report_error(ctx->report, Loc, "'auto' not allowed in function prototype");
     }
 
-    struct QualType *canon = type_canonical(ctx, type);
-    if (!sv_empty(symbol) && IsVoidType(canon->base)) {
+    struct Type *canon = type_canonical(type->base);
+    if (!sv_empty(symbol) && IsVoidType(canon)) {
         report_error(ctx->report, Loc, "argument may not have 'void' type");
     }
 
-    if (IsArrayType(canon->base)) {
-        auto arr = type_container_of(canon, struct IncompleteArrayType);
+    if (IsArrayType(canon)) {
+        auto arr = container_of(canon, struct IncompleteArrayType, type);
         diagnose_array_type(ctx, Loc, symbol, arr);
     }
 
@@ -755,8 +760,7 @@ struct ParmVarDecl *params_next(struct ASTContext *ctx, struct ParmVarDecl *para
     struct ParmVarDecl *it = list_prepare_entry(param, &decl->params, node);
 
     list_for_each_entry_continue (it, &decl->params, node) {
-        struct QualType *canon = type_canonical(ctx, it->type);
-        if (!IsVoidType(canon->base))
+        if (!IsVoidType(it->type->base))
             return it;
     }
 
@@ -828,7 +832,7 @@ static inline struct QualType *enum_compatible_type(struct ASTContext *ctx, stru
                                                     struct QualType *underlying, struct list_head *enums)
 {
     if (underlying) {
-        struct QualType *canon = type_canonical(ctx, underlying);
+        struct QualType *canon = type_desugar(ctx, underlying);
         if (!IsIntegerType(canon->base)) {
             report_error(ctx->report, Loc, "non-integral type '%T' is an invalid underlying type", underlying);
             return GetIntType(ctx);
@@ -981,8 +985,8 @@ static struct FieldDecl *record_flexible(struct ASTContext *ctx, struct RecordDe
         return nullptr;
 
     auto field = container_of(it, struct FieldDecl, vdecl);
-    struct QualType *canon = type_canonical(ctx, field->type);
-    if (!IsIncompleteArrayType(canon->base))
+    struct Type *canon = type_canonical(field->type->base);
+    if (!IsIncompleteArrayType(canon))
         return nullptr;
 
     return field;
@@ -1088,17 +1092,17 @@ static void record_complete(struct ASTContext *ctx, struct RecordDecl *record)
             }
 
             field->index = record->num_fields++;
-            struct QualType *canon = type_canonical(ctx, field->type);
+            struct Type *canon = type_canonical(field->type->base);
 
-            if (!record->is_union && IsRecordType(canon->base)) {
-                auto record_ty = type_container_of(canon, struct RecordType);
+            if (!record->is_union && IsRecordType(canon)) {
+                auto record_ty = container_of(canon, struct RecordType, type);
                 if (record_flexible(ctx, record_ty->decl)) {
                     report_warning(ctx->report, field->Loc,
                                    "'%S' may not be nested in a struct due to flexible array member", field->symbol);
                 }
             }
 
-            if (IsIncompleteArrayType(canon->base) && field != flexible) {
+            if (IsIncompleteArrayType(canon) && field != flexible) {
                 record->is_invalid = true;
                 if (record->is_union) {
                     report_warning(ctx->report, field->Loc,
@@ -1192,8 +1196,8 @@ size_t record_offset(struct ASTContext *ctx, struct RecordDecl *record, struct V
         offset += record->layout->field_offsets[path->index] / 8;
 
         if (i < indirect->num_paths - 1) {
-            struct QualType *canon = type_canonical(ctx, path->type);
-            auto record_ty = type_container_of(canon, struct RecordType);
+            struct Type *canon = type_canonical(path->type->base);
+            auto record_ty = container_of(canon, struct RecordType, type);
             record = type_record_decl(record_ty);
         }
     }
@@ -1239,7 +1243,7 @@ struct ValueDecl *record_lookup(struct RecordDecl *decl, struct sv sym_field)
 
 static bool type_contains_const(struct ASTContext *ctx, struct QualType *type)
 {
-    struct QualType *canon = type_canonical(ctx, type);
+    struct QualType *canon = type_desugar(ctx, type);
     if (canon->quals & TQ_CONST)
         return true;
 
@@ -1324,8 +1328,8 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
         report_error(ctx->report, Loc, "fields must have a constant size");
     }
 
-    struct QualType *canon = type_canonical(ctx, type);
-    if (!IsCompleteType(ctx, type->base) && !IsIncompleteArrayType(canon->base)) {
+    struct Type *canon = type_canonical(type->base);
+    if (!IsCompleteType(ctx, type->base) && !IsIncompleteArrayType(canon)) {
         new->is_invalid = true;
         report_error(ctx->report, Loc, "field has incomplete type '%T'", type);
     }
@@ -1340,7 +1344,7 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
                          aligned->gnu ? "aligned" : "alignas");
         }
 
-        if (!IsIntegerType(canon->base)) {
+        if (!IsIntegerType(canon)) {
             new->is_invalid = true;
             if (sv_empty(symbol)) {
                 report_error(ctx->report, Loc, "anonymous bit-field has non-integral type '%T'", type);
@@ -1382,7 +1386,7 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
             report_error(ctx->report, Loc, "named bit-field '%S' has zero width", symbol);
         }
 
-        size_t max_bits = type_bitsof(ctx, canon->base);
+        size_t max_bits = type_bitsof(ctx, canon);
         if (mps_gt_imm_u(ival->value, max_bits)) {
             new->is_invalid = true;
             if (sv_empty(symbol)) {

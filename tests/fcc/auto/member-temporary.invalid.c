@@ -42,3 +42,18 @@ void invalid_member_temporary(int *pointer, struct Const record)
     // CHECK: error: cannot take the address of an rvalue of type 'long'
     long *address = &make().scalar;
 }
+
+typedef const struct Outer ConstOuter;
+typedef const int ConstInt;
+
+void invalid_typedef_qualifiers(ConstOuter *object, ConstInt *source, int *destination)
+{
+    // CHECK: warning: initializing 'long *' with an expression of type 'const long *' discards qualifiers
+    long *member = &object->scalar;
+
+    // CHECK: error: cannot assign to non-static data member 'value' with const-qualified type 'const long'
+    object->record.value = 2;
+
+    // CHECK: warning: assigning to 'int *' from 'ConstInt *' discards qualifiers
+    destination = source;
+}
