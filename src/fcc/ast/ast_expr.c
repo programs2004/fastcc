@@ -744,7 +744,7 @@ bool IsNullPointerConstant(struct ASTContext *ctx, struct Expr *expr)
     if (IsNullptrType(type))
         return true;
 
-    if (IsIntegerType(type)) {
+    if (IsIntegralType(type)) {
         struct APValue *value = eval_expr(ctx, expr);
         return IsAPInt(value) && IsAPZero(value);
     }
@@ -790,32 +790,59 @@ static bool IsCompatiblePointerTypes(struct ASTContext *ctx, struct Type *a, str
     return type_unqual_equals(ctx, canonA, canonB);
 }
 
+static bool IsLaxVectorConversion(struct ASTContext *ctx, struct Type *VT, struct Type *OT)
+{
+    auto vector = container_of(VT, struct VectorType, type);
+    size_t size = vector->count * type_sizeof(ctx, vector->elem->base);
+
+    if (IsVectorType(OT)) {
+        auto other = container_of(OT, struct VectorType, type);
+        return size == other->count * type_sizeof(ctx, other->elem->base);
+    }
+
+    if (!IsIntegralType(OT) && !IsFloatingType(OT))
+        return false;
+
+    return size == type_sizeof(ctx, OT);
+}
+
+static bool IsAssignmentCompatibleTypes(struct ASTContext *ctx, struct Type *dst, struct Type *src)
+{
+    struct Type *canonDst = type_canonical(dst);
+    struct Type *canonSrc = type_canonical(src);
+
+    if (IsArithmeticType(canonDst) && IsArithmeticType(canonSrc))
+        return true;
+
+    if (IsRecordType(canonDst) && IsRecordType(canonSrc))
+        return type_unqual_equals(ctx, canonDst, canonSrc);
+
+    if (IsPointerType(canonDst) && IsPointerType(canonSrc))
+        return true;
+
+    if ((IsPointerType(canonDst) || IsNullptrType(canonDst)) && IsNullptrType(canonSrc))
+        return true;
+
+    if (IsBoolType(canonDst) && (IsPointerType(canonSrc) || IsNullptrType(canonSrc)))
+        return true;
+
+    if (IsVectorType(canonSrc)) {
+        auto vector = container_of(canonSrc, struct VectorType, type);
+        if (IsVectorType(canonDst) || vector->count == 1)
+            return IsLaxVectorConversion(ctx, canonSrc, canonDst);
+    }
+
+    return false;
+}
+
 bool IsAssignmentCompatible(struct ASTContext *ctx, struct Expr *expr, struct Type *type)
 {
     expr = FunctionArrayLValueConversion(ctx, expr);
+    if (IsAssignmentCompatibleTypes(ctx, type, expr->type->base))
+        return true;
 
     struct Type *dst = type_canonical(type);
-    struct Type *src = type_canonical(expr->type->base);
-
-    if (IsArithmeticType(dst) && IsArithmeticType(src))
-        return true;
-
-    if (IsRecordType(dst) && IsRecordType(src))
-        return type_unqual_equals(ctx, dst, src);
-
-    if (IsPointerType(dst) && IsPointerType(src))
-        return true;
-
-    if (IsNullptrType(dst) && (IsNullPointerConstant(ctx, expr) || IsNullptrType(src)))
-        return true;
-
-    if (IsPointerType(dst) && (IsNullPointerConstant(ctx, expr) || IsNullptrType(src)))
-        return true;
-
-    if (IsBoolType(dst) && (IsPointerType(src) || IsNullptrType(src)))
-        return true;
-
-    return false;
+    return (IsPointerType(dst) || IsNullptrType(dst)) && IsNullPointerConstant(ctx, expr);
 }
 
 bool IsExprDiscardsQualifiers(struct ASTContext *ctx, struct Type *dst, struct Type *src)
@@ -929,6 +956,9 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
     if (IsNullptrType(dst) && IsNullPointerConstant(ctx, expr))
         return ImpCastExprToType(ctx, expr, type, CE_NoOp);
 
+    if (IsVectorType(src))
+        return ImpCastExprToType(ctx, expr, type, CE_BitCast);
+
     if (IsComplexIntegerType(src)) {
         if (IsBoolType(dst))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralComplexToBoolean);
@@ -939,7 +969,7 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
         if (IsComplexFloatingType(dst))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralComplexToFloatingComplex);
 
-        if (IsIntegerType(dst) || IsFloatingType(dst)) {
+        if (IsIntegralType(dst) || IsFloatingType(dst)) {
             struct QualType *elem = GetElementType(ctx, expr->type);
             if (type_unqual_equals(ctx, elem->base, dst))
                 return ImpCastExprToType(ctx, expr, type, CE_IntegralComplexToReal);
@@ -959,7 +989,7 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
         if (IsComplexIntegerType(dst))
             return ImpCastExprToType(ctx, expr, type, CE_FloatingComplexToIntegralComplex);
 
-        if (IsIntegerType(dst) || IsFloatingType(dst)) {
+        if (IsIntegralType(dst) || IsFloatingType(dst)) {
             struct QualType *elem = GetElementType(ctx, expr->type);
             if (type_unqual_equals(ctx, elem->base, dst))
                 return ImpCastExprToType(ctx, expr, type, CE_FloatingComplexToReal);
@@ -969,11 +999,11 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
         }
     }
 
-    if (IsIntegerType(src)) {
+    if (IsIntegralType(src)) {
         if (IsBoolType(dst))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralToBoolean);
 
-        if (IsIntegerType(dst))
+        if (IsIntegralType(dst))
             return ImpCastExprToType(ctx, expr, type, CE_IntegralCast);
 
         if (IsFloatingType(dst))
@@ -1000,7 +1030,7 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
         if (IsFloatingType(dst))
             return ImpCastExprToType(ctx, expr, type, CE_FloatingCast);
 
-        if (IsIntegerType(dst))
+        if (IsIntegralType(dst))
             return ImpCastExprToType(ctx, expr, type, CE_FloatingToIntegral);
 
         if (IsComplexFloatingType(dst)) {
@@ -1021,7 +1051,7 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
         if (IsBoolType(dst))
             return ImpCastExprToType(ctx, expr, type, CE_PointerToBoolean);
 
-        if (IsIntegerType(dst))
+        if (IsIntegralType(dst))
             return ImpCastExprToType(ctx, expr, type, CE_PointerToIntegral);
     }
 
@@ -1034,6 +1064,11 @@ struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, st
             expr = ImpCastExprToType(ctx, expr, ty_vptr, CE_NullToPointer);
             return ImpCastExprToType(ctx, expr, type, CE_PointerToBoolean);
         }
+    }
+
+    if (IsVectorType(dst)) {
+        expr = TryImplicitConversion(ctx, expr, GetElementType(ctx, type));
+        return ImpCastExprToType(ctx, expr, type, CE_VectorSplat);
     }
 
     unreachable();
@@ -1067,14 +1102,16 @@ static struct QualType *IsPromotableBitField(struct ASTContext *ctx, struct Expr
     return nullptr;
 }
 
-static inline void E_UsualUnaryConversions(struct ASTContext *ctx, struct Expr **expr)
+static struct QualType *E_UsualUnaryConversions(struct ASTContext *ctx, struct Expr **expr)
 {
     struct Expr *decay = FunctionArrayLValueConversion(ctx, *expr);
-    struct QualType *ResultTy = IsPromotableBitField(ctx, *expr);
-    if (!ResultTy) {
-        ResultTy = UsualUnaryConversions(ctx, decay->type);
-    }
-    *expr = TryImplicitConversion(ctx, decay, ResultTy);
+    struct QualType *result = IsPromotableBitField(ctx, *expr);
+
+    if (!result)
+        result = UsualUnaryConversions(ctx, decay->type);
+
+    *expr = TryImplicitConversion(ctx, decay, result);
+    return (*expr)->type;
 }
 
 static inline struct QualType *E_UsualArithmeticConversions(struct ASTContext *ctx, struct Expr **LHS,
@@ -1096,30 +1133,167 @@ static inline struct QualType *E_UsualArithmeticConversions(struct ASTContext *c
     return ResultTy;
 }
 
+static bool IsIntegerToIntegerSplatConvertible(struct ASTContext *ctx, struct Expr *expr, struct Type *elem)
+{
+    struct Type *type = type_canonical(expr->type->base);
+
+    int order = GetIntegerTypeOrder(ctx, elem, type);
+    if (order > 0)
+        return true;
+
+    if (order == 0)
+        return !IsEnumType(type);
+
+    struct APValue *value = eval_expr(ctx, expr);
+    if (!IsAPInt(value))
+        return false;
+
+    auto integral = container_of(value, struct APInt, base);
+    bool negative = mps_sign(integral->value) < 0;
+
+    struct mps magnitude = negative ? mps_not(integral->value) : integral->value;
+    size_t width = mps_log2(magnitude) + 1 + negative;
+    return width <= type_bitsof(ctx, elem);
+}
+
+static bool IsFloatingToIntegerSplatConvertible(struct ASTContext *ctx, struct Expr *expr, struct Type *elem)
+{
+    struct Type *type = type_canonical(expr->type->base);
+    return type_sizeof(ctx, elem) == type_sizeof(ctx, type);
+}
+
+static bool IsIntegerToFloatingSplatConvertible(struct ASTContext *ctx, struct Expr *expr, struct Type *elem)
+{
+    struct Type *type = type_canonical(expr->type->base);
+    struct mpf_type semantics = type_float_semantics(ctx, elem);
+
+    struct APValue *value = eval_expr(ctx, expr);
+    if (!IsAPInt(value))
+        return type_sizeof(ctx, type) * 8 <= semantics.mantissas;
+
+    auto integral = container_of(value, struct APInt, base);
+    struct mpf floating = mps_to_mpf(integral->value, semantics);
+    struct mps roundtrip = mpf_to_mps(floating, integral->value.size, integral->value.sign);
+    return mps_eq(roundtrip, integral->value);
+}
+
+static bool IsFloatingToFloatingSplatConvertible(struct ASTContext *ctx, struct Expr *expr, struct Type *elem)
+{
+    struct Type *type = type_canonical(expr->type->base);
+
+    struct APValue *value = eval_expr(ctx, expr);
+    if (!IsAPFloat(value))
+        return GetFloatingTypeOrder(ctx, elem, type) >= 0;
+
+    auto floating = container_of(value, struct APFloat, base);
+    struct mpf converted = mpf_convert(floating->value, type_float_semantics(ctx, elem));
+    struct mpf roundtrip = mpf_convert(converted, mpf_typeof(floating->value));
+    return mpf_isnan(roundtrip) || mpf_oeq(roundtrip, floating->value);
+}
+
+static bool TryVectorSplat(struct ASTContext *ctx, struct Expr **expr, struct QualType *type)
+{
+    struct Type *canonVT = type_canonical(type->base);
+    struct Type *canonOT = type_canonical((*expr)->type->base);
+
+    auto vector = container_of(canonVT, struct VectorType, type);
+    struct Type *elem = vector->elem->base;
+
+    if (IsIntegralType(elem) && IsIntegralType(canonOT)) {
+        if (!IsIntegerToIntegerSplatConvertible(ctx, *expr, elem))
+            return false;
+    } else if (IsIntegralType(elem) && IsFloatingType(canonOT)) {
+        if (!IsFloatingToIntegerSplatConvertible(ctx, *expr, elem))
+            return false;
+    } else if (IsFloatingType(elem) && IsIntegralType(canonOT)) {
+        if (!IsIntegerToFloatingSplatConvertible(ctx, *expr, elem))
+            return false;
+    } else if (IsFloatingType(elem) && IsFloatingType(canonOT)) {
+        if (!IsFloatingToFloatingSplatConvertible(ctx, *expr, elem))
+            return false;
+    } else {
+        return false;
+    }
+
+    *expr = TryImplicitConversion(ctx, *expr, type);
+    return true;
+}
+
+static struct QualType *E_UsualVectorConversions(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
+                                                 struct Expr **RHS)
+{
+    *LHS = FunctionArrayLValueConversion(ctx, *LHS);
+    *RHS = FunctionArrayLValueConversion(ctx, *RHS);
+
+    struct Type *canonLT = type_canonical((*LHS)->type->base);
+    struct Type *canonRT = type_canonical((*RHS)->type->base);
+
+    if (type_unqual_equals(ctx, canonLT, canonRT))
+        return (*LHS)->type;
+
+    if (!IsVectorType(canonRT) && TryVectorSplat(ctx, RHS, (*LHS)->type))
+        return (*LHS)->type;
+
+    if (!IsVectorType(canonLT) && TryVectorSplat(ctx, LHS, (*RHS)->type))
+        return (*RHS)->type;
+
+    struct Expr *vector = IsVectorType(canonLT) ? *LHS : *RHS;
+    struct Expr **other = IsVectorType(canonLT) ? RHS : LHS;
+
+    struct Type *canonVT = IsVectorType(canonLT) ? canonLT : canonRT;
+    struct Type *canonOT = IsVectorType(canonLT) ? canonRT : canonLT;
+
+    if (IsLaxVectorConversion(ctx, canonVT, canonOT)) {
+        *other = ImpCastExprToType(ctx, *other, vector->type, CE_BitCast);
+        return vector->type;
+    }
+
+    if (IsVectorType(canonOT)) {
+        report_error(
+            ctx->report, Loc,
+            "cannot convert between vector type '%T' and vector type '%T' as implicit conversion would cause truncation",
+            (*other)->type, vector->type);
+        return nullptr;
+    }
+
+    if (IsIntegralType(canonOT) || IsFloatingType(canonOT)) {
+        report_error(
+            ctx->report, Loc,
+            "cannot convert between scalar type '%T' and vector type '%T' as implicit conversion would cause truncation",
+            (*other)->type, vector->type);
+        return nullptr;
+    }
+
+    report_error(ctx->report, Loc, "cannot convert between vector and non-scalar values ('%T' and '%T')", (*LHS)->type,
+                 (*RHS)->type);
+    return nullptr;
+}
+
 static inline void expr_init(struct Expr *expr, struct SrcLoc Loc, struct QualType *type, enum ExprClass kind,
-                             bool IsLValue, bool IsBitField, bool IsRegister)
+                             bool IsLValue, bool IsXValue, bool IsBitField, bool IsRegister, bool IsVectorElement)
 {
     expr->Loc = Loc;
     expr->type = type;
     expr->kind = kind;
 
-    expr->IsXValue = false;
     expr->IsLValue = IsLValue;
+    expr->IsXValue = IsXValue;
     expr->IsBitField = IsBitField;
     expr->IsRegister = IsRegister;
+    expr->IsVectorElement = IsVectorElement;
 }
 
 struct Expr *CreateRecoveryExpr(struct ASTContext *ctx, struct SrcLoc Loc)
 {
     struct RecoveryExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, CreateErrorType(ctx), RecoveryExpr, false, false, false);
+    expr_init(&new->expr, Loc, CreateErrorType(ctx), RecoveryExpr, false, false, false, false, false);
     return &new->expr;
 }
 
 struct Expr *CreateBoolLiteral(struct ASTContext *ctx, struct SrcLoc Loc, bool value)
 {
     struct BoolLiteral *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, GetBoolType(ctx), BoolLiteralExpr, false, false, false);
+    expr_init(&new->expr, Loc, GetBoolType(ctx), BoolLiteralExpr, false, false, false, false, false);
     new->value = value;
     return &new->expr;
 }
@@ -1127,7 +1301,7 @@ struct Expr *CreateBoolLiteral(struct ASTContext *ctx, struct SrcLoc Loc, bool v
 struct Expr *CreateCharacterLiteral(struct ASTContext *ctx, struct SrcLoc Loc, char value)
 {
     struct CharacterLiteral *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, GetCharType(ctx), CharacterLiteral, false, false, false);
+    expr_init(&new->expr, Loc, GetCharType(ctx), CharacterLiteral, false, false, false, false, false);
     new->value = value;
     return &new->expr;
 }
@@ -1135,14 +1309,14 @@ struct Expr *CreateCharacterLiteral(struct ASTContext *ctx, struct SrcLoc Loc, c
 struct Expr *CreateNullptrLiteral(struct ASTContext *ctx, struct SrcLoc Loc)
 {
     struct NullptrLiteral *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, GetNullptrType(ctx), NullptrLiteralExpr, false, false, false);
+    expr_init(&new->expr, Loc, GetNullptrType(ctx), NullptrLiteralExpr, false, false, false, false, false);
     return &new->expr;
 }
 
 struct Expr *CreateFloatingLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct mpf value)
 {
     struct FloatingLiteral *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, type, FloatingLiteral, false, false, false);
+    expr_init(&new->expr, Loc, type, FloatingLiteral, false, false, false, false, false);
     new->value = mpf_convert(value, type_float_semantics(ctx, type->base));
     return &new->expr;
 }
@@ -1164,7 +1338,7 @@ static inline struct mps apint_cast(struct ASTContext *ctx, struct mps value, st
 struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type, struct mps value)
 {
     struct IntegerLiteral *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, type, IntegerLiteral, false, false, false);
+    expr_init(&new->expr, Loc, type, IntegerLiteral, false, false, false, false, false);
     new->value = apint_cast(ctx, value, type->base);
     return &new->expr;
 }
@@ -1174,7 +1348,7 @@ struct Expr *CreateStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, stru
     struct StringLiteral *new = arena_bump(&ctx->arena, sizeof *new);
     new->value = sv_unescape(ctx, Loc, value);
     struct QualType *type = CreateConstantArrayType(ctx, GetCharType(ctx), new->value.size + 1, TQ_NONE);
-    expr_init(&new->expr, Loc, type, StringLiteral, true, false, false);
+    expr_init(&new->expr, Loc, type, StringLiteral, true, false, false, false, false);
     return &new->expr;
 }
 
@@ -1183,7 +1357,7 @@ struct Expr *CreateWideStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, 
     struct StringLiteral *new = arena_bump(&ctx->arena, sizeof *new);
     new->value = sv_unescape(ctx, Loc, value);
     struct QualType *type = CreateConstantArrayType(ctx, GetWCharType(ctx), new->value.size + 1, TQ_NONE);
-    expr_init(&new->expr, Loc, type, StringLiteral, true, false, false);
+    expr_init(&new->expr, Loc, type, StringLiteral, true, false, false, false, false);
     return &new->expr;
 }
 
@@ -1192,7 +1366,7 @@ struct Expr *CreatePredefinedExpr(struct ASTContext *ctx, struct SrcLoc Loc, str
     struct PredefinedExpr *new = arena_bump(&ctx->arena, sizeof *new);
     struct QualType *elem = CreateQualType(ctx, GetCharType(ctx)->base, TQ_CONST);
     struct QualType *type = CreateConstantArrayType(ctx, elem, value.size + 1, TQ_NONE);
-    expr_init(&new->expr, Loc, type, PredefinedExpr, true, false, false);
+    expr_init(&new->expr, Loc, type, PredefinedExpr, true, false, false, false, false);
     new->value = value;
     return &new->expr;
 }
@@ -1215,7 +1389,7 @@ struct Expr *CreateDeclRefExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct
     bool IsLValue = decl->kind == VarDecl || decl->kind == ParmVarDecl;
 
     struct DeclRefExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, decl->type, DeclRefExpr, IsLValue, false, decl->is_register);
+    expr_init(&new->expr, Loc, decl->type, DeclRefExpr, IsLValue, false, false, decl->is_register, false);
 
     new->decl = decl;
     decl->is_referenced = true;
@@ -1231,10 +1405,10 @@ struct Expr *CreateConstantExpr(struct ASTContext *ctx, struct Expr *sub)
     sub = LValueConversion(ctx, sub);
 
     struct ConstantExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, sub->Loc, sub->type, ConstantExpr, sub->IsLValue, IsBitfieldExpr(sub), IsRegisterExpr(sub));
+    expr_init(&new->expr, sub->Loc, sub->type, ConstantExpr, sub->IsLValue, IsXValueExpr(sub), IsBitfieldExpr(sub),
+              IsRegisterExpr(sub), IsVectorElementExpr(sub));
     new->sub = sub;
     new->value = eval_expr(ctx, sub);
-    new->IsXValue = IsXValueExpr(sub);
     return &new->expr;
 }
 
@@ -1244,9 +1418,9 @@ struct Expr *CreateParenExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct E
         return CreateRecoveryExpr(ctx, Loc);
 
     struct ParenExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, sub->type, ParenExpr, sub->IsLValue, IsBitfieldExpr(sub), IsRegisterExpr(sub));
+    expr_init(&new->expr, Loc, sub->type, ParenExpr, sub->IsLValue, IsXValueExpr(sub), IsBitfieldExpr(sub),
+              IsRegisterExpr(sub), IsVectorElementExpr(sub));
     new->sub = sub;
-    new->IsXValue = IsXValueExpr(sub);
     return &new->expr;
 }
 
@@ -1262,7 +1436,7 @@ struct Expr *CreateStmtExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Co
     }
 
     struct StmtExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, type, StmtExpr, false, false, false);
+    expr_init(&new->expr, Loc, type, StmtExpr, false, false, false, false, false);
     new->sub = sub;
     return &new->expr;
 }
@@ -1362,25 +1536,48 @@ static inline bool CheckAssignable(struct ASTContext *ctx, struct SrcLoc Loc, st
     return false;
 }
 
-static inline struct QualType *CheckIncDecExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
+static inline struct QualType *CheckIncExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
     struct QualType *T = (*sub)->type;
-    if (!CheckAssignable(ctx, Loc, *sub))
-        return nullptr;
 
-    struct Type *canon = type_canonical((*sub)->type->base);
+    struct Type *canon = type_canonical(T->base);
+    if (!IsArithmeticType(canon) && !IsPointerType(canon)) {
+        report_error(ctx->report, Loc, "cannot increment value of type '%T'", T);
+        return nullptr;
+    }
+
     if (IsPointerType(canon)) {
-        struct QualType *pointee = GetPointeeType((*sub)->type->base);
+        struct QualType *pointee = GetPointeeType(T->base);
         if (!CheckPointerArithmetic(ctx, Loc, pointee))
             return nullptr;
     }
 
-    if (!IsScalarType(canon)) {
-        report_error(ctx->report, Loc, "invalid argument type '%T' to unary expression", T);
+    if (!CheckAssignable(ctx, Loc, *sub))
+        return nullptr;
+
+    return T;
+}
+
+static inline struct QualType *CheckDecExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
+{
+    struct QualType *T = (*sub)->type;
+
+    struct Type *canon = type_canonical(T->base);
+    if (!IsArithmeticType(canon) && !IsPointerType(canon)) {
+        report_error(ctx->report, Loc, "cannot decrement value of type '%T'", T);
         return nullptr;
     }
 
-    return (*sub)->type;
+    if (IsPointerType(canon)) {
+        struct QualType *pointee = GetPointeeType(T->base);
+        if (!CheckPointerArithmetic(ctx, Loc, pointee))
+            return nullptr;
+    }
+
+    if (!CheckAssignable(ctx, Loc, *sub))
+        return nullptr;
+
+    return T;
 }
 
 static inline struct QualType *CheckAddrOfExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
@@ -1397,6 +1594,11 @@ static inline struct QualType *CheckAddrOfExpr(struct ASTContext *ctx, struct Sr
             return nullptr;
         }
 
+        if (IsVectorElementExpr(*sub)) {
+            report_error(ctx->report, Loc, "address of vector element requested");
+            return nullptr;
+        }
+
         if (IsRegisterExpr(*sub)) {
             report_error(ctx->report, Loc, "address of register variable requested");
             return nullptr;
@@ -1409,57 +1611,52 @@ static inline struct QualType *CheckAddrOfExpr(struct ASTContext *ctx, struct Sr
 static inline struct QualType *CheckDerefExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
     struct QualType *T = (*sub)->type;
-    E_UsualUnaryConversions(ctx, sub);
+    struct QualType *type = E_UsualUnaryConversions(ctx, sub);
 
-    struct Type *canon = type_canonical((*sub)->type->base);
+    struct Type *canon = type_canonical(type->base);
     if (!IsPointerType(canon)) {
         report_error(ctx->report, Loc, "indirection requires pointer operand ('%T' invalid)", T);
         return nullptr;
     }
 
-    return GetPointeeType((*sub)->type->base);
+    return GetPointeeType(type->base);
 }
 
-static inline struct QualType *CheckPlusExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
+static inline struct QualType *CheckPlusMinusExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
     struct QualType *T = (*sub)->type;
-    E_UsualUnaryConversions(ctx, sub);
+    struct QualType *type = E_UsualUnaryConversions(ctx, sub);
 
-    struct Type *canon = type_canonical((*sub)->type->base);
-    if (!IsArithmeticType(canon)) {
+    struct Type *canon = type_canonical(type->base);
+    if (!IsArithmeticType(canon) && !IsVectorType(canon)) {
         report_error(ctx->report, Loc, "invalid argument type '%T' to unary expression", T);
         return nullptr;
     }
 
-    return (*sub)->type;
-}
-
-static inline struct QualType *CheckMinusExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
-{
-    struct QualType *T = (*sub)->type;
-    E_UsualUnaryConversions(ctx, sub);
-
-    struct Type *canon = type_canonical((*sub)->type->base);
-    if (!IsArithmeticType(canon)) {
-        report_error(ctx->report, Loc, "invalid argument type '%T' to unary expression", T);
-        return nullptr;
-    }
-
-    return (*sub)->type;
+    return type;
 }
 
 static inline struct QualType *CheckNotExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
     struct QualType *T = (*sub)->type;
-    E_UsualUnaryConversions(ctx, sub);
+    struct QualType *type = E_UsualUnaryConversions(ctx, sub);
 
-    struct Type *canon = type_canonical((*sub)->type->base);
-    if (!IsIntegerType(canon) && !IsComplexType(canon)) {
+    struct Type *canon = type_canonical(type->base);
+    if (IsVectorType(canon)) {
+        struct QualType *elem = GetElementType(ctx, type);
+        if (IsIntegralType(elem->base))
+            return type;
+
         report_error(ctx->report, Loc, "invalid argument type '%T' to unary expression", T);
         return nullptr;
     }
 
-    return (*sub)->type;
+    if (!IsIntegralType(canon) && !IsComplexType(canon)) {
+        report_error(ctx->report, Loc, "invalid argument type '%T' to unary expression", T);
+        return nullptr;
+    }
+
+    return type;
 }
 
 static inline struct QualType *CheckLNotExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
@@ -1481,18 +1678,18 @@ static inline struct QualType *CheckUnaryExpr(struct ASTContext *ctx, enum Unary
 {
     switch (opcode) {
     case UE_PostInc:
-    case UE_PostDec:
     case UE_PreInc:
+        return CheckIncExpr(ctx, Loc, sub);
+    case UE_PostDec:
     case UE_PreDec:
-        return CheckIncDecExpr(ctx, Loc, sub);
+        return CheckDecExpr(ctx, Loc, sub);
     case UE_AddrOf:
         return CheckAddrOfExpr(ctx, Loc, sub);
     case UE_Deref:
         return CheckDerefExpr(ctx, Loc, sub);
     case UE_Plus:
-        return CheckPlusExpr(ctx, Loc, sub);
     case UE_Minus:
-        return CheckMinusExpr(ctx, Loc, sub);
+        return CheckPlusMinusExpr(ctx, Loc, sub);
     case UE_Not:
         return CheckNotExpr(ctx, Loc, sub);
     case UE_LNot:
@@ -1518,24 +1715,30 @@ struct Expr *CreateUnaryExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum Una
     }
 
     struct UnaryExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, ResultTy, UnaryExpr, IsLValue, false, false);
+    expr_init(&new->expr, Loc, ResultTy, UnaryExpr, IsLValue, false, false, false, false);
     new->opcode = opcode;
     new->sub = sub;
 
     return &new->expr;
 }
 
-static inline struct QualType *CheckMulExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                            struct Expr **RHS)
+static inline struct QualType *CheckMulDivExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
+                                               struct Expr **RHS)
 {
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
 
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
+    struct Type *canonLT = type_canonical(LT->base);
+    struct Type *canonRT = type_canonical(RT->base);
 
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
+    if (IsVectorType(canonLT) || IsVectorType(canonRT))
+        return E_UsualVectorConversions(ctx, Loc, LHS, RHS);
+
+    struct QualType *ConvLT = E_UsualUnaryConversions(ctx, LHS);
+    struct QualType *ConvRT = E_UsualUnaryConversions(ctx, RHS);
+
+    canonLT = type_canonical(ConvLT->base);
+    canonRT = type_canonical(ConvRT->base);
 
     if (!IsArithmeticType(canonLT) || !IsArithmeticType(canonRT)) {
         report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
@@ -1545,39 +1748,41 @@ static inline struct QualType *CheckMulExpr(struct ASTContext *ctx, struct SrcLo
     return E_UsualArithmeticConversions(ctx, LHS, RHS);
 }
 
-static inline struct QualType *CheckDivExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                            struct Expr **RHS)
+static inline bool HasIntegerRepresentation(struct Type *type)
 {
-    struct QualType *LT = (*LHS)->type;
-    struct QualType *RT = (*RHS)->type;
-
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
-
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
-
-    if (!IsArithmeticType(canonLT) || !IsArithmeticType(canonRT)) {
-        report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
-        return nullptr;
+    if (IsVectorType(type)) {
+        auto vector = container_of(type, struct VectorType, type);
+        type = vector->elem->base;
     }
 
-    return E_UsualArithmeticConversions(ctx, LHS, RHS);
+    return IsIntegralType(type);
 }
 
-static inline struct QualType *CheckRemExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                            struct Expr **RHS)
+static inline struct QualType *CheckIntegralExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
+                                                 struct Expr **RHS)
 {
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
 
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
+    struct Type *canonLT = type_canonical(LT->base);
+    struct Type *canonRT = type_canonical(RT->base);
 
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
+    if (IsVectorType(canonLT) || IsVectorType(canonRT)) {
+        if (!HasIntegerRepresentation(canonLT) || !HasIntegerRepresentation(canonRT)) {
+            report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
+            return nullptr;
+        }
 
-    if (!IsIntegerType(canonLT) || !IsIntegerType(canonRT)) {
+        return E_UsualVectorConversions(ctx, Loc, LHS, RHS);
+    }
+
+    struct QualType *ConvLT = E_UsualUnaryConversions(ctx, LHS);
+    struct QualType *ConvRT = E_UsualUnaryConversions(ctx, RHS);
+
+    canonLT = type_canonical(ConvLT->base);
+    canonRT = type_canonical(ConvRT->base);
+
+    if (!IsIntegralType(canonLT) || !IsIntegralType(canonRT)) {
         report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
         return nullptr;
     }
@@ -1591,26 +1796,32 @@ static inline struct QualType *CheckAddExpr(struct ASTContext *ctx, struct SrcLo
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
 
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
+    struct Type *canonLT = type_canonical(LT->base);
+    struct Type *canonRT = type_canonical(RT->base);
 
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
+    if (IsVectorType(canonLT) || IsVectorType(canonRT))
+        return E_UsualVectorConversions(ctx, Loc, LHS, RHS);
 
-    if (IsPointerType(canonLT) && IsIntegerType(canonRT)) {
-        struct QualType *pointee = GetPointeeType((*LHS)->type->base);
+    struct QualType *ConvLT = E_UsualUnaryConversions(ctx, LHS);
+    struct QualType *ConvRT = E_UsualUnaryConversions(ctx, RHS);
+
+    canonLT = type_canonical(ConvLT->base);
+    canonRT = type_canonical(ConvRT->base);
+
+    if (IsPointerType(canonLT) && IsIntegralType(canonRT)) {
+        struct QualType *pointee = GetPointeeType(ConvLT->base);
         if (!CheckPointerArithmetic(ctx, Loc, pointee))
             return nullptr;
 
-        return (*LHS)->type;
+        return ConvLT;
     }
 
-    if (IsIntegerType(canonLT) && IsPointerType(canonRT)) {
-        struct QualType *pointee = GetPointeeType((*RHS)->type->base);
+    if (IsIntegralType(canonLT) && IsPointerType(canonRT)) {
+        struct QualType *pointee = GetPointeeType(ConvRT->base);
         if (!CheckPointerArithmetic(ctx, Loc, pointee))
             return nullptr;
 
-        return (*RHS)->type;
+        return ConvRT;
     }
 
     if (!IsArithmeticType(canonLT) || !IsArithmeticType(canonRT)) {
@@ -1649,27 +1860,33 @@ static inline struct QualType *CheckSubExpr(struct ASTContext *ctx, struct SrcLo
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
 
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
+    struct Type *canonLT = type_canonical(LT->base);
+    struct Type *canonRT = type_canonical(RT->base);
 
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
+    if (IsVectorType(canonLT) || IsVectorType(canonRT))
+        return E_UsualVectorConversions(ctx, Loc, LHS, RHS);
 
-    if (IsPointerType(canonLT) && IsIntegerType(canonRT)) {
-        struct QualType *pointee = GetPointeeType((*LHS)->type->base);
+    struct QualType *ConvLT = E_UsualUnaryConversions(ctx, LHS);
+    struct QualType *ConvRT = E_UsualUnaryConversions(ctx, RHS);
+
+    canonLT = type_canonical(ConvLT->base);
+    canonRT = type_canonical(ConvRT->base);
+
+    if (IsPointerType(canonLT) && IsIntegralType(canonRT)) {
+        struct QualType *pointee = GetPointeeType(ConvLT->base);
         if (!CheckPointerArithmetic(ctx, Loc, pointee))
             return nullptr;
 
-        return (*LHS)->type;
+        return ConvLT;
     }
 
     if (IsPointerType(canonLT) && IsPointerType(canonRT)) {
-        if (!type_unqual_equals(ctx, (*LHS)->type->base, (*RHS)->type->base)) {
+        if (!type_unqual_equals(ctx, ConvLT->base, ConvRT->base)) {
             report_error(ctx->report, Loc, "'%T' and '%T' are not pointers to compatible types", LT, RT);
             return nullptr;
         }
 
-        struct QualType *pointee = GetPointeeType((*LHS)->type->base);
+        struct QualType *pointee = GetPointeeType(ConvLT->base);
         if (!CheckPointerSubtraction(ctx, Loc, pointee))
             return nullptr;
 
@@ -1684,104 +1901,119 @@ static inline struct QualType *CheckSubExpr(struct ASTContext *ctx, struct SrcLo
     return E_UsualArithmeticConversions(ctx, LHS, RHS);
 }
 
-static inline struct QualType *CheckShlExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                            struct Expr **RHS)
+static struct QualType *CheckVectorShiftOperands(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
+                                                 struct Expr **RHS)
 {
-    struct QualType *LT = (*LHS)->type;
-    struct QualType *RT = (*RHS)->type;
+    struct QualType *LT = E_UsualUnaryConversions(ctx, LHS);
+    struct QualType *RT = E_UsualUnaryConversions(ctx, RHS);
 
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
+    struct Type *canonLT = type_canonical(LT->base);
+    struct Type *canonRT = type_canonical(RT->base);
 
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
+    struct Type *elemLT = canonLT;
+    if (IsVectorType(canonLT)) {
+        auto vector = container_of(canonLT, struct VectorType, type);
+        elemLT = vector->elem->base;
+    }
 
-    if (!IsIntegerType(canonLT) || !IsIntegerType(canonRT)) {
-        report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
+    struct Type *elemRT = canonRT;
+    if (IsVectorType(canonRT)) {
+        auto vector = container_of(canonRT, struct VectorType, type);
+        elemRT = vector->elem->base;
+    }
+
+    if (!IsIntegralType(elemLT)) {
+        report_error(ctx->report, Loc, "used type '%T' where integer is required", LT);
         return nullptr;
     }
 
-    return (*LHS)->type;
+    if (!IsIntegralType(elemRT)) {
+        report_error(ctx->report, Loc, "used type '%T' where integer is required", RT);
+        return nullptr;
+    }
+
+    if (!IsVectorType(canonLT)) {
+        auto vector = container_of(canonRT, struct VectorType, type);
+        struct QualType *type = CreateVectorType(ctx, elemRT, vector->count);
+        *LHS = TryImplicitConversion(ctx, *LHS, type);
+        return type;
+    }
+
+    auto vector = container_of(canonLT, struct VectorType, type);
+    if (!IsVectorType(canonRT)) {
+        struct QualType *type = CreateVectorType(ctx, elemRT, vector->count);
+        *RHS = TryImplicitConversion(ctx, *RHS, type);
+        return LT;
+    }
+
+    auto other = container_of(canonRT, struct VectorType, type);
+    if (vector->count != other->count) {
+        report_error(ctx->report, Loc, "vector operands do not have the same number of elements ('%T' and '%T')", LT,
+                     RT);
+        return nullptr;
+    }
+
+    if (type_sizeof(ctx, elemLT) != type_sizeof(ctx, elemRT)) {
+        report_error(ctx->report, Loc, "vector operands do not have the same elements sizes ('%T' and '%T')", LT, RT);
+        return nullptr;
+    }
+
+    return LT;
 }
 
-static inline struct QualType *CheckShrExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                            struct Expr **RHS)
+static inline struct QualType *CheckShiftExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
+                                              struct Expr **RHS)
 {
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
 
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
+    struct Type *canonLT = type_canonical(LT->base);
+    struct Type *canonRT = type_canonical(RT->base);
 
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
+    if (IsVectorType(canonLT) || IsVectorType(canonRT))
+        return CheckVectorShiftOperands(ctx, Loc, LHS, RHS);
 
-    if (!IsIntegerType(canonLT) || !IsIntegerType(canonRT)) {
+    struct QualType *ConvLT = E_UsualUnaryConversions(ctx, LHS);
+    struct QualType *ConvRT = E_UsualUnaryConversions(ctx, RHS);
+
+    canonLT = type_canonical(ConvLT->base);
+    canonRT = type_canonical(ConvRT->base);
+
+    if (!IsIntegralType(canonLT) || !IsIntegralType(canonRT)) {
         report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
         return nullptr;
     }
 
-    return (*LHS)->type;
+    return ConvLT;
 }
 
-static inline struct QualType *CheckAndExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                            struct Expr **RHS)
+static struct QualType *GetSignedVectorType(struct ASTContext *ctx, struct QualType *type)
 {
-    struct QualType *LT = (*LHS)->type;
-    struct QualType *RT = (*RHS)->type;
+    struct Type *canon = type_canonical(type->base);
+    auto vector = container_of(canon, struct VectorType, type);
 
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
-
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
-
-    if (!IsIntegerType(canonLT) || !IsIntegerType(canonRT)) {
-        report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
-        return nullptr;
+    struct QualType *elem;
+    switch (type_sizeof(ctx, vector->elem->base)) {
+    case 16:
+        elem = CreateBuiltinType(ctx, Int128);
+        break;
+    case 8:
+        elem = GetLongLongType(ctx);
+        break;
+    case 4:
+        elem = GetIntType(ctx);
+        break;
+    case 2:
+        elem = GetShortType(ctx);
+        break;
+    case 1:
+        elem = GetCharType(ctx);
+        break;
+    default:
+        unreachable();
     }
 
-    return E_UsualArithmeticConversions(ctx, LHS, RHS);
-}
-
-static inline struct QualType *CheckOrExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                           struct Expr **RHS)
-{
-    struct QualType *LT = (*LHS)->type;
-    struct QualType *RT = (*RHS)->type;
-
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
-
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
-
-    if (!IsIntegerType(canonLT) || !IsIntegerType(canonRT)) {
-        report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
-        return nullptr;
-    }
-
-    return E_UsualArithmeticConversions(ctx, LHS, RHS);
-}
-
-static inline struct QualType *CheckXorExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                            struct Expr **RHS)
-{
-    struct QualType *LT = (*LHS)->type;
-    struct QualType *RT = (*RHS)->type;
-
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
-
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
-
-    if (!IsIntegerType(canonLT) || !IsIntegerType(canonRT)) {
-        report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
-        return nullptr;
-    }
-
-    return E_UsualArithmeticConversions(ctx, LHS, RHS);
+    return CreateVectorType(ctx, elem->base, vector->count);
 }
 
 static inline struct QualType *CheckRelExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
@@ -1790,11 +2022,22 @@ static inline struct QualType *CheckRelExpr(struct ASTContext *ctx, struct SrcLo
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
 
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
+    struct Type *canonLT = type_canonical(LT->base);
+    struct Type *canonRT = type_canonical(RT->base);
 
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
+    if (IsVectorType(canonLT) || IsVectorType(canonRT)) {
+        struct QualType *type = E_UsualVectorConversions(ctx, Loc, LHS, RHS);
+        if (!type)
+            return nullptr;
+
+        return GetSignedVectorType(ctx, type);
+    }
+
+    struct QualType *ConvLT = E_UsualUnaryConversions(ctx, LHS);
+    struct QualType *ConvRT = E_UsualUnaryConversions(ctx, RHS);
+
+    canonLT = type_canonical(ConvLT->base);
+    canonRT = type_canonical(ConvRT->base);
 
     if (IsPointerType(canonLT) && IsPointerType(canonRT)) {
         if (type_unqual_equals(ctx, canonLT, canonRT))
@@ -1824,11 +2067,22 @@ static inline struct QualType *CheckEqExpr(struct ASTContext *ctx, struct SrcLoc
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
 
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
+    struct Type *canonLT = type_canonical(LT->base);
+    struct Type *canonRT = type_canonical(RT->base);
 
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
+    if (IsVectorType(canonLT) || IsVectorType(canonRT)) {
+        struct QualType *type = E_UsualVectorConversions(ctx, Loc, LHS, RHS);
+        if (!type)
+            return nullptr;
+
+        return GetSignedVectorType(ctx, type);
+    }
+
+    struct QualType *ConvLT = E_UsualUnaryConversions(ctx, LHS);
+    struct QualType *ConvRT = E_UsualUnaryConversions(ctx, RHS);
+
+    canonLT = type_canonical(ConvLT->base);
+    canonRT = type_canonical(ConvRT->base);
 
     if (IsArithmeticType(canonLT) && IsArithmeticType(canonRT)) {
         E_UsualArithmeticConversions(ctx, LHS, RHS);
@@ -1836,12 +2090,12 @@ static inline struct QualType *CheckEqExpr(struct ASTContext *ctx, struct SrcLoc
     }
 
     if (IsPointerType(canonLT) && IsPointerType(canonRT)) {
-        if (!IsCompatiblePointerTypes(ctx, (*LHS)->type->base, (*RHS)->type->base)) {
+        if (!IsCompatiblePointerTypes(ctx, ConvLT->base, ConvRT->base)) {
             report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
             return nullptr;
         }
 
-        *RHS = TryImplicitConversion(ctx, *RHS, (*LHS)->type);
+        *RHS = TryImplicitConversion(ctx, *RHS, ConvLT);
         return GetIntType(ctx);
     }
 
@@ -1849,22 +2103,22 @@ static inline struct QualType *CheckEqExpr(struct ASTContext *ctx, struct SrcLoc
         return GetIntType(ctx);
 
     if (IsNullptrType(canonLT) && IsNullPointerConstant(ctx, *RHS)) {
-        *RHS = TryImplicitConversion(ctx, *RHS, (*LHS)->type);
+        *RHS = TryImplicitConversion(ctx, *RHS, ConvLT);
         return GetIntType(ctx);
     }
 
     if (IsNullptrType(canonRT) && IsNullPointerConstant(ctx, *LHS)) {
-        *LHS = TryImplicitConversion(ctx, *LHS, (*RHS)->type);
+        *LHS = TryImplicitConversion(ctx, *LHS, ConvRT);
         return GetIntType(ctx);
     }
 
     if (IsPointerType(canonLT) && (IsNullptrType(canonRT) || IsNullPointerConstant(ctx, *RHS))) {
-        *RHS = TryImplicitConversion(ctx, *RHS, (*LHS)->type);
+        *RHS = TryImplicitConversion(ctx, *RHS, ConvLT);
         return GetIntType(ctx);
     }
 
     if (IsPointerType(canonRT) && (IsNullptrType(canonLT) || IsNullPointerConstant(ctx, *LHS))) {
-        *LHS = TryImplicitConversion(ctx, *LHS, (*RHS)->type);
+        *LHS = TryImplicitConversion(ctx, *LHS, ConvRT);
         return GetIntType(ctx);
     }
 
@@ -1878,11 +2132,35 @@ static inline struct QualType *CheckLogicalExpr(struct ASTContext *ctx, struct S
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
 
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
+    struct Type *canonLT = type_canonical(LT->base);
+    struct Type *canonRT = type_canonical(RT->base);
 
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
+    if (IsVectorType(canonLT) || IsVectorType(canonRT)) {
+        if (!E_UsualVectorConversions(ctx, Loc, LHS, RHS)) {
+            report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
+            return nullptr;
+        }
+
+        if (IsVectorType(canonLT) && IsVectorType(canonRT)) {
+            report_error(ctx->report, Loc,
+                         "logical expression with vector types '%T' and '%T' is only supported in C++", LT, RT);
+            return nullptr;
+        }
+
+        struct QualType *VT = IsVectorType(canonLT) ? LT : RT;
+        struct QualType *OT = IsVectorType(canonLT) ? RT : LT;
+
+        report_error(ctx->report, Loc,
+                     "logical expression with vector type '%T' and non-vector type '%T' is only supported in C++", VT,
+                     OT);
+        return nullptr;
+    }
+
+    struct QualType *ConvLT = E_UsualUnaryConversions(ctx, LHS);
+    struct QualType *ConvRT = E_UsualUnaryConversions(ctx, RHS);
+
+    canonLT = type_canonical(ConvLT->base);
+    canonRT = type_canonical(ConvRT->base);
 
     if (!IsScalarType(canonLT) || !IsScalarType(canonRT)) {
         report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
@@ -1899,29 +2177,40 @@ static inline struct QualType *CheckCommaExpr(struct ASTContext *ctx, struct Exp
     return (*RHS)->type;
 }
 
+static void report_incompatible_assignment(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *LT,
+                                           struct QualType *RT)
+{
+    struct Type *canonLT = type_canonical(LT->base);
+    struct Type *canonRT = type_canonical(RT->base);
+
+    if (IsPointerType(canonRT) && IsIntegralType(canonLT)) {
+        report_error(ctx->report, Loc, "incompatible pointer to integer conversion assigning to '%T' from '%T'", LT,
+                     RT);
+        return;
+    }
+
+    if (IsIntegralType(canonRT) && IsPointerType(canonLT)) {
+        report_error(ctx->report, Loc, "incompatible integer to pointer conversion assigning to '%T' from '%T'", LT,
+                     RT);
+        return;
+    }
+
+    report_error(ctx->report, Loc, "assigning to '%T' from incompatible type '%T'", LT, RT);
+}
+
 static inline struct QualType *CheckAssignExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS,
                                                struct Expr **RHS)
 {
     if (!CheckAssignable(ctx, Loc, LHS))
         return nullptr;
 
-    E_UsualUnaryConversions(ctx, RHS);
-    if (IsExprDiscardsQualifiers(ctx, LHS->type->base, (*RHS)->type->base)) {
-        report_warning(ctx->report, Loc, "assigning to '%T' from '%T' discards qualifiers", LHS->type, (*RHS)->type);
+    struct QualType *RT = E_UsualUnaryConversions(ctx, RHS);
+    if (IsExprDiscardsQualifiers(ctx, LHS->type->base, RT->base)) {
+        report_warning(ctx->report, Loc, "assigning to '%T' from '%T' discards qualifiers", LHS->type, RT);
     }
 
     if (!IsAssignmentCompatible(ctx, *RHS, LHS->type->base)) {
-        struct Type *dst = type_canonical(LHS->type->base);
-        struct Type *src = type_canonical((*RHS)->type->base);
-        if (IsPointerType(src) && IsIntegerType(dst)) {
-            report_error(ctx->report, Loc, "incompatible pointer to integer conversion assigning to '%T' from '%T'",
-                         LHS->type, (*RHS)->type);
-        } else if (IsIntegerType(src) && IsPointerType(dst)) {
-            report_error(ctx->report, Loc, "incompatible integer to pointer conversion assigning to '%T' from '%T'",
-                         LHS->type, (*RHS)->type);
-        } else {
-            report_error(ctx->report, Loc, "incompatible types in assignment ('%T' and '%T')", LHS->type, (*RHS)->type);
-        }
+        report_incompatible_assignment(ctx, Loc, LHS->type, RT);
         return nullptr;
     }
 
@@ -1934,19 +2223,20 @@ static inline struct QualType *CheckBinaryExpr(struct ASTContext *ctx, enum Bina
 {
     switch (opcode) {
     case BE_Mul:
-        return CheckMulExpr(ctx, Loc, LHS, RHS);
     case BE_Div:
-        return CheckDivExpr(ctx, Loc, LHS, RHS);
+        return CheckMulDivExpr(ctx, Loc, LHS, RHS);
     case BE_Rem:
-        return CheckRemExpr(ctx, Loc, LHS, RHS);
+    case BE_And:
+    case BE_Xor:
+    case BE_Or:
+        return CheckIntegralExpr(ctx, Loc, LHS, RHS);
     case BE_Add:
         return CheckAddExpr(ctx, Loc, LHS, RHS);
     case BE_Sub:
         return CheckSubExpr(ctx, Loc, LHS, RHS);
     case BE_Shl:
-        return CheckShlExpr(ctx, Loc, LHS, RHS);
     case BE_Shr:
-        return CheckShrExpr(ctx, Loc, LHS, RHS);
+        return CheckShiftExpr(ctx, Loc, LHS, RHS);
     case BE_LT:
     case BE_GT:
     case BE_LE:
@@ -1955,12 +2245,6 @@ static inline struct QualType *CheckBinaryExpr(struct ASTContext *ctx, enum Bina
     case BE_EQ:
     case BE_NE:
         return CheckEqExpr(ctx, Loc, LHS, RHS);
-    case BE_And:
-        return CheckAndExpr(ctx, Loc, LHS, RHS);
-    case BE_Xor:
-        return CheckXorExpr(ctx, Loc, LHS, RHS);
-    case BE_Or:
-        return CheckOrExpr(ctx, Loc, LHS, RHS);
     case BE_LAnd:
     case BE_LOr:
         return CheckLogicalExpr(ctx, Loc, LHS, RHS);
@@ -1984,7 +2268,7 @@ struct Expr *CreateBinaryExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum Bi
         return CreateRecoveryExpr(ctx, Loc);
 
     struct BinaryExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, ResultTy, BinaryExpr, false, false, false);
+    expr_init(&new->expr, Loc, ResultTy, BinaryExpr, false, false, false, false, false);
     new->opcode = opcode;
     new->LHS = LHS;
     new->RHS = RHS;
@@ -1992,88 +2276,25 @@ struct Expr *CreateBinaryExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum Bi
     return &new->expr;
 }
 
-static inline struct QualType *CheckAddAssignExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                                  struct Expr **RHS)
-{
-    struct QualType *LT = (*LHS)->type;
-    struct QualType *RT = (*RHS)->type;
-
-    struct Expr *ConvRHS = *RHS;
-    E_UsualUnaryConversions(ctx, &ConvRHS);
-
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical(ConvRHS->type->base);
-
-    if (IsIntegerType(canonLT) && IsPointerType(canonRT)) {
-        struct QualType *pointee = GetPointeeType(ConvRHS->type->base);
-        if (!CheckPointerArithmetic(ctx, Loc, pointee))
-            return nullptr;
-
-        report_error(ctx->report, Loc, "incompatible pointer to integer conversion assigning to '%T' from '%T'", LT,
-                     RT);
-        return nullptr;
-    }
-
-    return CheckAddExpr(ctx, Loc, LHS, RHS);
-}
-
-static inline struct QualType *CheckSubAssignExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                                  struct Expr **RHS)
-{
-    struct QualType *LT = (*LHS)->type;
-    struct QualType *RT = (*RHS)->type;
-
-    struct Expr *ConvLHS = *LHS;
-    struct Expr *ConvRHS = *RHS;
-
-    E_UsualUnaryConversions(ctx, &ConvLHS);
-    E_UsualUnaryConversions(ctx, &ConvRHS);
-
-    struct Type *canonLT = type_canonical(ConvLHS->type->base);
-    struct Type *canonRT = type_canonical(ConvRHS->type->base);
-
-    if (IsPointerType(canonLT) && IsPointerType(canonRT)) {
-        if (!type_unqual_equals(ctx, ConvLHS->type->base, ConvRHS->type->base)) {
-            report_error(ctx->report, Loc, "'%T' and '%T' are not pointers to compatible types", LT, RT);
-            return nullptr;
-        }
-
-        struct QualType *pointee = GetPointeeType(ConvLHS->type->base);
-        if (!CheckPointerSubtraction(ctx, Loc, pointee))
-            return nullptr;
-
-        report_error(ctx->report, Loc, "incompatible integer to pointer conversion assigning to '%T' from '%T'", LT,
-                     GetPtrdiffType(ctx));
-        return nullptr;
-    }
-
-    return CheckSubExpr(ctx, Loc, LHS, RHS);
-}
-
 static inline struct QualType *CheckCompoundAssignExpr(struct ASTContext *ctx, enum BinaryClass opcode,
                                                        struct SrcLoc Loc, struct Expr **LHS, struct Expr **RHS)
 {
     switch (opcode) {
     case BE_MulAssign:
-        return CheckMulExpr(ctx, Loc, LHS, RHS);
     case BE_DivAssign:
-        return CheckDivExpr(ctx, Loc, LHS, RHS);
+        return CheckMulDivExpr(ctx, Loc, LHS, RHS);
     case BE_RemAssign:
-        return CheckRemExpr(ctx, Loc, LHS, RHS);
-    case BE_AddAssign:
-        return CheckAddAssignExpr(ctx, Loc, LHS, RHS);
-    case BE_SubAssign:
-        return CheckSubAssignExpr(ctx, Loc, LHS, RHS);
-    case BE_ShlAssign:
-        return CheckShlExpr(ctx, Loc, LHS, RHS);
-    case BE_ShrAssign:
-        return CheckShrExpr(ctx, Loc, LHS, RHS);
     case BE_AndAssign:
-        return CheckAndExpr(ctx, Loc, LHS, RHS);
     case BE_XorAssign:
-        return CheckXorExpr(ctx, Loc, LHS, RHS);
     case BE_OrAssign:
-        return CheckOrExpr(ctx, Loc, LHS, RHS);
+        return CheckIntegralExpr(ctx, Loc, LHS, RHS);
+    case BE_AddAssign:
+        return CheckAddExpr(ctx, Loc, LHS, RHS);
+    case BE_SubAssign:
+        return CheckSubExpr(ctx, Loc, LHS, RHS);
+    case BE_ShlAssign:
+    case BE_ShrAssign:
+        return CheckShiftExpr(ctx, Loc, LHS, RHS);
     default:
         unreachable();
     }
@@ -2093,8 +2314,13 @@ struct Expr *CreateCompoundAssignExpr(struct ASTContext *ctx, struct SrcLoc Loc,
     if (!ResultTy)
         return CreateRecoveryExpr(ctx, Loc);
 
+    if (!IsAssignmentCompatibleTypes(ctx, LValue->type->base, ResultTy->base)) {
+        report_incompatible_assignment(ctx, Loc, LValue->type, ResultTy);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
     struct CompoundAssignExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, LValue->type, CompoundAssignExpr, false, false, false);
+    expr_init(&new->expr, Loc, LValue->type, CompoundAssignExpr, false, false, false, false, false);
     new->opcode = opcode;
     new->LHS = LValue;
     new->RHS = RHS;
@@ -2109,81 +2335,92 @@ static struct QualType *CheckConditionalOperands(struct ASTContext *ctx, struct 
 {
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
+    struct QualType *CondTy = E_UsualUnaryConversions(ctx, Cond);
 
-    E_UsualUnaryConversions(ctx, LHS);
-    E_UsualUnaryConversions(ctx, RHS);
-    E_UsualUnaryConversions(ctx, Cond);
+    struct Type *canon = type_canonical(CondTy->base);
+    if (!IsScalarType(canon)) {
+        if (IsVectorType(canon)) {
+            report_error(ctx->report, Loc, "used type '%T' where arithmetic or pointer type is required", CondTy);
+            return nullptr;
+        }
 
-    struct Type *canonLT = type_canonical((*LHS)->type->base);
-    struct Type *canonRT = type_canonical((*RHS)->type->base);
-    struct Type *canonCond = type_canonical((*Cond)->type->base);
-
-    if (!IsScalarType(canonCond)) {
         report_error(ctx->report, Loc, "conditional operator applied to non-scalar type");
         return nullptr;
     }
 
+    struct Type *canonLT = type_canonical(LT->base);
+    struct Type *canonRT = type_canonical(RT->base);
+
+    if (IsVectorType(canonLT) || IsVectorType(canonRT))
+        return E_UsualVectorConversions(ctx, Loc, LHS, RHS);
+
+    struct QualType *ConvLT = E_UsualUnaryConversions(ctx, LHS);
+    struct QualType *ConvRT = E_UsualUnaryConversions(ctx, RHS);
+
+    canonLT = type_canonical(ConvLT->base);
+    canonRT = type_canonical(ConvRT->base);
+
     if (IsArithmeticType(canonLT) && IsArithmeticType(canonRT)) {
-        struct QualType *ResultTy = UsualArithmeticConversions(ctx, (*LHS)->type, (*RHS)->type);
+        struct QualType *ResultTy = UsualArithmeticConversions(ctx, ConvLT, ConvRT);
         *LHS = TryImplicitConversion(ctx, *LHS, ResultTy);
         *RHS = TryImplicitConversion(ctx, *RHS, ResultTy);
         return ResultTy;
     }
 
     if (IsRecordType(canonLT) && IsRecordType(canonRT)) {
-        if (!type_unqual_equals(ctx, (*LHS)->type->base, (*RHS)->type->base)) {
+        if (!type_unqual_equals(ctx, ConvLT->base, ConvRT->base)) {
             report_error(ctx->report, Loc, "incompatible operand types ('%T' and '%T')", LT, RT);
             return nullptr;
         }
 
-        return (*LHS)->type;
+        return ConvLT;
     }
 
     if (IsVoidType(canonLT) && IsVoidType(canonRT))
         return GetVoidType(ctx);
 
     if (IsPointerType(canonLT) && IsPointerType(canonRT)) {
-        struct QualType *pLT = GetPointeeType((*LHS)->type->base);
-        struct QualType *pRT = GetPointeeType((*RHS)->type->base);
+        struct QualType *pLT = GetPointeeType(ConvLT->base);
+        struct QualType *pRT = GetPointeeType(ConvRT->base);
 
-        if (!IsCompatiblePointerTypes(ctx, (*LHS)->type->base, (*RHS)->type->base)) {
+        if (!IsCompatiblePointerTypes(ctx, ConvLT->base, ConvRT->base)) {
             report_error(ctx->report, Loc, "pointer type mismatch ('%T' and '%T')", LT, RT);
             return nullptr;
         }
 
         if (IsVoidType(pLT->base)) {
-            *RHS = TryImplicitConversion(ctx, *RHS, (*LHS)->type);
-            return (*LHS)->type;
+            *RHS = TryImplicitConversion(ctx, *RHS, ConvLT);
+            return ConvLT;
         }
 
         if (IsVoidType(pRT->base)) {
-            *LHS = TryImplicitConversion(ctx, *LHS, (*RHS)->type);
-            return (*RHS)->type;
+            *LHS = TryImplicitConversion(ctx, *LHS, ConvRT);
+            return ConvRT;
         }
 
-        return (*LHS)->type;
+        return ConvLT;
     }
 
     if (IsNullptrType(canonLT) && IsNullptrType(canonRT))
         return GetNullptrType(ctx);
 
     if (IsPointerType(canonLT) && (IsNullptrType(canonRT) || IsNullPointerConstant(ctx, *RHS))) {
-        *RHS = TryImplicitConversion(ctx, *RHS, (*LHS)->type);
-        return (*LHS)->type;
+        *RHS = TryImplicitConversion(ctx, *RHS, ConvLT);
+        return ConvLT;
     }
 
     if (IsPointerType(canonRT) && (IsNullptrType(canonLT) || IsNullPointerConstant(ctx, *LHS))) {
-        *LHS = TryImplicitConversion(ctx, *LHS, (*RHS)->type);
-        return (*RHS)->type;
+        *LHS = TryImplicitConversion(ctx, *LHS, ConvRT);
+        return ConvRT;
     }
 
     if (IsNullptrType(canonLT) && !IsPointerType(canonRT)) {
-        report_error(ctx->report, Loc, "non-pointer operand type '%T' incompatible with nullptr", (*RHS)->type);
+        report_error(ctx->report, Loc, "non-pointer operand type '%T' incompatible with nullptr", ConvRT);
         return nullptr;
     }
 
     if (!IsPointerType(canonLT) && IsNullptrType(canonRT)) {
-        report_error(ctx->report, Loc, "non-pointer operand type '%T' incompatible with nullptr", (*LHS)->type);
+        report_error(ctx->report, Loc, "non-pointer operand type '%T' incompatible with nullptr", ConvLT);
         return nullptr;
     }
 
@@ -2202,7 +2439,7 @@ struct Expr *CreateConditionalExpr(struct ASTContext *ctx, struct SrcLoc Loc, st
         return CreateRecoveryExpr(ctx, Loc);
 
     struct ConditionalExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, ResultTy, ConditionalExpr, false, false, false);
+    expr_init(&new->expr, Loc, ResultTy, ConditionalExpr, false, false, false, false, false);
     new->LHS = LHS;
     new->RHS = RHS;
     new->Cond = Cond;
@@ -2221,7 +2458,7 @@ struct Expr *CreateBinaryConditionalExpr(struct ASTContext *ctx, struct SrcLoc L
         return CreateRecoveryExpr(ctx, Loc);
 
     struct ConditionalExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, ResultTy, BinaryConditionalExpr, false, false, false);
+    expr_init(&new->expr, Loc, ResultTy, BinaryConditionalExpr, false, false, false, false, false);
     new->Cond = Cond;
     new->LHS = LHS;
     new->RHS = RHS;
@@ -2258,7 +2495,7 @@ struct Expr *CreateGenericExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct
         return CreateRecoveryExpr(ctx, Loc);
 
     struct GenericExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, CreateErrorType(ctx), GenericSelectionExpr, false, false, false);
+    expr_init(&new->expr, Loc, CreateErrorType(ctx), GenericSelectionExpr, false, false, false, false, false);
 
     new->cond = FunctionArrayLValueConversion(ctx, cond);
     new->selected = nullptr;
@@ -2337,6 +2574,7 @@ struct Expr *CreateGenericExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct
     new->IsXValue = IsXValueExpr(selected);
     new->IsBitField = IsBitfieldExpr(selected);
     new->IsRegister = IsRegisterExpr(selected);
+    new->IsVectorElement = IsVectorElementExpr(selected);
 
     return &new->expr;
 }
@@ -2344,7 +2582,7 @@ struct Expr *CreateGenericExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct
 struct Expr *CreateImplicitValueInitExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type)
 {
     struct ImplicitValueInitExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, type, ImplicitValueInitExpr, false, false, false);
+    expr_init(&new->expr, Loc, type, ImplicitValueInitExpr, false, false, false, false, false);
     return &new->expr;
 }
 
@@ -2385,7 +2623,7 @@ struct Expr *CreateDesignatedInitExpr(struct ASTContext *ctx, struct SrcLoc Loc,
                                       struct list_head *designators)
 {
     struct DesignatedInitExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, init->type, DesignatedInitExpr, false, false, false);
+    expr_init(&new->expr, Loc, init->type, DesignatedInitExpr, false, false, false, false, false);
     new->init = init;
     list_cut_before(&new->designators, designators, designators);
     return &new->expr;
@@ -2394,7 +2632,7 @@ struct Expr *CreateDesignatedInitExpr(struct ASTContext *ctx, struct SrcLoc Loc,
 static inline struct QualType *init_expr_typeof(struct ASTContext *ast, struct InitListExpr *expr, size_t index)
 {
     struct Type *canon = type_canonical(expr->type->base);
-    if (IsArrayType(canon))
+    if (IsArrayType(canon) || IsVectorType(canon))
         return GetElementType(ast, expr->type);
 
     if (IsRecordType(canon)) {
@@ -2410,7 +2648,7 @@ static inline struct QualType *init_expr_typeof(struct ASTContext *ast, struct I
 struct Expr *CreateInitListExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct list_head *inits)
 {
     struct InitListExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, CreateErrorType(ctx), InitListExpr, false, false, false);
+    expr_init(&new->expr, Loc, CreateErrorType(ctx), InitListExpr, false, false, false, false, false);
     new->field = nullptr;
     list_cut_before(&new->inits, inits, inits);
     return &new->expr;
@@ -2588,30 +2826,31 @@ static struct Expr *CompleteInitListSingle(struct ASTContext *ctx, struct Expr *
         return CompleteInitListExpr(ctx, init, type);
     }
 
-    if (!IsAssignmentCompatible(ctx, expr, type->base)) {
+    struct Expr *conv = FunctionArrayLValueConversion(ctx, expr);
+    if (!IsAssignmentCompatible(ctx, conv, type->base)) {
         struct Type *dst = type_canonical(type->base);
-        struct Type *src = type_canonical(expr->type->base);
-        if (IsNullptrType(dst)) {
-            report_error(ctx->report, expr->Loc,
-                         "initializing '%T' (aka 'nullptr_t') with an expression of incompatible type '%T'", type,
-                         expr->type);
-        } else if (IsPointerType(src) && IsIntegerType(dst)) {
+        struct Type *src = type_canonical(conv->type->base);
+
+        if (IsPointerType(src) && IsIntegralType(dst)) {
             report_error(ctx->report, expr->Loc,
                          "incompatible pointer to integer conversion initializing '%T' with an expression of type '%T'",
                          type, expr->type);
-        } else if (IsIntegerType(src) && IsPointerType(dst)) {
+            return CreateRecoveryExpr(ctx, expr->Loc);
+        }
+
+        if (IsIntegralType(src) && IsPointerType(dst)) {
             report_error(ctx->report, expr->Loc,
                          "incompatible integer to pointer conversion initializing '%T' with an expression of type '%T'",
                          type, expr->type);
-        } else {
-            report_error(ctx->report, expr->Loc, "incompatible types in initialization ('%T' and '%T')", type,
-                         expr->type);
+            return CreateRecoveryExpr(ctx, expr->Loc);
         }
+
+        report_error(ctx->report, expr->Loc, "initializing '%T' with an expression of incompatible type '%T'", type,
+                     expr->type);
         return CreateRecoveryExpr(ctx, expr->Loc);
     }
 
-    expr = FunctionArrayLValueConversion(ctx, expr);
-    return TryImplicitConversion(ctx, expr, type);
+    return TryImplicitConversion(ctx, conv, type);
 }
 
 static void CheckArrayType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst, bool top);
@@ -3036,7 +3275,7 @@ static void CheckScalarType(struct ASTContext *ctx, struct InitReader *src, stru
         return;
     }
 
-    struct Expr *expr = CheckSubElementType(ctx, src, init->type);
+    struct Expr *expr = CompleteInitListSingle(ctx, reader_next(src), init->type);
     writer_put(dst, ctx, expr);
 }
 
@@ -3057,10 +3296,41 @@ static void CheckComplexType(struct ASTContext *ctx, struct InitReader *src, str
     }
 }
 
+static void CheckVectorType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst)
+{
+    struct Type *canon = type_canonical(dst->init->type->base);
+    auto vector = container_of(canon, struct VectorType, type);
+
+    if (!reader_empty(src)) {
+        struct Type *canon = type_canonical(reader_peek(src)->type->base);
+        if (IsVectorType(canon)) {
+            struct Expr *expr = reader_next(src);
+            writer_put(dst, ctx, CompleteInitListSingle(ctx, expr, dst->init->type));
+            return;
+        }
+    }
+
+    while (!reader_empty(src) && dst->index < vector->count) {
+        struct Expr *next = reader_peek(src);
+        if (next->kind == DesignatedInitExpr) {
+            reader_next(src);
+            report_error(ctx->report, next->Loc,
+                         "initialization of non-aggregate type '%T' with a designated initializer list",
+                         dst->init->type);
+            return;
+        }
+
+        struct Expr *elem = CheckSubElementType(ctx, src, vector->elem);
+        writer_put(dst, ctx, elem);
+    }
+}
+
 static void CheckListElementTypes(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst, bool top)
 {
     struct Type *canon = type_canonical(dst->init->type->base);
-    if (top && IsComplexType(canon)) {
+    if (IsVectorType(canon)) {
+        CheckVectorType(ctx, src, dst);
+    } else if (top && IsComplexType(canon)) {
         CheckComplexType(ctx, src, dst);
     } else if (IsArrayType(canon)) {
         CheckArrayType(ctx, src, dst, top);
@@ -3097,7 +3367,12 @@ struct Expr *CompleteInitListExpr(struct ASTContext *ctx, struct InitListExpr *i
 
     if (!reader_empty(&src)) {
         struct Expr *expr = reader_next(&src);
-        report_warning(ctx->report, expr->Loc, "excess elements in initializer");
+        struct Type *canon = type_canonical(type->base);
+
+        if (IsVectorType(canon))
+            report_warning(ctx->report, expr->Loc, "excess elements in vector initializer");
+        else
+            report_warning(ctx->report, expr->Loc, "excess elements in initializer");
     }
 
     return &new->expr;
@@ -3129,7 +3404,7 @@ struct Expr *CreateCompoundLiteralExpr(struct ASTContext *ctx, struct SrcLoc Loc
     }
 
     struct CompoundLiteralExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, type, CompoundLiteralExpr, true, false, false);
+    expr_init(&new->expr, Loc, type, CompoundLiteralExpr, true, false, false, false, false);
     new->init = init;
 
     return &new->expr;
@@ -3138,9 +3413,8 @@ struct Expr *CreateCompoundLiteralExpr(struct ASTContext *ctx, struct SrcLoc Loc
 static struct Expr *TemporaryMaterializationConversion(struct ASTContext *ctx, struct Expr *sub)
 {
     struct MaterializeTemporaryExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, sub->Loc, sub->type, MaterializeTemporaryExpr, false, false, false);
+    expr_init(&new->expr, sub->Loc, sub->type, MaterializeTemporaryExpr, false, true, false, false, false);
     new->sub = sub;
-    new->IsXValue = true;
     return &new->expr;
 }
 
@@ -3195,12 +3469,12 @@ struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool Is
     bool IsRegister = !IsArrow && IsRegisterExpr(base);
 
     struct MemberExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, member_ty, MemberExpr, IsLValue, field->bits, IsRegister);
+    expr_init(&new->expr, Loc, member_ty, MemberExpr, IsLValue, !IsArrow && IsXValueExpr(base), field->bits, IsRegister,
+              false);
 
     new->base = base;
     new->member = field;
     new->IsArrow = IsArrow;
-    new->IsXValue = !IsArrow && IsXValueExpr(base);
 
     return &new->expr;
 }
@@ -3211,27 +3485,27 @@ struct Expr *CreateVaArgExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct E
         return CreateRecoveryExpr(ctx, Loc);
 
     struct VaArgExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, ResultTy, VaArgExpr, false, false, false);
+    expr_init(&new->expr, Loc, ResultTy, VaArgExpr, false, false, false, false, false);
     new->sub = FunctionArrayConversion(ctx, sub);
 
     return &new->expr;
 }
 
-static void diagnose_atomic_argument(struct ASTContext *ctx, struct Expr *expr, struct QualType *type)
+static void report_incompatible_argument(struct ASTContext *ctx, struct Expr *expr, struct QualType *type)
 {
     struct Expr *decayed = FunctionArrayConversion(ctx, expr);
 
     struct Type *dst = type_canonical(type->base);
     struct Type *src = type_canonical(decayed->type->base);
 
-    if (IsPointerType(src) && IsIntegerType(dst)) {
+    if (IsPointerType(src) && IsIntegralType(dst)) {
         report_error(ctx->report, expr->Loc,
                      "incompatible pointer to integer conversion passing '%T' to parameter of type '%T'", expr->type,
                      type);
         return;
     }
 
-    if (IsIntegerType(src) && IsPointerType(dst)) {
+    if (IsIntegralType(src) && IsPointerType(dst)) {
         report_error(ctx->report, expr->Loc,
                      "incompatible integer to pointer conversion passing '%T' to parameter of type '%T'", expr->type,
                      type);
@@ -3306,7 +3580,7 @@ struct Expr *CreateAtomicExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum At
     if (IsBuiltinClass(pointee, LongDouble) && ctx->target->bits_long_double == 80)
         floating = false;
 
-    if (!IsPointerType(pointee) && !IsIntegerType(pointee) && !floating) {
+    if (!IsPointerType(pointee) && !IsIntegralType(pointee) && !floating) {
         report_error(
             ctx->report, Loc,
             "address argument to atomic operation must be a pointer to integer, pointer or supported floating point type ('%T' invalid)",
@@ -3315,7 +3589,7 @@ struct Expr *CreateAtomicExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum At
     }
 
     if (!IsAssignmentCompatible(ctx, order, GetIntType(ctx)->base)) {
-        diagnose_atomic_argument(ctx, order, GetIntType(ctx));
+        report_incompatible_argument(ctx, order, GetIntType(ctx));
         return CreateRecoveryExpr(ctx, Loc);
     }
 
@@ -3334,7 +3608,7 @@ struct Expr *CreateAtomicExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum At
 
     if (value) {
         if (!IsAssignmentCompatible(ctx, value, unqual->base)) {
-            diagnose_atomic_argument(ctx, value, unqual);
+            report_incompatible_argument(ctx, value, unqual);
             return CreateRecoveryExpr(ctx, Loc);
         }
 
@@ -3342,7 +3616,8 @@ struct Expr *CreateAtomicExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum At
     }
 
     struct AtomicExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, opcode == AtomicLoad ? unqual : GetVoidType(ctx), AtomicExpr, false, false, false);
+    expr_init(&new->expr, Loc, opcode == AtomicLoad ? unqual : GetVoidType(ctx), AtomicExpr, false, false, false, false,
+              false);
     new->opcode = opcode;
     new->ptr = ptr;
     new->order = order;
@@ -3355,7 +3630,7 @@ static struct Expr *NewCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum 
                                 struct Expr *expr)
 {
     struct CastExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, type, CStyleCastExpr, false, false, false);
+    expr_init(&new->expr, Loc, type, CStyleCastExpr, false, false, false, false, false);
     new->sub = expr;
     new->opcode = kind;
     return &new->expr;
@@ -3393,6 +3668,35 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
     if (IsVoidType(dst))
         return NewCastExpr(ctx, Loc, CE_ToVoid, type, expr);
 
+    if (IsVectorType(src) || IsVectorType(dst)) {
+        struct QualType *VT = IsVectorType(dst) ? type : expr->type;
+        struct QualType *OT = IsVectorType(dst) ? expr->type : type;
+
+        struct Type *canonVT = type_canonical(VT->base);
+        struct Type *canonOT = type_canonical(OT->base);
+
+        if (IsVectorType(canonOT)) {
+            if (IsLaxVectorConversion(ctx, canonVT, canonOT))
+                return NewCastExpr(ctx, Loc, CE_BitCast, type, expr);
+
+            report_error(ctx->report, Loc, "invalid conversion between vector type '%T' and '%T' of different size", VT,
+                         OT);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        if (IsIntegralType(canonOT)) {
+            if (IsLaxVectorConversion(ctx, canonVT, canonOT))
+                return NewCastExpr(ctx, Loc, CE_BitCast, type, expr);
+
+            report_error(ctx->report, Loc,
+                         "invalid conversion between vector type '%T' and integer type '%T' of different size", VT, OT);
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        report_error(ctx->report, Loc, "invalid conversion between vector type '%T' and scalar type '%T'", VT, OT);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
     if (IsComplexIntegerType(src)) {
         if (IsBoolType(dst))
             return NewCastExpr(ctx, Loc, CE_IntegralComplexToBoolean, type, expr);
@@ -3403,7 +3707,7 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
         if (IsComplexFloatingType(dst))
             return NewCastExpr(ctx, Loc, CE_IntegralComplexToFloatingComplex, type, expr);
 
-        if (IsIntegerType(dst) || IsFloatingType(dst)) {
+        if (IsIntegralType(dst) || IsFloatingType(dst)) {
             struct QualType *elem = GetElementType(ctx, expr->type);
             if (type_unqual_equals(ctx, elem->base, dst))
                 return NewCastExpr(ctx, Loc, CE_IntegralComplexToReal, type, expr);
@@ -3428,7 +3732,7 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
         if (IsComplexIntegerType(dst))
             return NewCastExpr(ctx, Loc, CE_FloatingComplexToIntegralComplex, type, expr);
 
-        if (IsIntegerType(dst) || IsFloatingType(dst)) {
+        if (IsIntegralType(dst) || IsFloatingType(dst)) {
             struct QualType *elem = GetElementType(ctx, expr->type);
             if (type_unqual_equals(ctx, elem->base, dst))
                 return NewCastExpr(ctx, Loc, CE_FloatingComplexToReal, type, expr);
@@ -3443,11 +3747,11 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
         }
     }
 
-    if (IsIntegerType(src)) {
+    if (IsIntegralType(src)) {
         if (IsBoolType(dst))
             return NewCastExpr(ctx, Loc, CE_IntegralToBoolean, type, expr);
 
-        if (IsIntegerType(dst))
+        if (IsIntegralType(dst))
             return NewCastExpr(ctx, Loc, CE_IntegralCast, type, expr);
 
         if (IsFloatingType(dst))
@@ -3474,7 +3778,7 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
         if (IsFloatingType(dst))
             return NewCastExpr(ctx, Loc, CE_FloatingCast, type, expr);
 
-        if (IsIntegerType(dst))
+        if (IsIntegralType(dst))
             return NewCastExpr(ctx, Loc, CE_FloatingToIntegral, type, expr);
 
         if (IsComplexFloatingType(dst)) {
@@ -3500,7 +3804,7 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
         if (IsBoolType(dst))
             return NewCastExpr(ctx, Loc, CE_PointerToBoolean, type, expr);
 
-        if (IsIntegerType(dst))
+        if (IsIntegralType(dst))
             return NewCastExpr(ctx, Loc, CE_PointerToIntegral, type, expr);
 
         if (IsFloatingType(dst) || IsComplexType(dst)) {
@@ -3533,7 +3837,7 @@ static inline struct Expr *NewImplicitCastExpr(struct ASTContext *ctx, struct Sr
                                                struct QualType *type, struct Expr *sub, bool IsLValue)
 {
     struct CastExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, type, ImplicitCastExpr, IsLValue, false, false);
+    expr_init(&new->expr, Loc, type, ImplicitCastExpr, IsLValue, false, false, false, false);
     new->sub = sub;
     new->opcode = kind;
     return &new->expr;
@@ -3557,8 +3861,12 @@ struct Expr *CreateImplicitCastExpr(struct ASTContext *ctx, enum CastKind kind, 
 static inline struct Expr *NewArraySubscriptExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS,
                                                  struct Expr *RHS, bool IsRegister, struct QualType *type)
 {
+    struct Type *canon = type_canonical(LHS->type->base);
+    bool IsVectorElement = IsVectorType(canon);
+    bool IsLValue = !IsVectorElement || IsLValueExpr(LHS);
+
     struct ArraySubscriptExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, type, ArraySubscriptExpr, true, false, IsRegister);
+    expr_init(&new->expr, Loc, type, ArraySubscriptExpr, IsLValue, false, false, IsRegister, IsVectorElement);
     new->LHS = LHS;
     new->RHS = RHS;
     return &new->expr;
@@ -3593,6 +3901,18 @@ struct Expr *CreateArraySubscriptExpr(struct ASTContext *ctx, struct SrcLoc Loc,
     struct Type *canonLT = type_canonical(LHS->type->base);
     struct Type *canonRT = type_canonical(RHS->type->base);
 
+    if (IsVectorType(canonLT)) {
+        RHS = FunctionArrayLValueConversion(ctx, RHS);
+        canonRT = type_canonical(RHS->type->base);
+
+        if (!IsIntegralType(canonRT)) {
+            report_error(ctx->report, Loc, "array subscript is not an integer");
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        return NewArraySubscriptExpr(ctx, Loc, LHS, RHS, IsRegisterExpr(LHS), GetElementType(ctx, LHS->type));
+    }
+
     bool is_lhs_register = IsRegisterExpr(LHS) && IsArrayType(canonLT);
     bool is_rhs_register = IsRegisterExpr(RHS) && IsArrayType(canonRT);
 
@@ -3602,7 +3922,7 @@ struct Expr *CreateArraySubscriptExpr(struct ASTContext *ctx, struct SrcLoc Loc,
     canonLT = type_canonical(LHS->type->base);
     canonRT = type_canonical(RHS->type->base);
 
-    if (IsPointerType(canonLT) && IsIntegerType(canonRT)) {
+    if (IsPointerType(canonLT) && IsIntegralType(canonRT)) {
         struct QualType *pointee = GetPointeeType(LHS->type->base);
         if (!CheckSubscriptType(ctx, Loc, pointee))
             goto panic;
@@ -3610,7 +3930,7 @@ struct Expr *CreateArraySubscriptExpr(struct ASTContext *ctx, struct SrcLoc Loc,
         return NewArraySubscriptExpr(ctx, Loc, LHS, RHS, is_lhs_register, pointee);
     }
 
-    if (IsPointerType(canonRT) && IsIntegerType(canonLT)) {
+    if (IsPointerType(canonRT) && IsIntegralType(canonLT)) {
         struct QualType *pointee = GetPointeeType(RHS->type->base);
         if (!CheckSubscriptType(ctx, Loc, pointee))
             goto panic;
@@ -3690,14 +4010,14 @@ static bool CheckBuiltinOverflow(struct ASTContext *ctx, struct CallExpr *expr)
     arg3 = FunctionArrayLValueConversion(ctx, arg3);
 
     struct Type *LT = type_canonical(arg1->type->base);
-    if (!IsIntegerType(LT)) {
+    if (!IsIntegralType(LT)) {
         report_error(ctx->report, arg1->Loc,
                      "operand argument to overflow builtin must be an integer type ('%T' invalid)", arg1->type);
         return false;
     }
 
     struct Type *RT = type_canonical(arg2->type->base);
-    if (!IsIntegerType(RT)) {
+    if (!IsIntegralType(RT)) {
         report_error(ctx->report, arg2->Loc,
                      "operand argument to overflow builtin must be an integer type ('%T' invalid)", arg2->type);
         return false;
@@ -3712,7 +4032,7 @@ static bool CheckBuiltinOverflow(struct ASTContext *ctx, struct CallExpr *expr)
     }
 
     struct QualType *pointee = type_desugar(ctx, GetPointeeType(arg3->type->base));
-    if (!IsIntegerType(pointee->base) || (pointee->quals & TQ_CONST)) {
+    if (!IsIntegralType(pointee->base) || (pointee->quals & TQ_CONST)) {
         report_error(ctx->report, arg3->Loc,
                      "result argument to overflow builtin must be a pointer to a non-const integer type ('%T' invalid)",
                      arg3->type);
@@ -3767,14 +4087,14 @@ static bool CheckBuiltinAlignDown(struct ASTContext *ctx, struct CallExpr *expr)
                          operand);
             return false;
         }
-    } else if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
+    } else if (!IsIntegerType(canon) && !IsBitIntType(canon)) {
         report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
                      operand);
         return false;
     }
 
     canon = type_canonical(arg2->type->base);
-    if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
+    if (!IsIntegerType(canon) && !IsBitIntType(canon)) {
         report_error(ctx->report, arg2->Loc, "used type '%T' where integer is required", arg2->type);
         return false;
     }
@@ -3837,14 +4157,14 @@ static bool CheckBuiltinAlignUp(struct ASTContext *ctx, struct CallExpr *expr)
                          operand);
             return false;
         }
-    } else if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
+    } else if (!IsIntegerType(canon) && !IsBitIntType(canon)) {
         report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
                      operand);
         return false;
     }
 
     canon = type_canonical(arg2->type->base);
-    if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
+    if (!IsIntegerType(canon) && !IsBitIntType(canon)) {
         report_error(ctx->report, arg2->Loc, "used type '%T' where integer is required", arg2->type);
         return false;
     }
@@ -3917,7 +4237,7 @@ static bool CheckBuiltinEhReturnDataRegno(struct ASTContext *ctx, struct CallExp
     auto arg = list_first_entry(&expr->args, struct Expr, node);
 
     struct Type *canon = type_canonical(arg->type->base);
-    if (!IsIntegerType(canon)) {
+    if (!IsIntegralType(canon)) {
         report_error(ctx->report, arg->Loc, "argument to '__builtin_eh_return_data_regno' must be a constant integer");
         return false;
     }
@@ -3959,7 +4279,7 @@ static bool CheckBuiltinAssumeAligned(struct ASTContext *ctx, struct CallExpr *e
         return false;
     }
 
-    if (!IsIntegerType(canonRT)) {
+    if (!IsIntegralType(canonRT)) {
         report_error(ctx->report, arg2->Loc, "argument to '__builtin_assume_aligned' must be a constant integer");
         return false;
     }
@@ -4023,7 +4343,7 @@ static bool CheckBuiltinBitreverseg(struct ASTContext *ctx, struct CallExpr *exp
     struct Expr *decayed = FunctionArrayLValueConversion(ctx, arg);
 
     struct Type *canon = type_canonical(decayed->type->base);
-    if (!IsIntegerType(canon)) {
+    if (!IsIntegralType(canon)) {
         report_error(ctx->report, decayed->Loc, "1st argument must be a scalar integer type (was '%T')", arg->type);
         return false;
     }
@@ -4044,7 +4364,7 @@ static bool CheckBuiltinBswapg(struct ASTContext *ctx, struct CallExpr *expr)
     struct Expr *decayed = FunctionArrayLValueConversion(ctx, arg);
 
     struct Type *canon = type_canonical(decayed->type->base);
-    if (!IsIntegerType(canon)) {
+    if (!IsIntegralType(canon)) {
         report_error(ctx->report, decayed->Loc, "1st argument must be a scalar integer type (was '%T')", arg->type);
         return false;
     }
@@ -4136,7 +4456,7 @@ static bool CheckBuiltinElementwiseSaturate(struct ASTContext *ctx, struct CallE
     struct Expr *rhs = FunctionArrayLValueConversion(ctx, arg2);
 
     struct Type *canon = type_canonical(lhs->type->base);
-    if (!IsIntegerType(canon)) {
+    if (!IsIntegralType(canon)) {
         report_error(ctx->report, lhs->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      lhs->type);
         return false;
@@ -4164,7 +4484,7 @@ static bool CheckBuiltinElementwiseBitreverse(struct ASTContext *ctx, struct Cal
     struct Expr *value = FunctionArrayLValueConversion(ctx, arg);
 
     struct Type *canon = type_canonical(value->type->base);
-    if (!IsIntegerType(canon)) {
+    if (!IsIntegralType(canon)) {
         report_error(ctx->report, value->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      value->type);
         return false;
@@ -4189,7 +4509,7 @@ static bool CheckBuiltinElementwiseClmul(struct ASTContext *ctx, struct CallExpr
     struct Expr *rhs = FunctionArrayLValueConversion(ctx, arg2);
 
     struct Type *canon = type_canonical(lhs->type->base);
-    if (!IsIntegerType(canon)) {
+    if (!IsIntegralType(canon)) {
         report_error(ctx->report, lhs->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      lhs->type);
         return false;
@@ -4219,7 +4539,7 @@ static bool CheckBuiltinElementwiseCountZero(struct ASTContext *ctx, struct Call
     struct Expr *value = FunctionArrayLValueConversion(ctx, arg1);
 
     struct Type *canon = type_canonical(value->type->base);
-    if (!IsIntegerType(canon)) {
+    if (!IsIntegralType(canon)) {
         report_error(ctx->report, value->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      value->type);
         return false;
@@ -4296,7 +4616,7 @@ static bool CheckBuiltinElementwiseFunnelShift(struct ASTContext *ctx, struct Ca
     struct Expr *amount = FunctionArrayLValueConversion(ctx, arg3);
 
     struct Type *canon = type_canonical(lhs->type->base);
-    if (!IsIntegerType(canon)) {
+    if (!IsIntegralType(canon)) {
         report_error(ctx->report, lhs->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      lhs->type);
         return false;
@@ -4334,8 +4654,7 @@ static bool CheckBuiltinElementwiseMinMax(struct ASTContext *ctx, struct CallExp
     struct Expr *rhs = FunctionArrayLValueConversion(ctx, arg2);
 
     struct Type *canon = type_canonical(lhs->type->base);
-    if (!IsFloatingType(canon) &&
-        (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon))) {
+    if (!IsFloatingType(canon) && !IsIntegerType(canon) && !IsBitIntType(canon)) {
         report_error(ctx->report, lhs->Loc, "1st argument must be a vector, integer or floating-point type (was '%T')",
                      lhs->type);
         return false;
@@ -4366,7 +4685,7 @@ static bool CheckBuiltinElementwisePdep(struct ASTContext *ctx, struct CallExpr 
     struct Expr *rhs = FunctionArrayLValueConversion(ctx, arg2);
 
     struct Type *canon = type_canonical(lhs->type->base);
-    if (!IsIntegerType(canon)) {
+    if (!IsIntegralType(canon)) {
         report_error(ctx->report, lhs->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      lhs->type);
         return false;
@@ -4397,7 +4716,7 @@ static bool CheckBuiltinElementwisePext(struct ASTContext *ctx, struct CallExpr 
     struct Expr *rhs = FunctionArrayLValueConversion(ctx, arg2);
 
     struct Type *canon = type_canonical(lhs->type->base);
-    if (!IsIntegerType(canon)) {
+    if (!IsIntegralType(canon)) {
         report_error(ctx->report, lhs->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      lhs->type);
         return false;
@@ -4425,7 +4744,7 @@ static bool CheckBuiltinElementwisePopcount(struct ASTContext *ctx, struct CallE
     struct Expr *value = FunctionArrayLValueConversion(ctx, arg);
 
     struct Type *canon = type_canonical(value->type->base);
-    if (!IsIntegerType(canon)) {
+    if (!IsIntegralType(canon)) {
         report_error(ctx->report, value->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      value->type);
         return false;
@@ -4467,9 +4786,10 @@ static bool CheckBuiltinFpclassify(struct ASTContext *ctx, struct CallExpr *expr
                 report_error(ctx->report, it->Loc,
                              "incompatible pointer to integer conversion passing '%T' to parameter of type 'int'",
                              decayed->type);
-            } else {
-                report_error(ctx->report, it->Loc, "passing '%T' to parameter of incompatible type 'int'", it->type);
+                return false;
             }
+
+            report_error(ctx->report, it->Loc, "passing '%T' to parameter of incompatible type 'int'", it->type);
             return false;
         }
 
@@ -4514,14 +4834,14 @@ static bool CheckBuiltinIsAligned(struct ASTContext *ctx, struct CallExpr *expr)
                          operand);
             return false;
         }
-    } else if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
+    } else if (!IsIntegerType(canon) && !IsBitIntType(canon)) {
         report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
                      operand);
         return false;
     }
 
     canon = type_canonical(arg2->type->base);
-    if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon)) {
+    if (!IsIntegerType(canon) && !IsBitIntType(canon)) {
         report_error(ctx->report, arg2->Loc, "used type '%T' where integer is required", arg2->type);
         return false;
     }
@@ -4644,7 +4964,7 @@ static bool CheckBuiltinIsfpclass(struct ASTContext *ctx, struct CallExpr *expr)
         return false;
     }
 
-    if (!IsIntegerType(canonRT)) {
+    if (!IsIntegralType(canonRT)) {
         report_error(ctx->report, arg2->Loc, "argument to '__builtin_isfpclass' must be a constant integer");
         return false;
     }
@@ -4748,7 +5068,7 @@ static bool CheckBuiltinStdcRotate(struct ASTContext *ctx, struct CallExpr *expr
         return false;
     }
 
-    if (!IsIntegerType(canonRT)) {
+    if (!IsIntegralType(canonRT)) {
         report_error(ctx->report, amount->Loc, "2nd argument must be a scalar integer type (was '%T')", arg2->type);
         return false;
     }
@@ -4927,7 +5247,7 @@ static bool CheckBuiltinObjectSize(struct ASTContext *ctx, struct CallExpr *expr
     const char *name = (builtin == BI__builtin_object_size ? "__builtin_object_size" : "__builtin_dynamic_object_size");
 
     struct Type *canon = type_canonical(arg1->type->base);
-    if (!IsIntegerType(canon)) {
+    if (!IsIntegralType(canon)) {
         report_error(ctx->report, arg1->Loc, "argument to '%s' must be a constant integer", name);
         return false;
     }
@@ -4980,26 +5300,11 @@ static bool CheckCallArguments(struct ASTContext *ctx, struct CallExpr *expr)
             param = proto_next(ctx, param, type);
             if (IsExprDiscardsQualifiers(ctx, param->base, decayed->type->base)) {
                 report_warning(ctx->report, decayed->Loc, "passing '%T' to parameter of type '%T' discards qualifiers",
-                               decayed->type, param);
+                               it->type, param);
             }
 
             if (!IsAssignmentCompatible(ctx, decayed, param->base)) {
-                struct Type *dst = type_canonical(param->base);
-                struct Type *src = type_canonical(decayed->type->base);
-
-                if (IsPointerType(src) && IsIntegerType(dst)) {
-                    report_error(ctx->report, decayed->Loc,
-                                 "incompatible pointer to integer conversion passing '%T' to parameter of type '%T'",
-                                 decayed->type, param);
-                } else if (IsIntegerType(src) && IsPointerType(dst)) {
-                    report_error(ctx->report, decayed->Loc,
-                                 "incompatible integer to pointer conversion passing '%T' to parameter of type '%T'",
-                                 decayed->type, param);
-                } else {
-                    report_error(ctx->report, decayed->Loc, "passing '%T' to parameter of incompatible type '%T'",
-                                 decayed->type, param);
-                }
-
+                report_incompatible_argument(ctx, it, param);
                 return false;
             }
 
@@ -5177,7 +5482,7 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
     }
 
     struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, function->return_ty, CallExpr, false, false, false);
+    expr_init(&new->expr, Loc, function->return_ty, CallExpr, false, false, false, false, false);
     new->callee = callee;
     list_cut_before(&new->args, args, args);
 
@@ -5242,7 +5547,7 @@ struct Expr *CreateUnaryExprOrTypeTraitExpr(struct ASTContext *ctx, struct SrcLo
     }
 
     struct UnaryExprOrTypeTraitExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, GetSizeType(ctx), UnaryExprOrTypeTraitExpr, false, false, false);
+    expr_init(&new->expr, Loc, GetSizeType(ctx), UnaryExprOrTypeTraitExpr, false, false, false, false, false);
     new->IsSizeof = IsSizeof;
     new->SubExpr = SubExpr;
     new->SubType = SubType;
@@ -5263,7 +5568,7 @@ struct Expr *CreateOffsetOfExpr(struct ASTContext *ctx, struct SrcLoc Loc, struc
                                 struct list_head *nodes)
 {
     struct OffsetOfExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, GetSizeType(ctx), OffsetOfExpr, false, false, false);
+    expr_init(&new->expr, Loc, GetSizeType(ctx), OffsetOfExpr, false, false, false, false, false);
     new->base = base;
     list_cut_before(&new->nodes, nodes, nodes);
     return &new->expr;
@@ -5292,7 +5597,7 @@ struct APValue *CreateAPInt(struct ASTContext *ctx, struct mps value)
 struct APInt *EvalIntegerExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     struct Type *canon = type_canonical(expr->type->base);
-    if (!IsIntegerType(canon)) {
+    if (!IsIntegralType(canon)) {
         report_error(ctx->report, expr->Loc, "integer constant expression must have integer type, not '%T'",
                      expr->type);
         return nullptr;
@@ -5388,6 +5693,14 @@ struct APValue *CreateAPArray(struct ASTContext *ctx, size_t count)
     return &new->base;
 }
 
+struct APValue *CreateAPVector(struct ASTContext *ctx, size_t count)
+{
+    struct APVector *new = arena_bump(&ctx->arena, struct_size(new, elems, count));
+    InitAPValue(&new->base, APV_Vector);
+    new->count = count;
+    return &new->base;
+}
+
 struct APValue *CreateAPStruct(struct ASTContext *ctx, size_t count)
 {
     struct APStruct *new = arena_bump(&ctx->arena, struct_size(new, fields, count));
@@ -5460,6 +5773,15 @@ bool IsAPZero(struct APValue *value)
         return !derived->field || IsAPZero(derived->value);
     }
 
+    case APV_Vector: {
+        auto vector = container_of(value, struct APVector, base);
+        for (size_t i = 0; i < vector->count; i++) {
+            if (!IsAPZero(vector->elems[i]))
+                return false;
+        }
+        return true;
+    }
+
     default:
         return false;
     }
@@ -5507,6 +5829,15 @@ bool IsAPConst(struct APValue *value)
         return derived->symbol && !IsLocalStorage(derived->symbol);
     }
 
+    case APV_Vector: {
+        auto vector = container_of(value, struct APVector, base);
+        for (size_t i = 0; i < vector->count; i++) {
+            if (!IsAPConst(vector->elems[i]))
+                return false;
+        }
+        return true;
+    }
+
     default:
         return false;
     }
@@ -5515,6 +5846,18 @@ bool IsAPConst(struct APValue *value)
 static struct APValue *APValue_Zero(struct ASTContext *ctx, struct Type *type)
 {
     struct Type *canon = type_canonical(type);
+
+    if (IsVectorType(canon)) {
+        auto vector = container_of(canon, struct VectorType, type);
+        struct APValue *value = CreateAPVector(ctx, vector->count);
+
+        auto result = container_of(value, struct APVector, base);
+        for (size_t i = 0; i < vector->count; i++) {
+            result->elems[i] = APValue_Zero(ctx, vector->elem->base);
+        }
+
+        return value;
+    }
 
     if (IsComplexType(canon)) {
         auto complex = container_of(canon, struct ComplexType, type);
@@ -5530,7 +5873,7 @@ static struct APValue *APValue_Zero(struct ASTContext *ctx, struct Type *type)
     if (IsPointerType(canon))
         return apint_u64(ctx, GetUIntPtrType(ctx)->base, 0);
 
-    if (IsIntegerType(canon))
+    if (IsIntegralType(canon))
         return apint_u64(ctx, canon, 0);
 
     if (IsFloatingType(canon)) {
@@ -5539,13 +5882,13 @@ static struct APValue *APValue_Zero(struct ASTContext *ctx, struct Type *type)
     }
 
     if (IsArrayType(canon)) {
-        auto arr_ty = container_of(canon, struct ConstantArrayType, type);
+        auto array_ty = container_of(canon, struct ConstantArrayType, type);
 
-        struct APValue *value = CreateAPArray(ctx, arr_ty->size);
-        auto arr = container_of(value, struct APArray, base);
+        struct APValue *value = CreateAPArray(ctx, array_ty->size);
+        auto array = container_of(value, struct APArray, base);
 
-        for (size_t i = 0; i < arr_ty->size; i++) {
-            arr->elems[i] = APValue_Zero(ctx, arr_ty->elem->base);
+        for (size_t i = 0; i < array_ty->size; i++) {
+            array->elems[i] = APValue_Zero(ctx, array_ty->elem->base);
         }
 
         return value;
@@ -5615,8 +5958,11 @@ static void record_set_path(struct ASTContext *ctx, struct APValue *record, stru
     }
 }
 
-static struct APValue *eval_init_record(struct ASTContext *ctx, struct InitListExpr *init, struct RecordType *type)
+static struct APValue *eval_init_record(struct ASTContext *ctx, struct InitListExpr *init)
 {
+    struct Type *canon = type_canonical(init->type->base);
+    auto type = container_of(canon, struct RecordType, type);
+
     struct RecordDecl *record = type_record_decl(type);
     struct APValue *result = APValue_Zero(ctx, init->type->base);
 
@@ -5796,12 +6142,8 @@ static struct APValue *eval_lvalue_address(struct ASTContext *ctx, struct Expr *
     return CreateAPInvalid(ctx);
 }
 
-static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr *expr)
+static struct APValue *eval_scalar_unary(struct ASTContext *ctx, struct UnaryExpr *expr, struct APValue *value)
 {
-    if (expr->opcode == UE_AddrOf)
-        return eval_lvalue_address(ctx, expr->sub);
-
-    struct APValue *value = eval_expr(ctx, expr->sub);
     if (IsAPInt(value)) {
         auto ival = container_of(value, struct APInt, base);
         switch (expr->opcode) {
@@ -5865,6 +6207,29 @@ static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr 
     }
 
     return CreateAPInvalid(ctx);
+}
+
+static struct APValue *eval_unary_expr(struct ASTContext *ctx, struct UnaryExpr *expr)
+{
+    if (expr->opcode == UE_AddrOf)
+        return eval_lvalue_address(ctx, expr->sub);
+
+    struct APValue *value = eval_expr(ctx, expr->sub);
+    if (!IsAPVector(value))
+        return eval_scalar_unary(ctx, expr, value);
+
+    if (expr->opcode != UE_Plus && expr->opcode != UE_Minus && expr->opcode != UE_Not)
+        return CreateAPInvalid(ctx);
+
+    auto src = container_of(value, struct APVector, base);
+    struct APValue *result = CreateAPVector(ctx, src->count);
+
+    auto dst = container_of(result, struct APVector, base);
+    for (size_t i = 0; i < src->count; i++) {
+        dst->elems[i] = eval_scalar_unary(ctx, expr, src->elems[i]);
+    }
+
+    return result;
 }
 
 static struct APValue *eval_pointer_arithmetic(struct ASTContext *ctx, struct BinaryExpr *expr, struct APValue *LHS,
@@ -6078,9 +6443,11 @@ static struct APValue *eval_complex_float_binary(struct ASTContext *ctx, struct 
 }
 
 static struct APValue *eval_complex_float_real_binary(struct ASTContext *ctx, struct BinaryExpr *expr,
-                                                      struct APFloat *real, struct APComplexFloat *complex,
-                                                      bool RealLHS)
+                                                      struct APValue *LHS, struct APValue *RHS)
 {
+    auto real = container_of(IsAPFloat(LHS) ? LHS : RHS, struct APFloat, base);
+    auto complex = container_of(!IsAPFloat(LHS) ? LHS : RHS, struct APComplexFloat, base);
+
     struct mpf a = real->value;
     struct mpf c = complex->real, d = complex->imag;
 
@@ -6088,13 +6455,14 @@ static struct APValue *eval_complex_float_real_binary(struct ASTContext *ctx, st
     case BE_Add:
         return CreateAPComplexFloat(ctx, mpf_add(a, c), d);
     case BE_Sub:
-        return CreateAPComplexFloat(ctx, RealLHS ? mpf_sub(a, c) : mpf_sub(c, a), RealLHS ? mpf_neg(d) : d);
+        struct mpf real = IsAPFloat(LHS) ? mpf_sub(a, c) : mpf_sub(c, a);
+        struct mpf imag = IsAPFloat(LHS) ? mpf_neg(d) : d;
+        return CreateAPComplexFloat(ctx, real, imag);
     case BE_Mul:
         return CreateAPComplexFloat(ctx, mpf_mul(a, c), mpf_mul(a, d));
     case BE_Div:
-        if (RealLHS) {
-            struct mpf_type semantics = mpf_typeof(a);
-            struct mpf zero = f64_to_mpf(0.0, semantics);
+        if (IsAPFloat(LHS)) {
+            struct mpf zero = f64_to_mpf(0.0, mpf_typeof(a));
             return eval_complex_float_div(ctx, a, zero, c, d);
         }
 
@@ -6108,11 +6476,249 @@ static struct APValue *eval_complex_float_real_binary(struct ASTContext *ctx, st
     }
 }
 
+static struct APValue *eval_scalar_binary(struct ASTContext *ctx, struct BinaryExpr *expr, struct APValue *LHS,
+                                          struct APValue *RHS)
+{
+    struct Type *canon = type_canonical(expr->type->base);
+    struct QualType *type = IsVectorType(canon) ? GetElementType(ctx, expr->type) : expr->type;
+
+    if (IsAPFloat(LHS)) {
+        auto fLHS = container_of(LHS, struct APFloat, base);
+        auto fRHS = container_of(RHS, struct APFloat, base);
+
+        switch (expr->opcode) {
+        case BE_Mul:
+            return CreateAPFloat(ctx, mpf_mul(fLHS->value, fRHS->value));
+        case BE_Div:
+            return CreateAPFloat(ctx, mpf_div(fLHS->value, fRHS->value));
+        case BE_Add:
+            return CreateAPFloat(ctx, mpf_add(fLHS->value, fRHS->value));
+        case BE_Sub:
+            return CreateAPFloat(ctx, mpf_sub(fLHS->value, fRHS->value));
+        case BE_LT:
+            return apint_u64(ctx, type->base, mpf_olt(fLHS->value, fRHS->value));
+        case BE_GT:
+            return apint_u64(ctx, type->base, mpf_ogt(fLHS->value, fRHS->value));
+        case BE_LE:
+            return apint_u64(ctx, type->base, mpf_ole(fLHS->value, fRHS->value));
+        case BE_GE:
+            return apint_u64(ctx, type->base, mpf_oge(fLHS->value, fRHS->value));
+        case BE_EQ:
+            return apint_u64(ctx, type->base, mpf_oeq(fLHS->value, fRHS->value));
+        case BE_NE:
+            return apint_u64(ctx, type->base, mpf_une(fLHS->value, fRHS->value));
+        default:
+            unreachable();
+        }
+    }
+
+    if (IsAPInt(LHS)) {
+        auto iLHS = container_of(LHS, struct APInt, base);
+        auto iRHS = container_of(RHS, struct APInt, base);
+
+        switch (expr->opcode) {
+        case BE_Mul:
+            return CreateAPInt(ctx, mps_mul(iLHS->value, iRHS->value));
+        case BE_Div:
+            if (!mps_sign(iRHS->value))
+                return CreateAPInvalid(ctx);
+
+            return CreateAPInt(ctx, mps_div(iLHS->value, iRHS->value));
+        case BE_Rem:
+            if (!mps_sign(iRHS->value))
+                return CreateAPInvalid(ctx);
+
+            return CreateAPInt(ctx, mps_rem(iLHS->value, iRHS->value));
+        case BE_Add:
+            return CreateAPInt(ctx, mps_add(iLHS->value, iRHS->value));
+        case BE_Sub:
+            return CreateAPInt(ctx, mps_sub(iLHS->value, iRHS->value));
+        case BE_Shl:
+            return CreateAPInt(ctx, mps_shl(iLHS->value, iRHS->value));
+        case BE_Shr:
+            return CreateAPInt(ctx, mps_shr(iLHS->value, iRHS->value));
+        case BE_LT:
+            return apint_u64(ctx, type->base, mps_lt(iLHS->value, iRHS->value));
+        case BE_GT:
+            return apint_u64(ctx, type->base, mps_gt(iLHS->value, iRHS->value));
+        case BE_LE:
+            return apint_u64(ctx, type->base, mps_le(iLHS->value, iRHS->value));
+        case BE_GE:
+            return apint_u64(ctx, type->base, mps_ge(iLHS->value, iRHS->value));
+        case BE_EQ:
+            return apint_u64(ctx, type->base, mps_eq(iLHS->value, iRHS->value));
+        case BE_NE:
+            return apint_u64(ctx, type->base, mps_ne(iLHS->value, iRHS->value));
+        case BE_And:
+            return CreateAPInt(ctx, mps_and(iLHS->value, iRHS->value));
+        case BE_Xor:
+            return CreateAPInt(ctx, mps_xor(iLHS->value, iRHS->value));
+        case BE_Or:
+            return CreateAPInt(ctx, mps_or(iLHS->value, iRHS->value));
+        default:
+            unreachable();
+        }
+    }
+
+    unreachable();
+}
+
+static struct APValue *eval_vector_binary(struct ASTContext *ctx, struct BinaryExpr *expr, struct APValue *LHS,
+                                          struct APValue *RHS)
+{
+    auto vLHS = container_of(LHS, struct APVector, base);
+    auto vRHS = container_of(RHS, struct APVector, base);
+
+    struct APValue *result = CreateAPVector(ctx, vLHS->count);
+    auto dst = container_of(result, struct APVector, base);
+
+    switch (expr->opcode) {
+    case BE_Add:
+        for (size_t i = 0; i < vLHS->count; i++) {
+            if (IsAPInt(vLHS->elems[i])) {
+                auto iLHS = container_of(vLHS->elems[i], struct APInt, base);
+                auto iRHS = container_of(vRHS->elems[i], struct APInt, base);
+                dst->elems[i] = CreateAPInt(ctx, mps_add(iLHS->value, iRHS->value));
+            } else {
+                auto fLHS = container_of(vLHS->elems[i], struct APFloat, base);
+                auto fRHS = container_of(vRHS->elems[i], struct APFloat, base);
+                dst->elems[i] = CreateAPFloat(ctx, mpf_add(fLHS->value, fRHS->value));
+            }
+        }
+        break;
+
+    case BE_Sub:
+        for (size_t i = 0; i < vLHS->count; i++) {
+            if (IsAPInt(vLHS->elems[i])) {
+                auto iLHS = container_of(vLHS->elems[i], struct APInt, base);
+                auto iRHS = container_of(vRHS->elems[i], struct APInt, base);
+                dst->elems[i] = CreateAPInt(ctx, mps_sub(iLHS->value, iRHS->value));
+            } else {
+                auto fLHS = container_of(vLHS->elems[i], struct APFloat, base);
+                auto fRHS = container_of(vRHS->elems[i], struct APFloat, base);
+                dst->elems[i] = CreateAPFloat(ctx, mpf_sub(fLHS->value, fRHS->value));
+            }
+        }
+        break;
+
+    case BE_Mul:
+        for (size_t i = 0; i < vLHS->count; i++) {
+            if (IsAPInt(vLHS->elems[i])) {
+                auto iLHS = container_of(vLHS->elems[i], struct APInt, base);
+                auto iRHS = container_of(vRHS->elems[i], struct APInt, base);
+                dst->elems[i] = CreateAPInt(ctx, mps_mul(iLHS->value, iRHS->value));
+            } else {
+                auto fLHS = container_of(vLHS->elems[i], struct APFloat, base);
+                auto fRHS = container_of(vRHS->elems[i], struct APFloat, base);
+                dst->elems[i] = CreateAPFloat(ctx, mpf_mul(fLHS->value, fRHS->value));
+            }
+        }
+        break;
+
+    case BE_Div:
+        for (size_t i = 0; i < vLHS->count; i++) {
+            if (IsAPZero(vRHS->elems[i]))
+                return CreateAPInvalid(ctx);
+
+            if (IsAPInt(vLHS->elems[i])) {
+                auto iLHS = container_of(vLHS->elems[i], struct APInt, base);
+                auto iRHS = container_of(vRHS->elems[i], struct APInt, base);
+                dst->elems[i] = CreateAPInt(ctx, mps_div(iLHS->value, iRHS->value));
+            } else {
+                auto fLHS = container_of(vLHS->elems[i], struct APFloat, base);
+                auto fRHS = container_of(vRHS->elems[i], struct APFloat, base);
+                dst->elems[i] = CreateAPFloat(ctx, mpf_div(fLHS->value, fRHS->value));
+            }
+        }
+        break;
+
+    case BE_Rem:
+        for (size_t i = 0; i < vLHS->count; i++) {
+            if (IsAPZero(vRHS->elems[i]))
+                return CreateAPInvalid(ctx);
+
+            auto iLHS = container_of(vLHS->elems[i], struct APInt, base);
+            auto iRHS = container_of(vRHS->elems[i], struct APInt, base);
+            dst->elems[i] = CreateAPInt(ctx, mps_rem(iLHS->value, iRHS->value));
+        }
+        break;
+
+    case BE_Shl:
+        for (size_t i = 0; i < vLHS->count; i++) {
+            auto iLHS = container_of(vLHS->elems[i], struct APInt, base);
+            auto iRHS = container_of(vRHS->elems[i], struct APInt, base);
+
+            if (mps_sign(iLHS->value) < 0)
+                return CreateAPInvalid(ctx);
+
+            if (mps_sign(iRHS->value) < 0 || mps_ge_imm_u(iRHS->value, iLHS->value.size))
+                return CreateAPInvalid(ctx);
+
+            dst->elems[i] = CreateAPInt(ctx, mps_shl(iLHS->value, iRHS->value));
+        }
+        break;
+
+    case BE_Shr:
+        for (size_t i = 0; i < vLHS->count; i++) {
+            auto iLHS = container_of(vLHS->elems[i], struct APInt, base);
+            auto iRHS = container_of(vRHS->elems[i], struct APInt, base);
+
+            if (mps_sign(iRHS->value) < 0 || mps_ge_imm_u(iRHS->value, iLHS->value.size))
+                return CreateAPInvalid(ctx);
+
+            dst->elems[i] = CreateAPInt(ctx, mps_shr(iLHS->value, iRHS->value));
+        }
+        break;
+
+    case BE_And:
+        for (size_t i = 0; i < vLHS->count; i++) {
+            auto iLHS = container_of(vLHS->elems[i], struct APInt, base);
+            auto iRHS = container_of(vRHS->elems[i], struct APInt, base);
+            dst->elems[i] = CreateAPInt(ctx, mps_and(iLHS->value, iRHS->value));
+        }
+        break;
+
+    case BE_Xor:
+        for (size_t i = 0; i < vLHS->count; i++) {
+            auto iLHS = container_of(vLHS->elems[i], struct APInt, base);
+            auto iRHS = container_of(vRHS->elems[i], struct APInt, base);
+            dst->elems[i] = CreateAPInt(ctx, mps_xor(iLHS->value, iRHS->value));
+        }
+        break;
+
+    case BE_Or:
+        for (size_t i = 0; i < vLHS->count; i++) {
+            auto iLHS = container_of(vLHS->elems[i], struct APInt, base);
+            auto iRHS = container_of(vRHS->elems[i], struct APInt, base);
+            dst->elems[i] = CreateAPInt(ctx, mps_or(iLHS->value, iRHS->value));
+        }
+        break;
+
+    case BE_LT:
+    case BE_GT:
+    case BE_LE:
+    case BE_GE:
+    case BE_EQ:
+    case BE_NE:
+        for (size_t i = 0; i < vLHS->count; i++) {
+            struct APValue *value = eval_scalar_binary(ctx, expr, vLHS->elems[i], vRHS->elems[i]);
+            auto mask = container_of(value, struct APInt, base);
+            dst->elems[i] = CreateAPInt(ctx, mps_neg(mask->value));
+        }
+        break;
+
+    default:
+        unreachable();
+    }
+
+    return result;
+}
+
 static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExpr *expr)
 {
     if (expr->opcode == BE_LAnd || expr->opcode == BE_LOr) {
         struct APValue *LHS = eval_expr(ctx, expr->LHS);
-        if (IsAPInvalid(LHS) || IsAPArray(LHS) || IsAPLValue(LHS) || IsAPStruct(LHS) || IsAPUnion(LHS))
+        if (IsAPInvalid(LHS) || IsAPArray(LHS) || IsAPLValue(LHS))
             return CreateAPInvalid(ctx);
 
         bool iLHS = !IsAPZero(LHS);
@@ -6120,7 +6726,7 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
             return apint_u64(ctx, expr->type->base, iLHS);
 
         struct APValue *RHS = eval_expr(ctx, expr->RHS);
-        if (IsAPInvalid(RHS) || IsAPArray(RHS) || IsAPLValue(RHS) || IsAPStruct(RHS) || IsAPUnion(RHS))
+        if (IsAPInvalid(RHS) || IsAPArray(RHS) || IsAPLValue(RHS))
             return CreateAPInvalid(ctx);
 
         bool iRHS = !IsAPZero(RHS);
@@ -6135,6 +6741,13 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
 
     if (IsAPInvalid(LHS) || IsAPInvalid(RHS))
         return CreateAPInvalid(ctx);
+
+    if (IsAPVector(LHS)) {
+        if (expr->opcode == BE_Assign)
+            return CreateAPInvalid(ctx);
+
+        return eval_vector_binary(ctx, expr, LHS, RHS);
+    }
 
     if (IsAPString(LHS) || IsAPWideString(LHS) || IsAPString(RHS) || IsAPWideString(RHS)) {
         if (expr->opcode != BE_EQ && expr->opcode != BE_NE)
@@ -6167,94 +6780,13 @@ static struct APValue *eval_binary_expr(struct ASTContext *ctx, struct BinaryExp
         return eval_complex_int_binary(ctx, expr, LHS, RHS);
 
     if (IsAPComplexFloat(LHS) || IsAPComplexFloat(RHS)) {
-        if (IsAPFloat(LHS)) {
-            auto fLHS = container_of(LHS, struct APFloat, base);
-            auto fRHS = container_of(RHS, struct APComplexFloat, base);
-            return eval_complex_float_real_binary(ctx, expr, fLHS, fRHS, true);
-        }
-
-        if (IsAPFloat(RHS)) {
-            auto fLHS = container_of(LHS, struct APComplexFloat, base);
-            auto fRHS = container_of(RHS, struct APFloat, base);
-            return eval_complex_float_real_binary(ctx, expr, fRHS, fLHS, false);
-        }
+        if (IsAPFloat(LHS) || IsAPFloat(RHS))
+            return eval_complex_float_real_binary(ctx, expr, LHS, RHS);
 
         return eval_complex_float_binary(ctx, expr, LHS, RHS);
     }
 
-    if (IsAPFloat(LHS)) {
-        auto fLHS = container_of(LHS, struct APFloat, base);
-        auto fRHS = container_of(RHS, struct APFloat, base);
-
-        switch (expr->opcode) {
-        case BE_Mul:
-            return CreateAPFloat(ctx, mpf_mul(fLHS->value, fRHS->value));
-        case BE_Div:
-            return CreateAPFloat(ctx, mpf_div(fLHS->value, fRHS->value));
-        case BE_Add:
-            return CreateAPFloat(ctx, mpf_add(fLHS->value, fRHS->value));
-        case BE_Sub:
-            return CreateAPFloat(ctx, mpf_sub(fLHS->value, fRHS->value));
-        case BE_LT:
-            return apint_u64(ctx, expr->type->base, mpf_olt(fLHS->value, fRHS->value));
-        case BE_GT:
-            return apint_u64(ctx, expr->type->base, mpf_ogt(fLHS->value, fRHS->value));
-        case BE_LE:
-            return apint_u64(ctx, expr->type->base, mpf_ole(fLHS->value, fRHS->value));
-        case BE_GE:
-            return apint_u64(ctx, expr->type->base, mpf_oge(fLHS->value, fRHS->value));
-        case BE_EQ:
-            return apint_u64(ctx, expr->type->base, mpf_oeq(fLHS->value, fRHS->value));
-        case BE_NE:
-            return apint_u64(ctx, expr->type->base, mpf_une(fLHS->value, fRHS->value));
-        default:
-            unreachable();
-        }
-    }
-
-    if (IsAPInt(LHS)) {
-        auto iLHS = container_of(LHS, struct APInt, base);
-        auto iRHS = container_of(RHS, struct APInt, base);
-
-        switch (expr->opcode) {
-        case BE_Mul:
-            return CreateAPInt(ctx, mps_mul(iLHS->value, iRHS->value));
-        case BE_Div:
-            return CreateAPInt(ctx, mps_div(iLHS->value, iRHS->value));
-        case BE_Rem:
-            return CreateAPInt(ctx, mps_rem(iLHS->value, iRHS->value));
-        case BE_Add:
-            return CreateAPInt(ctx, mps_add(iLHS->value, iRHS->value));
-        case BE_Sub:
-            return CreateAPInt(ctx, mps_sub(iLHS->value, iRHS->value));
-        case BE_Shl:
-            return CreateAPInt(ctx, mps_shl(iLHS->value, iRHS->value));
-        case BE_Shr:
-            return CreateAPInt(ctx, mps_shr(iLHS->value, iRHS->value));
-        case BE_LT:
-            return apint_u64(ctx, expr->type->base, mps_lt(iLHS->value, iRHS->value));
-        case BE_GT:
-            return apint_u64(ctx, expr->type->base, mps_gt(iLHS->value, iRHS->value));
-        case BE_LE:
-            return apint_u64(ctx, expr->type->base, mps_le(iLHS->value, iRHS->value));
-        case BE_GE:
-            return apint_u64(ctx, expr->type->base, mps_ge(iLHS->value, iRHS->value));
-        case BE_EQ:
-            return apint_u64(ctx, expr->type->base, mps_eq(iLHS->value, iRHS->value));
-        case BE_NE:
-            return apint_u64(ctx, expr->type->base, mps_ne(iLHS->value, iRHS->value));
-        case BE_And:
-            return CreateAPInt(ctx, mps_and(iLHS->value, iRHS->value));
-        case BE_Xor:
-            return CreateAPInt(ctx, mps_xor(iLHS->value, iRHS->value));
-        case BE_Or:
-            return CreateAPInt(ctx, mps_or(iLHS->value, iRHS->value));
-        default:
-            unreachable();
-        }
-    }
-
-    unreachable();
+    return eval_scalar_binary(ctx, expr, LHS, RHS);
 }
 
 static struct APValue *eval_conditional_expr(struct ASTContext *ctx, struct ConditionalExpr *expr)
@@ -6615,7 +7147,7 @@ static struct APValue *eval_builtin_align_down(struct ASTContext *ctx, struct Ca
     auto arg2 = list_next_entry(arg1, node);
 
     struct Type *canon = type_canonical(arg1->type->base);
-    if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon))
+    if (!IsIntegerType(canon) && !IsBitIntType(canon))
         return CreateAPInvalid(ctx);
 
     struct APValue *value = eval_expr(ctx, arg1);
@@ -6648,7 +7180,7 @@ static struct APValue *eval_builtin_align_up(struct ASTContext *ctx, struct Call
     auto arg2 = list_next_entry(arg1, node);
 
     struct Type *canon = type_canonical(arg1->type->base);
-    if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon))
+    if (!IsIntegerType(canon) && !IsBitIntType(canon))
         return CreateAPInvalid(ctx);
 
     struct APValue *value = eval_expr(ctx, arg1);
@@ -6682,7 +7214,7 @@ static struct APValue *eval_builtin_is_aligned(struct ASTContext *ctx, struct Ca
     auto arg2 = list_next_entry(arg1, node);
 
     struct Type *canon = type_canonical(arg1->type->base);
-    if (!IsIntegerType(canon) || IsBoolType(canon) || IsEnumType(canon))
+    if (!IsIntegerType(canon) && !IsBitIntType(canon))
         return CreateAPInvalid(ctx);
 
     struct APValue *value = eval_expr(ctx, arg1);
@@ -8741,6 +9273,69 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
     }
 }
 
+static struct APValue *eval_vector_bitcast(struct ASTContext *ctx, struct CastExpr *expr, struct APValue *value)
+{
+    if (IsAPInvalid(value))
+        return value;
+
+    struct Type *src = type_canonical(expr->sub->type->base);
+    struct Type *dst = type_canonical(expr->type->base);
+
+    size_t src_count = 1;
+    size_t dst_count = container_of(dst, struct VectorType, type)->count;
+
+    struct APValue **input = &value;
+    if (IsAPVector(value)) {
+        auto vector = container_of(value, struct APVector, base);
+        input = vector->elems;
+        src_count = vector->count;
+        src = type_canonical(GetElementType(ctx, expr->sub->type)->base);
+    }
+
+    dst = type_canonical(GetElementType(ctx, expr->type)->base);
+    if (IsBitIntType(dst))
+        return CreateAPInvalid(ctx);
+
+    size_t src_size = type_sizeof(ctx, src);
+    size_t src_bits = type_bitsof(ctx, src);
+
+    size_t dst_size = type_sizeof(ctx, dst);
+    size_t dst_bits = type_bitsof(ctx, dst);
+
+    if (src_bits != src_size * 8 || dst_bits != dst_size * 8)
+        return CreateAPInvalid(ctx);
+
+    unsigned char *bytes = arena_bump(&ctx->arena, src_count * src_size);
+    for (size_t i = 0; i < src_count; i++) {
+        if (IsAPInt(input[i])) {
+            auto integer = container_of(input[i], struct APInt, base);
+            mpi_memcpy(bytes + i * src_size, integer->value.mpi);
+        } else {
+            auto floating = container_of(input[i], struct APFloat, base);
+            mpf_memcpy(bytes + i * src_size, floating->value);
+        }
+    }
+
+    struct APValue *result = CreateAPVector(ctx, dst_count);
+    auto output = container_of(result, struct APVector, base);
+
+    for (size_t i = 0; i < output->count; i++) {
+        u64 words[2] = {};
+        memcpy(words, bytes + i * dst_size, dst_size);
+
+        struct mpi bits = mpi_new(dst_bits, words[0], words[1]);
+        if (IsIntegerType(dst)) {
+            bool sign = IsSignedIntegerOrEnumerationType(ctx, dst);
+            output->elems[i] = CreateAPInt(ctx, mps_new(bits, sign));
+        } else {
+            struct mpf_type type = type_float_semantics(ctx, dst);
+            output->elems[i] = CreateAPFloat(ctx, mpi_to_mpf(bits, type));
+        }
+    }
+
+    return result;
+}
+
 static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *expr)
 {
     struct Expr *sub = expr_unsugar(expr->sub);
@@ -8760,9 +9355,18 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
     case CE_ToVoid:
         return CreateAPInvalid(ctx);
 
-    case CE_BitCast:
+    case CE_BitCast: {
+        struct Type *dst = type_canonical(expr->type->base);
+        if (IsVectorType(dst))
+            return eval_vector_bitcast(ctx, expr, value);
+
+        struct Type *src = type_canonical(sub->type->base);
+        if (IsVectorType(src))
+            return CreateAPInvalid(ctx);
+
         if (IsAPLValue(value) || IsAPArray(value) || IsAPString(value) || IsAPWideString(value))
             return value;
+    }
 
     case CE_IntegralToPointer:
     case CE_NullToPointer:
@@ -8953,6 +9557,23 @@ static struct APValue *eval_cast_expr(struct ASTContext *ctx, struct CastExpr *e
 
         return apint_u64(ctx, expr->type->base, !IsAPZero(value));
 
+    case CE_VectorSplat: {
+        if (IsAPInvalid(value))
+            return CreateAPInvalid(ctx);
+
+        struct Type *canon = type_canonical(expr->type->base);
+        auto type = container_of(canon, struct VectorType, type);
+
+        struct APValue *result = CreateAPVector(ctx, type->count);
+        auto vector = container_of(result, struct APVector, base);
+
+        for (size_t i = 0; i < type->count; i++) {
+            vector->elems[i] = value;
+        }
+
+        return result;
+    }
+
     default:
         unreachable();
     }
@@ -9052,14 +9673,12 @@ struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
         if (IsComplexType(canon))
             return eval_init_complex(ctx, derived);
 
-        if (IsRecordType(canon)) {
-            auto record_ty = container_of(canon, struct RecordType, type);
-            return eval_init_record(ctx, derived, record_ty);
-        }
+        if (IsRecordType(canon))
+            return eval_init_record(ctx, derived);
 
         if (IsConstantArrayType(canon)) {
             auto first = list_first_entry_or_null(&derived->inits, struct Expr, node);
-            if (first && IsStringLiteralInit(ctx, first, canon))
+            if (first && IsStringLiteralInit(ctx, first, derived->type->base))
                 return eval_expr(ctx, first);
 
             size_t index = 0;
@@ -9076,12 +9695,57 @@ struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr)
             return new;
         }
 
+        if (IsVectorType(canon)) {
+            if (!list_empty(&derived->inits)) {
+                auto first = list_first_entry(&derived->inits, struct Expr, node);
+                struct Type *canon = type_canonical(first->type->base);
+
+                if (IsVectorType(canon))
+                    return eval_expr(ctx, first);
+            }
+
+            struct APValue *value = APValue_Zero(ctx, canon);
+            auto vector = container_of(value, struct APVector, base);
+
+            size_t index = 0;
+
+            struct Expr *it;
+            list_for_each_entry (it, &derived->inits, node) {
+                struct APValue *elem = eval_expr(ctx, it);
+                if (IsAPInvalid(elem))
+                    return elem;
+
+                vector->elems[index++] = elem;
+            }
+
+            return value;
+        }
+
         unreachable();
     }
 
     case CompoundLiteralExpr: {
         auto derived = container_of(expr, struct CompoundLiteralExpr, expr);
         return eval_expr(ctx, &derived->init->expr);
+    }
+
+    case ArraySubscriptExpr: {
+        auto derived = container_of(expr, struct ArraySubscriptExpr, expr);
+        struct Type *canon = type_canonical(derived->LHS->type->base);
+        if (!IsVectorType(canon))
+            return CreateAPInvalid(ctx);
+
+        struct APValue *value = eval_expr(ctx, derived->LHS);
+        struct APValue *index = eval_expr(ctx, derived->RHS);
+        if (IsAPInvalid(value) || IsAPInvalid(index))
+            return CreateAPInvalid(ctx);
+
+        auto vector = container_of(value, struct APVector, base);
+        auto integer = container_of(index, struct APInt, base);
+        if (mps_sign(integer->value) < 0 || mps_ge_imm_u(integer->value, vector->count))
+            return CreateAPInvalid(ctx);
+
+        return vector->elems[mps_to_u64(integer->value)];
     }
 
     case UnaryExpr: {

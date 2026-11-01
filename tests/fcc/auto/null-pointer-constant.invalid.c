@@ -48,8 +48,11 @@ void invalid_null_pointer_constants(int *p)
     // CHECK: error: incompatible pointer to integer conversion passing 'int *' to parameter of type 'int'
     take_integer(p);
 
-    // CHECK: error: initializing 'typeof (nullptr)' (aka 'nullptr_t') with an expression of incompatible type 'int *'
+    // CHECK: error: initializing 'typeof (nullptr)' with an expression of incompatible type 'int *'
     typeof(nullptr) bad_nullptr = (int *)0;
+
+    // CHECK: error: initializing 'typeof (nullptr)' with an expression of incompatible type 'int *'
+    typeof(nullptr) bad_braced_nullptr = {(int *)0};
 
     // CHECK: error: non-pointer operand type 'int' incompatible with nullptr
     (void)(p ? 1 : nullptr);
@@ -71,4 +74,26 @@ void invalid_nullptr_cast(void)
 {
     // CHECK: error: cannot cast an object of type 'int' to 'nullptr_t'
     (typeof(nullptr))1;
+}
+
+void function(void);
+
+void decayed_operands(void)
+{
+    int array[2];
+
+    // CHECK: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'int[2]'
+    int from_array = array;
+
+    // CHECK: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'int[2]'
+    int from_braced_array = {array};
+
+    // CHECK: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'void (void)'
+    int from_function = function;
+
+    // CHECK: error: incompatible pointer to integer conversion passing 'int[2]' to parameter of type 'int'
+    take_integer(array);
+
+    // CHECK: error: incompatible pointer to integer conversion passing 'void (void)' to parameter of type 'int'
+    take_integer(function);
 }

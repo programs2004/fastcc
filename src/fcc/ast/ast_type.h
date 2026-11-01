@@ -25,6 +25,7 @@ struct Type {
         TypedefType,
         TypeOfType,
         TypeOfExprType,
+        VectorType,
     } kind;
 };
 
@@ -36,6 +37,8 @@ static inline enum TypeClass type_kind(struct Type *type)
 bool IsScalarType(struct Type *type);
 
 bool IsIntegerType(struct Type *type);
+
+bool IsIntegralType(struct Type *type);
 
 bool IsSignedInteger(struct Type *type);
 
@@ -58,6 +61,10 @@ bool IsObjectType(struct ASTContext *ctx, struct Type *type);
 bool IsCompleteType(struct ASTContext *ctx, struct Type *type);
 
 bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type);
+
+int GetIntegerTypeOrder(struct ASTContext *ctx, struct Type *a, struct Type *b);
+
+int GetFloatingTypeOrder(struct ASTContext *ctx, struct Type *a, struct Type *b);
 
 struct Type *type_canonical(struct Type *type);
 
@@ -376,6 +383,23 @@ struct QualType *CreateComplexType(struct ASTContext *ctx, struct Type *elem);
 static inline bool IsComplexType(struct Type *type)
 {
     return type->kind == ComplexType;
+}
+
+struct VectorType {
+    union {
+        struct Type;
+        struct Type type;
+    };
+
+    size_t count;
+    struct QualType *elem;
+};
+
+struct QualType *CreateVectorType(struct ASTContext *ctx, struct Type *elem, size_t count);
+
+static inline bool IsVectorType(struct Type *type)
+{
+    return type->kind == VectorType;
 }
 
 struct PointerType {

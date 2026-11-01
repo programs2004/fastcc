@@ -30,6 +30,11 @@ static inline bool is_char_pointer_pointer(struct ASTContext *ctx, struct Type *
 
 struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr)
 {
+    if (attr->kind == VectorSizeAttr) {
+        auto vector = container_of(attr, struct VectorSizeAttr, attr);
+        return CreateVectorSizeAttr(ctx, attr->Loc, vector->size);
+    }
+
     if (attr->kind == AlignedAttr) {
         struct AlignedAttr *new = arena_bump(&ctx->arena, sizeof *new);
         memcpy(new, attr, sizeof *new);
@@ -57,22 +62,33 @@ struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr)
     return CreateAttr(ctx, attr->kind, attr->Loc);
 }
 
-struct Attr *CreateAttr(struct ASTContext *ctx, enum AttrClass kind, struct SrcLoc Loc)
+static inline void attr_init(struct Attr *attr, enum AttrClass kind, struct SrcLoc Loc)
 {
-    struct Attr *attr = arena_bump(&ctx->arena, sizeof *attr);
     attr->kind = kind;
     attr->Loc = Loc;
     INIT_LIST_HEAD(&attr->node);
+}
+
+struct Attr *CreateAttr(struct ASTContext *ctx, enum AttrClass kind, struct SrcLoc Loc)
+{
+    struct Attr *attr = arena_bump(&ctx->arena, sizeof *attr);
+    attr_init(attr, kind, Loc);
     return attr;
 }
 
 struct Attr *CreateBuiltinAttr(struct ASTContext *ctx, enum BuiltinFunctionClass builtin)
 {
     struct BuiltinAttr *new = arena_bump(&ctx->arena, sizeof *new);
-    new->kind = BuiltinAttr;
-    new->Loc = BuiltinLoc;
+    attr_init(&new->attr, BuiltinAttr, BuiltinLoc);
     new->builtin = builtin;
-    INIT_LIST_HEAD(&new->node);
+    return &new->attr;
+}
+
+struct Attr *CreateVectorSizeAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *size)
+{
+    struct VectorSizeAttr *new = arena_bump(&ctx->arena, sizeof *new);
+    attr_init(&new->attr, VectorSizeAttr, Loc);
+    new->size = size;
     return &new->attr;
 }
 
@@ -109,14 +125,12 @@ struct AlignedAttr *attrs_max_aligned(struct list_head *attrs)
 
 static inline void InitAlignedAttr(struct AlignedAttr *new, struct SrcLoc Loc, bool gnu)
 {
-    new->kind = AlignedAttr;
-    new->Loc = Loc;
+    attr_init(&new->attr, AlignedAttr, Loc);
     new->gnu = gnu;
     new->expr = nullptr;
     new->type = nullptr;
     new->align = 0;
     new->is_invalid = false;
-    INIT_LIST_HEAD(&new->node);
 }
 
 static inline bool ispow2(size_t n)
@@ -174,20 +188,16 @@ struct Attr *CreateAlignedTypeAttr(struct ASTContext *ctx, struct SrcLoc Loc, st
 struct Attr *CreateAsmLabelAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct sv label)
 {
     struct AsmLabelAttr *new = arena_bump(&ctx->arena, sizeof *new);
-    new->kind = AsmLabelAttr;
-    new->Loc = Loc;
+    attr_init(&new->attr, AsmLabelAttr, Loc);
     new->label = label;
-    INIT_LIST_HEAD(&new->node);
     return &new->attr;
 }
 
 struct Attr *CreateMaxFieldAlignmentAttr(struct ASTContext *ctx, struct SrcLoc Loc, size_t alignment)
 {
     struct MaxFieldAlignmentAttr *new = arena_bump(&ctx->arena, sizeof *new);
-    new->kind = MaxFieldAlignmentAttr;
-    new->Loc = Loc;
+    attr_init(&new->attr, MaxFieldAlignmentAttr, Loc);
     new->alignment = alignment;
-    INIT_LIST_HEAD(&new->node);
     return &new->attr;
 }
 
@@ -657,7 +667,7 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
             struct Type *dst = type_canonical(type->base);
             struct Type *src = type_canonical(conv->type->base);
 
-            if (IsPointerType(src) && IsIntegerType(dst)) {
+            if (IsPointerType(src) && IsIntegralType(dst)) {
                 report_error(
                     ctx->report, expr->Loc,
                     "incompatible pointer to integer conversion initializing '%T' with an expression of type '%T'",
@@ -665,7 +675,7 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
                 return;
             }
 
-            if (IsIntegerType(src) && IsPointerType(dst)) {
+            if (IsIntegralType(src) && IsPointerType(dst)) {
                 report_error(
                     ctx->report, expr->Loc,
                     "incompatible integer to pointer conversion initializing '%T' with an expression of type '%T'",
@@ -678,7 +688,7 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
             return;
         }
 
-        if (IsExprDiscardsQualifiers(ctx, type->base, expr->type->base)) {
+        if (IsExprDiscardsQualifiers(ctx, type->base, conv->type->base)) {
             report_warning(ctx->report, expr->Loc,
                            "initializing '%T' with an expression of type '%T' discards qualifiers", decl->type,
                            expr->type);
@@ -833,7 +843,12 @@ static inline struct QualType *enum_compatible_type(struct ASTContext *ctx, stru
 {
     if (underlying) {
         struct QualType *canon = type_desugar(ctx, underlying);
-        if (!IsIntegerType(canon->base)) {
+        if (IsBitIntType(canon->base)) {
+            report_error(ctx->report, Loc, "'%T' is an invalid underlying type", underlying);
+            return GetIntType(ctx);
+        }
+
+        if (!IsIntegerType(canon->base) && !IsBoolType(canon->base)) {
             report_error(ctx->report, Loc, "non-integral type '%T' is an invalid underlying type", underlying);
             return GetIntType(ctx);
         }
@@ -1344,7 +1359,7 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
                          aligned->gnu ? "aligned" : "alignas");
         }
 
-        if (!IsIntegerType(canon)) {
+        if (!IsIntegralType(canon)) {
             new->is_invalid = true;
             if (sv_empty(symbol)) {
                 report_error(ctx->report, Loc, "anonymous bit-field has non-integral type '%T'", type);

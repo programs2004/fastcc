@@ -200,7 +200,7 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *decl,
         struct Type *result_ty = type_canonical(new->result->type->base);
 
         if (!IsAssignmentCompatible(ctx, new->result, return_ty->base)) {
-            if (IsPointerType(canon) && IsIntegerType(result_ty)) {
+            if (IsPointerType(canon) && IsIntegralType(result_ty)) {
                 report_error(
                     ctx->report, Loc,
                     "incompatible integer to pointer conversion returning '%T' from a function with result type '%T'",
@@ -208,7 +208,7 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *decl,
                 return &new->stmt;
             }
 
-            if (IsIntegerType(canon) && IsPointerType(result_ty)) {
+            if (IsIntegralType(canon) && IsPointerType(result_ty)) {
                 report_error(
                     ctx->report, Loc,
                     "incompatible pointer to integer conversion returning '%T' from a function with result type '%T'",
@@ -243,7 +243,7 @@ struct Stmt *CreateSwitchStmt(struct ASTContext *ctx, struct SwitchContext *scop
 {
     if (!IsErrorType(cond->type->base)) {
         struct Type *canon = type_canonical(cond->type->base);
-        if (IsIntegerType(canon)) {
+        if (IsIntegralType(canon)) {
             cond = TryImplicitConversion(ctx, cond, scope->cond);
         } else {
             report_error(ctx->report, cond->Loc, "statement requires expression of integer type ('%T' invalid)",
@@ -288,7 +288,7 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
         report_error(ctx->report, Loc, "'case' statement not in switch statement");
     } else if (!IsErrorType(LHS->type->base)) {
         struct Type *canon = type_canonical(LHS->type->base);
-        if (!IsIntegerType(canon)) {
+        if (!IsIntegralType(canon)) {
             report_error(ctx->report, Loc, "integer constant expression must have integer type, not '%T'", LHS->type);
         } else {
             new->Cond = TryImplicitConversion(ctx, LHS, scope->cond);

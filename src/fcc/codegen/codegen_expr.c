@@ -1111,7 +1111,7 @@ static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
             struct mps number = s64_to_mps(is_inc ? 1 : -1);
             struct HirValue step = codegen_fconst(ctx, canon, mps_to_mpf(number, mpf_f64));
             next = codegen_complex_add(ctx, value, step);
-        } else if (IsIntegerType(canon)) {
+        } else if (IsIntegralType(canon)) {
             struct HirValue step = codegen_iconst(ctx, canon, u64_to_mpi(is_inc ? 1 : -1));
             next = codegen_complex_add(ctx, value, step);
         } else {
@@ -1143,12 +1143,12 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
         struct HirValue LHS = codegen_promoted_expr(ctx, expr->LHS, promotion);
         struct HirValue RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
 
-        if (IsPointerType(LT) && IsIntegerType(RT)) {
+        if (IsPointerType(LT) && IsIntegralType(RT)) {
             RHS = codegen_cast(ctx, RHS, GetIntPtrType(ctx->ast)->base);
             return hir_emit_ptr_stride(&ctx->builder, LHS, RHS);
         }
 
-        if (IsIntegerType(LT) && IsPointerType(RT)) {
+        if (IsIntegralType(LT) && IsPointerType(RT)) {
             LHS = codegen_cast(ctx, LHS, GetIntPtrType(ctx->ast)->base);
             return hir_emit_ptr_stride(&ctx->builder, RHS, LHS);
         }
@@ -1162,7 +1162,7 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
         struct HirValue LHS = codegen_promoted_expr(ctx, expr->LHS, promotion);
         struct HirValue RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
 
-        if (IsPointerType(LT) && IsIntegerType(RT)) {
+        if (IsPointerType(LT) && IsIntegralType(RT)) {
             RHS = codegen_cast(ctx, RHS, GetIntPtrType(ctx->ast)->base);
             struct HirValue offset = hir_emit_minus(&ctx->builder, RHS);
             return hir_emit_ptr_stride(&ctx->builder, LHS, offset);
@@ -1368,9 +1368,13 @@ static struct HirValue codegen_compound_assign(struct codegen *ctx, struct Compo
         result = hir_emit_rem(&ctx->builder, LHS, RHS);
         break;
     case BE_AddAssign:
-        if (IsPointerType(ResultTy)) {
+        if (IsPointerType(ComputeLT)) {
             struct HirValue offset = codegen_cast(ctx, RHS, GetIntPtrType(ctx->ast)->base);
             result = hir_emit_ptr_stride(&ctx->builder, LHS, offset);
+        } else if (IsPointerType(ResultTy)) {
+            struct HirValue offset = codegen_cast(ctx, LHS, GetUIntType(ctx->ast)->base);
+            offset = codegen_cast(ctx, offset, GetIntPtrType(ctx->ast)->base);
+            result = hir_emit_ptr_stride(&ctx->builder, RHS, offset);
         } else {
             result = codegen_complex_add(ctx, LHS, RHS);
         }
@@ -3974,6 +3978,7 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
     struct Type *canon = type_canonical(type);
     switch (value->kind) {
     case APV_Invalid:
+    case APV_Vector:
         unreachable();
 
     case APV_Int: {

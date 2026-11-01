@@ -158,42 +158,7 @@ struct Expr *parse_initializer(struct parser *ctx, struct QualType *type)
     if (lexer_is(ctx->lexer, LeftBraceToken))
         return parse_braced_initializer(ctx, type);
 
-    struct Expr *expr = parse_assign_expr(ctx);
-    if (expr_invalid(expr))
-        return nullptr;
-
-    struct Type *canon = type_canonical(type->base);
-    if (!IsErrorType(expr->type->base) && IsScalarType(canon)) {
-        struct QualType *unqual = type_unqual(ctx->ast, type);
-        if (!IsAssignmentCompatible(ctx->ast, expr, unqual->base)) {
-            struct Type *dst = type_canonical(unqual->base);
-            struct Type *src = type_canonical(expr->type->base);
-            if (IsNullptrType(dst)) {
-                report_error(ctx->report, expr->Loc,
-                             "initializing '%T' (aka 'nullptr_t') with an expression of incompatible type '%T'", unqual,
-                             expr->type);
-            } else if (IsPointerType(dst) && IsIntegerType(src)) {
-                report_error(
-                    ctx->report, expr->Loc,
-                    "incompatible integer to pointer conversion initializing '%T' with an expression of type '%T'",
-                    unqual, expr->type);
-            } else if (IsIntegerType(dst) && IsPointerType(src)) {
-                report_error(
-                    ctx->report, expr->Loc,
-                    "incompatible pointer to integer conversion initializing '%T' with an expression of type '%T'",
-                    unqual, expr->type);
-            } else {
-                report_error(ctx->report, expr->Loc, "incompatible types in initialization ('%T' and '%T')", unqual,
-                             expr->type);
-            }
-            return CreateRecoveryExpr(ctx->ast, expr->Loc);
-        }
-
-        expr = FunctionArrayLValueConversion(ctx->ast, expr);
-        expr = TryImplicitConversion(ctx->ast, expr, unqual);
-    }
-
-    return expr;
+    return parse_assign_expr(ctx);
 }
 
 static bool token_is_float(struct sv tt)

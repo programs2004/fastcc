@@ -3100,7 +3100,7 @@ struct MirValue *mir_emit_fcvt_from_uint(struct MirBuilder *ctx, struct MirValue
 
     struct mpi num;
     if (mir_is_integer(value, &num))
-        return mir_emit_float(ctx->module, type, mpi_to_mpf(num, mir_float_semantics(type)));
+        return mir_emit_float(ctx->module, type, mps_to_mpf(mps_new(num, false), mir_float_semantics(type)));
 
     return mir_cast(ctx, MIR_INST_FCVT_FROM_UINT, value, type);
 }
@@ -3116,7 +3116,8 @@ struct MirValue *mir_emit_fcvt_to_sint(struct MirBuilder *ctx, struct MirValue *
         struct mpf_type semantics = mir_float_semantics(value->type);
 
         struct mpf trunc = mpf_trunc(num);
-        struct mpf limit = mpi_to_mpf(mpi_smin_new(bits), semantics);
+        struct mps bound = mps_new(mpi_smin_new(bits), false);
+        struct mpf limit = mps_to_mpf(bound, semantics);
 
         if (!mpf_isfinite(num) || !mpf_oge(trunc, mpf_neg(limit)) || !mpf_olt(trunc, limit))
             return mir_emit_poison(ctx->module, type);
@@ -3139,13 +3140,15 @@ struct MirValue *mir_emit_fcvt_to_uint(struct MirBuilder *ctx, struct MirValue *
         struct mpf_type semantics = mir_float_semantics(value->type);
 
         struct mpf trunc = mpf_trunc(num);
-        struct mpf limit = mpi_to_mpf(mpi_smin_new(bits), semantics);
+        struct mps bound = mps_new(mpi_smin_new(bits), false);
+        struct mpf limit = mps_to_mpf(bound, semantics);
         limit = mpf_add(limit, limit);
 
         if (!mpf_isfinite(num) || !mpf_oge(trunc, f64_to_mpf(0.0, semantics)) || !mpf_olt(trunc, limit))
             return mir_emit_poison(ctx->module, type);
 
-        return mir_emit_integer(ctx->module, type, mpf_to_mpi(num, bits));
+        struct mps result = mpf_to_mps(num, bits, false);
+        return mir_emit_integer(ctx->module, type, result.mpi);
     }
 
     return mir_cast(ctx, MIR_INST_FCVT_TO_UINT, value, type);

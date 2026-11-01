@@ -42,3 +42,14 @@ int main(void)
     // CHECK: error: cannot assign to non-static data member 'x' with const-qualified type 'const int'
     b.x = 1;
 }
+
+void decayed_qualifiers(void)
+{
+    static const int array[2];
+
+    // CHECK: warning: initializing 'int *' with an expression of type 'const int[2]' discards qualifiers
+    int *pointer = array;
+
+    // CHECK: warning: passing 'const int[2]' to parameter of type 'int *' discards qualifiers
+    func(array);
+}

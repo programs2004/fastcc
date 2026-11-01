@@ -20,8 +20,25 @@ void test_fn_ptr(int (*fp)(void))
 
 struct S;
 
-void test_incomplete(struct S *p)
+void test_incomplete(struct S *p, struct S *const q)
 {
     // CHECK: error: arithmetic on a pointer to an incomplete type 'struct S'
     p++;
+
+    // CHECK: error: arithmetic on a pointer to an incomplete type 'struct S'
+    q--;
+}
+
+void test_compound_assign(int i, int *p, float f)
+{
+    int array[3];
+
+    // CHECK: error: incompatible pointer to integer conversion assigning to 'int' from 'int *'
+    i += p;
+
+    // CHECK: error: incompatible pointer to integer conversion assigning to 'int' from 'int *'
+    i += array;
+
+    // CHECK: error: invalid operands to binary expression ('float' and 'int *')
+    f += p;
 }

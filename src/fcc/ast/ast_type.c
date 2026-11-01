@@ -3,6 +3,7 @@
 
 #include "align.h"
 #include "ilog2.h"
+#include "minmax.h"
 
 #include <assert.h>
 
@@ -27,13 +28,16 @@ bool IsScalarType(struct Type *type)
 
 bool IsIntegerType(struct Type *type)
 {
-    if (IsEnumType(type))
-        return true;
+    return IsBuiltinClass(type, Char) || IsBuiltinClass(type, SChar) || IsBuiltinClass(type, Short) ||
+           IsBuiltinClass(type, Int) || IsBuiltinClass(type, Long) || IsBuiltinClass(type, LongLong) ||
+           IsBuiltinClass(type, Int128) || IsBuiltinClass(type, UChar) || IsBuiltinClass(type, UShort) ||
+           IsBuiltinClass(type, UInt) || IsBuiltinClass(type, ULong) || IsBuiltinClass(type, ULongLong) ||
+           IsBuiltinClass(type, UInt128);
+}
 
-    if (IsBitIntType(type))
-        return true;
-
-    return IsBuiltinClass(type, Char) || IsSignedInteger(type) || IsUnsignedInteger(type);
+bool IsIntegralType(struct Type *type)
+{
+    return IsIntegerType(type) || IsBoolType(type) || IsBitIntType(type) || IsEnumType(type);
 }
 
 bool IsSignedInteger(struct Type *type)
@@ -113,7 +117,7 @@ bool IsFloatingType(struct Type *type)
 
 bool IsArithmeticType(struct Type *type)
 {
-    return IsIntegerType(type) || IsFloatingType(type) || IsComplexType(type);
+    return IsIntegralType(type) || IsFloatingType(type) || IsComplexType(type);
 }
 
 bool IsComplexIntegerType(struct Type *type)
@@ -390,6 +394,13 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
         }
 
         type_space(ctx, empty);
+        return;
+    }
+
+    case VectorType: {
+        auto derived = type_container_of(type, struct VectorType);
+        fcc_putf(ctx, "__attribute__((__vector_size__(%zu * sizeof(%T)))) ", derived->count, derived->elem);
+        type_prefix(ctx, derived->elem, empty);
         return;
     }
 
@@ -746,6 +757,11 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
         return record->layout ? record->layout->size : 0;
     }
 
+    case VectorType: {
+        auto derived = container_of(canon, struct VectorType, type);
+        return roundup_pow_of_two(derived->count * type_sizeof(ctx, derived->elem->base));
+    }
+
     default:
         unreachable();
     }
@@ -825,6 +841,11 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
         return record->layout ? record->layout->alignment : 1;
     }
 
+    case VectorType: {
+        size_t size = type_sizeof(ctx, type);
+        return target_aarch64(ctx->target) ? min(size, zu(16)) : size;
+    }
+
     default:
         unreachable();
     }
@@ -883,6 +904,7 @@ bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
     case ComplexType:
     case EnumType:
     case RecordType:
+    case VectorType:
         return type_unqual_equals(ctx, a->base, b->base);
 
     case PointerType: {
@@ -992,6 +1014,12 @@ bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b)
         auto ta = container_of(a, struct IncompleteArrayType, type);
         auto tb = container_of(b, struct IncompleteArrayType, type);
         return type_unqual_equals(ctx, ta->elem->base, tb->elem->base);
+    }
+
+    case VectorType: {
+        auto ta = container_of(a, struct VectorType, type);
+        auto tb = container_of(b, struct VectorType, type);
+        return ta->count == tb->count && type_unqual_equals(ctx, ta->elem->base, tb->elem->base);
     }
 
     case EnumType: {
@@ -1293,14 +1321,11 @@ static int GetRealRank(struct ASTContext *ctx, struct Type *type)
     }
 }
 
-static struct QualType *CommonRealType(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
+int GetFloatingTypeOrder(struct ASTContext *ctx, struct Type *a, struct Type *b)
 {
-    if (IsErrorType(a->base) || IsErrorType(b->base))
-        return IsErrorType(a->base) ? a : b;
-
-    int ra = GetRealRank(ctx, a->base);
-    int rb = GetRealRank(ctx, b->base);
-    return ra > rb ? a : b;
+    int ra = GetRealRank(ctx, a);
+    int rb = GetRealRank(ctx, b);
+    return ra - rb;
 }
 
 static int GetIntegerRank(struct ASTContext *ctx, struct Type *type)
@@ -1343,6 +1368,53 @@ static int GetIntegerRank(struct ASTContext *ctx, struct Type *type)
     }
 }
 
+static struct Type *GetEnumIntegerType(struct Type *type)
+{
+    auto enum_ty = container_of(type, struct EnumType, type);
+    struct Redecl *redecl = redecl_definition(&enum_ty->decl->redecl);
+
+    auto decl = container_of(redecl, struct EnumDecl, redecl);
+    return type_canonical(decl->compatible->base);
+}
+
+static int GetIntegerConversionRank(struct ASTContext *ctx, struct Type *type)
+{
+    int width = type_bitsof(ctx, type) * 8;
+    if (IsBitIntType(type))
+        return width;
+
+    return width + GetIntegerRank(ctx, type);
+}
+
+int GetIntegerTypeOrder(struct ASTContext *ctx, struct Type *a, struct Type *b)
+{
+    struct Type *canonA = type_canonical(a);
+    struct Type *canonB = type_canonical(b);
+
+    if (IsEnumType(canonA))
+        canonA = GetEnumIntegerType(canonA);
+
+    if (IsEnumType(canonB))
+        canonB = GetEnumIntegerType(canonB);
+
+    if (type_unqual_equals(ctx, canonA, canonB))
+        return 0;
+
+    bool unsignedA = IsUnsignedIntegerOrEnumerationType(ctx, canonA);
+    bool unsignedB = IsUnsignedIntegerOrEnumerationType(ctx, canonB);
+
+    int ra = GetIntegerConversionRank(ctx, canonA);
+    int rb = GetIntegerConversionRank(ctx, canonB);
+
+    if (unsignedA == unsignedB)
+        return ra - rb;
+
+    if (unsignedA)
+        return ra >= rb ? 1 : -1;
+
+    return rb >= ra ? -1 : 1;
+}
+
 static struct QualType *UnsignedIntegerForRank(struct ASTContext *ctx, int rank)
 {
     switch (rank) {
@@ -1367,51 +1439,23 @@ static struct QualType *UnsignedIntegerForRank(struct ASTContext *ctx, int rank)
 
 static struct QualType *CommonIntegerType(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
 {
-    if (IsErrorType(a->base) || IsErrorType(b->base))
-        return IsErrorType(a->base) ? a : b;
+    bool signedA = IsSignedIntegerOrEnumerationType(ctx, a->base);
+    bool signedB = IsSignedIntegerOrEnumerationType(ctx, b->base);
 
-    if (IsBitIntType(a->base) || IsBitIntType(b->base)) {
-        size_t a_width = type_bitsof(ctx, a->base);
-        size_t b_width = type_bitsof(ctx, b->base);
+    if (signedA == signedB)
+        return GetIntegerTypeOrder(ctx, a->base, b->base) >= 0 ? a : b;
 
-        if (a_width != b_width) {
-            return a_width > b_width ? a : b;
-        } else {
-            return !IsBitIntType(a->base) ? a : b;
-        }
-    }
+    struct QualType *st = signedA ? a : b;
+    struct QualType *ut = signedA ? b : a;
 
-    int ra = GetIntegerRank(ctx, a->base);
-    int rb = GetIntegerRank(ctx, b->base);
-
-    if (a == b)
-        return a;
-
-    if (IsSignedIntegerOrEnumerationType(ctx, a->base) && IsSignedIntegerOrEnumerationType(ctx, b->base))
-        return ra > rb ? a : b;
-
-    if (IsUnsignedIntegerOrEnumerationType(ctx, a->base) && IsUnsignedIntegerOrEnumerationType(ctx, b->base))
-        return ra > rb ? a : b;
-
-    struct QualType *st, *ut;
-    if (IsSignedIntegerOrEnumerationType(ctx, a->base)) {
-        st = a;
-        ut = b;
-    } else {
-        st = b;
-        ut = a;
-    }
-
-    int rs = GetIntegerRank(ctx, st->base);
-    int ru = GetIntegerRank(ctx, ut->base);
-
-    if (ru >= rs)
+    if (GetIntegerTypeOrder(ctx, ut->base, st->base) > 0)
         return ut;
 
-    if (type_sizeof(ctx, st->base) > type_sizeof(ctx, ut->base))
+    if (type_bitsof(ctx, st->base) > type_bitsof(ctx, ut->base))
         return st;
 
-    return UnsignedIntegerForRank(ctx, rs);
+    int rank = GetIntegerRank(ctx, st->base);
+    return UnsignedIntegerForRank(ctx, rank);
 }
 
 struct QualType *UsualArithmeticConversions(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
@@ -1432,7 +1476,7 @@ struct QualType *UsualArithmeticConversions(struct ASTContext *ctx, struct QualT
         struct QualType *elem;
         if (IsFloatingType(ra->base) || IsFloatingType(rb->base)) {
             if (IsFloatingType(ra->base) && IsFloatingType(rb->base))
-                elem = CommonRealType(ctx, ra, rb);
+                elem = GetFloatingTypeOrder(ctx, ra->base, rb->base) >= 0 ? ra : rb;
             else
                 elem = IsFloatingType(ra->base) ? ra : rb;
         } else {
@@ -1444,7 +1488,7 @@ struct QualType *UsualArithmeticConversions(struct ASTContext *ctx, struct QualT
 
     if (IsFloatingType(a->base) || IsFloatingType(b->base)) {
         if (IsFloatingType(a->base) && IsFloatingType(b->base))
-            return CommonRealType(ctx, a, b);
+            return GetFloatingTypeOrder(ctx, a->base, b->base) >= 0 ? a : b;
 
         return IsFloatingType(a->base) ? a : b;
     }
@@ -1492,6 +1536,16 @@ struct QualType *CreateComplexType(struct ASTContext *ctx, struct Type *elem)
     struct ComplexType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, ComplexType);
     new->elem = CreateQualType(ctx, canon, TQ_NONE);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
+}
+
+struct QualType *CreateVectorType(struct ASTContext *ctx, struct Type *elem, size_t count)
+{
+    struct Type *canon = type_canonical(elem);
+    struct VectorType *new = arena_bump(&ctx->arena, sizeof *new);
+    type_init(&new->type, VectorType);
+    new->elem = CreateQualType(ctx, canon, TQ_NONE);
+    new->count = count;
     return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
@@ -1755,6 +1809,11 @@ struct QualType *GetElementType(struct ASTContext *ctx, struct QualType *type)
     if (IsPointerType(canon->base)) {
         auto pointer = type_container_of(canon, struct PointerType);
         return pointer->pointee;
+    }
+
+    if (IsVectorType(canon->base)) {
+        auto vector = type_container_of(canon, struct VectorType);
+        return type_mergequal(ctx, vector->elem, canon);
     }
 
     unreachable();

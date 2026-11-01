@@ -17,6 +17,7 @@ struct Attr {
         NoreturnAttr,
         ReproducibleAttr,
         UnsequencedAttr,
+        VectorSizeAttr,
     } kind;
 
     struct SrcLoc Loc;
@@ -64,6 +65,17 @@ struct AlignedAttr *attrs_max_aligned(struct list_head *attrs);
 struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *expr, bool gnu);
 
 struct Attr *CreateAlignedTypeAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type);
+
+struct VectorSizeAttr {
+    union {
+        struct Attr;
+        struct Attr attr;
+    };
+
+    struct Expr *size;
+};
+
+struct Attr *CreateVectorSizeAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *size);
 
 struct MaxFieldAlignmentAttr {
     union {

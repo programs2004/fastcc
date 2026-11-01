@@ -49,6 +49,7 @@ static const char *str_cast[] = {
     [CE_BitCast] = "BitCast",
     [CE_IntegralToPointer] = "IntegralToPointer",
     [CE_PointerToIntegral] = "PointerToIntegral",
+    [CE_VectorSplat] = "VectorSplat",
 };
 
 void InitASTContext(struct ASTContext *ctx, struct driver *driver)
@@ -279,7 +280,7 @@ static inline void ast_dump_null(struct ASTDumper *ctx)
 
 static inline void ast_dump_attr(struct ASTDumper *ctx, struct Attr *attr)
 {
-    if (attr) {
+    if (attr && attr->kind != VectorSizeAttr) {
         ast_dump_flush(ctx, false);
         InitASTNode(ctx->top, AST_ATTR, attr);
     }
@@ -1420,6 +1421,14 @@ static void ast_dump_flush_type(struct ASTDumper *ctx, struct QualType *type)
         break;
     }
 
+    case VectorType: {
+        auto derived = type_container_of(type, struct VectorType);
+        ast_dump_type_name(ctx, "VectorType", type);
+        fcc_printf(" %zu\n", derived->count);
+        ast_dump_type(ctx, derived->elem);
+        break;
+    }
+
     case NullptrType:
         ast_dump_type_name(ctx, "NullptrType", type);
         fcc_printf("\n");
@@ -1568,6 +1577,16 @@ static void ast_dump_apvalue(struct APValue *value)
             auto derived = container_of(value, struct APComplexFloat, base);
             report_printf(AEC_CYAN, "ComplexFloat ");
             report_printf(AEC_CYAN_BOLD, "%e + %ei", mpf_to_f64(derived->real), mpf_to_f64(derived->imag));
+            return;
+        }
+
+        case APV_Vector: {
+            auto derived = container_of(value, struct APVector, base);
+            report_printf(AEC_CYAN, "Vector length=%zu", derived->count);
+            for (size_t i = 0; i < derived->count; i++) {
+                fcc_printf(" ");
+                ast_dump_apvalue(derived->elems[i]);
+            }
             return;
         }
 

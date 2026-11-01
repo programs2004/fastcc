@@ -15,3 +15,30 @@ int main(void)
     // CHECK: error: address of bit-field requested
     (void)&c.x;
 }
+
+struct S { int x; };
+union U { int x; };
+void function(void);
+
+void increment_decrement(struct S s, union U u, const struct S cs, typeof(nullptr) null)
+{
+    int array[2];
+
+    // CHECK: error: cannot increment value of type 'struct S'
+    s++;
+
+    // CHECK: error: cannot decrement value of type 'union U'
+    --u;
+
+    // CHECK: error: cannot increment value of type 'const struct S'
+    ++cs;
+
+    // CHECK: error: cannot decrement value of type 'int[2]'
+    array--;
+
+    // CHECK: error: cannot increment value of type 'void (void)'
+    function++;
+
+    // CHECK: error: cannot decrement value of type 'typeof (nullptr)'
+    null--;
+}

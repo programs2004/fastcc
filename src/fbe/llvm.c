@@ -358,34 +358,10 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
 
     case MIR_VALUE_FLOAT: {
         auto derived = container_of(value, struct MirFloatValue, value);
-        LLVMTypeRef type = llvm_type(ctx, derived->type);
-
-        u32 bits;
-        switch (derived->type->kind) {
-        case MIR_TYPE_F16:
-            bits = 16;
-            break;
-        case MIR_TYPE_F32:
-            bits = 32;
-            break;
-        case MIR_TYPE_F64:
-            bits = 64;
-            break;
-        case MIR_TYPE_F80:
-            bits = 80;
-            break;
-        case MIR_TYPE_F128:
-            bits = 128;
-            break;
-        default:
-            unreachable();
-        }
-
-        u64 words[2] = {};
-        mpf_memcpy(words, derived->number);
-
-        LLVMTypeRef integer = LLVMIntTypeInContext(ctx->context, bits);
-        return LLVMConstBitCast(LLVMConstIntOfArbitraryPrecision(integer, bits <= 64 ? 1 : 2, words), type);
+        struct mpi bits = mpf_to_mpi(derived->number);
+        LLVMTypeRef floating = llvm_type(ctx, derived->type);
+        LLVMTypeRef integral = LLVMIntTypeInContext(ctx->context, bits.size);
+        return LLVMConstBitCast(llvm_mpi(integral, bits), floating);
     }
 
     case MIR_VALUE_ARRAY: {

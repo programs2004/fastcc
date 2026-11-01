@@ -36,7 +36,7 @@ f64 mpf_to_f64(struct mpf n);
 
 struct mpf f64_to_mpf(f64 n, struct mpf_type type);
 
-struct mpi mpf_to_mpi(struct mpf n, size_t size);
+struct mpi mpf_to_mpi(struct mpf n);
 
 struct mpf mpi_to_mpf(struct mpi n, struct mpf_type type);
 

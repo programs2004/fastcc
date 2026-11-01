@@ -10,6 +10,9 @@ int main(void)
         // CHECK: error: integer constant expression must have integer type, not 'double'
         case 1.0: ;
 
+        // CHECK: error: expression is not an integer constant expression
+        case 1 / 0: ;
+
         // CHECK: error: duplicate case value '0'
         case 0: case 0: ;
 

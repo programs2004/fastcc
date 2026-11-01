@@ -47,6 +47,7 @@ struct Expr {
     bool IsXValue;
     bool IsBitField;
     bool IsRegister;
+    bool IsVectorElement;
 
     struct SrcLoc Loc;
     struct QualType *type;
@@ -76,6 +77,11 @@ inline static bool IsBitfieldExpr(struct Expr *expr)
 inline static bool IsRegisterExpr(struct Expr *expr)
 {
     return expr->IsRegister;
+}
+
+inline static bool IsVectorElementExpr(struct Expr *expr)
+{
+    return expr->IsVectorElement;
 }
 
 void expr_format(FFILE *ctx, va_list *arg);
@@ -534,6 +540,7 @@ struct CastExpr {
         CE_BitCast,
         CE_IntegralToPointer,
         CE_PointerToIntegral,
+        CE_VectorSplat,
     } opcode;
 
     struct Expr *sub;
@@ -637,6 +644,7 @@ struct APValue {
         APV_Struct,
         APV_Union,
         APV_WideString,
+        APV_Vector,
     } kind;
 };
 
@@ -773,6 +781,23 @@ static inline bool IsAPArray(struct APValue *value)
 }
 
 struct APValue *CreateAPArray(struct ASTContext *ctx, size_t count);
+
+struct APVector {
+    union {
+        struct APValue;
+        struct APValue base;
+    };
+
+    size_t count;
+    struct APValue *elems[];
+};
+
+static inline bool IsAPVector(struct APValue *value)
+{
+    return value->kind == APV_Vector;
+}
+
+struct APValue *CreateAPVector(struct ASTContext *ctx, size_t count);
 
 struct APStruct {
     union {

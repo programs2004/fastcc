@@ -1,6 +1,8 @@
 #include "parser_decl.h"
 #include "parser_expr.h"
 
+#include "ilog2.h"
+
 #include <assert.h>
 
 void declspec_init(struct declspec *spec, struct SrcLoc Loc)
@@ -140,6 +142,61 @@ static struct QualType *declspec_to_type(struct parser *ctx, struct declspec *sp
     return nullptr;
 }
 
+static struct QualType *complete_vector_type(struct parser *ctx, struct QualType *type, struct VectorSizeAttr *attr)
+{
+    struct QualType *canon = type_desugar(ctx->ast, type);
+    if (IsErrorType(canon->base))
+        return type;
+
+    if (!IsIntegerType(canon->base) && !IsBitIntType(canon->base) && !IsFloatingType(canon->base)) {
+        report_error(ctx->report, attr->Loc, "invalid vector element type '%T'", type);
+        return CreateErrorType(ctx->ast);
+    }
+
+    size_t bits = type_bitsof(ctx->ast, canon->base);
+    if (IsBitIntType(canon->base) && !is_power_of_2(bits)) {
+        report_error(ctx->report, attr->Loc, "'_BitInt' vector element width must be a power of 2");
+        return CreateErrorType(ctx->ast);
+    }
+
+    struct APValue *value = eval_expr(ctx->ast, attr->size);
+    if (!IsAPInt(value)) {
+        report_error(ctx->report, attr->Loc, "vector_size attribute requires an integer constant");
+        return CreateErrorType(ctx->ast);
+    }
+
+    auto ivalue = container_of(value, struct APInt, base);
+    if (mps_sign(ivalue->value) < 0) {
+        report_error(ctx->report, attr->size->Loc, "vector must have non-negative size");
+        return CreateErrorType(ctx->ast);
+    }
+
+    if (!mps_sign(ivalue->value)) {
+        report_error(ctx->report, attr->Loc, "zero vector size");
+        return CreateErrorType(ctx->ast);
+    }
+
+    if (mps_log2(ivalue->value) >= 64) {
+        report_error(ctx->report, attr->Loc, "vector size too large");
+        return CreateErrorType(ctx->ast);
+    }
+
+    size_t size = mps_to_u64(ivalue->value);
+    size_t elem = type_sizeof(ctx->ast, canon->base);
+    if (size % elem) {
+        report_error(ctx->report, attr->Loc, "vector size not an integral multiple of component size");
+        return CreateErrorType(ctx->ast);
+    }
+
+    if (size / elem > 0xffffffff) {
+        report_error(ctx->report, attr->Loc, "vector size too large");
+        return CreateErrorType(ctx->ast);
+    }
+
+    struct QualType *new = CreateVectorType(ctx->ast, canon->base, size / elem);
+    return type_copyqual(ctx->ast, new->base, canon);
+}
+
 struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
 {
     enum typespec TS = spec->specs;
@@ -214,6 +271,14 @@ struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
     enum typequal mask = TQ_CONST | TQ_RESTRICT | TQ_VOLATILE;
     type->quals = spec->quals & mask;
 
+    struct Attr *attr;
+    list_for_each_entry (attr, &spec->attrs, node) {
+        if (attr->kind == VectorSizeAttr) {
+            auto vector = container_of(attr, struct VectorSizeAttr, attr);
+            type = complete_vector_type(ctx, type, vector);
+        }
+    }
+
     return type;
 }
 
@@ -270,7 +335,7 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
             }
 
             struct Type *size_ty = type_canonical(size->type->base);
-            if (!IsIntegerType(size_ty)) {
+            if (!IsIntegralType(size_ty)) {
                 report_error(ctx->report, size->Loc, "size of array has non-integer type '%T'", size->type);
                 break;
             }
@@ -303,6 +368,14 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
             }
             break;
         }
+        }
+    }
+
+    struct Attr *attr;
+    list_for_each_entry (attr, &decl->attrs, node) {
+        if (attr->kind == VectorSizeAttr) {
+            auto vector = container_of(attr, struct VectorSizeAttr, attr);
+            type = complete_vector_type(ctx, type, vector);
         }
     }
 
@@ -1461,37 +1534,77 @@ static void parse_attribute(struct parser *ctx, struct token tt, struct list_hea
     parse_balanced_tokens_opt(ctx);
 }
 
-static void parse_attribute_gnu(struct parser *ctx, struct token tt, struct list_head *attrs)
+static bool parse_attribute_gnu(struct parser *ctx, struct token tt, struct list_head *attrs)
 {
     if (!sv_strcmp(tt.lexeme, sv("always_inline")) || !sv_strcmp(tt.lexeme, sv("__always_inline__"))) {
         struct Attr *new = CreateAttr(ctx->ast, AlwaysInlineAttr, tt.Loc);
         list_add_tail(&new->node, attrs);
         parse_balanced_tokens_opt(ctx);
-        return;
+        return true;
     }
 
     if (!sv_strcmp(tt.lexeme, sv("aligned"))) {
         if (!lexer_match(ctx->lexer, LeftParenToken)) {
             lexer_error(ctx->lexer, "expected '('");
-            return;
+            return true;
         }
 
         struct Expr *expr = parse_constant_expr(ctx);
         if (expr_invalid(expr))
-            return;
+            return true;
 
         if (!lexer_match(ctx->lexer, RightParenToken)) {
             lexer_error(ctx->lexer, "expected ')'");
             parser_skip(ctx, StopAtSemi | StopAtParen);
-            return;
+            return true;
         }
 
         struct Attr *new = CreateAlignedExprAttr(ctx->ast, tt.Loc, expr, true);
         list_add_tail(&new->node, attrs);
-        return;
+        return true;
+    }
+
+    if (!sv_strcmp(tt.lexeme, sv("vector_size")) || !sv_strcmp(tt.lexeme, sv("__vector_size__"))) {
+        if (!lexer_match(ctx->lexer, LeftParenToken)) {
+            report_error(ctx->report, tt.Loc, "'vector_size' attribute takes one argument");
+            return true;
+        }
+
+        LIST_HEAD(args);
+        while (!lexer_is(ctx->lexer, RightParenToken)) {
+            struct Expr *arg = parse_assign_expr(ctx);
+            if (expr_invalid(arg)) {
+                parser_skip(ctx, StopAtSemi | StopAtBrace);
+                return false;
+            }
+
+            list_add_tail(&arg->node, &args);
+
+            if (!lexer_match(ctx->lexer, CommaToken))
+                break;
+        }
+
+        if (!lexer_match(ctx->lexer, RightParenToken)) {
+            lexer_error(ctx->lexer, "expected ')'");
+            parser_skip(ctx, StopAtSemi | StopAtBrace);
+            return false;
+        }
+
+        if (!list_is_singular(&args)) {
+            report_error(ctx->report, tt.Loc, "'vector_size' attribute takes one argument");
+            return true;
+        }
+
+        auto size = list_first_entry(&args, struct Expr, node);
+        list_del_init(&size->node);
+
+        struct Attr *new = CreateVectorSizeAttr(ctx->ast, tt.Loc, size);
+        list_add_tail(&new->node, attrs);
+        return true;
     }
 
     parse_attribute(ctx, tt, attrs);
+    return true;
 }
 
 void parse_attribute_specifier(struct parser *ctx, struct list_head *attrs)
@@ -1569,15 +1682,16 @@ void parse_gnu_attribute_specifier(struct parser *ctx, struct list_head *attrs)
         return;
     }
 
-    do {
-        if (lexer_is(ctx->lexer, RightParenToken))
-            break;
-
+    while (!lexer_is(ctx->lexer, RightParenToken)) {
         struct token tt = ctx->lexer->current;
         lexer_advance(ctx->lexer);
 
-        parse_attribute_gnu(ctx, tt, attrs);
-    } while (lexer_match(ctx->lexer, CommaToken));
+        if (!parse_attribute_gnu(ctx, tt, attrs))
+            return;
+
+        if (!lexer_match(ctx->lexer, CommaToken))
+            break;
+    }
 
     if (!lexer_match(ctx->lexer, RightParenToken)) {
         lexer_error(ctx->lexer, "expected ')'");

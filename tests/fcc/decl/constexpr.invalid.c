@@ -17,3 +17,15 @@ enum { A = b };
 
 // CHECK: error: static assertion expression is not an integral constant expression
 static_assert(b);
+
+// CHECK: error: constexpr variable 'quotient' must be initialized by a constant expression
+constexpr int quotient = 1 / 0;
+
+// CHECK: error: constexpr variable 'modulo' must be initialized by a constant expression
+constexpr int modulo = 1 % 0;
+
+// CHECK: error: expression is not an integer constant expression
+enum { C = 1 / 0 };
+
+// CHECK: error: static assertion expression is not an integral constant expression
+static_assert(1 % 0);

@@ -13,6 +13,9 @@
 
 typedef unsigned _BitInt(24) uint24_t;
 
+enum SignedEnum { SignedEnumNegative = -1 };
+static_assert(__builtin_elementwise_abs((enum SignedEnum)-1) == 1);
+
 static_assert(__builtin_elementwise_abs((signed char)-0x12) == 0x12);
 static_assert(__builtin_elementwise_abs((signed char)-0x80) == (signed char)-0x80);
 static_assert(__builtin_elementwise_abs(-0x12345678) == 0x12345678);

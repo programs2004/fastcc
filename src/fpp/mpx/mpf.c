@@ -200,18 +200,11 @@ struct mpf f64_to_mpf(f64 n, struct mpf_type type)
     u64 bits;
     memcpy(&bits, &n, sizeof(bits));
 
-    struct mpi value = u64_to_mpi(bits);
-    struct mpi mantissa = mpi_uextend(mpi_ireduce(value, 52), 53);
-    struct mpi exponent = mpi_ireduce(mpi_ushr_imm_u(value, 52), 11);
-
-    if (mpi_usign(exponent)) {
-        mantissa = mpi_bor(mantissa, mpi_smin_new(53));
-    }
-
-    return mpf_convert(mpf_new(bits >> 63, exponent, mantissa), type);
+    struct mpf value = mpi_to_mpf(u64_to_mpi(bits), mpf_f64);
+    return mpf_convert(value, type);
 }
 
-struct mpi mpf_to_mpi(struct mpf n, size_t size)
+static struct mpi mpf_to_mpu(struct mpf n, size_t size)
 {
     if (mpf_isnan(n) || n.sign)
         return mpi_umin_new(size);
@@ -238,17 +231,46 @@ struct mpi mpf_to_mpi(struct mpf n, size_t size)
     return mpi_ireduce(value, size);
 }
 
+struct mpi mpf_to_mpi(struct mpf n)
+{
+    size_t E = n.exponent.size;
+    size_t M = n.mantissa.size;
+    bool fp80 = (E == 15 && M == 64);
+
+    size_t fraction = M - !fp80;
+    size_t bits = 1 + E + fraction;
+
+    struct mpi result = mpi_uextend(mpi_ireduce(n.mantissa, fraction), bits);
+    result = mpi_bor(result, mpi_ishl_imm_u(mpi_uextend(n.exponent, bits), fraction));
+
+    if (n.sign)
+        result = mpi_bor(result, mpi_smin_new(bits));
+
+    return result;
+}
+
 struct mpf mpi_to_mpf(struct mpi n, struct mpf_type type)
 {
-    return mpf_rounding(mpf_biased(false, u64_to_mpi(n.size - 1), n, type), type);
+    bool fp80 = (type.exponents == 15 && type.mantissas == 64);
+    size_t fraction = type.mantissas - !fp80;
+    assert(n.size == 1 + type.exponents + fraction);
+
+    struct mpi exponent = mpi_ireduce(mpi_ushr_imm_u(n, fraction), type.exponents);
+    struct mpi mantissa = mpi_uextend(mpi_ireduce(n, fraction), type.mantissas);
+
+    if (!fp80 && mpi_usign(exponent))
+        mantissa = mpi_bor(mantissa, mpi_smin_new(type.mantissas));
+
+    bool sign = mpi_to_u64(mpi_ushr_imm_u(n, n.size - 1));
+    return mpf_new(sign, exponent, mantissa);
 }
 
 struct mps mpf_to_mps(struct mpf n, size_t size, bool sign)
 {
     if (!sign)
-        return mps_new(mpf_to_mpi(n, size), false);
+        return mps_new(mpf_to_mpu(n, size), false);
 
-    struct mpi value = mpf_to_mpi(mpf_abs(n), size);
+    struct mpi value = mpf_to_mpu(mpf_abs(n), size);
     if (n.sign)
         return mps_new(mpi_ineg(mpi_umin(value, mpi_smin_new(size))), true);
 
@@ -257,7 +279,9 @@ struct mps mpf_to_mps(struct mpf n, size_t size, bool sign)
 
 struct mpf mps_to_mpf(struct mps n, struct mpf_type type)
 {
-    struct mpf result = mpi_to_mpf(mps_abs(n).mpi, type);
+    struct mpi magnitude = mps_abs(n).mpi;
+    struct mpi exponent = u64_to_mpi(magnitude.size - 1);
+    struct mpf result = mpf_rounding(mpf_biased(false, exponent, magnitude, type), type);
     return mps_sign(n) < 0 ? mpf_neg(result) : result;
 }
 
@@ -766,21 +790,8 @@ struct mpf mpf_fma(struct mpf a, struct mpf b, struct mpf c)
 
 void mpf_memcpy(void *dst, struct mpf src)
 {
-    size_t E = src.exponent.size;
-    size_t M = src.mantissa.size;
-    bool fp80 = (E == 15 && M == 64);
-
-    size_t fraction = M - !fp80;
-    size_t bits = 1 + E + fraction;
-
-    struct mpi result = mpi_uextend(mpi_ireduce(src.mantissa, fraction), bits);
-    result = mpi_bor(result, mpi_ishl_imm_u(mpi_uextend(src.exponent, bits), fraction));
-
-    if (src.sign) {
-        result = mpi_bor(result, mpi_smin_new(bits));
-    }
-
-    mpi_memcpy(dst, result);
+    struct mpi bits = mpf_to_mpi(src);
+    mpi_memcpy(dst, bits);
 }
 
 static struct mpi mpi_pow5(struct mpi n)
