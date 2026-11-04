@@ -50,6 +50,7 @@ static const char *str_cast[] = {
     [CE_IntegralToPointer] = "IntegralToPointer",
     [CE_PointerToIntegral] = "PointerToIntegral",
     [CE_VectorSplat] = "VectorSplat",
+    [CE_BooleanToSignedIntegral] = "BooleanToSignedIntegral",
 };
 
 void InitASTContext(struct ASTContext *ctx, struct driver *driver)
@@ -280,7 +281,7 @@ static inline void ast_dump_null(struct ASTDumper *ctx)
 
 static inline void ast_dump_attr(struct ASTDumper *ctx, struct Attr *attr)
 {
-    if (attr && attr->kind != VectorSizeAttr) {
+    if (attr && attr->kind != VectorSizeAttr && attr->kind != ExtVectorTypeAttr) {
         ast_dump_flush(ctx, false);
         InitASTNode(ctx->top, AST_ATTR, attr);
     }
@@ -1424,6 +1425,14 @@ static void ast_dump_flush_type(struct ASTDumper *ctx, struct QualType *type)
     case VectorType: {
         auto derived = type_container_of(type, struct VectorType);
         ast_dump_type_name(ctx, "VectorType", type);
+        fcc_printf(" %zu\n", derived->count);
+        ast_dump_type(ctx, derived->elem);
+        break;
+    }
+
+    case ExtVectorType: {
+        auto derived = type_container_of(type, struct VectorType);
+        ast_dump_type_name(ctx, "ExtVectorType", type);
         fcc_printf(" %zu\n", derived->count);
         ast_dump_type(ctx, derived->elem);
         break;

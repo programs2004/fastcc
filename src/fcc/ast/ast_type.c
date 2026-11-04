@@ -404,6 +404,12 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
         return;
     }
 
+    case ExtVectorType: {
+        auto derived = type_container_of(type, struct VectorType);
+        type_prefix(ctx, derived->elem, empty);
+        return;
+    }
+
     case ComplexType: {
         auto derived = type_container_of(type, struct ComplexType);
         fcc_puts(ctx, "_Complex ");
@@ -549,6 +555,13 @@ static void type_suffix(FFILE *ctx, struct QualType *type, bool empty)
         auto derived = type_container_of(type, struct IncompleteArrayType);
         fcc_puts(ctx, "[]");
         type_suffix(ctx, derived->elem, empty);
+        return;
+    }
+
+    case ExtVectorType: {
+        auto derived = type_container_of(type, struct VectorType);
+        type_suffix(ctx, derived->elem, empty);
+        fcc_putf(ctx, " __attribute__((ext_vector_type(%zu)))", derived->count);
         return;
     }
 
@@ -757,8 +770,12 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
         return record->layout ? record->layout->size : 0;
     }
 
-    case VectorType: {
+    case VectorType:
+    case ExtVectorType: {
         auto derived = container_of(canon, struct VectorType, type);
+        if (IsBoolType(derived->elem->base))
+            return roundup_pow_of_two(max(derived->count, zu(8))) / 8;
+
         return roundup_pow_of_two(derived->count * type_sizeof(ctx, derived->elem->base));
     }
 
@@ -841,7 +858,8 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
         return record->layout ? record->layout->alignment : 1;
     }
 
-    case VectorType: {
+    case VectorType:
+    case ExtVectorType: {
         size_t size = type_sizeof(ctx, type);
         return target_aarch64(ctx->target) ? min(size, zu(16)) : size;
     }
@@ -905,6 +923,7 @@ bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
     case EnumType:
     case RecordType:
     case VectorType:
+    case ExtVectorType:
         return type_unqual_equals(ctx, a->base, b->base);
 
     case PointerType: {
@@ -1016,7 +1035,8 @@ bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b)
         return type_unqual_equals(ctx, ta->elem->base, tb->elem->base);
     }
 
-    case VectorType: {
+    case VectorType:
+    case ExtVectorType: {
         auto ta = container_of(a, struct VectorType, type);
         auto tb = container_of(b, struct VectorType, type);
         return ta->count == tb->count && type_unqual_equals(ctx, ta->elem->base, tb->elem->base);
@@ -1071,10 +1091,16 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
     a = type_desugar(ctx, a);
     b = type_desugar(ctx, b);
 
-    if (type_kind(a->base) != type_kind(b->base))
+    if (a->quals != b->quals)
         return false;
 
-    if (a->quals != b->quals)
+    if (IsVectorType(a->base) && IsVectorType(b->base)) {
+        auto ta = type_container_of(a, struct VectorType);
+        auto tb = type_container_of(b, struct VectorType);
+        return ta->count == tb->count && type_unqual_equals(ctx, ta->elem->base, tb->elem->base);
+    }
+
+    if (type_kind(a->base) != type_kind(b->base))
         return false;
 
     if (type_equals(ctx, a, b))
@@ -1458,11 +1484,8 @@ static struct QualType *CommonIntegerType(struct ASTContext *ctx, struct QualTyp
     return UnsignedIntegerForRank(ctx, rank);
 }
 
-struct QualType *UsualArithmeticConversions(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
+struct QualType *ArithmeticConversions(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
 {
-    a = UsualUnaryConversions(ctx, a);
-    b = UsualUnaryConversions(ctx, b);
-
     if (IsErrorType(a->base) || IsErrorType(b->base))
         return IsErrorType(a->base) ? a : b;
 
@@ -1494,6 +1517,13 @@ struct QualType *UsualArithmeticConversions(struct ASTContext *ctx, struct QualT
     }
 
     return CommonIntegerType(ctx, a, b);
+}
+
+struct QualType *UsualArithmeticConversions(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
+{
+    struct QualType *ConvLT = UsualUnaryConversions(ctx, a);
+    struct QualType *ConvRT = UsualUnaryConversions(ctx, b);
+    return ArithmeticConversions(ctx, ConvLT, ConvRT);
 }
 
 struct QualType *CreateErrorType(struct ASTContext *ctx)
@@ -1544,6 +1574,16 @@ struct QualType *CreateVectorType(struct ASTContext *ctx, struct Type *elem, siz
     struct Type *canon = type_canonical(elem);
     struct VectorType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, VectorType);
+    new->elem = CreateQualType(ctx, canon, TQ_NONE);
+    new->count = count;
+    return CreateQualType(ctx, &new->type, TQ_NONE);
+}
+
+struct QualType *CreateExtVectorType(struct ASTContext *ctx, struct Type *elem, size_t count)
+{
+    struct Type *canon = type_canonical(elem);
+    struct VectorType *new = arena_bump(&ctx->arena, sizeof *new);
+    type_init(&new->type, ExtVectorType);
     new->elem = CreateQualType(ctx, canon, TQ_NONE);
     new->count = count;
     return CreateQualType(ctx, &new->type, TQ_NONE);
