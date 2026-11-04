@@ -10,6 +10,7 @@ struct Attr {
         AsmLabelAttr,
         BuiltinAttr,
         DeprecatedAttr,
+        ExtVectorTypeAttr,
         FallthroughAttr,
         MaxFieldAlignmentAttr,
         MaybeUnusedAttr,
@@ -76,6 +77,17 @@ struct VectorSizeAttr {
 };
 
 struct Attr *CreateVectorSizeAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *size);
+
+struct ExtVectorTypeAttr {
+    union {
+        struct Attr;
+        struct Attr attr;
+    };
+
+    struct Expr *count;
+};
+
+struct Attr *CreateExtVectorTypeAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *count);
 
 struct MaxFieldAlignmentAttr {
     union {

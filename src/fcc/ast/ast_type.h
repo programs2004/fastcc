@@ -17,6 +17,7 @@ struct Type {
         VariableArray,
         IncompleteArray,
         EnumType,
+        ExtVectorType,
         FunctionProto,
         NullptrType,
         ParenType,
@@ -125,6 +126,8 @@ struct QualType *type_copyqual(struct ASTContext *ctx, struct Type *dst, struct 
 struct QualType *type_mergequal(struct ASTContext *ctx, struct QualType *dst, struct QualType *src);
 
 struct QualType *UsualUnaryConversions(struct ASTContext *ctx, struct QualType *type);
+
+struct QualType *ArithmeticConversions(struct ASTContext *ctx, struct QualType *a, struct QualType *b);
 
 struct QualType *UsualArithmeticConversions(struct ASTContext *ctx, struct QualType *a, struct QualType *b);
 
@@ -397,9 +400,21 @@ struct VectorType {
 
 struct QualType *CreateVectorType(struct ASTContext *ctx, struct Type *elem, size_t count);
 
-static inline bool IsVectorType(struct Type *type)
+struct QualType *CreateExtVectorType(struct ASTContext *ctx, struct Type *elem, size_t count);
+
+static inline bool IsExtVectorType(struct Type *type)
+{
+    return type->kind == ExtVectorType;
+}
+
+static inline bool IsGNUVectorType(struct Type *type)
 {
     return type->kind == VectorType;
+}
+
+static inline bool IsVectorType(struct Type *type)
+{
+    return IsExtVectorType(type) || IsGNUVectorType(type);
 }
 
 struct PointerType {

@@ -541,6 +541,7 @@ struct CastExpr {
         CE_IntegralToPointer,
         CE_PointerToIntegral,
         CE_VectorSplat,
+        CE_BooleanToSignedIntegral,
     } opcode;
 
     struct Expr *sub;

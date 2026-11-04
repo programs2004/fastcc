@@ -35,6 +35,11 @@ struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr)
         return CreateVectorSizeAttr(ctx, attr->Loc, vector->size);
     }
 
+    if (attr->kind == ExtVectorTypeAttr) {
+        auto vector = container_of(attr, struct ExtVectorTypeAttr, attr);
+        return CreateExtVectorTypeAttr(ctx, attr->Loc, vector->count);
+    }
+
     if (attr->kind == AlignedAttr) {
         struct AlignedAttr *new = arena_bump(&ctx->arena, sizeof *new);
         memcpy(new, attr, sizeof *new);
@@ -89,6 +94,14 @@ struct Attr *CreateVectorSizeAttr(struct ASTContext *ctx, struct SrcLoc Loc, str
     struct VectorSizeAttr *new = arena_bump(&ctx->arena, sizeof *new);
     attr_init(&new->attr, VectorSizeAttr, Loc);
     new->size = size;
+    return &new->attr;
+}
+
+struct Attr *CreateExtVectorTypeAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *count)
+{
+    struct ExtVectorTypeAttr *new = arena_bump(&ctx->arena, sizeof *new);
+    attr_init(&new->attr, ExtVectorTypeAttr, Loc);
+    new->count = count;
     return &new->attr;
 }
 
