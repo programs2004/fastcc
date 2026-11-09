@@ -1446,7 +1446,7 @@ struct Decl *CreateIndirectFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, 
 
     if (indirect->kind == FieldDecl) {
         new->num_paths = 2;
-        new->paths = arena_bump(&ctx->arena, new->num_paths * sizeof(*new->paths));
+        new->paths = arena_bump(&ctx->arena, new->num_paths * sizeof(struct FieldDecl *));
         new->paths[0] = anoy;
         new->paths[1] = container_of(indirect, struct FieldDecl, decl);
     } else {
@@ -1454,7 +1454,7 @@ struct Decl *CreateIndirectFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, 
         auto idecl = container_of(indirect, struct IndirectFieldDecl, decl);
 
         new->num_paths = idecl->num_paths + 1;
-        new->paths = arena_bump(&ctx->arena, new->num_paths * sizeof(*new->paths));
+        new->paths = arena_bump(&ctx->arena, new->num_paths * sizeof(struct FieldDecl *));
         new->paths[0] = anoy;
 
         for (size_t i = 0; i < idecl->num_paths; i++) {

@@ -495,10 +495,10 @@ static struct MirStructType *type_convert_struct(struct HirModule *ctx, struct H
     size_t count = list_count_nodes(&type->fields);
 
     size_t num_indexes = 0;
-    size_t *mir_indexes = arena_bump(&ctx->arena, count * sizeof(*mir_indexes));
+    size_t *mir_indexes = arena_bump(&ctx->arena, count * sizeof(size_t));
 
     size_t num_fields = 0;
-    struct StructLayout *mir_fields = arena_bump(&ctx->arena, count * sizeof(*mir_fields));
+    struct StructLayout *mir_fields = arena_bump(&ctx->arena, count * sizeof(struct StructLayout));
 
     bool packed = false;
     struct BitFieldStorage storage = {};
@@ -541,10 +541,10 @@ static struct MirStructType *type_convert_struct(struct HirModule *ctx, struct H
         natural += mir_type_sizeof(field) * 8;
     }
 
-    *indexes = arena_bump(&ctx->arena, num_fields * sizeof(**indexes));
+    *indexes = arena_bump(&ctx->arena, num_fields * sizeof(size_t));
 
     size_t mir_index = 0;
-    struct MirType **fields = arena_bump(&ctx->arena, (num_fields * 2 + 1) * sizeof(*fields));
+    struct MirType **fields = arena_bump(&ctx->arena, (num_fields * 2 + 1) * sizeof(struct MirType *));
 
     u64 offset = 0;
     for (size_t i = 0; i < num_fields; i++) {
@@ -745,7 +745,7 @@ static struct MirFunctionType *function_type_convert(struct HirModule *ctx, stru
         count += argument_num_params(&info->args[i]);
 
     size_t index = 0;
-    struct MirAbiType *params = arena_bump(&ctx->arena, count * sizeof *params);
+    struct MirAbiType *params = arena_bump(&ctx->arena, count * sizeof(struct MirAbiType));
 
     if (info->result.info.kind == Indirect)
         params[index++] = mir_abi_type_sret(hir_type_convert(ctx, info->result.type));
@@ -821,7 +821,7 @@ static struct MirValue *hir_zero_value(struct HirModule *ctx, struct MirType *ty
         auto derived = container_of(type, struct MirArrayType, type);
         struct MirValue *elem = hir_zero_value(ctx, derived->elem);
 
-        struct MirValue **elems = arena_bump(&ctx->arena, derived->count * sizeof(*elems));
+        struct MirValue **elems = arena_bump(&ctx->arena, derived->count * sizeof(struct MirValue *));
         for (size_t i = 0; i < derived->count; i++)
             elems[i] = elem;
 
@@ -831,7 +831,7 @@ static struct MirValue *hir_zero_value(struct HirModule *ctx, struct MirType *ty
     case MIR_TYPE_STRUCT: {
         auto derived = container_of(type, struct MirStructType, type);
 
-        struct MirValue **fields = arena_bump(&ctx->arena, derived->count * sizeof(*fields));
+        struct MirValue **fields = arena_bump(&ctx->arena, derived->count * sizeof(struct MirValue *));
         for (size_t i = 0; i < derived->count; i++)
             fields[i] = hir_zero_value(ctx, derived->fields[i]);
 
@@ -902,7 +902,7 @@ static struct MirValue **hir_values_convert(struct HirModule *ctx, struct HirVal
     if (num_values == 0)
         return nullptr;
 
-    struct MirValue **result = arena_bump(&ctx->arena, num_values * sizeof(*result));
+    struct MirValue **result = arena_bump(&ctx->arena, num_values * sizeof(struct MirValue *));
     for (size_t i = 0; i < num_values; i++) {
         result[i] = values[i].real;
     }
@@ -969,8 +969,8 @@ struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, stru
         }
 
         size_t num_fields = num_nonzero + 1;
-        struct MirType **types = arena_bump(&ctx->arena, num_fields * sizeof(*types));
-        struct MirValue **fields = arena_bump(&ctx->arena, num_fields * sizeof(*fields));
+        struct MirType **types = arena_bump(&ctx->arena, num_fields * sizeof(struct MirType *));
+        struct MirValue **fields = arena_bump(&ctx->arena, num_fields * sizeof(struct MirValue *));
 
         for (size_t i = 0; i < num_nonzero; i++) {
             types[i] = values[i]->type;
@@ -989,7 +989,7 @@ struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, stru
     if (count < num_elems) {
         struct MirValue *filler = hir_zero_value(ctx, type_convert(ctx, array_ty->elem));
 
-        new = arena_bump(&ctx->arena, num_elems * sizeof(*new));
+        new = arena_bump(&ctx->arena, num_elems * sizeof(struct MirValue *));
         for (size_t i = 0; i < num_elems; i++) {
             new[i] = i < count ? values[i] : filler;
         }
@@ -1000,7 +1000,7 @@ struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, stru
         return hir_value(mir_emit_array(&ctx->module, array_ty, new), type);
     }
 
-    struct MirType **types = arena_bump(&ctx->arena, num_elems * sizeof(*types));
+    struct MirType **types = arena_bump(&ctx->arena, num_elems * sizeof(struct MirType *));
     for (size_t i = 0; i < num_elems; i++) {
         types[i] = new[i]->type;
     }
@@ -1048,7 +1048,7 @@ struct HirValue hir_emit_struct(struct HirModule *ctx, struct HirType *type, str
     auto struct_ty = type_convert_struct(ctx, record, &indexes);
 
     size_t num_fields = struct_ty->count;
-    struct MirValue **values = arena_bump(&ctx->arena, num_fields * sizeof(*values));
+    struct MirValue **values = arena_bump(&ctx->arena, num_fields * sizeof(struct MirValue *));
 
     for (size_t i = 0; i < num_fields; i++)
         values[i] = hir_zero_value(ctx, struct_ty->fields[i]);
@@ -1074,8 +1074,8 @@ struct HirValue hir_emit_struct(struct HirModule *ctx, struct HirType *type, str
     }
 
     size_t capacity = num_fields * 2 + 1;
-    struct MirType **constant_types = arena_bump(&ctx->arena, capacity * sizeof(*constant_types));
-    struct MirValue **constant_values = arena_bump(&ctx->arena, capacity * sizeof(*constant_values));
+    struct MirType **constant_types = arena_bump(&ctx->arena, capacity * sizeof(struct MirType *));
+    struct MirValue **constant_values = arena_bump(&ctx->arena, capacity * sizeof(struct MirValue *));
 
     u64 offset = 0;
     for (size_t i = 0; i < num_fields; i++) {
@@ -1618,7 +1618,7 @@ struct HirValue *hir_function_params(struct HirBuilder *ctx)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirFunctionType *type = ctx->function->type;
-    struct HirValue *result = arena_bump(&module->arena, type->count * sizeof(*result));
+    struct HirValue *result = arena_bump(&module->arena, type->count * sizeof(struct HirValue));
 
     function_params_init(ctx, result, true);
     function_params_init(ctx, result, false);
@@ -3449,7 +3449,7 @@ struct HirValue hir_emit_select(struct HirBuilder *ctx, struct HirValue cond, st
 static struct FunctionInfo *function_call_info(struct HirModule *ctx, struct HirFunctionType *type,
                                                struct HirValue args[], size_t num_args)
 {
-    struct HirType **types = arena_bump(&ctx->arena, num_args * sizeof(*types));
+    struct HirType **types = arena_bump(&ctx->arena, num_args * sizeof(struct HirType *));
     for (size_t i = 0; i < num_args; i++) {
         types[i] = i < type->count ? type->params[i] : args[i].type;
     }
@@ -3540,7 +3540,7 @@ static struct MirValue **call_arguments(struct HirBuilder *ctx, struct FunctionI
                                         struct HirValue args[], bool hasLV[], struct MirValue *sret)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct MirValue **new = arena_bump(&module->arena, num_params * sizeof(*new));
+    struct MirValue **new = arena_bump(&module->arena, num_params * sizeof(struct MirValue *));
 
     size_t index = 0;
     if (info->result.info.kind == Indirect) {
@@ -3584,7 +3584,7 @@ struct HirValue hir_emit_call(struct HirBuilder *ctx, struct HirValue callee, st
     struct MirValue **call_args = call_arguments(ctx, info, num_call_args, args, hasLV, sret);
 
     size_t index = 0;
-    struct MirAbiType *varargs = arena_bump(&module->arena, num_varargs * sizeof *varargs);
+    struct MirAbiType *varargs = arena_bump(&module->arena, num_varargs * sizeof(struct MirAbiType));
 
     for (size_t i = info->num_required; i < info->num_args; i++)
         index += argument_types(module, &info->args[i], varargs + index);

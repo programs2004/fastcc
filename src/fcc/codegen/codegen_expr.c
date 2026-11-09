@@ -789,7 +789,7 @@ static struct HirValue codegen_wide_string_literal(struct codegen *ctx, struct s
     if (entry->global)
         return hir_emit_global(ctx->module, entry->global, offset * (type->size / 8));
 
-    struct HirValue *elems = arena_bump(&ctx->arena, val.size * sizeof(*elems));
+    struct HirValue *elems = arena_bump(&ctx->arena, val.size * sizeof(struct HirValue));
     for (size_t i = 0; i < val.size; i++) {
         elems[i] = hir_emit_integer(ctx->module, type, u64_to_mpi(val.data[i]));
     }

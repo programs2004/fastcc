@@ -222,7 +222,7 @@ static inline LLVMLinkage llvm_linkage(enum MirLinkageKind linkage)
 static LLVMTypeRef llvm_struct_type(struct LLVMModule *ctx, struct MirStructType *type)
 {
     size_t num_fields = type->count;
-    LLVMTypeRef *fields = arena_bump(&ctx->arena, num_fields * sizeof(*fields));
+    LLVMTypeRef *fields = arena_bump(&ctx->arena, num_fields * sizeof(LLVMTypeRef));
     for (size_t i = 0; i < num_fields; i++) {
         fields[i] = llvm_type(ctx, type->fields[i]);
     }
@@ -244,7 +244,7 @@ static LLVMTypeRef llvm_struct_type(struct LLVMModule *ctx, struct MirStructType
 
 static LLVMTypeRef llvm_function_type(struct LLVMModule *ctx, struct MirFunctionType *type)
 {
-    LLVMTypeRef *params = arena_bump(&ctx->arena, type->count * sizeof *params);
+    LLVMTypeRef *params = arena_bump(&ctx->arena, type->count * sizeof(LLVMTypeRef));
     for (size_t i = 0; i < type->count; i++) {
         struct MirAbiType param = type->params[i];
         if (param.kind == MIR_ABI_SRET || param.kind == MIR_ABI_BYVAL)
@@ -369,7 +369,7 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
         auto derived = container_of(value, struct MirArrayValue, value);
 
         size_t num_elems = container_of(derived->type, struct MirArrayType, type)->count;
-        LLVMValueRef *elems = arena_bump(&ctx->arena, num_elems * sizeof(*elems));
+        LLVMValueRef *elems = arena_bump(&ctx->arena, num_elems * sizeof(LLVMValueRef));
         for (size_t i = 0; i < num_elems; i++) {
             elems[i] = llvm_value(ctx, derived->elems[i]);
         }
@@ -680,7 +680,7 @@ static LLVMValueRef llvm_build_getelementptr(struct LLVMBuilder *ctx, struct Mir
 
 static LLVMValueRef llvm_emit_getelementptr(struct LLVMBuilder *ctx, struct GetElementPtrInst *inst)
 {
-    LLVMValueRef *indices = arena_bump(&ctx->arena, inst->count * sizeof(*indices));
+    LLVMValueRef *indices = arena_bump(&ctx->arena, inst->count * sizeof(LLVMValueRef));
     for (size_t i = 0; i < inst->count; i++) {
         indices[i] = llvm_value(ctx->module, inst->indices[i]);
     }
@@ -1261,7 +1261,7 @@ static LLVMValueRef llvm_emit_call(struct LLVMBuilder *ctx, struct CallInst *ins
 {
     auto type = container_of(inst->callee->type, struct MirFunctionType, type);
 
-    LLVMValueRef *args = arena_bump(&ctx->arena, inst->count * sizeof *args);
+    LLVMValueRef *args = arena_bump(&ctx->arena, inst->count * sizeof(LLVMValueRef));
     for (size_t i = 0; i < inst->count; i++) {
         args[i] = llvm_value(ctx->module, inst->args[i]);
     }

@@ -118,7 +118,7 @@ static struct HirType *codegen_record_type(struct codegen *ctx, struct RecordTyp
 struct HirFunctionType *codegen_function_type(struct codegen *ctx, struct FunctionProtoType *type)
 {
     size_t count = type->num_params;
-    struct HirType **params = arena_bump(&ctx->arena, count * sizeof(*params));
+    struct HirType **params = arena_bump(&ctx->arena, count * sizeof(struct HirType *));
 
     size_t index = 0;
     struct QualType *it = nullptr;

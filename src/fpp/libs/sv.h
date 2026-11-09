@@ -3,9 +3,11 @@
 
 #include "printf.h"
 
+#include "linux/array_size.h"
+
 #include <string.h>
 
-#define sv(str) sv_new(str, sizeof(str) - 1)
+#define sv(str) sv_new(str, ARRAY_SIZE(str) - 1)
 
 struct sv {
     size_t size;

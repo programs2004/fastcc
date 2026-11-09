@@ -136,7 +136,7 @@ static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallE
     size_t count = list_count_nodes(&expr->args);
 
     *hasLV = arena_bump(&ctx->arena, count * sizeof(bool));
-    struct HirValue *args = arena_bump(&ctx->arena, count * sizeof(*args));
+    struct HirValue *args = arena_bump(&ctx->arena, count * sizeof(struct HirValue));
 
     struct Expr *it;
     list_for_each_entry (it, &expr->args, node) {
