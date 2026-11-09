@@ -1,15 +1,16 @@
 #include "driver.h"
-#include "hashtable.h"
-#include "ilog2.h"
 #include "mir.h"
-
-#include <string.h>
 
 #include <llvm-c/Analysis.h>
 #include <llvm-c/BitWriter.h>
 #include <llvm-c/Core.h>
 #include <llvm-c/TargetMachine.h>
 #include <llvm-c/Transforms/PassBuilder.h>
+
+#include "linux/hashtable.h"
+#include "linux/ilog2.h"
+
+#include <string.h>
 
 struct ptr_entry {
     void *key;

@@ -3,8 +3,9 @@
 
 #include "ast_decl.h"
 #include "ast_expr.h"
-#include "hashtable.h"
 #include "hir.h"
+
+#include "linux/hashtable.h"
 
 struct codegen {
     struct arena arena;

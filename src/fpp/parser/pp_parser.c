@@ -1,3 +1,5 @@
+#include "pp_parser.h"
+
 #include "pp_parser_stmt.h"
 
 #include <assert.h>

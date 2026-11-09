@@ -1,7 +1,8 @@
 #include "mpf.h"
+
 #include "mps.h"
 
-#include "minmax.h"
+#include "linux/minmax.h"
 
 #include <assert.h>
 #include <string.h>

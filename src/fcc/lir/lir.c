@@ -1,6 +1,6 @@
 #include "lir.h"
 
-#include "overflow.h"
+#include "linux/overflow.h"
 
 #include <assert.h>
 #include <string.h>

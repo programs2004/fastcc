@@ -1,9 +1,10 @@
-#include "cranelift-c.h"
-
-#include "align.h"
 #include "driver.h"
 #include "lir.h"
-#include "minmax.h"
+
+#include "cranelift-c.h"
+
+#include "linux/align.h"
+#include "linux/minmax.h"
 
 #include <assert.h>
 #include <string.h>

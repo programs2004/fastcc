@@ -1,9 +1,10 @@
 #ifndef MIR_H
 #define MIR_H
 
-#include "list.h"
 #include "mpf.h"
 #include "mpi.h"
+
+#include "linux/list.h"
 
 struct MirModule {
     struct arena arena;

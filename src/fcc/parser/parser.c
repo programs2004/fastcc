@@ -1,3 +1,5 @@
+#include "parser.h"
+
 #include "parser_decl.h"
 
 void InitFunctionScope(struct FunctionScope *ctx, struct FunctionDecl *fn_decl)

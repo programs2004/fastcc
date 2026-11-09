@@ -1,15 +1,15 @@
 #include "hir.h"
-#include "target.h"
 
 #include "aarch64.h"
 #include "abi.h"
+#include "printf.h"
+#include "target.h"
 #include "x86_64.h"
 
-#include "align.h"
-#include "ilog2.h"
-#include "minmax.h"
-#include "overflow.h"
-#include "printf.h"
+#include "linux/align.h"
+#include "linux/ilog2.h"
+#include "linux/minmax.h"
+#include "linux/overflow.h"
 
 #include <assert.h>
 #include <string.h>

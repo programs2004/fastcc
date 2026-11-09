@@ -1,9 +1,10 @@
 #include "ast_type.h"
+
 #include "ast_expr.h"
 
-#include "align.h"
-#include "ilog2.h"
-#include "minmax.h"
+#include "linux/align.h"
+#include "linux/ilog2.h"
+#include "linux/minmax.h"
 
 #include <assert.h>
 

@@ -1,9 +1,10 @@
 #ifndef LIR_H
 #define LIR_H
 
-#include "list.h"
 #include "mpf.h"
 #include "mpi.h"
+
+#include "linux/list.h"
 
 struct LirModule {
     struct arena arena;

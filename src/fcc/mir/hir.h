@@ -2,7 +2,8 @@
 #define HIR_H
 
 #include "mir.h"
-#include "rbtree.h"
+
+#include "linux/rbtree.h"
 
 struct HirModule {
     struct arena arena;
