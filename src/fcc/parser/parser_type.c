@@ -1,7 +1,9 @@
+#include "parser_type.h"
+
 #include "parser_decl.h"
 #include "parser_expr.h"
 
-#include "ilog2.h"
+#include "linux/ilog2.h"
 
 #include <assert.h>
 

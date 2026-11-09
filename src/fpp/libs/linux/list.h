@@ -1,7 +1,7 @@
 #ifndef LIST_H
 #define LIST_H
 
-#include "container_of.h"
+#include "linux/container_of.h"
 
 /*
  * Circular doubly linked list implementation.

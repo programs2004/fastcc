@@ -1,10 +1,11 @@
 #include "codegen.h"
+
 #include "codegen_decl.h"
 #include "codegen_expr.h"
 #include "codegen_type.h"
 
-#include "align.h"
-#include "ilog2.h"
+#include "linux/align.h"
+#include "linux/ilog2.h"
 
 #include <assert.h>
 #include <string.h>

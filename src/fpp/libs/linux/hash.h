@@ -1,7 +1,7 @@
 #ifndef HASH_H
 #define HASH_H
 
-#include "types.h"
+#include "linux/types.h"
 
 #define GOLDEN_RATIO_32 0x61C88647
 #define GOLDEN_RATIO_64 0x61C8864680B583EBull

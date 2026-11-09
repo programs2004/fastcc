@@ -1,7 +1,8 @@
 #include "pp_parser_stmt.h"
+
 #include "pp_parser_expr.h"
 
-#include "ilog2.h"
+#include "linux/ilog2.h"
 
 static void pp_skip_excluded(struct pp_parser *ctx)
 {

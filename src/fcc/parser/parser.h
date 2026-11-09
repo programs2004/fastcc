@@ -1,9 +1,8 @@
 #ifndef PARSER_H
 #define PARSER_H
 
-#include "lexer.h"
-
 #include "ast_stmt.h"
+#include "lexer.h"
 
 enum Namespace {
     NS_TAG,

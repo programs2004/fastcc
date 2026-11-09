@@ -1,7 +1,7 @@
 #include "arena.h"
 
-#include "align.h"
-#include "overflow.h"
+#include "linux/align.h"
+#include "linux/overflow.h"
 
 #include <stdlib.h>
 #include <string.h>

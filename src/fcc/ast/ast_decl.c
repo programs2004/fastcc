@@ -1,10 +1,12 @@
+#include "ast_decl.h"
+
 #include "ast_expr.h"
 #include "ast_stmt.h"
 #include "ast_type.h"
 
-#include "align.h"
-#include "minmax.h"
-#include "overflow.h"
+#include "linux/align.h"
+#include "linux/minmax.h"
+#include "linux/overflow.h"
 
 #include <assert.h>
 #include <string.h>

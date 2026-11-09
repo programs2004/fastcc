@@ -1,9 +1,9 @@
 #ifndef HASHTABLE_H
 #define HASHTABLE_H
 
-#include "array_size.h"
-#include "hash.h"
-#include "list.h"
+#include "linux/array_size.h"
+#include "linux/hash.h"
+#include "linux/list.h"
 
 #define DEFINE_HASHTABLE(name, bits)                                                                                   \
     struct hlist_head name[1 << (bits)] = {[0 ...((1 << (bits)) - 1)] = HLIST_HEAD_INIT}

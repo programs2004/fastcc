@@ -1,12 +1,13 @@
 #include "lirgen.h"
+
+#include "printf.h"
 #include "target.h"
 
-#include "align.h"
-#include "hashtable.h"
-#include "ilog2.h"
-#include "minmax.h"
-#include "overflow.h"
-#include "printf.h"
+#include "linux/align.h"
+#include "linux/hashtable.h"
+#include "linux/ilog2.h"
+#include "linux/minmax.h"
+#include "linux/overflow.h"
 
 #include <string.h>
 

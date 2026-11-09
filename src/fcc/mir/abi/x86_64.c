@@ -1,8 +1,9 @@
 #include "x86_64.h"
+
 #include "target.h"
 
-#include "align.h"
-#include "minmax.h"
+#include "linux/align.h"
+#include "linux/minmax.h"
 
 #include <assert.h>
 

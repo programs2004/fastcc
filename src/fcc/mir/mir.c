@@ -1,11 +1,12 @@
 #include "mir.h"
+
 #include "mps.h"
 #include "target.h"
 
-#include "align.h"
-#include "ilog2.h"
-#include "minmax.h"
-#include "overflow.h"
+#include "linux/align.h"
+#include "linux/ilog2.h"
+#include "linux/minmax.h"
+#include "linux/overflow.h"
 
 #include <assert.h>
 #include <string.h>
