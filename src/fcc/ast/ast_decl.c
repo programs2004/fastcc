@@ -5,6 +5,7 @@
 #include "ast_type.h"
 
 #include "linux/align.h"
+#include "linux/math.h"
 #include "linux/minmax.h"
 #include "linux/overflow.h"
 
@@ -1083,7 +1084,7 @@ static void record_layout(struct ASTContext *ctx, struct RecordDecl *record)
         alignment = max(alignment, attr->align);
     }
 
-    new->size = ALIGN((size + 7) / 8, alignment);
+    new->size = ALIGN(DIV_ROUND_UP(size, 8), alignment);
     new->alignment = alignment;
     record->layout = new;
 }

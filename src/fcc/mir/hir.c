@@ -8,6 +8,7 @@
 
 #include "linux/align.h"
 #include "linux/ilog2.h"
+#include "linux/math.h"
 #include "linux/minmax.h"
 #include "linux/overflow.h"
 
@@ -202,7 +203,7 @@ struct HirType *hir_type_complex(struct HirModule *ctx, struct HirType *elem)
 
 struct HirType *hir_type_array(struct HirModule *ctx, struct HirType *elem, u64 count)
 {
-    u64 bytes = ALIGN((elem->size + 7) / 8, elem->alignment) * 8;
+    u64 bytes = ALIGN(DIV_ROUND_UP(elem->size, 8), elem->alignment) * 8;
     struct HirArrayType *new = arena_bump(&ctx->arena, sizeof *new);
     new->kind = HIR_TYPE_ARRAY;
     new->size = bytes * count;
@@ -269,7 +270,7 @@ struct BitFieldStorage {
 
 static inline u64 type_sizeof(struct HirType *type)
 {
-    return ALIGN((type->size + 7) / 8, type->alignment);
+    return ALIGN(DIV_ROUND_UP(type->size, 8), type->alignment);
 }
 
 static inline bool bitfield_nonzero(struct HirFieldInfo *field)
@@ -1265,8 +1266,8 @@ static struct HirValue function_coerce_struct_addr(struct HirBuilder *ctx, struc
                                     : list_first_entry(&record_ty->fields, struct HirFieldInfo, node);
 
     struct HirType *field_ty = field->type;
-    u64 field_size = (field_ty->size + 7) / 8;
-    u64 record_size = (record_ty->size + 7) / 8;
+    u64 field_size = DIV_ROUND_UP(field_ty->size, 8);
+    u64 record_size = DIV_ROUND_UP(record_ty->size, 8);
 
     if (field_size < size && field_size < record_size)
         return addr;

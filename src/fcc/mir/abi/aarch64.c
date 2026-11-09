@@ -3,13 +3,14 @@
 #include "target.h"
 
 #include "linux/align.h"
+#include "linux/math.h"
 #include "linux/minmax.h"
 
 #include <assert.h>
 
 static inline u64 type_aligned(struct HirType *type, u64 alignment)
 {
-    return ALIGN((type->size + 7) / 8, alignment);
+    return ALIGN(DIV_ROUND_UP(type->size, 8), alignment);
 }
 
 static inline u64 type_sizeof(struct HirType *type)
