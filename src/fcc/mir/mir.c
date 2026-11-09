@@ -299,7 +299,7 @@ struct MirStructType *mir_type_struct(struct MirModule *ctx, struct MirType *fie
     new->kind = MIR_TYPE_STRUCT;
     new->count = count;
     new->packed = packed;
-    memcpy(new->fields, fields, count * sizeof(*new->fields));
+    memcpy(new->fields, fields, count * sizeof(struct MirType *));
     return new;
 }
 
@@ -345,7 +345,7 @@ struct MirFunctionType *mir_type_function(struct MirModule *ctx, struct MirAbiTy
     new->count = count;
     new->result = result;
     new->variadic = variadic;
-    memcpy(new->params, params, count * sizeof *params);
+    memcpy(new->params, params, count * sizeof(struct MirAbiType));
     return new;
 }
 
@@ -485,7 +485,7 @@ struct MirValue *mir_emit_array(struct MirModule *ctx, struct MirArrayType *type
 {
     struct MirArrayValue *new = arena_bump(&ctx->arena, struct_size(new, elems, type->count));
     mir_emit_init(&new->value, MIR_VALUE_ARRAY, &type->type);
-    memcpy(new->elems, elems, type->count * sizeof(*new->elems));
+    memcpy(new->elems, elems, type->count * sizeof(struct MirValue *));
     return &new->value;
 }
 
@@ -493,7 +493,7 @@ struct MirValue *mir_emit_struct(struct MirModule *ctx, struct MirStructType *ty
 {
     struct MirStructValue *new = arena_bump(&ctx->arena, struct_size(new, fields, type->count));
     mir_emit_init(&new->value, MIR_VALUE_STRUCT, &type->type);
-    memcpy(new->fields, fields, type->count * sizeof(*new->fields));
+    memcpy(new->fields, fields, type->count * sizeof(struct MirValue *));
     return &new->value;
 }
 
@@ -3236,8 +3236,8 @@ struct MirValue *mir_emit_call(struct MirBuilder *ctx, struct MirValue *callee, 
     mir_values_use(new->args, args, count);
 
     size_t num_varargs = count - type->count;
-    new->varargs = arena_bump(&ctx->module->arena, num_varargs * sizeof *new->varargs);
-    memcpy(new->varargs, varargs, num_varargs * sizeof *new->varargs);
+    new->varargs = arena_bump(&ctx->module->arena, num_varargs * sizeof(struct MirAbiType));
+    memcpy(new->varargs, varargs, num_varargs * sizeof(struct MirAbiType));
 
     return mir_emit_new(ctx->module, &new->inst, type->result.type);
 }

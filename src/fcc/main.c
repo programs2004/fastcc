@@ -173,9 +173,9 @@ static inline void linker_append(struct linker *ctx, const char *arg)
             new_cap *= 2;
         }
 
-        const char **new_argv = arena_bump(&ctx->driver->arena, new_cap * sizeof(*new_argv));
+        const char **new_argv = arena_bump(&ctx->driver->arena, new_cap * sizeof(const char *));
         if (ctx->argv != nullptr) {
-            memcpy(new_argv, ctx->argv, ctx->argc * sizeof(*new_argv));
+            memcpy(new_argv, ctx->argv, ctx->argc * sizeof(const char *));
         }
 
         ctx->cap = new_cap;

@@ -616,7 +616,7 @@ static CraneliftValue cl_emit_fconst(struct CLBuilder *fn, struct LirFConstInst 
 
 static CraneliftValue *cl_values(struct CLBuilder *ctx, struct LirValue *args[], size_t count)
 {
-    CraneliftValue *values = arena_bump(&ctx->arena, count * sizeof *values);
+    CraneliftValue *values = arena_bump(&ctx->arena, count * sizeof(CraneliftValue));
     for (size_t i = 0; i < count; i++) {
         values[i] = cl_value(ctx, args[i]);
     }
@@ -642,7 +642,7 @@ static size_t count_block_arguments(struct LirBlock *block)
 static CraneliftValue *cl_block_arguments(struct CLBuilder *ctx, struct LirBlock *block, size_t *count)
 {
     *count = count_block_arguments(block);
-    CraneliftValue *args = arena_bump(&ctx->arena, *count * sizeof(*args));
+    CraneliftValue *args = arena_bump(&ctx->arena, *count * sizeof(CraneliftValue));
 
     size_t index = 0;
     struct LirInst *inst;
@@ -686,7 +686,7 @@ static CraneliftValue *cl_call_values_apple_aarch64(struct CLBuilder *ctx, struc
     *count = gp_padding + fp_padding + num_args;
 
     size_t index = 0;
-    CraneliftValue *argv = arena_bump(&ctx->arena, *count * sizeof *argv);
+    CraneliftValue *argv = arena_bump(&ctx->arena, *count * sizeof(CraneliftValue));
 
     for (size_t i = 0; i < signature->num_fixed; i++)
         argv[index++] = cl_value(ctx, *args++);
@@ -844,7 +844,7 @@ static void cl_call_indirect(struct CLBuilder *ctx, struct LirCallInst *inst, Cr
     CraneliftValue callee = cl_value(ctx, inst->callee);
     if (signature->variadic && target_x86_64(ctx->module->lir_module->target)) {
         size_t count = list_count_nodes(&signature->params);
-        CraneliftValue *values = arena_bump(&ctx->arena, (count + 1) * sizeof *values);
+        CraneliftValue *values = arena_bump(&ctx->arena, (count + 1) * sizeof(CraneliftValue));
 
         for (size_t i = 0; i < count; i++) {
             values[i] = cl_value(ctx, inst->args[i]);
@@ -1349,7 +1349,7 @@ static void cl_emit_call(struct CLBuilder *ctx, struct LirCallInst *inst)
     struct LirSignature *signature = inst->signature;
 
     size_t num_results = list_count_nodes(&signature->returns);
-    CraneliftValue *results = arena_bump(&ctx->arena, num_results * sizeof *results);
+    CraneliftValue *results = arena_bump(&ctx->arena, num_results * sizeof(CraneliftValue));
 
     if (callee->kind == LIR_INST_FUNCTION_ADDR) {
         auto value = container_of(callee, struct LirFunctionAddrInst, inst);

@@ -672,7 +672,7 @@ static void lirgen_emit_call(struct Lirgen *ctx, struct CallInst *inst)
         lirgen_signature_param(ctx, signature, inst->varargs[i - type->count]);
 
     size_t num_args = list_count_nodes(&signature->params);
-    struct LirValue **args = arena_bump(&ctx->arena, num_args * sizeof *args);
+    struct LirValue **args = arena_bump(&ctx->arena, num_args * sizeof(struct LirValue *));
 
     struct MirValue **src = inst->args;
     struct LirValue **dst = args;
@@ -685,7 +685,7 @@ static void lirgen_emit_call(struct Lirgen *ctx, struct CallInst *inst)
             *dst++ = lirgen_sext(ctx, arg->type, value);
         } else {
             struct LirgenValues *values = lirgen_values(ctx, arg);
-            memcpy(dst, values->values, values->count * sizeof *dst);
+            memcpy(dst, values->values, values->count * sizeof(struct LirValue *));
             dst += values->count;
         }
     }
@@ -987,8 +987,8 @@ static void lirgen_emit_insert_member(struct Lirgen *ctx, struct InsertMemberIns
     struct LirgenValues *src = lirgen_values(ctx, inst->value);
 
     struct LirgenValues *values = lirgen_values_new(ctx, dst->count);
-    memcpy(values->values, dst->values, dst->count * sizeof *values->values);
-    memcpy(values->values + first, src->values, count * sizeof *values->values);
+    memcpy(values->values, dst->values, dst->count * sizeof(struct LirValue *));
+    memcpy(values->values + first, src->values, count * sizeof(struct LirValue *));
     lirgen_put(ctx, &inst->inst, values);
 }
 
@@ -1433,7 +1433,7 @@ static void lirgen_emit_return(struct Lirgen *ctx, struct ReturnInst *inst)
     struct LirgenLayout *layout = lirgen_layout_new(ctx, inst->value->type);
 
     size_t index = 0;
-    struct LirValue **results = arena_bump(&ctx->arena, values->count * sizeof *results);
+    struct LirValue **results = arena_bump(&ctx->arena, values->count * sizeof(struct LirValue *));
 
     struct LirSignatureReturn *it;
     list_for_each_entry (it, &builder->function->signature->returns, node) {

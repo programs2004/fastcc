@@ -976,7 +976,7 @@ struct LirCallInst *lir_emit_call(struct LirBuilder *ctx, struct LirSignature *s
     new->signature = signature;
 
     size_t index = 0;
-    memcpy(new->args, args, num_args * sizeof *args);
+    memcpy(new->args, args, num_args * sizeof(struct LirValue *));
 
     struct LirSignatureReturn *it;
     list_for_each_entry (it, &signature->returns, node) {
@@ -1050,6 +1050,6 @@ struct LirInst *lir_emit_return(struct LirBuilder *ctx, struct LirValue *values[
     size_t count = list_count_nodes(&ctx->function->signature->returns);
     struct LirReturnInst *new = arena_bump(&ctx->module->arena, struct_size(new, values, count));
     lir_inst_init(ctx, &new->inst, LIR_INST_RETURN);
-    memcpy(new->values, values, count * sizeof *values);
+    memcpy(new->values, values, count * sizeof(struct LirValue *));
     return &new->inst;
 }
