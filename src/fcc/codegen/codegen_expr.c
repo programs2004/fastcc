@@ -5,6 +5,7 @@
 #include "codegen_type.h"
 
 #include "linux/align.h"
+#include "linux/math.h"
 
 #include <assert.h>
 
@@ -410,7 +411,7 @@ static void codegen_aggregate_store(struct codegen *ctx, struct AggValueSlot *ds
     auto ptr_ty = container_of(dst->addr.type, struct HirPointerType, type);
     struct HirType *type = ptr_ty->pointee;
 
-    u64 size = ALIGN((type->size + 7) / 8, type->alignment);
+    u64 size = ALIGN(DIV_ROUND_UP(type->size, 8), type->alignment);
     if (size > 0) {
         struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
         hir_emit_memcpy(&ctx->builder, dst->addr, value, len);

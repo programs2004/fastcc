@@ -1,5 +1,7 @@
 #include "mpi.h"
 
+#include "linux/math.h"
+
 #include <assert.h>
 #include <string.h>
 
@@ -1048,7 +1050,7 @@ void mpi_sdivrem(struct mpi a, struct mpi b, struct mpi *q, struct mpi *r)
 
 void mpi_memcpy(void *dst, struct mpi src)
 {
-    size_t size = (src.size + 7) / 8;
+    size_t size = DIV_ROUND_UP(src.size, 8);
     if (size > 8) {
         memcpy(dst, &src.lo, 8);
         memcpy((char *)dst + 8, &src.hi, size - 8);

@@ -5,6 +5,7 @@
 
 #include "linux/align.h"
 #include "linux/ilog2.h"
+#include "linux/math.h"
 #include "linux/minmax.h"
 #include "linux/overflow.h"
 
@@ -65,7 +66,7 @@ u64 mir_type_sizeof(struct MirType *type)
     switch (type->kind) {
     case MIR_TYPE_INTEGER: {
         auto derived = container_of(type, struct MirIntegerType, type);
-        return ALIGN((derived->size + 7) / 8, mir_type_alignof(type));
+        return ALIGN(DIV_ROUND_UP(derived->size, 8), mir_type_alignof(type));
     }
 
     case MIR_TYPE_F16:
@@ -125,7 +126,7 @@ u64 mir_type_alignof(struct MirType *type)
     switch (type->kind) {
     case MIR_TYPE_INTEGER: {
         auto derived = container_of(type, struct MirIntegerType, type);
-        u64 size = (derived->size + 7) / 8;
+        u64 size = DIV_ROUND_UP(derived->size, 8);
         u64 alignment = roundup_pow_of_two(size);
         return min(alignment, u64(16));
     }

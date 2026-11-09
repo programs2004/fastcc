@@ -3,13 +3,14 @@
 #include "target.h"
 
 #include "linux/align.h"
+#include "linux/math.h"
 #include "linux/minmax.h"
 
 #include <assert.h>
 
 static inline u64 type_aligned(struct HirType *type, u64 alignment)
 {
-    return ALIGN((type->size + 7) / 8, alignment);
+    return ALIGN(DIV_ROUND_UP(type->size, 8), alignment);
 }
 
 static inline u64 type_sizeof(struct HirType *type)
@@ -449,7 +450,7 @@ static struct HirType *get_integer_type_at_offset(struct HirType *abi_type, u64 
         auto array_ty = container_of(abi_type, struct HirArrayType, type);
         u64 element_size = type_sizeof(array_ty->elem);
         if (element_size > 0) {
-            u64 element_offset = (abi_offset / element_size) * element_size;
+            u64 element_offset = rounddown(abi_offset, element_size);
             return get_integer_type_at_offset(array_ty->elem, abi_offset - element_offset, src_type, src_offset);
         }
     }
@@ -459,7 +460,7 @@ static struct HirType *get_integer_type_at_offset(struct HirType *abi_type, u64 
         return abi_type;
     }
 
-    u64 source_size = type_bitint(src_type) ? type_sizeof(src_type) : (src_type->size + 7) / 8;
+    u64 source_size = type_bitint(src_type) ? type_sizeof(src_type) : DIV_ROUND_UP(src_type->size, 8);
     assert(source_size > src_offset);
     return type_unsigned_carrier(min(source_size - src_offset, u64(8)));
 }
@@ -511,7 +512,7 @@ static struct HirType *get_sse_type_at_offset(struct HirModule *ctx, struct HirT
     if (fp->kind != HIR_TYPE_F16 && fp->kind != HIR_TYPE_F32)
         return hir_type_f64();
 
-    u64 source_size = (src_type->size + 7) / 8 - src_offset;
+    u64 source_size = DIV_ROUND_UP(src_type->size, 8) - src_offset;
     u64 fp_size = type_sizeof(fp);
     if (source_size <= fp_size)
         return fp;

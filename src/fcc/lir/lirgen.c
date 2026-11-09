@@ -6,6 +6,7 @@
 #include "linux/align.h"
 #include "linux/hashtable.h"
 #include "linux/ilog2.h"
+#include "linux/math.h"
 #include "linux/minmax.h"
 #include "linux/overflow.h"
 
@@ -1148,7 +1149,7 @@ static struct LirValue *lirgen_emit_scalar_load(struct Lirgen *ctx, struct MirTy
     u64 size = lir_type_sizeof(native);
     if (type->kind == MIR_TYPE_INTEGER) {
         auto integer = container_of(type, struct MirIntegerType, type);
-        size = (integer->size + 7) / 8;
+        size = DIV_ROUND_UP(integer->size, 8);
     }
 
     if (size == lir_type_sizeof(native)) {
@@ -1622,7 +1623,7 @@ static void lirgen_emit_scalar_store(struct Lirgen *ctx, struct MirType *type, s
     u64 size = lir_type_sizeof(value->type);
     if (type->kind == MIR_TYPE_INTEGER) {
         auto integer = container_of(type, struct MirIntegerType, type);
-        size = (integer->size + 7) / 8;
+        size = DIV_ROUND_UP(integer->size, 8);
     }
 
     if (size == lir_type_sizeof(value->type)) {

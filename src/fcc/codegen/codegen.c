@@ -6,6 +6,7 @@
 
 #include "linux/align.h"
 #include "linux/ilog2.h"
+#include "linux/math.h"
 
 #include <assert.h>
 #include <string.h>
@@ -50,7 +51,7 @@ void codegen_zero_init(struct codegen *ctx, struct LValue dst)
         struct HirValue zero = hir_emit_zero(ctx->module, type);
         lvalue_store(ctx, dst, zero);
     } else {
-        u64 size = ALIGN((type->size + 7) / 8, type->alignment);
+        u64 size = ALIGN(DIV_ROUND_UP(type->size, 8), type->alignment);
         struct HirValue val = hir_emit_integer(ctx->module, hir_type_i8(), u64_to_mpi(0));
         struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
         hir_emit_memset(&ctx->builder, dst.addr, val, len);
