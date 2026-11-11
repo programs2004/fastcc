@@ -862,7 +862,7 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
     case VectorType:
     case ExtVectorType: {
         size_t size = type_sizeof(ctx, type);
-        return target_aarch64(ctx->target) ? min(size, zu(16)) : size;
+        return target_aarch64(ctx->target) || target_darwin(ctx->target) ? min(size, zu(16)) : size;
     }
 
     default:
@@ -1273,8 +1273,22 @@ struct Type *type_promotion(struct ASTContext *ctx, struct Type *type)
     if (target_x86_64(ctx->target) && IsComplexType(canon)) {
         auto complex = container_of(canon, struct ComplexType, type);
         struct Type *canon = type_canonical(complex->elem->base);
+
         if (IsBuiltinClass(canon, Float16))
             return CreateComplexType(ctx, GetFloatType(ctx)->base)->base;
+    }
+
+    if (target_x86_64(ctx->target) && IsVectorType(canon)) {
+        auto vector = container_of(canon, struct VectorType, type);
+        struct Type *elem = type_canonical(vector->elem->base);
+
+        if (!IsBuiltinClass(elem, Float16))
+            return nullptr;
+
+        if (IsExtVectorType(canon))
+            return CreateExtVectorType(ctx, GetFloatType(ctx)->base, vector->count)->base;
+
+        return CreateGNUVectorType(ctx, GetFloatType(ctx)->base, vector->count)->base;
     }
 
     return nullptr;
@@ -1570,21 +1584,21 @@ struct QualType *CreateComplexType(struct ASTContext *ctx, struct Type *elem)
     return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
-struct QualType *CreateVectorType(struct ASTContext *ctx, struct Type *elem, size_t count)
-{
-    struct Type *canon = type_canonical(elem);
-    struct VectorType *new = arena_bump(&ctx->arena, sizeof *new);
-    type_init(&new->type, VectorType);
-    new->elem = CreateQualType(ctx, canon, TQ_NONE);
-    new->count = count;
-    return CreateQualType(ctx, &new->type, TQ_NONE);
-}
-
 struct QualType *CreateExtVectorType(struct ASTContext *ctx, struct Type *elem, size_t count)
 {
     struct Type *canon = type_canonical(elem);
     struct VectorType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, ExtVectorType);
+    new->elem = CreateQualType(ctx, canon, TQ_NONE);
+    new->count = count;
+    return CreateQualType(ctx, &new->type, TQ_NONE);
+}
+
+struct QualType *CreateGNUVectorType(struct ASTContext *ctx, struct Type *elem, size_t count)
+{
+    struct Type *canon = type_canonical(elem);
+    struct VectorType *new = arena_bump(&ctx->arena, sizeof *new);
+    type_init(&new->type, VectorType);
     new->elem = CreateQualType(ctx, canon, TQ_NONE);
     new->count = count;
     return CreateQualType(ctx, &new->type, TQ_NONE);

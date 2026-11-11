@@ -195,7 +195,7 @@ static struct QualType *complete_vector_type(struct parser *ctx, struct QualType
         return CreateErrorType(ctx->ast);
     }
 
-    struct QualType *new = CreateVectorType(ctx->ast, canon->base, size / elem);
+    struct QualType *new = CreateGNUVectorType(ctx->ast, canon->base, size / elem);
     return type_copyqual(ctx->ast, new->base, canon);
 }
 
