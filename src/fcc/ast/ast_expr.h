@@ -106,15 +106,15 @@ bool IsAssignmentCompatible(struct ASTContext *ctx, struct Expr *expr, struct Ty
 
 bool IsExprDiscardsQualifiers(struct ASTContext *ctx, struct Type *dst, struct Type *src);
 
-struct Expr *FunctionArrayConversion(struct ASTContext *ctx, struct Expr *expr);
+struct QualType *FunctionArrayConversion(struct ASTContext *ctx, struct Expr **expr);
 
-struct Expr *LValueConversion(struct ASTContext *ctx, struct Expr *expr);
+struct QualType *LValueConversion(struct ASTContext *ctx, struct Expr **expr);
 
-struct Expr *FunctionArrayLValueConversion(struct ASTContext *ctx, struct Expr *expr);
+struct QualType *FunctionArrayLValueConversion(struct ASTContext *ctx, struct Expr **expr);
 
-struct Expr *IgnoredValueConversions(struct ASTContext *ctx, struct Expr *expr);
+void IgnoredValueConversions(struct ASTContext *ctx, struct Expr **expr);
 
-struct Expr *TryImplicitConversion(struct ASTContext *ctx, struct Expr *expr, struct QualType *type);
+void TryImplicitConversion(struct ASTContext *ctx, struct Expr **expr, struct QualType *type);
 
 struct RecoveryExpr {
     union {

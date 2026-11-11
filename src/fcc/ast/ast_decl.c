@@ -286,7 +286,7 @@ struct DeclGroup *CreateDeclGroup(struct ASTContext *ctx, struct list_head *decl
     return new;
 }
 
-static inline void InitDecl(struct Decl *decl, struct SrcLoc Loc, enum DeclClass kind)
+static inline void decl_init(struct Decl *decl, struct SrcLoc Loc, enum DeclClass kind)
 {
     decl->Loc = Loc;
     decl->kind = kind;
@@ -296,7 +296,7 @@ static inline void InitDecl(struct Decl *decl, struct SrcLoc Loc, enum DeclClass
 
 static inline void InitValueDecl(struct ValueDecl *vdecl, struct SrcLoc Loc, enum DeclClass kind)
 {
-    InitDecl(&vdecl->decl, Loc, kind);
+    decl_init(&vdecl->decl, Loc, kind);
     vdecl->type = nullptr;
     vdecl->is_static = false;
     vdecl->is_extern = false;
@@ -351,24 +351,25 @@ static inline bool apvalue_is_zero(struct APValue *value)
 
 struct Decl *CreateStaticAssertDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Expr *message)
 {
+    struct QualType *type = cond->type;
+    struct APValue *value = eval_expr(ctx, cond);
+    TryImplicitConversion(ctx, &cond, GetBoolType(ctx));
+
     struct StaticAssertDecl *new = arena_bump(&ctx->arena, sizeof *new);
-    InitDecl(&new->decl, Loc, StaticAssertDecl);
-
+    decl_init(&new->decl, Loc, StaticAssertDecl);
+    new->cond = cond;
     new->message = message;
-    new->cond = TryImplicitConversion(ctx, cond, GetBoolType(ctx));
 
-    struct APValue *val = eval_expr(ctx, cond);
-    if (IsAPLValue(val) || IsAPInvalid(val)) {
+    if (IsAPLValue(value) || IsAPInvalid(value)) {
         report_error(ctx->report, cond->Loc, "static assertion expression is not an integral constant expression");
         return &new->decl;
     }
 
-    if (!IsAPInt(val)) {
+    if (!IsAPInt(value))
         report_warning(ctx->report, cond->Loc, "expression is not an integer constant expression");
-    }
 
-    if (apvalue_is_zero(val)) {
-        if (IsNullptrType(cond->type->base)) {
+    if (apvalue_is_zero(value)) {
+        if (IsNullptrType(type->base)) {
             report_error(ctx->report, cond->Loc, "static assertion failed due to requirement 'nullptr'");
             return &new->decl;
         }
@@ -677,11 +678,12 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
         }
     } else {
         struct QualType *type = type_unqual(ctx, decl->type);
-        struct Expr *conv = FunctionArrayLValueConversion(ctx, expr);
+        struct Expr *conv = expr;
+        struct QualType *ConvTy = FunctionArrayLValueConversion(ctx, &conv);
 
         if (!IsAssignmentCompatible(ctx, conv, type->base)) {
             struct Type *dst = type_canonical(type->base);
-            struct Type *src = type_canonical(conv->type->base);
+            struct Type *src = type_canonical(ConvTy->base);
 
             if (IsPointerType(src) && IsIntegralType(dst)) {
                 report_error(
@@ -704,13 +706,14 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
             return;
         }
 
-        if (IsExprDiscardsQualifiers(ctx, type->base, conv->type->base)) {
+        if (IsExprDiscardsQualifiers(ctx, type->base, ConvTy->base)) {
             report_warning(ctx->report, expr->Loc,
                            "initializing '%T' with an expression of type '%T' discards qualifiers", decl->type,
                            expr->type);
         }
 
-        expr = TryImplicitConversion(ctx, expr, type);
+        TryImplicitConversion(ctx, &conv, type);
+        expr = conv;
     }
 
     decl->expr = expr;
@@ -796,7 +799,7 @@ struct ParmVarDecl *params_next(struct ASTContext *ctx, struct ParmVarDecl *para
 struct Decl *CreateLabelDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol)
 {
     struct LabelDecl *new = arena_bump(&ctx->arena, sizeof *new);
-    InitDecl(&new->decl, Loc, LabelDecl);
+    decl_init(&new->decl, Loc, LabelDecl);
     new->symbol = symbol;
     return &new->decl;
 }
@@ -928,9 +931,8 @@ static inline void enum_complete(struct ASTContext *ctx, struct SrcLoc Loc, stru
         auto item = container_of(it, struct EnumConstantDecl, decl);
         item->type = type;
 
-        if (item->expr) {
-            item->expr = TryImplicitConversion(ctx, item->expr, type);
-        }
+        if (item->expr)
+            TryImplicitConversion(ctx, &item->expr, type);
 
         if (item->value) {
             struct mps ivalue = item->value->value;
@@ -1469,7 +1471,7 @@ struct Decl *CreateTypedefDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct
                                struct list_head *attrs)
 {
     struct TypedefDecl *new = arena_bump(&ctx->arena, sizeof *new);
-    InitDecl(&new->decl, Loc, TypedefDecl);
+    decl_init(&new->decl, Loc, TypedefDecl);
 
     new->type = type;
     new->symbol = symbol;
@@ -1486,7 +1488,7 @@ struct TranslationUnitDecl *CreateTranslationUnitDecl(struct ASTContext *ctx, st
                                                       struct list_head *groups)
 {
     struct TranslationUnitDecl *new = arena_bump(&ctx->arena, sizeof *new);
-    InitDecl(&new->decl, Loc, TranslationUnitDecl);
+    decl_init(&new->decl, Loc, TranslationUnitDecl);
     list_cut_before(&new->groups, groups, groups);
     return new;
 }

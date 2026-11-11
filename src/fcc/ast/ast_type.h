@@ -398,9 +398,9 @@ struct VectorType {
     struct QualType *elem;
 };
 
-struct QualType *CreateVectorType(struct ASTContext *ctx, struct Type *elem, size_t count);
-
 struct QualType *CreateExtVectorType(struct ASTContext *ctx, struct Type *elem, size_t count);
+
+struct QualType *CreateGNUVectorType(struct ASTContext *ctx, struct Type *elem, size_t count);
 
 static inline bool IsExtVectorType(struct Type *type)
 {

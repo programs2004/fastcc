@@ -501,7 +501,7 @@ static bool offsetof_builder_field(struct parser *ctx, struct OffsetOfBuilder *b
 
 static bool offsetof_builder_index(struct parser *ctx, struct OffsetOfBuilder *builder, struct Expr *index)
 {
-    index = LValueConversion(builder->ast, index);
+    LValueConversion(builder->ast, &index);
 
     struct Type *canon = type_canonical(builder->type->base);
     if (!IsArrayType(canon)) {

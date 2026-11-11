@@ -73,9 +73,11 @@ struct Stmt *CreateDoStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr
 
 struct Stmt *CreateExprStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *expr)
 {
+    IgnoredValueConversions(ctx, &expr);
+
     struct ExprStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, ExprStmt);
-    new->expr = IgnoredValueConversions(ctx, expr);
+    new->expr = expr;
     return &new->stmt;
 }
 
@@ -90,11 +92,14 @@ struct Stmt *CreateForStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Stm
         }
     }
 
+    if (Iter)
+        IgnoredValueConversions(ctx, &Iter);
+
     struct ForStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, ForStmt);
     new->init = Init;
     new->cond = Cond;
-    new->iter = Iter ? IgnoredValueConversions(ctx, Iter) : nullptr;
+    new->iter = Iter;
     new->body = body;
 
     return &new->stmt;
@@ -184,7 +189,8 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *decl,
         if (new->result == nullptr)
             return &new->stmt;
 
-        new->result = FunctionArrayLValueConversion(ctx, new->result);
+        FunctionArrayLValueConversion(ctx, &new->result);
+
         if (IsVoidType(new->result->type->base)) {
             report_warning(ctx->report, Loc, "void function '%S' should not return void expression", decl->symbol);
         } else {
@@ -197,7 +203,7 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *decl,
             return &new->stmt;
         }
 
-        new->result = FunctionArrayLValueConversion(ctx, new->result);
+        FunctionArrayLValueConversion(ctx, &new->result);
         struct Type *result_ty = type_canonical(new->result->type->base);
 
         if (!IsAssignmentCompatible(ctx, new->result, return_ty->base)) {
@@ -228,7 +234,7 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *decl,
                        new->result->type, return_ty);
     }
 
-    new->result = TryImplicitConversion(ctx, new->result, return_ty);
+    TryImplicitConversion(ctx, &new->result, return_ty);
     return &new->stmt;
 }
 
@@ -245,7 +251,7 @@ struct Stmt *CreateSwitchStmt(struct ASTContext *ctx, struct SwitchContext *scop
     if (!IsErrorType(cond->type->base)) {
         struct Type *canon = type_canonical(cond->type->base);
         if (IsIntegralType(canon)) {
-            cond = TryImplicitConversion(ctx, cond, scope->cond);
+            TryImplicitConversion(ctx, &cond, scope->cond);
         } else {
             report_error(ctx->report, cond->Loc, "statement requires expression of integer type ('%T' invalid)",
                          cond->type);
@@ -292,7 +298,9 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
         if (!IsIntegralType(canon)) {
             report_error(ctx->report, Loc, "integer constant expression must have integer type, not '%T'", LHS->type);
         } else {
-            new->Cond = TryImplicitConversion(ctx, LHS, scope->cond);
+            TryImplicitConversion(ctx, &LHS, scope->cond);
+
+            new->Cond = LHS;
             new->Cond_v = EvalIntegerExpr(ctx, new->Cond);
 
             if (new->Cond_v && switch_lookup(scope, new->Cond_v)) {
