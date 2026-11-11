@@ -2980,7 +2980,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
         struct HirValue rhs = codegen_expr(ctx, arg2);
-        *result = hir_emit_fmaximum(&ctx->builder, lhs, rhs);
+        *result = hir_emit_fmaxnum(&ctx->builder, lhs, rhs);
         return true;
     }
 
@@ -2993,7 +2993,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
         struct HirValue rhs = codegen_expr(ctx, arg2);
-        *result = hir_emit_fmaxnum(&ctx->builder, lhs, rhs);
+        *result = hir_emit_fmaximumnum(&ctx->builder, lhs, rhs);
         return true;
     }
 
@@ -3006,7 +3006,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
         struct HirValue rhs = codegen_expr(ctx, arg2);
-        *result = hir_emit_fminimum(&ctx->builder, lhs, rhs);
+        *result = hir_emit_fminnum(&ctx->builder, lhs, rhs);
         return true;
     }
 
@@ -3019,7 +3019,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         auto arg2 = list_next_entry(arg1, node);
         struct HirValue lhs = codegen_expr(ctx, arg1);
         struct HirValue rhs = codegen_expr(ctx, arg2);
-        *result = hir_emit_fminnum(&ctx->builder, lhs, rhs);
+        *result = hir_emit_fminimumnum(&ctx->builder, lhs, rhs);
         return true;
     }
 

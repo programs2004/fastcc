@@ -438,9 +438,9 @@ struct MirInst {
         MIR_INST_FENCE,
         MIR_INST_FLOOR,
         MIR_INST_FMA,
-        MIR_INST_FMAXIMUM,
+        MIR_INST_FMAXIMUMNUM,
         MIR_INST_FMAXNUM,
-        MIR_INST_FMINIMUM,
+        MIR_INST_FMINIMUMNUM,
         MIR_INST_FMINNUM,
         MIR_INST_FMUL,
         MIR_INST_FMULADD,
@@ -916,9 +916,9 @@ struct MirValue *mir_emit_fminnum(struct MirBuilder *ctx, struct MirValue *lhs, 
 
 struct MirValue *mir_emit_fmaxnum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_fminimum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+struct MirValue *mir_emit_fminimumnum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
-struct MirValue *mir_emit_fmaximum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+struct MirValue *mir_emit_fmaximumnum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_fcopysign(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 

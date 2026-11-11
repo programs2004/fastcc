@@ -800,7 +800,7 @@ static void lirgen_emit_extract_member(struct Lirgen *ctx, struct ExtractMemberI
     lirgen_put(ctx, &inst->inst, values);
 }
 
-static struct LirValue *lirgen_emit_fmaxnum(struct Lirgen *ctx, struct BinaryInst *inst)
+static struct LirValue *lirgen_emit_fmaximumnum(struct Lirgen *ctx, struct BinaryInst *inst)
 {
     struct LirValue *lhs = lirgen_value(ctx, inst->lhs);
     struct LirValue *rhs = lirgen_value(ctx, inst->rhs);
@@ -813,7 +813,7 @@ static struct LirValue *lirgen_emit_fmaxnum(struct Lirgen *ctx, struct BinaryIns
     return lir_emit_select(&ctx->builder, b, lhs, result);
 }
 
-static struct LirValue *lirgen_emit_fminnum(struct Lirgen *ctx, struct BinaryInst *inst)
+static struct LirValue *lirgen_emit_fminimumnum(struct Lirgen *ctx, struct BinaryInst *inst)
 {
     struct LirValue *lhs = lirgen_value(ctx, inst->lhs);
     struct LirValue *rhs = lirgen_value(ctx, inst->rhs);
@@ -1957,21 +1957,17 @@ static struct LirValue *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst)
         return lir_emit_fma(&ctx->builder, lirgen_value(ctx, derived->a), lirgen_value(ctx, derived->b),
                             lirgen_value(ctx, derived->c));
     }
-    case MIR_INST_FMAXIMUM: {
-        auto derived = container_of(inst, struct BinaryInst, inst);
-        return lirgen_emit_fmaxnum(ctx, derived);
-    }
+    case MIR_INST_FMAXIMUMNUM:
     case MIR_INST_FMAXNUM: {
+        // note: maxnum leaves the order of -0 and +0 unspecified, so maximumnum is also a valid maxnum.
         auto derived = container_of(inst, struct BinaryInst, inst);
-        return lirgen_emit_fmaxnum(ctx, derived);
+        return lirgen_emit_fmaximumnum(ctx, derived);
     }
-    case MIR_INST_FMINIMUM: {
-        auto derived = container_of(inst, struct BinaryInst, inst);
-        return lirgen_emit_fminnum(ctx, derived);
-    }
+    case MIR_INST_FMINIMUMNUM:
     case MIR_INST_FMINNUM: {
+        // note: minnum leaves the order of -0 and +0 unspecified, so minimumnum is also a valid minnum.
         auto derived = container_of(inst, struct BinaryInst, inst);
-        return lirgen_emit_fminnum(ctx, derived);
+        return lirgen_emit_fminimumnum(ctx, derived);
     }
     case MIR_INST_FMUL: {
         auto derived = container_of(inst, struct BinaryInst, inst);
