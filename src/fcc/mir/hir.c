@@ -2852,7 +2852,7 @@ struct HirValue hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue lh
 struct HirValue hir_emit_min(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     if (hir_type_is_floating(lhs.type))
-        return hir_emit_fminimum(ctx, lhs, rhs);
+        return hir_emit_fminnum(ctx, lhs, rhs);
 
     struct MirValue *inst;
     if (hir_type_is_signed(lhs.type)) {
@@ -2867,7 +2867,7 @@ struct HirValue hir_emit_min(struct HirBuilder *ctx, struct HirValue lhs, struct
 struct HirValue hir_emit_max(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     if (hir_type_is_floating(lhs.type))
-        return hir_emit_fmaximum(ctx, lhs, rhs);
+        return hir_emit_fmaxnum(ctx, lhs, rhs);
 
     struct MirValue *inst;
     if (hir_type_is_signed(lhs.type)) {
@@ -2889,14 +2889,14 @@ struct HirValue hir_emit_fmaxnum(struct HirBuilder *ctx, struct HirValue lhs, st
     return hir_value(mir_emit_fmaxnum(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
-struct HirValue hir_emit_fminimum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+struct HirValue hir_emit_fminimumnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    return hir_value(mir_emit_fminimum(&ctx->builder, lhs.real, rhs.real), lhs.type);
+    return hir_value(mir_emit_fminimumnum(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
-struct HirValue hir_emit_fmaximum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+struct HirValue hir_emit_fmaximumnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    return hir_value(mir_emit_fmaximum(&ctx->builder, lhs.real, rhs.real), lhs.type);
+    return hir_value(mir_emit_fmaximumnum(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_fcopysign(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)

@@ -903,16 +903,16 @@ static LLVMValueRef llvm_emit_minmax(struct LLVMBuilder *ctx, struct BinaryInst 
     case MIR_INST_UMIN:
         name = "llvm.umin";
         break;
-    case MIR_INST_FMAXIMUM:
+    case MIR_INST_FMAXNUM:
         name = "llvm.maxnum";
         break;
-    case MIR_INST_FMINIMUM:
+    case MIR_INST_FMINNUM:
         name = "llvm.minnum";
         break;
-    case MIR_INST_FMAXNUM:
+    case MIR_INST_FMAXIMUMNUM:
         name = "llvm.maximumnum";
         break;
-    case MIR_INST_FMINNUM:
+    case MIR_INST_FMINIMUMNUM:
         name = "llvm.minimumnum";
         break;
     default:
@@ -1066,9 +1066,9 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return LLVMBuildBinOp(ctx->builder, LLVMFMul, lhs, rhs, "");
     case MIR_INST_FDIV:
         return LLVMBuildBinOp(ctx->builder, LLVMFDiv, lhs, rhs, "");
-    case MIR_INST_FMAXIMUM:
+    case MIR_INST_FMAXIMUMNUM:
     case MIR_INST_FMAXNUM:
-    case MIR_INST_FMINIMUM:
+    case MIR_INST_FMINIMUMNUM:
     case MIR_INST_FMINNUM:
     case MIR_INST_SMAX:
     case MIR_INST_SMIN:
@@ -1432,10 +1432,10 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_FSUB:
     case MIR_INST_FMUL:
     case MIR_INST_FDIV:
+    case MIR_INST_FMAXIMUMNUM:
+    case MIR_INST_FMINIMUMNUM:
     case MIR_INST_FMAXNUM:
     case MIR_INST_FMINNUM:
-    case MIR_INST_FMAXIMUM:
-    case MIR_INST_FMINIMUM:
     case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
     case MIR_INST_IADD:

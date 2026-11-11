@@ -738,10 +738,10 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
     case MIR_INST_FSUB:
     case MIR_INST_FMUL:
     case MIR_INST_FDIV:
+    case MIR_INST_FMAXIMUMNUM:
+    case MIR_INST_FMINIMUMNUM:
     case MIR_INST_FMAXNUM:
     case MIR_INST_FMINNUM:
-    case MIR_INST_FMAXIMUM:
-    case MIR_INST_FMINIMUM:
     case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
     case MIR_INST_IADD:
@@ -1173,10 +1173,10 @@ static struct MirValue **mir_inst_operand(struct MirInst *inst, size_t index)
     case MIR_INST_FSUB:
     case MIR_INST_FMUL:
     case MIR_INST_FDIV:
+    case MIR_INST_FMAXIMUMNUM:
+    case MIR_INST_FMINIMUMNUM:
     case MIR_INST_FMAXNUM:
     case MIR_INST_FMINNUM:
-    case MIR_INST_FMAXIMUM:
-    case MIR_INST_FMINIMUM:
     case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
     case MIR_INST_IADD:
@@ -2452,7 +2452,7 @@ struct MirValue *mir_emit_fminnum(struct MirBuilder *ctx, struct MirValue *lhs, 
 
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b))
-        return mir_emit_float(ctx->module, lhs->type, mpf_minimumnum(a, b));
+        return mir_emit_float(ctx->module, lhs->type, mpf_minnum(a, b));
 
     return mir_binary(ctx, MIR_INST_FMINNUM, lhs->type, lhs, rhs);
 }
@@ -2464,33 +2464,33 @@ struct MirValue *mir_emit_fmaxnum(struct MirBuilder *ctx, struct MirValue *lhs, 
 
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b))
-        return mir_emit_float(ctx->module, lhs->type, mpf_maximumnum(a, b));
+        return mir_emit_float(ctx->module, lhs->type, mpf_maxnum(a, b));
 
     return mir_binary(ctx, MIR_INST_FMAXNUM, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_fminimum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_fminimumnum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     if (block_terminated(ctx))
         return nullptr;
 
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b))
-        return mir_emit_float(ctx->module, lhs->type, mpf_minnum(a, b));
+        return mir_emit_float(ctx->module, lhs->type, mpf_minimumnum(a, b));
 
-    return mir_binary(ctx, MIR_INST_FMINIMUM, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_FMINIMUMNUM, lhs->type, lhs, rhs);
 }
 
-struct MirValue *mir_emit_fmaximum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_fmaximumnum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     if (block_terminated(ctx))
         return nullptr;
 
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b))
-        return mir_emit_float(ctx->module, lhs->type, mpf_maxnum(a, b));
+        return mir_emit_float(ctx->module, lhs->type, mpf_maximumnum(a, b));
 
-    return mir_binary(ctx, MIR_INST_FMAXIMUM, lhs->type, lhs, rhs);
+    return mir_binary(ctx, MIR_INST_FMAXIMUMNUM, lhs->type, lhs, rhs);
 }
 
 struct MirValue *mir_emit_fcopysign(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
