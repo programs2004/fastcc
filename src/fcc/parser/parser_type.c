@@ -161,29 +161,29 @@ static struct QualType *complete_vector_type(struct parser *ctx, struct QualType
         return CreateErrorType(ctx->ast);
     }
 
-    struct APValue *value = eval_expr(ctx->ast, attr->size);
-    if (!IsAPInt(value)) {
+    struct ExprConstant *constant = expr_evaluate(ctx->ast, attr->size);
+    if (!IsIntegerConstant(constant)) {
         report_error(ctx->report, attr->Loc, "vector_size attribute requires an integer constant");
         return CreateErrorType(ctx->ast);
     }
 
-    auto ivalue = container_of(value, struct APInt, base);
-    if (mps_sign(ivalue->value) < 0) {
+    auto integral = container_of(constant, struct IntegerConstant, constant);
+    if (mps_sign(integral->value) < 0) {
         report_error(ctx->report, attr->size->Loc, "vector must have non-negative size");
         return CreateErrorType(ctx->ast);
     }
 
-    if (!mps_sign(ivalue->value)) {
+    if (!mps_sign(integral->value)) {
         report_error(ctx->report, attr->Loc, "zero vector size");
         return CreateErrorType(ctx->ast);
     }
 
-    if (mps_log2(ivalue->value) >= 64) {
+    if (mps_log2(integral->value) >= 64) {
         report_error(ctx->report, attr->Loc, "vector size too large");
         return CreateErrorType(ctx->ast);
     }
 
-    size_t size = mps_to_u64(ivalue->value);
+    size_t size = mps_to_u64(integral->value);
     size_t elem = type_sizeof(ctx->ast, canon->base);
     if (size % elem) {
         report_error(ctx->report, attr->Loc, "vector size not an integral multiple of component size");
@@ -217,29 +217,29 @@ static struct QualType *complete_ext_vector_type(struct parser *ctx, struct Qual
         return CreateErrorType(ctx->ast);
     }
 
-    struct APValue *value = eval_expr(ctx->ast, attr->count);
-    if (!IsAPInt(value)) {
+    struct ExprConstant *constant = expr_evaluate(ctx->ast, attr->count);
+    if (!IsIntegerConstant(constant)) {
         report_error(ctx->report, attr->Loc, "ext_vector_type attribute requires an integer constant");
         return CreateErrorType(ctx->ast);
     }
 
-    auto ivalue = container_of(value, struct APInt, base);
-    if (mps_sign(ivalue->value) < 0) {
+    auto integral = container_of(constant, struct IntegerConstant, constant);
+    if (mps_sign(integral->value) < 0) {
         report_error(ctx->report, attr->count->Loc, "vector must have non-negative size");
         return CreateErrorType(ctx->ast);
     }
 
-    if (!mps_sign(ivalue->value)) {
+    if (!mps_sign(integral->value)) {
         report_error(ctx->report, attr->Loc, "zero vector size");
         return CreateErrorType(ctx->ast);
     }
 
-    if (mps_log2(ivalue->value) >= 32) {
+    if (mps_log2(integral->value) >= 32) {
         report_error(ctx->report, attr->Loc, "vector size too large");
         return CreateErrorType(ctx->ast);
     }
 
-    struct QualType *new = CreateExtVectorType(ctx->ast, canon->base, mps_to_u64(ivalue->value));
+    struct QualType *new = CreateExtVectorType(ctx->ast, canon->base, mps_to_u64(integral->value));
     return type_copyqual(ctx->ast, new->base, canon);
 }
 
@@ -391,14 +391,14 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
                 break;
             }
 
-            struct APValue *val = eval_expr(ctx->ast, size);
-            if (IsAPInt(val)) {
-                auto ival = container_of(val, struct APInt, base);
-                if (!mps_sign(ival->value)) {
+            struct ExprConstant *constant = expr_evaluate(ctx->ast, size);
+            if (IsIntegerConstant(constant)) {
+                auto integral = container_of(constant, struct IntegerConstant, constant);
+                if (!mps_sign(integral->value)) {
                     report_warning(ctx->report, size->Loc, "zero size arrays are an extension");
                 }
 
-                if (mps_sign(ival->value) < 0) {
+                if (mps_sign(integral->value) < 0) {
                     if (sv_empty(decl->symbol)) {
                         report_error(ctx->report, size->Loc, "array size is negative");
                     } else {
@@ -408,12 +408,12 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
                     break;
                 }
 
-                if (zu(mps_log2(ival->value)) >= sizeof(size_t) * 8) {
-                    report_error(ctx->report, size->Loc, "array is too large (%U elements)", ival->value.mpi);
+                if (zu(mps_log2(integral->value)) >= sizeof(size_t) * 8) {
+                    report_error(ctx->report, size->Loc, "array is too large (%U elements)", integral->value.mpi);
                     break;
                 }
 
-                type = CreateConstantArrayType(ctx->ast, type, mps_to_u64(ival->value), qual);
+                type = CreateConstantArrayType(ctx->ast, type, mps_to_u64(integral->value), qual);
             } else {
                 type = CreateVariableArrayType(ctx->ast, type, size, qual);
             }
@@ -1339,11 +1339,11 @@ struct QualType *parse_bitint_specifier(struct parser *ctx, struct SrcLoc Loc)
         return nullptr;
     }
 
-    struct APInt *ival = EvalIntegerExpr(ctx->ast, bits);
-    if (!ival)
+    struct IntegerConstant *integral = expr_evaluate_integer(ctx->ast, bits);
+    if (!integral)
         return nullptr;
 
-    return CreateBitintType(ctx->ast, mps_to_u64(ival->value), false);
+    return CreateBitintType(ctx->ast, mps_to_u64(integral->value), false);
 }
 
 struct QualType *parse_typeof_specifier(struct parser *ctx)

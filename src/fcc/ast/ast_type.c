@@ -1182,6 +1182,20 @@ bool type_representable(struct ASTContext *ctx, struct Type *type, struct mps va
     return width <= bits;
 }
 
+struct mps type_normalize_integer(struct ASTContext *ctx, struct Type *type, struct mps value)
+{
+    struct Type *canon = type_canonical(type);
+    size_t size = type_bitsof(ctx, canon);
+
+    if (value.size > size)
+        value = mps_reduce(value, size);
+
+    if (value.size < size)
+        value = mps_extend(value, size);
+
+    return mps_signed(value, IsSignedIntegerOrEnumerationType(ctx, canon));
+}
+
 struct QualType *type_dup(struct ASTContext *ctx, struct QualType *type)
 {
     struct QualType *new = arena_bump(&ctx->arena, sizeof *new);

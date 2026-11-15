@@ -129,7 +129,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
 
 static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *expr);
 
-static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue *value, struct Type *type);
+static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConstant *constant, struct Type *type);
 
 static struct HirValue codegen_complex_add(struct codegen *ctx, struct HirValue lhs, struct HirValue rhs)
 {
@@ -1043,13 +1043,13 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct MirBlock
 
         case BE_LAnd: {
             bool LHS;
-            if (eval_bool_expr(ctx->ast, derived->LHS, &LHS) && LHS) {
+            if (expr_evaluate_bool(ctx->ast, derived->LHS, &LHS) && LHS) {
                 codegen_branch_expr(ctx, derived->RHS, bb_true, bb_false);
                 return;
             }
 
             bool RHS;
-            if (eval_bool_expr(ctx->ast, derived->RHS, &RHS) && RHS) {
+            if (expr_evaluate_bool(ctx->ast, derived->RHS, &RHS) && RHS) {
                 codegen_branch_expr(ctx, derived->LHS, bb_true, bb_false);
                 return;
             }
@@ -1063,13 +1063,13 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct MirBlock
 
         case BE_LOr: {
             bool LHS;
-            if (eval_bool_expr(ctx->ast, derived->LHS, &LHS) && !LHS) {
+            if (expr_evaluate_bool(ctx->ast, derived->LHS, &LHS) && !LHS) {
                 codegen_branch_expr(ctx, derived->RHS, bb_true, bb_false);
                 return;
             }
 
             bool RHS;
-            if (eval_bool_expr(ctx->ast, derived->RHS, &RHS) && !RHS) {
+            if (expr_evaluate_bool(ctx->ast, derived->RHS, &RHS) && !RHS) {
                 codegen_branch_expr(ctx, derived->LHS, bb_true, bb_false);
                 return;
             }
@@ -1407,7 +1407,7 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
         }
 
         bool LHS;
-        if (eval_bool_expr(ctx->ast, expr->LHS, &LHS)) {
+        if (expr_evaluate_bool(ctx->ast, expr->LHS, &LHS)) {
             if ((expr->opcode == BE_LOr) ? LHS : !LHS) {
                 struct HirValue result = hir_emit_bool(ctx->module, expr->opcode == BE_LOr);
                 return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, ResultTy));
@@ -1716,7 +1716,7 @@ static struct HirValue codegen_builtin_assume_aligned(struct codegen *ctx, struc
     auto arg3 = list_next_entry(arg2, node);
 
     struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct APInt *alignment = EvalIntegerExpr(ctx->ast, arg2);
+    struct IntegerConstant *alignment = expr_evaluate_integer(ctx->ast, arg2);
 
     struct HirValue offset = {};
     if (!list_is_head(&arg3->node, &expr->args)) {
@@ -1805,12 +1805,12 @@ static struct HirValue codegen_atomic_load(struct codegen *ctx, struct AtomicExp
         store = hir_emit_bitcast(&ctx->builder, result, pointer);
     }
 
-    struct APValue *constant = eval_expr(ctx->ast, expr->order);
-    if (IsAPInt(constant)) {
-        auto ival = container_of(constant, struct APInt, base);
+    struct ExprConstant *constant = expr_evaluate(ctx->ast, expr->order);
+    if (IsIntegerConstant(constant)) {
+        auto integral = container_of(constant, struct IntegerConstant, constant);
 
         struct HirValue value;
-        switch (mps_to_s64(ival->value)) {
+        switch (mps_to_s64(integral->value)) {
         case 0:
             value = hir_emit_load_relaxed(&ctx->builder, addr);
             break;
@@ -1886,11 +1886,11 @@ static void codegen_atomic_store(struct codegen *ctx, struct AtomicExpr *expr)
         store = hir_emit_bitcast(&ctx->builder, store, pointer);
     }
 
-    struct APValue *constant = eval_expr(ctx->ast, expr->order);
-    if (IsAPInt(constant)) {
-        auto ival = container_of(constant, struct APInt, base);
+    struct ExprConstant *constant = expr_evaluate(ctx->ast, expr->order);
+    if (IsIntegerConstant(constant)) {
+        auto integral = container_of(constant, struct IntegerConstant, constant);
         value = hir_emit_load(&ctx->builder, store);
-        switch (mps_to_s64(ival->value)) {
+        switch (mps_to_s64(integral->value)) {
         case 0:
             hir_emit_store_relaxed(&ctx->builder, addr, value);
             break;
@@ -2039,8 +2039,8 @@ static struct HirValue codegen_builtin_constant_p(struct codegen *ctx, struct Ca
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-    struct APValue *constant = eval_expr(ctx->ast, &expr->expr);
-    if (!IsAPZero(constant))
+    struct ExprConstant *constant = expr_evaluate(ctx->ast, &expr->expr);
+    if (!IsZeroConstant(constant))
         return codegen_iconst(ctx, expr->type->base, u64_to_mpi(1));
 
     if (expr_has_side_effects(ctx->ast, arg))
@@ -2240,19 +2240,19 @@ static struct HirValue codegen_builtin_isinf_sign(struct codegen *ctx, struct Ca
 
 static bool codegen_builtin_chk(struct codegen *ctx, struct Expr *len, struct Expr *size)
 {
-    struct APValue *len_v = eval_expr(ctx->ast, len);
-    if (!IsAPInt(len_v))
+    struct ExprConstant *len_value = expr_evaluate(ctx->ast, len);
+    if (!IsIntegerConstant(len_value))
         return false;
 
-    struct APValue *size_v = eval_expr(ctx->ast, size);
-    if (!IsAPInt(size_v))
+    struct ExprConstant *size_value = expr_evaluate(ctx->ast, size);
+    if (!IsIntegerConstant(size_value))
         return false;
 
-    auto len_i = container_of(len_v, struct APInt, base);
-    auto size_i = container_of(size_v, struct APInt, base);
+    auto len_ivalue = container_of(len_value, struct IntegerConstant, constant);
+    auto size_ivalue = container_of(size_value, struct IntegerConstant, constant);
 
-    u64 len_num = mps_to_u64(len_i->value);
-    u64 size_num = mps_to_u64(size_i->value);
+    u64 len_num = mps_to_u64(len_ivalue->value);
+    u64 size_num = mps_to_u64(size_ivalue->value);
     return size_num == u64(-1) || len_num <= size_num;
 }
 
@@ -2350,18 +2350,18 @@ static struct HirValue codegen_builtin_object_size(struct codegen *ctx, struct C
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct APInt *ival = EvalIntegerExpr(ctx->ast, arg2);
-    assert(mps_to_s64(ival->value) <= 3);
+    struct IntegerConstant *integral = expr_evaluate_integer(ctx->ast, arg2);
+    assert(mps_to_s64(integral->value) <= 3);
 
     u64 size = expr_object_size(ctx->ast, arg1);
     if (size > 0)
         return hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
 
-    if (mps_to_s64(ival->value) == 3)
+    if (mps_to_s64(integral->value) == 3)
         return hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(0));
 
     struct HirValue ptr = codegen_expr(ctx, arg1);
-    return hir_emit_object_size(&ctx->builder, ptr, mps_to_s64(ival->value) & 2, dynamic);
+    return hir_emit_object_size(&ctx->builder, ptr, mps_to_s64(integral->value) & 2, dynamic);
 }
 
 static struct HirValue codegen_builtin_parity(struct codegen *ctx, struct CallExpr *expr)
@@ -2687,9 +2687,9 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return false;
 
     if (builtin != BI__builtin_constant_p) {
-        struct APValue *value = eval_expr(ctx->ast, &expr->expr);
-        if (IsAPInt(value) || IsAPFloat(value)) {
-            *result = codegen_constexpr_as(ctx, value, expr->type->base);
+        struct ExprConstant *constant = expr_evaluate(ctx->ast, &expr->expr);
+        if (IsIntegerConstant(constant) || IsFloatingConstant(constant)) {
+            *result = codegen_constant_as(ctx, constant, expr->type->base);
             return true;
         }
     }
@@ -2881,8 +2881,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     }
 
     case BI__builtin_classify_type: {
-        struct APValue *value = eval_expr(ctx->ast, &expr->expr);
-        *result = codegen_constexpr_as(ctx, value, expr->type->base);
+        struct ExprConstant *constant = expr_evaluate(ctx->ast, &expr->expr);
+        *result = codegen_constant_as(ctx, constant, expr->type->base);
         return true;
     }
 
@@ -2955,8 +2955,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
 
     case BI__builtin_eh_return_data_regno: {
-        struct APValue *value = eval_expr(ctx->ast, &expr->expr);
-        *result = codegen_constexpr_as(ctx, value, expr->type->base);
+        struct ExprConstant *constant = expr_evaluate(ctx->ast, &expr->expr);
+        *result = codegen_constant_as(ctx, constant, expr->type->base);
         return true;
     }
 
@@ -3186,7 +3186,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_isfpclass: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct APInt *mask = EvalIntegerExpr(ctx->ast, arg2);
+        struct IntegerConstant *mask = expr_evaluate_integer(ctx->ast, arg2);
         *result = codegen_builtin_isfpclass(ctx, expr, mps_to_s64(mask->value));
         return true;
     }
@@ -3255,11 +3255,11 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIwmemchr:
     case BI__builtin_wmemcmp:
     case BIwmemcmp: {
-        struct APValue *value = eval_expr(ctx->ast, &expr->expr);
-        if (!IsAPConst(value))
+        struct ExprConstant *constant = expr_evaluate(ctx->ast, &expr->expr);
+        if (!IsCompileTimeConstant(constant))
             return false;
 
-        *result = codegen_constexpr_as(ctx, value, expr->type->base);
+        *result = codegen_constant_as(ctx, constant, expr->type->base);
         return true;
     }
 
@@ -3593,13 +3593,13 @@ static struct HirValue codegen_conditional_expr(struct codegen *ctx, struct Expr
         }
 
         bool cond;
-        if (eval_bool_expr(ctx->ast, derived->Cond, &cond))
+        if (expr_evaluate_bool(ctx->ast, derived->Cond, &cond))
             return codegen_expr(ctx, cond ? derived->LHS : derived->RHS);
 
-        struct APValue *LHS = eval_expr(ctx->ast, derived->LHS);
-        struct APValue *RHS = eval_expr(ctx->ast, derived->RHS);
+        struct ExprConstant *LHS = expr_evaluate(ctx->ast, derived->LHS);
+        struct ExprConstant *RHS = expr_evaluate(ctx->ast, derived->RHS);
 
-        if (!IsComplexType(canon) && IsAPConst(LHS) && IsAPConst(RHS)) {
+        if (!IsComplexType(canon) && IsCompileTimeConstant(LHS) && IsCompileTimeConstant(RHS)) {
             struct HirValue cond = codegen_expr_to_bool(ctx, derived->Cond);
             (void)hir_emit_bool_to_int(&ctx->builder, cond, hir_type_i64());
 
@@ -3655,12 +3655,10 @@ static struct HirValue codegen_conditional_expr(struct codegen *ctx, struct Expr
     case BinaryConditionalExpr: {
         auto derived = container_of(expr, struct ConditionalExpr, expr);
 
-        struct APValue *LHS = eval_expr(ctx->ast, derived->LHS);
-        if (IsAPConst(LHS)) {
-            if (!IsAPZero(LHS))
-                return codegen_expr(ctx, derived->LHS);
-            else
-                return codegen_expr(ctx, derived->RHS);
+        struct ExprConstant *LHS = expr_evaluate(ctx->ast, derived->LHS);
+        if (IsCompileTimeConstant(LHS)) {
+            struct Expr *result = !IsZeroConstant(LHS) ? derived->LHS : derived->RHS;
+            return codegen_expr(ctx, result);
         }
 
         struct HirValue cond = codegen_expr(ctx, derived->Cond);
@@ -3732,22 +3730,22 @@ static struct HirValue codegen_complex_expr(struct codegen *ctx, struct Expr *ex
         if (derived->decl->kind == VarDecl) {
             auto var = container_of(derived->decl, struct VarDecl, vdecl);
             if (var->is_constexpr)
-                return codegen_constexpr_as(ctx, var->value, var->type->base);
+                return codegen_constant_as(ctx, var->constant, var->type->base);
 
             struct QualType *type = type_desugar(ctx->ast, var->type);
             if ((type->quals & TQ_CONST) && var->expr) {
-                struct APValue *value = eval_expr(ctx->ast, var->expr);
-                if (IsAPConst(value))
-                    return codegen_constexpr_as(ctx, value, var->type->base);
+                struct ExprConstant *constant = expr_evaluate(ctx->ast, var->expr);
+                if (IsCompileTimeConstant(constant))
+                    return codegen_constant_as(ctx, constant, var->type->base);
             }
         }
         break;
     }
 
     case MemberExpr: {
-        struct APValue *value = eval_expr(ctx->ast, expr);
-        if (IsAPConst(value))
-            return codegen_constexpr_as(ctx, value, expr->type->base);
+        struct ExprConstant *constant = expr_evaluate(ctx->ast, expr);
+        if (IsCompileTimeConstant(constant))
+            return codegen_constant_as(ctx, constant, expr->type->base);
 
         break;
     }
@@ -4015,9 +4013,9 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
     }
 
     case MemberExpr: {
-        struct APValue *value = eval_expr(ctx->ast, expr);
-        if (IsAPConst(value))
-            return codegen_constexpr_as(ctx, value, expr->type->base);
+        struct ExprConstant *constant = expr_evaluate(ctx->ast, expr);
+        if (IsCompileTimeConstant(constant))
+            return codegen_constant_as(ctx, constant, expr->type->base);
 
         return codegen_expr_load(ctx, expr);
     }
@@ -4042,13 +4040,13 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
         if (decl->kind == VarDecl) {
             auto var = container_of(decl, struct VarDecl, vdecl);
             if (var->is_constexpr)
-                return codegen_constexpr_as(ctx, var->value, var->type->base);
+                return codegen_constant_as(ctx, var->constant, var->type->base);
 
             struct QualType *type = type_desugar(ctx->ast, var->type);
             if ((type->quals & TQ_CONST) && var->expr) {
-                struct APValue *value = eval_expr(ctx->ast, var->expr);
-                if (IsAPConst(value))
-                    return codegen_constexpr_as(ctx, value, var->type->base);
+                struct ExprConstant *constant = expr_evaluate(ctx->ast, var->expr);
+                if (IsCompileTimeConstant(constant))
+                    return codegen_constant_as(ctx, constant, var->type->base);
             }
 
             struct HirValue addr = codegen_decl_addr(ctx, decl, 0);
@@ -4065,8 +4063,8 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
 
         if (decl->kind == EnumConstantDecl) {
             auto derived = container_of(decl, struct EnumConstantDecl, decl);
-            struct APInt *ival = derived->value;
-            return codegen_iconst(ctx, derived->type->base, ival->value.mpi);
+            struct IntegerConstant *integral = derived->constant;
+            return codegen_iconst(ctx, derived->type->base, integral->value.mpi);
         }
 
         unreachable();
@@ -4175,42 +4173,42 @@ void codegen_ignored_expr(struct codegen *ctx, struct Expr *expr)
     codegen_scalar_expr(ctx, expr);
 }
 
-static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue *value, struct Type *type)
+static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConstant *constant, struct Type *type)
 {
     struct Type *canon = type_canonical(type);
-    switch (value->kind) {
-    case APV_Invalid:
+    switch (constant->kind) {
+    case InvalidConstant:
         unreachable();
 
-    case APV_Vector: {
-        auto derived = container_of(value, struct APVector, base);
+    case VectorConstant: {
+        auto derived = container_of(constant, struct VectorConstant, constant);
 
         auto vector = container_of(canon, struct VectorType, type);
         struct HirValue *elems = arena_bump(&ctx->arena, derived->count * sizeof(struct HirValue));
 
         for (size_t i = 0; i < derived->count; i++)
-            elems[i] = codegen_constexpr_as(ctx, derived->elems[i], vector->elem->base);
+            elems[i] = codegen_constant_as(ctx, derived->elems[i], vector->elem->base);
 
         return hir_emit_vector(ctx->module, codegen_type(ctx, canon), elems);
     }
 
-    case APV_Int: {
-        auto derived = container_of(value, struct APInt, base);
+    case IntegerConstant: {
+        auto derived = container_of(constant, struct IntegerConstant, constant);
 
         if (!mps_sign(derived->value))
             return codegen_zero(ctx, canon);
 
-        struct mps ival = derived->value;
-        return codegen_iconst(ctx, canon, ival.mpi);
+        struct mps ivalue = derived->value;
+        return codegen_iconst(ctx, canon, ivalue.mpi);
     }
 
-    case APV_Float: {
-        auto derived = container_of(value, struct APFloat, base);
+    case FloatingConstant: {
+        auto derived = container_of(constant, struct FloatingConstant, constant);
         return codegen_fconst(ctx, canon, derived->value);
     }
 
-    case APV_ComplexInt: {
-        auto derived = container_of(value, struct APComplexInt, base);
+    case ComplexIntegerConstant: {
+        auto derived = container_of(constant, struct ComplexIntegerConstant, constant);
         auto complex = container_of(canon, struct ComplexType, type);
         struct Type *elem = complex->elem->base;
         struct HirValue real = codegen_iconst(ctx, elem, derived->real.mpi);
@@ -4218,8 +4216,8 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
         return hir_emit_complex(ctx->module, real, imag);
     }
 
-    case APV_ComplexFloat: {
-        auto derived = container_of(value, struct APComplexFloat, base);
+    case ComplexFloatingConstant: {
+        auto derived = container_of(constant, struct ComplexFloatingConstant, constant);
         auto complex = container_of(canon, struct ComplexType, type);
         struct Type *elem = complex->elem->base;
         struct HirValue real = codegen_fconst(ctx, elem, derived->real);
@@ -4227,18 +4225,18 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
         return hir_emit_complex(ctx->module, real, imag);
     }
 
-    case APV_String: {
-        auto derived = container_of(value, struct APString, base);
+    case StringConstant: {
+        auto derived = container_of(constant, struct StringConstant, constant);
         return codegen_string_literal(ctx, derived->value, derived->offset);
     }
 
-    case APV_WideString: {
-        auto derived = container_of(value, struct APWideString, base);
+    case WideStringConstant: {
+        auto derived = container_of(constant, struct WideStringConstant, constant);
         return codegen_wide_string_literal(ctx, derived->value, derived->offset);
     }
 
-    case APV_Array: {
-        auto derived = container_of(value, struct APArray, base);
+    case ArrayConstant: {
+        auto derived = container_of(constant, struct ArrayConstant, constant);
         size_t num_elems = derived->count;
 
         struct Type *elem;
@@ -4258,7 +4256,7 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
 
         struct HirValue *elems = arena_bump(&ctx->arena, num_elems * sizeof(struct HirValue));
         for (size_t i = 0; i < num_elems; i++) {
-            elems[i] = codegen_constexpr_as(ctx, derived->elems[i], elem);
+            elems[i] = codegen_constant_as(ctx, derived->elems[i], elem);
         }
 
         struct HirType *elem_ty = codegen_type(ctx, elem);
@@ -4277,20 +4275,20 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
         return new;
     }
 
-    case APV_Union: {
-        auto derived = container_of(value, struct APUnion, base);
+    case UnionConstant: {
+        auto derived = container_of(constant, struct UnionConstant, constant);
         assert(IsRecordType(canon));
 
         struct FieldDecl *decl = derived->field;
         if (!decl)
             return codegen_zero(ctx, canon);
 
-        struct HirValue field = codegen_constexpr_as(ctx, derived->value, decl->type->base);
+        struct HirValue field = codegen_constant_as(ctx, derived->member, decl->type->base);
         return hir_emit_union(ctx->module, codegen_type(ctx, canon), field);
     }
 
-    case APV_Struct: {
-        auto derived = container_of(value, struct APStruct, base);
+    case StructConstant: {
+        auto derived = container_of(constant, struct StructConstant, constant);
 
         auto record_ty = container_of(canon, struct RecordType, type);
         struct RecordDecl *record = type_record_decl(record_ty);
@@ -4301,7 +4299,7 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
         while ((it = record_next(it, record))) {
             if (it->kind == FieldDecl) {
                 auto field = container_of(it, struct FieldDecl, vdecl);
-                fields[field->index] = codegen_constexpr_as(ctx, derived->fields[field->index], field->type->base);
+                fields[field->index] = codegen_constant_as(ctx, derived->fields[field->index], field->type->base);
             }
         }
 
@@ -4309,8 +4307,8 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
         return hir_emit_struct(ctx->module, hir_type, fields);
     }
 
-    case APV_LValue: {
-        auto derived = container_of(value, struct APLValue, base);
+    case LValueConstant: {
+        auto derived = container_of(constant, struct LValueConstant, constant);
         return codegen_decl_addr(ctx, derived->symbol, derived->offset);
     }
     }
@@ -4318,8 +4316,8 @@ static struct HirValue codegen_constexpr_as(struct codegen *ctx, struct APValue 
 
 struct HirValue codegen_constexpr(struct codegen *ctx, struct Expr *expr)
 {
-    struct APValue *val = eval_expr(ctx->ast, expr);
-    return codegen_constexpr_as(ctx, val, expr->type->base);
+    struct ExprConstant *constant = expr_evaluate(ctx->ast, expr);
+    return codegen_constant_as(ctx, constant, expr->type->base);
 }
 
 struct HirValue codegen_expr_to_bool(struct codegen *ctx, struct Expr *expr)

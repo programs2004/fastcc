@@ -32,7 +32,7 @@ static struct switch_ctx *find_switch(struct codegen *ctx)
 static void codegen_if(struct codegen *ctx, struct IfStmt *stmt)
 {
     bool cond;
-    if (eval_bool_expr(ctx->ast, stmt->cond, &cond)) {
+    if (expr_evaluate_bool(ctx->ast, stmt->cond, &cond)) {
         if (cond) {
             codegen_stmt(ctx, stmt->then_stmt);
         } else if (stmt->else_stmt) {
@@ -64,7 +64,7 @@ static void codegen_if(struct codegen *ctx, struct IfStmt *stmt)
 static void codegen_while(struct codegen *ctx, struct WhileStmt *stmt)
 {
     bool cond;
-    bool is_const_true = eval_bool_expr(ctx->ast, stmt->cond, &cond) && cond;
+    bool is_const_true = expr_evaluate_bool(ctx->ast, stmt->cond, &cond) && cond;
 
     struct MirBlock *bb_cond = !is_const_true ? hir_block_new(&ctx->builder) : nullptr;
     struct MirBlock *bb_body = hir_block_new(&ctx->builder);
@@ -94,7 +94,7 @@ static void codegen_while(struct codegen *ctx, struct WhileStmt *stmt)
 static void codegen_do(struct codegen *ctx, struct DoStmt *stmt)
 {
     bool cond;
-    bool is_const_false = eval_bool_expr(ctx->ast, stmt->cond, &cond) && !cond;
+    bool is_const_false = expr_evaluate_bool(ctx->ast, stmt->cond, &cond) && !cond;
 
     struct MirBlock *bb_body = hir_block_new(&ctx->builder);
     struct MirBlock *bb_cond = !is_const_false ? hir_block_new(&ctx->builder) : nullptr;
@@ -192,16 +192,16 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
 
     if (IsAggregateType(canon)) {
         u64 size = type_sizeof(ctx->ast, canon);
-        struct APValue *value = eval_expr(ctx->ast, var->expr);
+        struct ExprConstant *constant = expr_evaluate(ctx->ast, var->expr);
 
-        if (IsAPZero(value)) {
+        if (IsZeroConstant(constant)) {
             struct HirValue val = hir_emit_integer(ctx->module, hir_type_i8(), u64_to_mpi(0));
             struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
             hir_emit_memset(&ctx->builder, dst, val, len);
             return;
         }
 
-        if (IsAPConst(value) && size < expr_nonzero(ctx->ast, var->expr) * 4) {
+        if (IsCompileTimeConstant(constant) && size < expr_nonzero(ctx->ast, var->expr) * 4) {
             struct HirType *type = codegen_type(ctx, canon);
             struct HirValue init = codegen_constexpr(ctx, var->expr);
 
@@ -413,7 +413,7 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *stmt)
             sw->bb_case = hir_block_new(&ctx->builder);
         }
 
-        struct mps value = derived->Cond_v->value;
+        struct mps value = derived->constant->value;
         hir_switch_add_case(&ctx->builder, sw->inst, value.mpi, sw->bb_case);
 
         if (entry == derived) {

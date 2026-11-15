@@ -83,6 +83,8 @@ bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b);
 
 bool type_representable(struct ASTContext *ctx, struct Type *type, struct mps value);
 
+struct mps type_normalize_integer(struct ASTContext *ctx, struct Type *type, struct mps value);
+
 struct QualType {
     enum typequal {
         TQ_NONE = 0,

@@ -211,8 +211,8 @@ struct CaseStmt {
     };
 
     struct Expr *Cond;
-    struct APInt *Cond_v;
     struct Stmt *Sub;
+    struct IntegerConstant *constant;
     struct list_head sw_node;
 };
 

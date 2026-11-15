@@ -92,6 +92,12 @@ struct Expr *expr_unsugar_cast(struct Expr *expr);
 
 struct Expr *expr_dup(struct ASTContext *ctx, struct Expr *expr);
 
+bool expr_zero(struct ASTContext *ctx, struct Expr *expr);
+
+size_t expr_nonzero(struct ASTContext *ctx, struct Expr *expr);
+
+size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr);
+
 bool expr_has_side_effects(struct ASTContext *ctx, struct Expr *expr);
 
 bool IsNullPointerConstant(struct ASTContext *ctx, struct Expr *expr);
@@ -222,7 +228,7 @@ struct ConstantExpr {
     };
 
     struct Expr *sub;
-    struct APValue *value;
+    struct ExprConstant *constant;
 };
 
 struct Expr *CreateConstantExpr(struct ASTContext *ctx, struct Expr *sub);

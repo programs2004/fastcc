@@ -578,6 +578,65 @@ struct Expr *expr_dup(struct ASTContext *ctx, struct Expr *expr)
     return new;
 }
 
+bool expr_zero(struct ASTContext *ctx, struct Expr *expr)
+{
+    struct ExprConstant *constant = expr_evaluate(ctx, expr);
+    return IsZeroConstant(constant);
+}
+
+size_t expr_nonzero(struct ASTContext *ctx, struct Expr *expr)
+{
+    expr = expr_unsugar(expr);
+    if (expr_zero(ctx, expr))
+        return 0;
+
+    if (expr->kind != InitListExpr)
+        return type_sizeof(ctx, expr->type->base);
+
+    size_t bytes = 0;
+    auto init = container_of(expr, struct InitListExpr, expr);
+
+    struct Expr *it;
+    list_for_each_entry (it, &init->inits, node) {
+        bytes += expr_nonzero(ctx, it);
+    }
+
+    return bytes;
+}
+
+size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr)
+{
+    struct ExprConstant *constant = expr_evaluate(ctx, expr);
+    if (IsStringConstant(constant)) {
+        auto string = container_of(constant, struct StringConstant, constant);
+        return (string->value.size + 1) - string->offset;
+    }
+
+    if (IsWideStringConstant(constant)) {
+        auto string = container_of(constant, struct WideStringConstant, constant);
+        size_t count = (string->value.size + 1) - string->offset;
+        return count * type_sizeof(ctx, GetWCharType(ctx)->base);
+    }
+
+    if (!IsLValueConstant(constant))
+        return 0;
+
+    auto lvalue = container_of(constant, struct LValueConstant, constant);
+    if (!lvalue->symbol)
+        return 0;
+
+    struct Type *type = type_canonical(lvalue->symbol->type->base);
+    if (!IsObjectType(ctx, type) || !IsCompleteType(ctx, type) ||
+        (IsArrayType(type) && IsVariablyModifiedType(ctx, type)))
+        return 0;
+
+    size_t size = type_sizeof(ctx, type);
+    if (lvalue->offset >= size)
+        return 0;
+
+    return size - lvalue->offset;
+}
+
 bool expr_has_side_effects(struct ASTContext *ctx, struct Expr *expr)
 {
     expr = expr_unsugar(expr);
@@ -686,8 +745,8 @@ bool IsNullPointerConstant(struct ASTContext *ctx, struct Expr *expr)
         return true;
 
     if (IsIntegralType(type)) {
-        struct APValue *value = eval_expr(ctx, expr);
-        return IsAPInt(value) && IsAPZero(value);
+        struct ExprConstant *constant = expr_evaluate(ctx, expr);
+        return IsIntegerConstant(constant) && IsZeroConstant(constant);
     }
 
     expr = expr_unsugar(expr);
@@ -1117,7 +1176,7 @@ static struct QualType *IsPromotableBitField(struct ASTContext *ctx, struct Expr
     if (IsBitIntType(type))
         return field->type;
 
-    struct APInt *width = EvalIntegerExpr(ctx, field->bits);
+    struct IntegerConstant *width = expr_evaluate_integer(ctx, field->bits);
     size_t bit_width = mps_to_u64(width->value);
     size_t int_width = type_bitsof(ctx, GetIntType(ctx)->base);
 
@@ -1172,11 +1231,11 @@ static bool IsIntegerToIntegerSplatConvertible(struct ASTContext *ctx, struct Ex
     if (order == 0)
         return !IsEnumType(type);
 
-    struct APValue *value = eval_expr(ctx, expr);
-    if (!IsAPInt(value))
+    struct ExprConstant *constant = expr_evaluate(ctx, expr);
+    if (!IsIntegerConstant(constant))
         return false;
 
-    auto integral = container_of(value, struct APInt, base);
+    auto integral = container_of(constant, struct IntegerConstant, constant);
     bool negative = mps_sign(integral->value) < 0;
 
     struct mps magnitude = negative ? mps_not(integral->value) : integral->value;
@@ -1195,11 +1254,11 @@ static bool IsIntegerToFloatingSplatConvertible(struct ASTContext *ctx, struct E
     struct Type *type = type_canonical(expr->type->base);
     struct mpf_type semantics = type_float_semantics(ctx, elem);
 
-    struct APValue *value = eval_expr(ctx, expr);
-    if (!IsAPInt(value))
+    struct ExprConstant *constant = expr_evaluate(ctx, expr);
+    if (!IsIntegerConstant(constant))
         return type_sizeof(ctx, type) * 8 <= semantics.mantissas;
 
-    auto integral = container_of(value, struct APInt, base);
+    auto integral = container_of(constant, struct IntegerConstant, constant);
     struct mpf floating = mps_to_mpf(integral->value, semantics);
     struct mps roundtrip = mpf_to_mps(floating, integral->value.size, integral->value.sign);
     return mps_eq(roundtrip, integral->value);
@@ -1209,11 +1268,11 @@ static bool IsFloatingToFloatingSplatConvertible(struct ASTContext *ctx, struct 
 {
     struct Type *type = type_canonical(expr->type->base);
 
-    struct APValue *value = eval_expr(ctx, expr);
-    if (!IsAPFloat(value))
+    struct ExprConstant *constant = expr_evaluate(ctx, expr);
+    if (!IsFloatingConstant(constant))
         return GetFloatingTypeOrder(ctx, elem, type) >= 0;
 
-    auto floating = container_of(value, struct APFloat, base);
+    auto floating = container_of(constant, struct FloatingConstant, constant);
     struct mpf converted = mpf_convert(floating->value, type_float_semantics(ctx, elem));
     struct mpf roundtrip = mpf_convert(converted, mpf_typeof(floating->value));
     return mpf_isnan(roundtrip) || mpf_oeq(roundtrip, floating->value);
@@ -1378,7 +1437,7 @@ struct Expr *CreateIntegerLiteral(struct ASTContext *ctx, struct SrcLoc Loc, str
 {
     struct IntegerLiteral *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, type, IntegerLiteral, false, false, false, false, false);
-    new->value = apint_cast(ctx, value, type->base);
+    new->value = type_normalize_integer(ctx, type->base, value);
     return &new->expr;
 }
 
@@ -1447,7 +1506,7 @@ struct Expr *CreateConstantExpr(struct ASTContext *ctx, struct Expr *sub)
     expr_init(&new->expr, sub->Loc, sub->type, ConstantExpr, sub->IsLValue, IsXValueExpr(sub), IsBitfieldExpr(sub),
               IsRegisterExpr(sub), IsVectorElementExpr(sub));
     new->sub = sub;
-    new->value = eval_expr(ctx, sub);
+    new->constant = expr_evaluate(ctx, sub);
     return &new->expr;
 }
 
@@ -3198,16 +3257,16 @@ static struct QualType *InitListDesignatorArrayInfo(struct ASTContext *ctx, stru
 
 static size_t InitListDesignatorIndex(struct ASTContext *ctx, struct Expr *expr)
 {
-    struct APInt *ival = EvalIntegerExpr(ctx, expr);
-    if (!ival)
+    struct IntegerConstant *integral = expr_evaluate_integer(ctx, expr);
+    if (!integral)
         return zu(-1);
 
-    if (mps_sign(ival->value) < 0) {
+    if (mps_sign(integral->value) < 0) {
         report_error(ctx->report, expr->Loc, "array designator value is negative");
         return zu(-1);
     }
 
-    return mps_to_u64(ival->value);
+    return mps_to_u64(integral->value);
 }
 
 static void CheckArrayDesignatorElement(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
@@ -3782,10 +3841,10 @@ struct Expr *CreateAtomicExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum At
 
     TryImplicitConversion(ctx, &order, GetIntType(ctx));
 
-    struct APValue *eval = eval_expr(ctx, order);
-    if (IsAPInt(eval)) {
-        auto ival = container_of(eval, struct APInt, base);
-        u64 value = mps_to_u64(ival->value);
+    struct ExprConstant *constant = expr_evaluate(ctx, order);
+    if (IsIntegerConstant(constant)) {
+        auto integral = container_of(constant, struct IntegerConstant, constant);
+        u64 value = mps_to_u64(integral->value);
 
         bool valid = (opcode == AtomicLoad) ? value == 0 || value == 1 || value == 2 || value == 5
                                             : value == 0 || value == 3 || value == 5;
@@ -4293,18 +4352,18 @@ static bool CheckBuiltinAlignDown(struct ASTContext *ctx, struct CallExpr *expr)
         return false;
     }
 
-    struct APValue *alignment = eval_expr(ctx, arg2);
-    if (IsAPInt(alignment)) {
-        auto ivalue = container_of(alignment, struct APInt, base);
-        if (mps_sign(ivalue->value) <= 0) {
+    struct ExprConstant *alignment = expr_evaluate(ctx, arg2);
+    if (IsIntegerConstant(alignment)) {
+        auto integral = container_of(alignment, struct IntegerConstant, constant);
+        if (mps_sign(integral->value) <= 0) {
             report_error(ctx->report, arg2->Loc, "requested alignment must be 1 or greater");
             return false;
         }
 
         size_t bits = type_bitsof(ctx, canon);
-        size_t width = max(bits, zu(ivalue->value.size));
+        size_t width = max(bits, zu(integral->value.size));
 
-        struct mps value = mps_signed(mps_extend(ivalue->value, width), false);
+        struct mps value = mps_signed(mps_extend(integral->value, width), false);
         struct mps one = mps_new(mpi_new(width, 1, 0), false);
         struct mps maximum = mps_shl_imm_u(one, bits - 1);
 
@@ -4363,18 +4422,18 @@ static bool CheckBuiltinAlignUp(struct ASTContext *ctx, struct CallExpr *expr)
         return false;
     }
 
-    struct APValue *alignment = eval_expr(ctx, arg2);
-    if (IsAPInt(alignment)) {
-        auto ivalue = container_of(alignment, struct APInt, base);
-        if (mps_sign(ivalue->value) <= 0) {
+    struct ExprConstant *alignment = expr_evaluate(ctx, arg2);
+    if (IsIntegerConstant(alignment)) {
+        auto integral = container_of(alignment, struct IntegerConstant, constant);
+        if (mps_sign(integral->value) <= 0) {
             report_error(ctx->report, arg2->Loc, "requested alignment must be 1 or greater");
             return false;
         }
 
         size_t bits = type_bitsof(ctx, canon);
-        size_t width = max(bits, zu(ivalue->value.size));
+        size_t width = max(bits, zu(integral->value.size));
 
-        struct mps value = mps_signed(mps_extend(ivalue->value, width), false);
+        struct mps value = mps_signed(mps_extend(integral->value, width), false);
         struct mps one = mps_new(mpi_new(width, 1, 0), false);
         struct mps maximum = mps_shl_imm_u(one, bits - 1);
 
@@ -4436,8 +4495,8 @@ static bool CheckBuiltinEhReturnDataRegno(struct ASTContext *ctx, struct CallExp
         return false;
     }
 
-    struct APValue *value = eval_expr(ctx, arg);
-    if (!IsAPInt(value)) {
+    struct ExprConstant *constant = expr_evaluate(ctx, arg);
+    if (!IsIntegerConstant(constant)) {
         report_error(ctx->report, arg->Loc, "argument to '__builtin_eh_return_data_regno' must be a constant integer");
         return false;
     }
@@ -4478,14 +4537,14 @@ static bool CheckBuiltinAssumeAligned(struct ASTContext *ctx, struct CallExpr *e
         return false;
     }
 
-    struct APValue *alignment = eval_expr(ctx, arg2);
-    if (!IsAPInt(alignment)) {
+    struct ExprConstant *alignment = expr_evaluate(ctx, arg2);
+    if (!IsIntegerConstant(alignment)) {
         report_error(ctx->report, arg2->Loc, "argument to '__builtin_assume_aligned' must be a constant integer");
         return false;
     }
 
-    auto ival = container_of(alignment, struct APInt, base);
-    if (mps_sign(ival->value) <= 0 || mps_sign(mps_and(ival->value, mps_sub_imm_u(ival->value, 1)))) {
+    auto integral = container_of(alignment, struct IntegerConstant, constant);
+    if (mps_sign(integral->value) <= 0 || mps_sign(mps_and(integral->value, mps_sub_imm_u(integral->value, 1)))) {
         report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
         return false;
     }
@@ -5061,18 +5120,18 @@ static bool CheckBuiltinIsAligned(struct ASTContext *ctx, struct CallExpr *expr)
         return false;
     }
 
-    struct APValue *alignment = eval_expr(ctx, arg2);
-    if (IsAPInt(alignment)) {
-        auto ivalue = container_of(alignment, struct APInt, base);
-        if (mps_sign(ivalue->value) <= 0) {
+    struct ExprConstant *alignment = expr_evaluate(ctx, arg2);
+    if (IsIntegerConstant(alignment)) {
+        auto integral = container_of(alignment, struct IntegerConstant, constant);
+        if (mps_sign(integral->value) <= 0) {
             report_error(ctx->report, arg2->Loc, "requested alignment must be 1 or greater");
             return false;
         }
 
         size_t bits = type_bitsof(ctx, canon);
-        size_t width = max(bits, zu(ivalue->value.size));
+        size_t width = max(bits, zu(integral->value.size));
 
-        struct mps value = mps_signed(mps_extend(ivalue->value, width), false);
+        struct mps value = mps_signed(mps_extend(integral->value, width), false);
         struct mps one = mps_new(mpi_new(width, 1, 0), false);
         struct mps maximum = mps_shl_imm_u(one, bits - 1);
 
@@ -5184,13 +5243,13 @@ static bool CheckBuiltinIsfpclass(struct ASTContext *ctx, struct CallExpr *expr)
         return false;
     }
 
-    struct APValue *value = eval_expr(ctx, arg2);
-    if (!IsAPInt(value)) {
+    struct ExprConstant *constant = expr_evaluate(ctx, arg2);
+    if (!IsIntegerConstant(constant)) {
         report_error(ctx->report, arg2->Loc, "argument to '__builtin_isfpclass' must be a constant integer");
         return false;
     }
 
-    auto mask = container_of(value, struct APInt, base);
+    auto mask = container_of(constant, struct IntegerConstant, constant);
     if (mps_sign(mask->value) < 0 || mps_log2(mask->value) >= 10) {
         report_error(ctx->report, arg2->Loc, "argument value %I is outside the valid range [0, 1023]", mask->value);
         return false;
@@ -5448,8 +5507,8 @@ static bool CheckBuiltinExpectWithProbability(struct ASTContext *ctx, struct Cal
 {
     auto arg1 = list_last_entry(&expr->args, struct Expr, node);
 
-    struct APValue *value = eval_expr(ctx, arg1);
-    if (!IsAPFloat(value)) {
+    struct ExprConstant *constant = expr_evaluate(ctx, arg1);
+    if (!IsFloatingConstant(constant)) {
         report_error(
             ctx->report, arg1->Loc,
             "probability argument to __builtin_expect_with_probability must be constant floating-point expression");
@@ -5460,8 +5519,8 @@ static bool CheckBuiltinExpectWithProbability(struct ASTContext *ctx, struct Cal
     struct mpf minimum = f64_to_mpf(0.0, mpf_f64);
     struct mpf maximum = mps_to_mpf(one, mpf_f64);
 
-    auto fvalue = container_of(value, struct APFloat, base);
-    if (!mpf_oge(fvalue->value, minimum) || !mpf_ole(fvalue->value, maximum)) {
+    auto floating = container_of(constant, struct FloatingConstant, constant);
+    if (!mpf_oge(floating->value, minimum) || !mpf_ole(floating->value, maximum)) {
         report_error(ctx->report, arg1->Loc,
                      "probability argument to __builtin_expect_with_probability is outside the range [0.0, 1.0]");
         return false;
@@ -5483,15 +5542,15 @@ static bool CheckBuiltinObjectSize(struct ASTContext *ctx, struct CallExpr *expr
         return false;
     }
 
-    struct APValue *value = eval_expr(ctx, arg1);
-    if (!IsAPInt(value)) {
+    struct ExprConstant *constant = expr_evaluate(ctx, arg1);
+    if (!IsIntegerConstant(constant)) {
         report_error(ctx->report, arg1->Loc, "argument to '%s' must be a constant integer", name);
         return false;
     }
 
-    auto ivalue = container_of(value, struct APInt, base);
-    if (mps_sign(ivalue->value) < 0 || mps_log2(ivalue->value) >= 2) {
-        report_error(ctx->report, arg1->Loc, "argument value %I is outside the valid range [0, 3]", ivalue->value);
+    auto integral = container_of(constant, struct IntegerConstant, constant);
+    if (mps_sign(integral->value) < 0 || mps_log2(integral->value) >= 2) {
+        report_error(ctx->report, arg1->Loc, "argument value %I is outside the valid range [0, 3]", integral->value);
         return false;
     }
 
