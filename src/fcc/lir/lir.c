@@ -378,12 +378,13 @@ struct LirValue *lir_emit_fconst(struct LirBuilder *ctx, struct LirType *type, s
     return lir_value_new(ctx->module, &new->inst, type, 0);
 }
 
-struct LirValue *lir_emit_vconst(struct LirBuilder *ctx, struct LirType *type, unsigned char bytes[static 16])
+struct LirValue *lir_emit_vconst(struct LirBuilder *ctx, struct LirType *type, const unsigned char bytes[])
 {
-    struct LirVConstInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    u64 size = lir_type_sizeof(type);
+    struct LirVConstInst *new = arena_bump(&ctx->module->arena, struct_size(new, bytes, size));
     lir_inst_init(ctx, &new->inst, LIR_INST_VCONST);
     new->type = type;
-    memcpy(new->bytes, bytes, sizeof new->bytes);
+    memcpy(new->bytes, bytes, size);
     return lir_value_new(ctx->module, &new->inst, type, 0);
 }
 
@@ -750,124 +751,144 @@ struct LirValue *lir_emit_rotr(struct LirBuilder *ctx, struct LirValue *value, s
     return lir_binary(ctx, LIR_INST_ROTR, value->type, value, amount);
 }
 
+static struct LirType *lir_compare_type(struct LirBuilder *ctx, struct LirType *type)
+{
+    if (type->kind != LIR_TYPE_VECTOR)
+        return lir_type_i8();
+
+    auto vector = container_of(type, struct LirVectorType, type);
+    switch (vector->elem->kind) {
+    case LIR_TYPE_F16:
+        return &lir_type_vector(ctx->module, lir_type_i16(), vector->count)->type;
+    case LIR_TYPE_F32:
+        return &lir_type_vector(ctx->module, lir_type_i32(), vector->count)->type;
+    case LIR_TYPE_F64:
+        return &lir_type_vector(ctx->module, lir_type_i64(), vector->count)->type;
+    case LIR_TYPE_F128:
+        return &lir_type_vector(ctx->module, lir_type_i128(), vector->count)->type;
+    default:
+        return type;
+    }
+}
+
 struct LirValue *lir_emit_icmp_eq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_ICMP_EQ, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_EQ, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_ne(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_ICMP_NE, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_NE, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_slt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_ICMP_SLT, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_SLT, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_ult(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_ICMP_ULT, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_ULT, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_sle(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_ICMP_SLE, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_SLE, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_ule(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_ICMP_ULE, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_ULE, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_sgt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_ICMP_SGT, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_SGT, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_ugt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_ICMP_UGT, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_UGT, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_sge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_ICMP_SGE, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_SGE, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_uge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_ICMP_UGE, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_UGE, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_oeq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_OEQ, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_OEQ, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_ueq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_UEQ, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_UEQ, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_one(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_ONE, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_ONE, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_une(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_UNE, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_UNE, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_olt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_OLT, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_OLT, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_ult(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_ULT, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_ULT, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_ole(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_OLE, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_OLE, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_ule(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_ULE, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_ULE, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_ogt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_OGT, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_OGT, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_ugt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_UGT, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_UGT, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_oge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_OGE, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_OGE, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_uge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_UGE, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_UGE, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_ord(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_ORD, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_ORD, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_uno(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    return lir_binary(ctx, LIR_INST_FCMP_UNO, lir_type_i8(), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_UNO, lir_compare_type(ctx, lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fma(struct LirBuilder *ctx, struct LirValue *a, struct LirValue *b, struct LirValue *c)
@@ -946,12 +967,35 @@ struct LirValue *lir_emit_fcvt_to_uint(struct LirBuilder *ctx, struct LirValue *
 
 struct LirValue *lir_emit_bitcast(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
 {
+    if (lir_type_equal(value->type, type))
+        return value;
+
     return lir_cast(ctx, LIR_INST_BITCAST, value, type);
 }
 
 struct LirValue *lir_emit_splat(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
 {
     return lir_cast(ctx, LIR_INST_SPLAT, value, type);
+}
+
+struct LirValue *lir_emit_extractlane(struct LirBuilder *ctx, struct LirValue *vec, u32 index)
+{
+    auto type = container_of(vec->type, struct LirVectorType, type);
+    struct LirExtractLaneInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    lir_inst_init(ctx, &new->inst, LIR_INST_EXTRACTLANE);
+    new->vec = vec;
+    new->index = index;
+    return lir_value_new(ctx->module, &new->inst, type->elem, 0);
+}
+
+struct LirValue *lir_emit_insertlane(struct LirBuilder *ctx, struct LirValue *vec, struct LirValue *value, u32 index)
+{
+    struct LirInsertLaneInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    lir_inst_init(ctx, &new->inst, LIR_INST_INSERTLANE);
+    new->vec = vec;
+    new->index = index;
+    new->value = value;
+    return lir_value_new(ctx->module, &new->inst, vec->type, 0);
 }
 
 struct LirValue *lir_emit_select(struct LirBuilder *ctx, struct LirValue *cond, struct LirValue *then_value,

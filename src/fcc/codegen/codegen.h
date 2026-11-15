@@ -29,14 +29,22 @@ struct codegen {
 
 void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule *module);
 
+void codegen_store_scalar(struct codegen *ctx, struct HirValue addr, struct HirValue value);
+
 struct LValue {
     struct HirValue addr;
+    struct HirValue index;
     struct BitFieldInfo *bitfield;
 };
 
 static inline struct LValue lvalue_new(struct HirValue addr, struct BitFieldInfo *bitfield)
 {
     return (struct LValue){.addr = addr, .bitfield = bitfield};
+}
+
+static inline struct LValue lvalue_vector_element(struct HirValue addr, struct HirValue index)
+{
+    return (struct LValue){.addr = addr, .index = index};
 }
 
 struct HirValue lvalue_load(struct codegen *ctx, struct LValue lvalue);
@@ -52,8 +60,6 @@ struct AggValueSlot {
 void value_slot_init(struct AggValueSlot *slot, struct HirValue addr, bool aliased);
 
 void value_slot_ignore(struct AggValueSlot *slot);
-
-bool value_slot_empty(struct AggValueSlot *slot);
 
 void value_slot_ensure(struct codegen *ctx, struct Expr *expr, struct AggValueSlot *slot);
 

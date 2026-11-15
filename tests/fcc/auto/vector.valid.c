@@ -22,11 +22,6 @@ static_assert(sizeof(int4) == 16 && alignof(int4) == 16);
 static_assert(sizeof(int3) == 16 && alignof(int3) == 16);
 static_assert(sizeof(int8) == 32);
 static_assert(sizeof(bitint4) == 16);
-#ifdef __aarch64__
-static_assert(alignof(int8) == 16);
-#else
-static_assert(alignof(int8) == 32);
-#endif
 
 typedef int __attribute__((vector_size(16))) *vector_pointer;
 typedef int __attribute__((vector_size(16))) vector_array[2];

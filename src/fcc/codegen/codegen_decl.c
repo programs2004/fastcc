@@ -86,11 +86,8 @@ struct HirGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
         struct HirType *type = codegen_type(ctx, def->type->base);
 
         struct HirValue init = {};
-        if (def->expr) {
+        if (def->expr)
             init = codegen_constexpr(ctx, def->expr);
-        } else if (!def->is_extern) {
-            init = hir_emit_zero(ctx->module, type);
-        }
 
         bool constant = codegen_is_constant_storage(ctx, def->type);
         global = hir_module_global(ctx->module, name, type, init, linkage, constant, false, is_asm_label);

@@ -56,6 +56,8 @@ static inline bool mir_type_is_floating(struct MirType *type)
            type->kind == MIR_TYPE_F80 || type->kind == MIR_TYPE_F128;
 }
 
+u64 mir_type_bitsof(struct MirType *type);
+
 u64 mir_type_sizeof(struct MirType *type);
 
 u64 mir_type_alignof(struct MirType *type);
@@ -236,11 +238,13 @@ struct MirFunction *mir_module_function(struct MirModule *ctx, struct MirSymbol 
 struct MirValue {
     enum MirValueKind {
         MIR_VALUE_POISON,
+        MIR_VALUE_UNDEF,
         MIR_VALUE_FLOAT,
         MIR_VALUE_INTEGER,
         MIR_VALUE_STRING,
         MIR_VALUE_ARRAY,
         MIR_VALUE_STRUCT,
+        MIR_VALUE_VECTOR,
         MIR_VALUE_GLOBAL,
         MIR_VALUE_FUNCTION,
         MIR_VALUE_INST,
@@ -252,6 +256,8 @@ struct MirValue {
 };
 
 bool mir_value_is_zero(struct MirValue *value);
+
+struct MirValue *mir_emit_undef(struct MirModule *ctx, struct MirType *type);
 
 struct MirValue *mir_emit_poison(struct MirModule *ctx, struct MirType *type);
 
@@ -309,6 +315,17 @@ struct MirStructValue {
 };
 
 struct MirValue *mir_emit_struct(struct MirModule *ctx, struct MirStructType *type, struct MirValue *fields[]);
+
+struct MirVectorValue {
+    union {
+        struct MirValue;
+        struct MirValue value;
+    };
+
+    struct MirValue *elems[];
+};
+
+struct MirValue *mir_emit_vector(struct MirModule *ctx, struct MirVectorType *type, struct MirValue *elems[]);
 
 struct MirGlobalValue {
     union {
@@ -411,6 +428,7 @@ struct MirInst {
         MIR_INST_COS,
         MIR_INST_COSH,
         MIR_INST_CTZ,
+        MIR_INST_EXTRACT_ELEMENT,
         MIR_INST_EXTRACT_MEMBER,
         MIR_INST_FABS,
         MIR_INST_FADD,
@@ -468,6 +486,7 @@ struct MirInst {
         MIR_INST_IMUL,
         MIR_INST_INEG_NSW,
         MIR_INST_INEG,
+        MIR_INST_INSERT_ELEMENT,
         MIR_INST_INSERT_MEMBER,
         MIR_INST_INTTOPTR,
         MIR_INST_IREDUCE,
@@ -501,6 +520,7 @@ struct MirInst {
         MIR_INST_SDIV,
         MIR_INST_SELECT,
         MIR_INST_SEXTEND,
+        MIR_INST_SHUFFLE_VECTOR,
         MIR_INST_SIN,
         MIR_INST_SINCOS,
         MIR_INST_SINCOSPI,
@@ -750,6 +770,48 @@ struct InsertMemberInst {
 
 struct MirValue *mir_emit_insert_member(struct MirBuilder *ctx, struct MirValue *record, struct MirValue *value,
                                         u32 index);
+
+struct ExtractElementInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    struct MirValue *vector;
+    struct MirValue *index;
+};
+
+struct MirValue *mir_emit_extract_element(struct MirBuilder *ctx, struct MirValue *vector, struct MirValue *index);
+
+struct InsertElementInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    struct MirValue *vector;
+    struct MirValue *value;
+    struct MirValue *index;
+};
+
+struct MirValue *mir_emit_insert_element(struct MirBuilder *ctx, struct MirValue *vector, struct MirValue *value,
+                                         struct MirValue *index);
+
+struct ShuffleVectorInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    struct MirValue *lhs;
+    struct MirValue *rhs;
+
+    u32 count;
+    s32 mask[];
+};
+
+struct MirValue *mir_emit_shuffle_vector(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs, s32 mask[],
+                                         u32 count);
 
 struct UnaryInst {
     union {

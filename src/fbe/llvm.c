@@ -324,6 +324,9 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
     case MIR_VALUE_POISON:
         return LLVMGetPoison(llvm_type(ctx, value->type));
 
+    case MIR_VALUE_UNDEF:
+        return LLVMGetUndef(llvm_type(ctx, value->type));
+
     case MIR_VALUE_GLOBAL: {
         auto derived = container_of(value, struct MirGlobalValue, value);
         LLVMValueRef global = ptr_entry_lookup(&ctx->globals, derived->global);
@@ -381,14 +384,26 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
     case MIR_VALUE_STRUCT: {
         auto derived = container_of(value, struct MirStructValue, value);
 
-        size_t num_fields = container_of(derived->type, struct MirStructType, type)->count;
-        LLVMValueRef *fields = arena_bump(&ctx->arena, num_fields * sizeof(*fields));
-        for (size_t i = 0; i < num_fields; i++) {
+        size_t count = container_of(derived->type, struct MirStructType, type)->count;
+        LLVMValueRef *fields = arena_bump(&ctx->arena, count * sizeof(LLVMValueRef));
+
+        for (size_t i = 0; i < count; i++)
             fields[i] = llvm_value(ctx, derived->fields[i]);
-        }
 
         LLVMTypeRef type = llvm_type(ctx, derived->type);
-        return LLVMConstNamedStruct(type, fields, num_fields);
+        return LLVMConstNamedStruct(type, fields, count);
+    }
+
+    case MIR_VALUE_VECTOR: {
+        auto derived = container_of(value, struct MirVectorValue, value);
+
+        size_t count = container_of(derived->type, struct MirVectorType, type)->count;
+        LLVMValueRef *elems = arena_bump(&ctx->arena, count * sizeof(LLVMValueRef));
+
+        for (size_t i = 0; i < count; i++)
+            elems[i] = llvm_value(ctx, derived->elems[i]);
+
+        return LLVMConstVector(elems, count);
     }
 
     case MIR_VALUE_INST: {
@@ -478,8 +493,10 @@ static LLVMValueRef llvm_emit_br(struct LLVMBuilder *ctx, struct BrInst *inst)
 
 static LLVMValueRef llvm_emit_brif(struct LLVMBuilder *ctx, struct BrIfInst *inst)
 {
-    return LLVMBuildCondBr(ctx->builder, llvm_value(ctx->module, inst->cond), llvm_block(ctx, inst->then_block),
-                           llvm_block(ctx, inst->else_block));
+    LLVMValueRef cond = llvm_value(ctx->module, inst->cond);
+    LLVMBasicBlockRef then_block = llvm_block(ctx, inst->then_block);
+    LLVMBasicBlockRef else_block = llvm_block(ctx, inst->else_block);
+    return LLVMBuildCondBr(ctx->builder, cond, then_block, else_block);
 }
 
 static LLVMValueRef llvm_emit_switch(struct LLVMBuilder *ctx, struct SwitchInst *inst)
@@ -527,8 +544,9 @@ static LLVMAtomicOrdering llvm_atomic_order(enum MirInstKind kind)
 
 static LLVMValueRef llvm_emit_store(struct LLVMBuilder *ctx, struct StoreInst *inst)
 {
-    LLVMValueRef value =
-        LLVMBuildStore(ctx->builder, llvm_value(ctx->module, inst->src), llvm_value(ctx->module, inst->dst));
+    LLVMValueRef src = llvm_value(ctx->module, inst->src);
+    LLVMValueRef dst = llvm_value(ctx->module, inst->dst);
+    LLVMValueRef value = LLVMBuildStore(ctx->builder, src, dst);
     LLVMSetOrdering(value, llvm_atomic_order(inst->kind));
     LLVMSetAlignment(value, inst->alignment);
     return value;
@@ -536,21 +554,26 @@ static LLVMValueRef llvm_emit_store(struct LLVMBuilder *ctx, struct StoreInst *i
 
 static LLVMValueRef llvm_emit_memcpy(struct LLVMBuilder *ctx, struct MemCpyInst *inst)
 {
-    return LLVMBuildMemCpy(ctx->builder, llvm_value(ctx->module, inst->dst), inst->dst_alignment,
-                           llvm_value(ctx->module, inst->src), inst->src_alignment, llvm_value(ctx->module, inst->len));
+    LLVMValueRef dst = llvm_value(ctx->module, inst->dst);
+    LLVMValueRef src = llvm_value(ctx->module, inst->src);
+    LLVMValueRef len = llvm_value(ctx->module, inst->len);
+    return LLVMBuildMemCpy(ctx->builder, dst, inst->dst_alignment, src, inst->src_alignment, len);
 }
 
 static LLVMValueRef llvm_emit_memmove(struct LLVMBuilder *ctx, struct MemCpyInst *inst)
 {
-    return LLVMBuildMemMove(ctx->builder, llvm_value(ctx->module, inst->dst), inst->dst_alignment,
-                            llvm_value(ctx->module, inst->src), inst->src_alignment,
-                            llvm_value(ctx->module, inst->len));
+    LLVMValueRef dst = llvm_value(ctx->module, inst->dst);
+    LLVMValueRef src = llvm_value(ctx->module, inst->src);
+    LLVMValueRef len = llvm_value(ctx->module, inst->len);
+    return LLVMBuildMemMove(ctx->builder, dst, inst->dst_alignment, src, inst->src_alignment, len);
 }
 
 static LLVMValueRef llvm_emit_memset(struct LLVMBuilder *ctx, struct MemSetInst *inst)
 {
-    return LLVMBuildMemSet(ctx->builder, llvm_value(ctx->module, inst->dst), llvm_value(ctx->module, inst->val),
-                           llvm_value(ctx->module, inst->len), inst->alignment);
+    LLVMValueRef dst = llvm_value(ctx->module, inst->dst);
+    LLVMValueRef val = llvm_value(ctx->module, inst->val);
+    LLVMValueRef len = llvm_value(ctx->module, inst->len);
+    return LLVMBuildMemSet(ctx->builder, dst, val, len, inst->alignment);
 }
 
 static LLVMValueRef llvm_emit_assume(struct LLVMBuilder *ctx, struct AssumeInst *inst)
@@ -652,8 +675,9 @@ static LLVMValueRef llvm_emit_va_arg(struct LLVMBuilder *ctx, struct VAArgInst *
 
 static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *inst)
 {
-    LLVMValueRef value =
-        LLVMBuildLoad2(ctx->builder, llvm_type(ctx->module, inst->type), llvm_value(ctx->module, inst->addr), "");
+    LLVMTypeRef type = llvm_type(ctx->module, inst->type);
+    LLVMValueRef addr = llvm_value(ctx->module, inst->addr);
+    LLVMValueRef value = LLVMBuildLoad2(ctx->builder, type, addr, "");
     LLVMSetOrdering(value, llvm_atomic_order(inst->kind));
     LLVMSetAlignment(value, inst->alignment);
     return value;
@@ -674,8 +698,9 @@ static LLVMGEPNoWrapFlags llvm_gep_flags(enum MirInstKind kind)
 static LLVMValueRef llvm_build_getelementptr(struct LLVMBuilder *ctx, struct MirType *type, struct MirValue *ptr,
                                              LLVMValueRef indices[], unsigned num_indices, LLVMGEPNoWrapFlags flags)
 {
-    return LLVMBuildGEPWithNoWrapFlags(ctx->builder, llvm_type(ctx->module, type), llvm_value(ctx->module, ptr),
-                                       indices, num_indices, "", flags);
+    LLVMTypeRef llvm_ty = llvm_type(ctx->module, type);
+    LLVMValueRef addr = llvm_value(ctx->module, ptr);
+    return LLVMBuildGEPWithNoWrapFlags(ctx->builder, llvm_ty, addr, indices, num_indices, "", flags);
 }
 
 static LLVMValueRef llvm_emit_getelementptr(struct LLVMBuilder *ctx, struct GetElementPtrInst *inst)
@@ -688,6 +713,39 @@ static LLVMValueRef llvm_emit_getelementptr(struct LLVMBuilder *ctx, struct GetE
     return llvm_build_getelementptr(ctx, inst->type, inst->addr, indices, inst->count, llvm_gep_flags(inst->kind));
 }
 
+static LLVMValueRef llvm_emit_extract_element(struct LLVMBuilder *ctx, struct ExtractElementInst *inst)
+{
+    LLVMValueRef vector = llvm_value(ctx->module, inst->vector);
+    LLVMValueRef index = llvm_value(ctx->module, inst->index);
+    return LLVMBuildExtractElement(ctx->builder, vector, index, "");
+}
+
+static LLVMValueRef llvm_emit_insert_element(struct LLVMBuilder *ctx, struct InsertElementInst *inst)
+{
+    LLVMValueRef vector = llvm_value(ctx->module, inst->vector);
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMValueRef index = llvm_value(ctx->module, inst->index);
+    return LLVMBuildInsertElement(ctx->builder, vector, value, index, "");
+}
+
+static LLVMValueRef llvm_emit_shuffle_vector(struct LLVMBuilder *ctx, struct ShuffleVectorInst *inst)
+{
+    LLVMTypeRef ty_i32 = LLVMInt32TypeInContext(ctx->module->context);
+    LLVMValueRef *mask = arena_bump(&ctx->arena, inst->count * sizeof(LLVMValueRef));
+
+    for (u32 i = 0; i < inst->count; i++) {
+        if (inst->mask[i] < 0)
+            mask[i] = LLVMGetPoison(ty_i32);
+        else
+            mask[i] = LLVMConstInt(ty_i32, inst->mask[i], false);
+    }
+
+    LLVMValueRef lhs = llvm_value(ctx->module, inst->lhs);
+    LLVMValueRef rhs = llvm_value(ctx->module, inst->rhs);
+    LLVMValueRef value = LLVMConstVector(mask, inst->count);
+    return LLVMBuildShuffleVector(ctx->builder, lhs, rhs, value, "");
+}
+
 static LLVMValueRef llvm_emit_extract_member(struct LLVMBuilder *ctx, struct ExtractMemberInst *inst)
 {
     return LLVMBuildExtractValue(ctx->builder, llvm_value(ctx->module, inst->record), inst->index, "");
@@ -695,8 +753,9 @@ static LLVMValueRef llvm_emit_extract_member(struct LLVMBuilder *ctx, struct Ext
 
 static LLVMValueRef llvm_emit_insert_member(struct LLVMBuilder *ctx, struct InsertMemberInst *inst)
 {
-    return LLVMBuildInsertValue(ctx->builder, llvm_value(ctx->module, inst->record),
-                                llvm_value(ctx->module, inst->value), inst->index, "");
+    LLVMValueRef record = llvm_value(ctx->module, inst->record);
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    return LLVMBuildInsertValue(ctx->builder, record, value, inst->index, "");
 }
 
 static LLVMValueRef llvm_emit_unary(struct LLVMBuilder *ctx, struct UnaryInst *inst)
@@ -1296,8 +1355,10 @@ static LLVMValueRef llvm_emit_object_size(struct LLVMBuilder *ctx, struct Object
 
 static LLVMValueRef llvm_emit_select(struct LLVMBuilder *ctx, struct SelectInst *inst)
 {
-    return LLVMBuildSelect(ctx->builder, llvm_value(ctx->module, inst->cond), llvm_value(ctx->module, inst->then_value),
-                           llvm_value(ctx->module, inst->else_value), "");
+    LLVMValueRef cond = llvm_value(ctx->module, inst->cond);
+    LLVMValueRef then_value = llvm_value(ctx->module, inst->then_value);
+    LLVMValueRef else_value = llvm_value(ctx->module, inst->else_value);
+    return LLVMBuildSelect(ctx->builder, cond, then_value, else_value, "");
 }
 
 static LLVMValueRef llvm_emit_ptrmask(struct LLVMBuilder *ctx, struct PtrMaskInst *inst)
@@ -1351,29 +1412,43 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_LOAD_RELAXED:
     case MIR_INST_LOAD_CONSUME:
     case MIR_INST_LOAD_ACQUIRE:
-    case MIR_INST_LOAD_SEQ_CST:
-        return llvm_emit_load(ctx, container_of(inst, struct LoadInst, inst));
+    case MIR_INST_LOAD_SEQ_CST: {
+        auto derived = container_of(inst, struct LoadInst, inst);
+        return llvm_emit_load(ctx, derived);
+    }
 
     case MIR_INST_STORE:
     case MIR_INST_STORE_RELAXED:
     case MIR_INST_STORE_RELEASE:
-    case MIR_INST_STORE_SEQ_CST:
-        return llvm_emit_store(ctx, container_of(inst, struct StoreInst, inst));
+    case MIR_INST_STORE_SEQ_CST: {
+        auto derived = container_of(inst, struct StoreInst, inst);
+        return llvm_emit_store(ctx, derived);
+    }
 
-    case MIR_INST_BR:
-        return llvm_emit_br(ctx, container_of(inst, struct BrInst, inst));
+    case MIR_INST_BR: {
+        auto derived = container_of(inst, struct BrInst, inst);
+        return llvm_emit_br(ctx, derived);
+    }
 
-    case MIR_INST_BRIF:
-        return llvm_emit_brif(ctx, container_of(inst, struct BrIfInst, inst));
+    case MIR_INST_BRIF: {
+        auto derived = container_of(inst, struct BrIfInst, inst);
+        return llvm_emit_brif(ctx, derived);
+    }
 
-    case MIR_INST_SWITCH:
-        return llvm_emit_switch(ctx, container_of(inst, struct SwitchInst, inst));
+    case MIR_INST_SWITCH: {
+        auto derived = container_of(inst, struct SwitchInst, inst);
+        return llvm_emit_switch(ctx, derived);
+    }
 
-    case MIR_INST_PHI:
-        return llvm_emit_phi(ctx, container_of(inst, struct PhiInst, inst));
+    case MIR_INST_PHI: {
+        auto derived = container_of(inst, struct PhiInst, inst);
+        return llvm_emit_phi(ctx, derived);
+    }
 
-    case MIR_INST_RETURN:
-        return llvm_emit_return(ctx, container_of(inst, struct ReturnInst, inst));
+    case MIR_INST_RETURN: {
+        auto derived = container_of(inst, struct ReturnInst, inst);
+        return llvm_emit_return(ctx, derived);
+    }
 
     case MIR_INST_FENCE:
         return llvm_emit_fence(ctx);
@@ -1381,52 +1456,97 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_UNREACHABLE:
         return LLVMBuildUnreachable(ctx->builder);
 
-    case MIR_INST_ASSUME:
-        return llvm_emit_assume(ctx, container_of(inst, struct AssumeInst, inst));
+    case MIR_INST_ASSUME: {
+        auto derived = container_of(inst, struct AssumeInst, inst);
+        return llvm_emit_assume(ctx, derived);
+    }
 
-    case MIR_INST_ASSUME_ALIGNED:
-        return llvm_emit_assume_aligned(ctx, container_of(inst, struct AssumeAlignedInst, inst));
+    case MIR_INST_ASSUME_ALIGNED: {
+        auto derived = container_of(inst, struct AssumeAlignedInst, inst);
+        return llvm_emit_assume_aligned(ctx, derived);
+    }
 
-    case MIR_INST_ASSUME_SEPARATE_STORAGE:
-        return llvm_emit_assume_separate_storage(ctx, container_of(inst, struct AssumeSeparateStorageInst, inst));
+    case MIR_INST_ASSUME_SEPARATE_STORAGE: {
+        auto derived = container_of(inst, struct AssumeSeparateStorageInst, inst);
+        return llvm_emit_assume_separate_storage(ctx, derived);
+    }
 
-    case MIR_INST_MEMCPY:
-        return llvm_emit_memcpy(ctx, container_of(inst, struct MemCpyInst, inst));
+    case MIR_INST_MEMCPY: {
+        auto derived = container_of(inst, struct MemCpyInst, inst);
+        return llvm_emit_memcpy(ctx, derived);
+    }
 
-    case MIR_INST_MEMMOVE:
-        return llvm_emit_memmove(ctx, container_of(inst, struct MemCpyInst, inst));
+    case MIR_INST_MEMMOVE: {
+        auto derived = container_of(inst, struct MemCpyInst, inst);
+        return llvm_emit_memmove(ctx, derived);
+    }
 
-    case MIR_INST_MEMSET:
-        return llvm_emit_memset(ctx, container_of(inst, struct MemSetInst, inst));
+    case MIR_INST_MEMSET: {
+        auto derived = container_of(inst, struct MemSetInst, inst);
+        return llvm_emit_memset(ctx, derived);
+    }
 
     case MIR_INST_VA_START:
-    case MIR_INST_VA_END:
-        return llvm_emit_va(ctx, container_of(inst, struct VAInst, inst));
+    case MIR_INST_VA_END: {
+        auto derived = container_of(inst, struct VAInst, inst);
+        return llvm_emit_va(ctx, derived);
+    }
 
-    case MIR_INST_VA_COPY:
-        return llvm_emit_va_copy(ctx, container_of(inst, struct VACopyInst, inst));
+    case MIR_INST_VA_COPY: {
+        auto derived = container_of(inst, struct VACopyInst, inst);
+        return llvm_emit_va_copy(ctx, derived);
+    }
 
-    case MIR_INST_VA_ARG:
-        return llvm_emit_va_arg(ctx, container_of(inst, struct VAArgInst, inst));
+    case MIR_INST_VA_ARG: {
+        auto derived = container_of(inst, struct VAArgInst, inst);
+        return llvm_emit_va_arg(ctx, derived);
+    }
 
     case MIR_INST_GETELEMENTPTR:
-    case MIR_INST_GETELEMENTPTR_NUW:
-        return llvm_emit_getelementptr(ctx, container_of(inst, struct GetElementPtrInst, inst));
+    case MIR_INST_GETELEMENTPTR_NUW: {
+        auto derived = container_of(inst, struct GetElementPtrInst, inst);
+        return llvm_emit_getelementptr(ctx, derived);
+    }
 
-    case MIR_INST_EXTRACT_MEMBER:
-        return llvm_emit_extract_member(ctx, container_of(inst, struct ExtractMemberInst, inst));
+    case MIR_INST_EXTRACT_ELEMENT: {
+        auto derived = container_of(inst, struct ExtractElementInst, inst);
+        return llvm_emit_extract_element(ctx, derived);
+    }
 
-    case MIR_INST_INSERT_MEMBER:
-        return llvm_emit_insert_member(ctx, container_of(inst, struct InsertMemberInst, inst));
+    case MIR_INST_EXTRACT_MEMBER: {
+        auto derived = container_of(inst, struct ExtractMemberInst, inst);
+        return llvm_emit_extract_member(ctx, derived);
+    }
 
-    case MIR_INST_PTRMASK:
-        return llvm_emit_ptrmask(ctx, container_of(inst, struct PtrMaskInst, inst));
+    case MIR_INST_INSERT_ELEMENT: {
+        auto derived = container_of(inst, struct InsertElementInst, inst);
+        return llvm_emit_insert_element(ctx, derived);
+    }
 
-    case MIR_INST_CALL:
-        return llvm_emit_call(ctx, container_of(inst, struct CallInst, inst));
+    case MIR_INST_SHUFFLE_VECTOR: {
+        auto derived = container_of(inst, struct ShuffleVectorInst, inst);
+        return llvm_emit_shuffle_vector(ctx, derived);
+    }
 
-    case MIR_INST_OBJECT_SIZE:
-        return llvm_emit_object_size(ctx, container_of(inst, struct ObjectSizeInst, inst));
+    case MIR_INST_INSERT_MEMBER: {
+        auto derived = container_of(inst, struct InsertMemberInst, inst);
+        return llvm_emit_insert_member(ctx, derived);
+    }
+
+    case MIR_INST_PTRMASK: {
+        auto derived = container_of(inst, struct PtrMaskInst, inst);
+        return llvm_emit_ptrmask(ctx, derived);
+    }
+
+    case MIR_INST_CALL: {
+        auto derived = container_of(inst, struct CallInst, inst);
+        return llvm_emit_call(ctx, derived);
+    }
+
+    case MIR_INST_OBJECT_SIZE: {
+        auto derived = container_of(inst, struct ObjectSizeInst, inst);
+        return llvm_emit_object_size(ctx, derived);
+    }
 
     case MIR_INST_FADD:
     case MIR_INST_FSUB:
@@ -1490,98 +1610,154 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_USUB_SAT:
     case MIR_INST_CLMUL:
     case MIR_INST_PEXT:
-    case MIR_INST_PDEP:
-        return llvm_emit_binary(ctx, container_of(inst, struct BinaryInst, inst));
+    case MIR_INST_PDEP: {
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        return llvm_emit_binary(ctx, derived);
+    }
 
-    case MIR_INST_IS_FP_CLASS:
-        return llvm_emit_is_fp_class(ctx, container_of(inst, struct IsFPClassInst, inst));
+    case MIR_INST_IS_FP_CLASS: {
+        auto derived = container_of(inst, struct IsFPClassInst, inst);
+        return llvm_emit_is_fp_class(ctx, derived);
+    }
 
-    case MIR_INST_IS_CONSTANT:
-        return llvm_emit_is_constant(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_IS_CONSTANT: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_is_constant(ctx, derived);
+    }
 
     case MIR_INST_SADD_OVERFLOW:
     case MIR_INST_UADD_OVERFLOW:
     case MIR_INST_SSUB_OVERFLOW:
     case MIR_INST_USUB_OVERFLOW:
     case MIR_INST_SMUL_OVERFLOW:
-    case MIR_INST_UMUL_OVERFLOW:
-        return llvm_emit_overflow(ctx, container_of(inst, struct BinaryInst, inst));
+    case MIR_INST_UMUL_OVERFLOW: {
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        return llvm_emit_overflow(ctx, derived);
+    }
 
     case MIR_INST_FNEG:
     case MIR_INST_INEG:
     case MIR_INST_INEG_NSW:
-    case MIR_INST_BNOT:
-        return llvm_emit_unary(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_BNOT: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_unary(ctx, derived);
+    }
 
-    case MIR_INST_IABS:
-        return llvm_emit_abs(ctx, container_of(inst, struct IAbsInst, inst));
+    case MIR_INST_IABS: {
+        auto derived = container_of(inst, struct IAbsInst, inst);
+        return llvm_emit_abs(ctx, derived);
+    }
 
-    case MIR_INST_FABS:
-        return llvm_emit_fabs(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_FABS: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_fabs(ctx, derived);
+    }
 
-    case MIR_INST_CEIL:
-        return llvm_emit_ceil(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_CEIL: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_ceil(ctx, derived);
+    }
 
-    case MIR_INST_FLOOR:
-        return llvm_emit_floor(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_FLOOR: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_floor(ctx, derived);
+    }
 
-    case MIR_INST_SIN:
-        return llvm_emit_sin(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_SIN: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_sin(ctx, derived);
+    }
 
-    case MIR_INST_SINCOS:
-        return llvm_emit_sincos(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_SINCOS: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_sincos(ctx, derived);
+    }
 
-    case MIR_INST_SINCOSPI:
-        return llvm_emit_sincospi(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_SINCOSPI: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_sincospi(ctx, derived);
+    }
 
-    case MIR_INST_ACOS:
-        return llvm_emit_acos(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_ACOS: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_acos(ctx, derived);
+    }
 
-    case MIR_INST_ASIN:
-        return llvm_emit_asin(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_ASIN: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_asin(ctx, derived);
+    }
 
-    case MIR_INST_ATAN:
-        return llvm_emit_atan(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_ATAN: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_atan(ctx, derived);
+    }
 
-    case MIR_INST_COS:
-        return llvm_emit_cos(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_COS: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_cos(ctx, derived);
+    }
 
-    case MIR_INST_COSH:
-        return llvm_emit_cosh(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_COSH: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_cosh(ctx, derived);
+    }
 
-    case MIR_INST_SINH:
-        return llvm_emit_sinh(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_SINH: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_sinh(ctx, derived);
+    }
 
-    case MIR_INST_TAN:
-        return llvm_emit_tan(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_TAN: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_tan(ctx, derived);
+    }
 
-    case MIR_INST_TANH:
-        return llvm_emit_tanh(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_TANH: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_tanh(ctx, derived);
+    }
 
-    case MIR_INST_BSWAP:
-        return llvm_emit_bswap(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_BSWAP: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_bswap(ctx, derived);
+    }
 
-    case MIR_INST_BITREV:
-        return llvm_emit_bitreverse(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_BITREV: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_bitreverse(ctx, derived);
+    }
 
-    case MIR_INST_POPCNT:
-        return llvm_emit_ctpop(ctx, container_of(inst, struct UnaryInst, inst));
+    case MIR_INST_POPCNT: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_ctpop(ctx, derived);
+    }
 
-    case MIR_INST_ROTL:
-        return llvm_emit_rotate_left(ctx, container_of(inst, struct BinaryInst, inst));
+    case MIR_INST_ROTL: {
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        return llvm_emit_rotate_left(ctx, derived);
+    }
 
-    case MIR_INST_ROTR:
-        return llvm_emit_rotate_right(ctx, container_of(inst, struct BinaryInst, inst));
+    case MIR_INST_ROTR: {
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        return llvm_emit_rotate_right(ctx, derived);
+    }
 
     case MIR_INST_CLZ:
-    case MIR_INST_CTZ:
-        return llvm_emit_count_zero(ctx, container_of(inst, struct CountZeroInst, inst));
+    case MIR_INST_CTZ: {
+        auto derived = container_of(inst, struct CountZeroInst, inst);
+        return llvm_emit_count_zero(ctx, derived);
+    }
 
-    case MIR_INST_FSHL:
-        return llvm_emit_funnel_shift_left(ctx, container_of(inst, struct FunnelShiftInst, inst));
+    case MIR_INST_FSHL: {
+        auto derived = container_of(inst, struct FunnelShiftInst, inst);
+        return llvm_emit_funnel_shift_left(ctx, derived);
+    }
 
-    case MIR_INST_FSHR:
-        return llvm_emit_funnel_shift_right(ctx, container_of(inst, struct FunnelShiftInst, inst));
+    case MIR_INST_FSHR: {
+        auto derived = container_of(inst, struct FunnelShiftInst, inst);
+        return llvm_emit_funnel_shift_right(ctx, derived);
+    }
 
     case MIR_INST_IREDUCE:
     case MIR_INST_SEXTEND:
@@ -1594,17 +1770,25 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_FDEMOTE:
     case MIR_INST_BITCAST:
     case MIR_INST_PTRTOINT:
-    case MIR_INST_INTTOPTR:
-        return llvm_emit_cast(ctx, container_of(inst, struct CastInst, inst));
+    case MIR_INST_INTTOPTR: {
+        auto derived = container_of(inst, struct CastInst, inst);
+        return llvm_emit_cast(ctx, derived);
+    }
 
-    case MIR_INST_SELECT:
-        return llvm_emit_select(ctx, container_of(inst, struct SelectInst, inst));
+    case MIR_INST_SELECT: {
+        auto derived = container_of(inst, struct SelectInst, inst);
+        return llvm_emit_select(ctx, derived);
+    }
 
-    case MIR_INST_FMA:
-        return llvm_emit_fma(ctx, container_of(inst, struct FMulAddInst, inst));
+    case MIR_INST_FMA: {
+        auto derived = container_of(inst, struct FMulAddInst, inst);
+        return llvm_emit_fma(ctx, derived);
+    }
 
-    case MIR_INST_FMULADD:
-        return llvm_emit_fmuladd(ctx, container_of(inst, struct FMulAddInst, inst));
+    case MIR_INST_FMULADD: {
+        auto derived = container_of(inst, struct FMulAddInst, inst);
+        return llvm_emit_fmuladd(ctx, derived);
+    }
 
     default:
         unreachable();
