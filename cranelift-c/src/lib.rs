@@ -2,8 +2,9 @@ use cranelift::prelude::*;
 use cranelift_codegen::Context;
 use cranelift_codegen::binemit::Reloc;
 use cranelift_codegen::ir::{
-    AbiParam, ArgumentExtension, ArgumentPurpose, Block, BlockArg, InstBuilder, MemFlagsData,
-    Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Type, UserFuncName, Value,
+    AbiParam, ArgumentExtension, ArgumentPurpose, Block, BlockArg, Endianness, InstBuilder,
+    MemFlagsData, Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Type, UserFuncName,
+    Value,
 };
 use cranelift_codegen::isa;
 use cranelift_codegen::settings;
@@ -540,12 +541,10 @@ pub extern "C" fn cranelift_vconst(
     bytes: *const u8,
 ) -> CraneliftValue {
     unsafe {
-        let data = std::slice::from_raw_parts(bytes, 16);
+        let ty: Type = ty.into();
+        let data = std::slice::from_raw_parts(bytes, ty.bytes() as usize);
         let constant = builder_mut(builder).func.dfg.constants.insert(data.into());
-        builder_mut(builder)
-            .ins()
-            .vconst(ty.into(), constant)
-            .as_u32()
+        builder_mut(builder).ins().vconst(ty, constant).as_u32()
     }
 }
 
@@ -1125,6 +1124,46 @@ pub extern "C" fn cranelift_isub(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_swiden_low(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .swiden_low(Value::from_u32(val))
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_uwiden_low(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .uwiden_low(Value::from_u32(val))
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_scalar_to_vector(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+    target_type: CraneliftType,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .scalar_to_vector(target_type.into(), Value::from_u32(val))
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_iabs(
     builder: *mut CraneliftBuilder,
     val: CraneliftValue,
@@ -1581,6 +1620,54 @@ pub extern "C" fn cranelift_splat(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_extractlane(
+    builder: *mut CraneliftBuilder,
+    vector: CraneliftValue,
+    lane: u8,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .extractlane(Value::from_u32(vector), lane)
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_insertlane(
+    builder: *mut CraneliftBuilder,
+    vector: CraneliftValue,
+    value: CraneliftValue,
+    lane: u8,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .insertlane(Value::from_u32(vector), Value::from_u32(value), lane)
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_shuffle(
+    builder: *mut CraneliftBuilder,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+    mask: *const u8,
+) -> CraneliftValue {
+    unsafe {
+        let lhs = Value::from_u32(lhs);
+        let ty = builder_ref(builder).func.dfg.value_type(lhs);
+        let data = std::slice::from_raw_parts(mask, ty.bytes() as usize);
+        let mask = builder_mut(builder).func.dfg.immediates.push(data.into());
+        builder_mut(builder)
+            .ins()
+            .shuffle(lhs, Value::from_u32(rhs), mask)
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_sextend(
     builder: *mut CraneliftBuilder,
     val: CraneliftValue,
@@ -1607,6 +1694,25 @@ pub extern "C" fn cranelift_select(
         builder_mut(builder)
             .ins()
             .select(
+                Value::from_u32(cond),
+                Value::from_u32(lhs),
+                Value::from_u32(rhs),
+            )
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_bitselect(
+    builder: *mut CraneliftBuilder,
+    cond: CraneliftValue,
+    lhs: CraneliftValue,
+    rhs: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .bitselect(
                 Value::from_u32(cond),
                 Value::from_u32(lhs),
                 Value::from_u32(rhs),
@@ -2477,7 +2583,11 @@ pub extern "C" fn cranelift_bitcast(
     unsafe {
         builder_mut(builder)
             .ins()
-            .bitcast(ty.into(), MemFlagsData::new(), Value::from_u32(val))
+            .bitcast(
+                ty.into(),
+                MemFlagsData::new().with_endianness(Endianness::Little),
+                Value::from_u32(val),
+            )
             .as_u32()
     }
 }

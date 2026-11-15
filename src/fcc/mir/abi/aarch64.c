@@ -508,14 +508,24 @@ static struct HirValue va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue ad
         result = hir_emit_load(ctx, result);
     }
 
-    return hir_type_is_aggregate(type) ? result : hir_emit_load(ctx, result);
+    return result;
 }
 
 static struct HirValue va_arg_apple_aapcs64(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct ArgInfo abi = aarch64_classify_argument(module, type);
 
+    // note: MIR's va_arg doesn't support aggregates or illegal vector types like LLVM.
+    bool illegal = hir_type_is_vector(type) && !type_legal_vector(container_of(type, struct HirVectorType, type));
+    if (hir_type_is_scalar(type) && !illegal) {
+        struct HirValue alloca = hir_emit_alloca(ctx, type);
+        struct MirType *conv = hir_type_convert(module, type);
+        struct MirValue *value = mir_emit_va_arg(&ctx->builder, addr.real, conv, type->alignment);
+        mir_emit_store(&ctx->builder, alloca.real, value, type->alignment);
+        return alloca;
+    }
+
+    struct ArgInfo abi = aarch64_classify_argument(module, type);
     if (abi.kind == Ignore)
         return (struct HirValue){};
 
@@ -527,8 +537,7 @@ static struct HirValue va_arg_apple_aapcs64(struct HirBuilder *ctx, struct HirVa
         struct HirType *ty_ptr = hir_type_pointer(module, type);
         result = hir_emit_bitcast(ctx, result, hir_type_pointer(module, ty_ptr));
 
-        result = hir_emit_load(ctx, result);
-        return hir_type_is_aggregate(type) ? result : hir_emit_load(ctx, result);
+        return hir_emit_load(ctx, result);
     }
 
     u64 alignment = max(type->alignment, u64(8));
@@ -542,7 +551,7 @@ static struct HirValue va_arg_apple_aapcs64(struct HirBuilder *ctx, struct HirVa
     hir_emit_store(ctx, addr, next);
 
     result = hir_emit_bitcast(ctx, result, hir_type_pointer(module, type));
-    return hir_type_is_aggregate(type) ? result : hir_emit_load(ctx, result);
+    return result;
 }
 
 struct HirValue aarch64_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type)

@@ -11,6 +11,50 @@
 #include <assert.h>
 #include <string.h>
 
+static bool hir_type_is_vec3(struct HirType *type)
+{
+    if (!hir_type_is_vector(type))
+        return false;
+
+    auto vector = container_of(type, struct HirVectorType, type);
+    return vector->count == 3 && !hir_type_is_bool(vector->elem);
+}
+
+static struct HirValue codegen_load_scalar(struct codegen *ctx, struct HirValue addr)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    if (!hir_type_is_vec3(pointer->pointee))
+        return hir_emit_load(&ctx->builder, addr);
+
+    auto vector = container_of(pointer->pointee, struct HirVectorType, type);
+    struct HirType *memory = hir_type_vector(ctx->module, vector->elem, 4);
+    struct HirType *memory_ptr = hir_type_pointer(ctx->module, memory);
+
+    addr = hir_emit_bitcast(&ctx->builder, addr, memory_ptr);
+    struct HirValue value = hir_emit_load(&ctx->builder, addr);
+
+    struct HirValue poison = hir_emit_poison(ctx->module, memory);
+    return hir_emit_vec_shuffle(&ctx->builder, value, poison, (s32[]){0, 1, 2}, 3);
+}
+
+void codegen_store_scalar(struct codegen *ctx, struct HirValue addr, struct HirValue value)
+{
+    if (!hir_type_is_vec3(value.type)) {
+        hir_emit_store(&ctx->builder, addr, value);
+        return;
+    }
+
+    auto vector = container_of(value.type, struct HirVectorType, type);
+    struct HirType *memory = hir_type_vector(ctx->module, vector->elem, 4);
+    struct HirType *memory_ptr = hir_type_pointer(ctx->module, memory);
+
+    struct HirValue undef = hir_emit_undef(ctx->module, value.type);
+    value = hir_emit_vec_shuffle(&ctx->builder, value, undef, (s32[]){0, 1, 2, 3}, 4);
+
+    addr = hir_emit_bitcast(&ctx->builder, addr, memory_ptr);
+    hir_emit_store(&ctx->builder, addr, value);
+}
+
 void value_slot_init(struct AggValueSlot *slot, struct HirValue addr, bool aliased)
 {
     slot->addr = addr;
@@ -26,14 +70,9 @@ void value_slot_ignore(struct AggValueSlot *slot)
     slot->addr.real = nullptr;
 }
 
-bool value_slot_empty(struct AggValueSlot *slot)
-{
-    return slot->addr.real == nullptr;
-}
-
 void value_slot_ensure(struct codegen *ctx, struct Expr *expr, struct AggValueSlot *slot)
 {
-    if (value_slot_empty(slot)) {
+    if (hir_value_empty(slot->addr)) {
         struct HirValue addr = hir_emit_alloca(&ctx->builder, codegen_type(ctx, expr->type->base));
         value_slot_init(slot, addr, false);
     }
@@ -63,13 +102,25 @@ struct HirValue lvalue_load(struct codegen *ctx, struct LValue lvalue)
     if (lvalue.bitfield)
         return hir_emit_get_bitfield(&ctx->builder, lvalue.addr, lvalue.bitfield);
 
-    return hir_emit_load(&ctx->builder, lvalue.addr);
+    if (!hir_value_empty(lvalue.index)) {
+        struct HirValue vector = hir_emit_load(&ctx->builder, lvalue.addr);
+        return hir_emit_vec_extract(&ctx->builder, vector, lvalue.index);
+    }
+
+    return codegen_load_scalar(ctx, lvalue.addr);
 }
 
 struct HirValue lvalue_store(struct codegen *ctx, struct LValue lvalue, struct HirValue value)
 {
     if (lvalue.bitfield)
         return hir_emit_set_bitfield(&ctx->builder, lvalue.addr, value, lvalue.bitfield);
+
+    if (!hir_value_empty(lvalue.index)) {
+        struct HirValue vector = hir_emit_load(&ctx->builder, lvalue.addr);
+        vector = hir_emit_vec_insert(&ctx->builder, vector, value, lvalue.index);
+        hir_emit_store(&ctx->builder, lvalue.addr, vector);
+        return value;
+    }
 
     if (hir_type_is_complex(value.type)) {
         struct HirValue real = hir_emit_complex_real_ptr(&ctx->builder, lvalue.addr);
@@ -79,7 +130,7 @@ struct HirValue lvalue_store(struct codegen *ctx, struct LValue lvalue, struct H
         return value;
     }
 
-    hir_emit_store(&ctx->builder, lvalue.addr, value);
+    codegen_store_scalar(ctx, lvalue.addr, value);
     return value;
 }
 

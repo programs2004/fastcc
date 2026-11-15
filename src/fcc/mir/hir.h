@@ -253,7 +253,16 @@ struct HirValue {
     struct MirValue *imag;
 };
 
+static inline bool hir_value_empty(struct HirValue value)
+{
+    return value.real == nullptr;
+}
+
 struct HirValue hir_emit_zero(struct HirModule *ctx, struct HirType *type);
+
+struct HirValue hir_emit_undef(struct HirModule *ctx, struct HirType *type);
+
+struct HirValue hir_emit_poison(struct HirModule *ctx, struct HirType *type);
 
 struct HirValue hir_emit_bool(struct HirModule *ctx, bool value);
 
@@ -270,6 +279,8 @@ struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, stru
 struct HirValue hir_emit_union(struct HirModule *ctx, struct HirType *type, struct HirValue value);
 
 struct HirValue hir_emit_struct(struct HirModule *ctx, struct HirType *type, struct HirValue fields[]);
+
+struct HirValue hir_emit_vector(struct HirModule *ctx, struct HirType *type, struct HirValue elems[]);
 
 struct HirGlobal {
     struct HirType *type;
@@ -376,6 +387,31 @@ struct HirValue hir_emit_extract_member(struct HirBuilder *ctx, struct HirValue 
 
 struct HirValue hir_emit_insert_member(struct HirBuilder *ctx, struct HirValue record, struct HirValue value,
                                        u32 index);
+
+struct HirValue hir_emit_vec_eq(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirType *type);
+
+struct HirValue hir_emit_vec_ne(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirType *type);
+
+struct HirValue hir_emit_vec_lt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirType *type);
+
+struct HirValue hir_emit_vec_le(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirType *type);
+
+struct HirValue hir_emit_vec_gt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirType *type);
+
+struct HirValue hir_emit_vec_ge(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirType *type);
+
+struct HirValue hir_emit_vec_extract(struct HirBuilder *ctx, struct HirValue vec, struct HirValue index);
+
+struct HirValue hir_emit_vec_insert(struct HirBuilder *ctx, struct HirValue vec, struct HirValue value,
+                                    struct HirValue index);
+
+struct HirValue hir_emit_vec_splat(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_vec_shuffle(struct HirBuilder *ctx, struct HirValue vec1, struct HirValue vec2, s32 indices[],
+                                     u32 count);
+
+struct HirValue hir_emit_vec_ternary(struct HirBuilder *ctx, struct HirValue cond, struct HirValue lhs,
+                                     struct HirValue rhs);
 
 struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value);
 

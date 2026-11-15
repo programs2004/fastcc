@@ -230,6 +230,7 @@ struct LirInst {
         LIR_INST_CEIL,
         LIR_INST_CLZ,
         LIR_INST_CTZ,
+        LIR_INST_EXTRACTLANE,
         LIR_INST_FABS,
         LIR_INST_FADD,
         LIR_INST_FCMP_OEQ,
@@ -280,6 +281,7 @@ struct LirInst {
         LIR_INST_ICONST,
         LIR_INST_IMUL,
         LIR_INST_INEG,
+        LIR_INST_INSERTLANE,
         LIR_INST_IREDUCE,
         LIR_INST_ISHL,
         LIR_INST_ISUB,
@@ -372,10 +374,10 @@ struct LirVConstInst {
     };
 
     struct LirType *type;
-    unsigned char bytes[16];
+    unsigned char bytes[];
 };
 
-struct LirValue *lir_emit_vconst(struct LirBuilder *ctx, struct LirType *type, unsigned char bytes[static 16]);
+struct LirValue *lir_emit_vconst(struct LirBuilder *ctx, struct LirType *type, const unsigned char bytes[]);
 
 struct LirGlobalAddrInst {
     union {
@@ -674,6 +676,31 @@ struct LirValue *lir_emit_fcvt_to_uint(struct LirBuilder *ctx, struct LirValue *
 struct LirValue *lir_emit_bitcast(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
 
 struct LirValue *lir_emit_splat(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirExtractLaneInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    u32 index;
+    struct LirValue *vec;
+};
+
+struct LirValue *lir_emit_extractlane(struct LirBuilder *ctx, struct LirValue *vec, u32 index);
+
+struct LirInsertLaneInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    u32 index;
+    struct LirValue *vec;
+    struct LirValue *value;
+};
+
+struct LirValue *lir_emit_insertlane(struct LirBuilder *ctx, struct LirValue *vec, struct LirValue *value, u32 index);
 
 struct LirSelectInst {
     union {

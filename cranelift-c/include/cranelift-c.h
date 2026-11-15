@@ -160,7 +160,7 @@ CraneliftValue cranelift_block_param(struct CraneliftBuilder *ctx, CraneliftBloc
 
 CraneliftValue cranelift_iconst(struct CraneliftBuilder *ctx, CraneliftType type, s64 value);
 
-CraneliftValue cranelift_vconst(struct CraneliftBuilder *ctx, CraneliftType type, u8 bytes[static 16]);
+CraneliftValue cranelift_vconst(struct CraneliftBuilder *ctx, CraneliftType type, const u8 bytes[]);
 
 CraneliftValue cranelift_iconcat(struct CraneliftBuilder *ctx, CraneliftValue lo, CraneliftValue hi);
 
@@ -415,10 +415,25 @@ CraneliftValue cranelift_uextend(struct CraneliftBuilder *ctx, CraneliftValue va
 
 CraneliftValue cranelift_splat(struct CraneliftBuilder *ctx, CraneliftValue val, CraneliftType type);
 
+CraneliftValue cranelift_extractlane(struct CraneliftBuilder *ctx, CraneliftValue vector, u8 lane);
+
+CraneliftValue cranelift_insertlane(struct CraneliftBuilder *ctx, CraneliftValue vector, CraneliftValue value, u8 lane);
+
+CraneliftValue cranelift_shuffle(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs, const u8 mask[]);
+
 CraneliftValue cranelift_sextend(struct CraneliftBuilder *ctx, CraneliftValue val, CraneliftType type);
+
+CraneliftValue cranelift_swiden_low(struct CraneliftBuilder *ctx, CraneliftValue val);
+
+CraneliftValue cranelift_uwiden_low(struct CraneliftBuilder *ctx, CraneliftValue val);
+
+CraneliftValue cranelift_scalar_to_vector(struct CraneliftBuilder *ctx, CraneliftValue val, CraneliftType type);
 
 CraneliftValue cranelift_select(struct CraneliftBuilder *ctx, CraneliftValue cond, CraneliftValue lhs,
                                 CraneliftValue rhs);
+
+CraneliftValue cranelift_bitselect(struct CraneliftBuilder *ctx, CraneliftValue cond, CraneliftValue lhs,
+                                   CraneliftValue rhs);
 
 CraneliftValue cranelift_fcvt_to_sint(struct CraneliftBuilder *ctx, CraneliftValue val, CraneliftType type);
 

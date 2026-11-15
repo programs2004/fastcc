@@ -862,7 +862,7 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
 
     if (!needed_int && !needed_sse) {
         struct HirValue result = va_arg_memory(ctx, addr, type);
-        return hir_type_is_aggregate(type) ? result : hir_emit_load(ctx, result);
+        return result;
     }
 
     struct HirValue is_inregs = {};
@@ -982,5 +982,5 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     hir_phi_add_incoming(ctx, result, inreg_pred, reg_addr);
     hir_phi_add_incoming(ctx, result, inmem_pred, overflow_arg_area);
 
-    return hir_type_is_aggregate(type) ? result : hir_emit_load(ctx, result);
+    return result;
 }
