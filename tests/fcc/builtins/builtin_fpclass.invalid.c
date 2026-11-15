@@ -1,4 +1,4 @@
-// RUN: not %cc -std=c23 -fsyntax-only -fno-color-diagnostics %s 2>&1 | FileCheck %s --implicit-check-not="error:" --implicit-check-not="warning:"
+// RUN: not %cc -fsyntax-only -fno-color-diagnostics %s 2>&1 | FileCheck %s --implicit-check-not="error:" --implicit-check-not="warning:"
 
 // CHECK: error: too few arguments to function call, expected 6, have 5
 void fpclassify_too_few(double value)

@@ -1,7 +1,6 @@
-// RUN: %cc -ast-dump -fno-color-diagnostics %s | FileCheck --strict-whitespace %s
+// RUN: %cc -fsyntax-only %s
 
 int a = alignof(int);
 
-// CHECK: `-VarDecl {{.+}} a 'int' cinit
-// CHECK-NEXT:   `-ImplicitCastExpr {{.+}} 'int' <IntegralCast>
-// CHECK-NEXT:     `-UnaryExprOrTypeTraitExpr {{.+}} '__size_t':'unsigned long' alignof 'int'
+static_assert(alignof(int) > 0);
+static_assert(alignof(int[3]) == alignof(int));

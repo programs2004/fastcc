@@ -1,4 +1,4 @@
-// RUN: %cc -ast-dump -fno-color-diagnostics %s | FileCheck --strict-whitespace %s
+// RUN: %cc -fsyntax-only %s
 
 const int *p;
 
@@ -13,22 +13,9 @@ void g(void)
     const int *mp = &cs.m;
     const int *ap = a[0];
     ncs = cs;
+    static_assert(_Generic(&cs.m, const int *: 1, default: 0));
 }
 
-// CHECK: |-VarDecl {{.+}} p 'const int *'
-// CHECK: |-VarDecl {{.+}} a 'const A'{{.*}} cinit
-// CHECK: | `-InitListExpr {{.+}} 'const A'
-// CHECK: |   |-InitListExpr {{.+}} 'const int[3]'
-// CHECK: |   `-InitListExpr {{.+}} 'const int[3]'
-// CHECK: `-FunctionDecl {{.+}} g 'void (void)'
-// CHECK:   |-DeclStmt {{.+}}
-// CHECK:   | `-VarDecl {{.+}} cs 'const struct S' cinit
-// CHECK:   |-DeclStmt {{.+}}
-// CHECK:   | `-VarDecl {{.+}} ncs 'struct S' cinit
-// CHECK:   |-DeclStmt {{.+}}
-// CHECK:   | `-VarDecl {{.+}} mp 'const int *' cinit
-// CHECK:   |   `-UnaryOperator {{.+}} 'const int *' prefix '&'
-// CHECK:   |-DeclStmt {{.+}}
-// CHECK:   | `-VarDecl {{.+}} ap 'const int *' cinit
-// CHECK:   `-ExprStmt {{.+}}
-// CHECK:     `-BinaryOperator {{.+}} 'struct S' '='
+static_assert(_Generic(p, const int *: 1, default: 0));
+static_assert(_Generic(&a[0][0], const int *: 1, default: 0));
+static_assert(sizeof(a) == 6 * sizeof(int));

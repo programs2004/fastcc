@@ -1,12 +1,11 @@
-// RUN: %cc -ast-dump -fno-color-diagnostics %s | FileCheck --strict-whitespace %s
+// RUN: %cc -fsyntax-only %s
 
 alignas(0) int a;
 alignas(long) int b;
 
-// CHECK: |-VarDecl {{.+}} a 'int'
-// CHECK-NEXT: | `-AlignedAttr {{.+}} alignas
-// CHECK-NEXT: |   `-ConstantExpr {{.+}} 'int'
-// CHECK-NEXT: |     |-value: Int 0
-// CHECK-NEXT: |     `-IntegerLiteral {{.+}} 'int' 0
-// CHECK-NEXT: `-VarDecl {{.+}} b 'int'
-// CHECK-NEXT:   `-AlignedAttr {{.+}} alignas 'long'
+struct Aligned {
+    alignas(0) int ordinary;
+    alignas(long) int aligned;
+};
+static_assert(alignof(struct Aligned) >= alignof(long));
+static_assert(__builtin_offsetof(struct Aligned, aligned) % alignof(long) == 0);

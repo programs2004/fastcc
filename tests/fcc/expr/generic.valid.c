@@ -1,13 +1,7 @@
-// RUN: %cc -ast-dump -fno-color-diagnostics %s | FileCheck --strict-whitespace %s
+// RUN: %cc -fsyntax-only %s
 
 int g = _Generic(0, int: 1, default: 2);
 
-// CHECK: `-VarDecl {{.+}} g 'int' cinit
-// CHECK-NEXT:   `-GenericSelectionExpr {{.+}} 'int'
-// CHECK-NEXT:     |-IntegerLiteral {{.+}} 'int' 0
-// CHECK-NEXT:     |-BuiltinType {{.+}} 'int'
-// CHECK-NEXT:     |-case 'int' selected
-// CHECK-NEXT:     | |-BuiltinType {{.+}} 'int'
-// CHECK-NEXT:     | `-IntegerLiteral {{.+}} 'int' 1
-// CHECK-NEXT:     `-default
-// CHECK-NEXT:       `-IntegerLiteral {{.+}} 'int' 2
+static_assert(_Generic(0, int: 1, default: 2) == 1);
+static_assert(_Generic(0.0, int: 1, default: 2) == 2);
+static_assert(_Generic(_Generic(0, int: 1L, default: 2), long: 1, default: 0));

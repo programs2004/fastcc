@@ -1,4 +1,4 @@
-// RUN: %cpp %s 2>&1 | FileCheck %s
+// RUN: %cpp %s 2>&1 | FileCheck %s --implicit-check-not="error:" --implicit-check-not="warning:"
 
 const char a = '\
 A';
