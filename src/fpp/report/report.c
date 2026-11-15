@@ -12,7 +12,7 @@ void report_color(enum report_color_mode mode)
     g_color_mode = mode;
 }
 
-static inline bool report_should_use_color(FILE *stream)
+static bool report_should_use_color(FILE *stream)
 {
     if (g_color_mode == REPORT_COLOR_ON)
         return true;

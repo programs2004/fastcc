@@ -237,7 +237,7 @@ static struct HirFieldInfo *type_field_at(struct HirRecordType *type, size_t ind
     unreachable();
 }
 
-static inline bool hir_type_is_signed(struct HirType *type)
+static bool hir_type_is_signed(struct HirType *type)
 {
     if (hir_type_is_bool(type))
         return false;
@@ -268,12 +268,12 @@ struct BitFieldStorage {
     u64 offset;
 };
 
-static inline u64 type_sizeof(struct HirType *type)
+static u64 type_sizeof(struct HirType *type)
 {
     return ALIGN(DIV_ROUND_UP(type->size, 8), type->alignment);
 }
 
-static inline bool bitfield_nonzero(struct HirFieldInfo *field)
+static bool bitfield_nonzero(struct HirFieldInfo *field)
 {
     return field->IsBitField && field->size != 0;
 }
@@ -473,7 +473,7 @@ static struct MirType *type_convert_union(struct HirModule *ctx, struct HirRecor
     return &mir_type_struct(&ctx->module, fields, num_fields, false)->type;
 }
 
-static inline struct MirType *mir_padding_type(struct HirModule *ctx, u64 size)
+static struct MirType *mir_padding_type(struct HirModule *ctx, u64 size)
 {
     if (size == 1)
         return mir_type_i8();
@@ -678,7 +678,7 @@ static struct MirAbiType function_result_type(struct HirModule *ctx, struct ArgE
     }
 }
 
-static inline struct HirRecordType *argument_expansion(struct ArgEntry *entry)
+static struct HirRecordType *argument_expansion(struct ArgEntry *entry)
 {
     struct ArgInfo *abi = &entry->info;
     struct HirType *type = entry->type;
@@ -793,7 +793,7 @@ struct MirType *hir_type_convert(struct HirModule *ctx, struct HirType *type)
     return hir_memory_type(ctx, type);
 }
 
-static inline struct HirValue hir_value(struct MirValue *value, struct HirType *type)
+static struct HirValue hir_value(struct MirValue *value, struct HirType *type)
 {
     return (struct HirValue){.type = type, .real = value};
 }

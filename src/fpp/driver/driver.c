@@ -3,7 +3,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-static inline bool sv_ends_with(struct sv s1, struct sv s2)
+static bool sv_ends_with(struct sv s1, struct sv s2)
 {
     if (s2.size > s1.size)
         return false;
@@ -97,7 +97,7 @@ static const char *driver_parse_option(const char *arg, const char *separated, c
     return nullptr;
 }
 
-static inline bool driver_set_arch(struct driver *ctx, const char *arch)
+static bool driver_set_arch(struct driver *ctx, const char *arch)
 {
     const char *triple = triple_current();
     const char *dash = strchr(triple, '-');
@@ -110,7 +110,7 @@ static inline bool driver_set_arch(struct driver *ctx, const char *arch)
     return false;
 }
 
-static inline void driver_set_sysroot(struct driver *ctx, const char *exec, const char *path)
+static void driver_set_sysroot(struct driver *ctx, const char *exec, const char *path)
 {
     struct stat st;
     if (stat(path, &st) != 0) {
@@ -122,13 +122,13 @@ static inline void driver_set_sysroot(struct driver *ctx, const char *exec, cons
     ctx->sysroot = sv_cstr(&ctx->arena, real);
 }
 
-static inline void driver_add_sysroot(struct driver *ctx, const char *suffix)
+static void driver_add_sysroot(struct driver *ctx, const char *suffix)
 {
     char *new = fcc_aprintf(&ctx->arena, "%s%s", ctx->sysroot, suffix);
     driver_add_include(ctx, new, false, true);
 }
 
-static inline void driver_builtin_includes(struct driver *ctx)
+static void driver_builtin_includes(struct driver *ctx)
 {
     driver_add_include(ctx, STANDARD_INCLUDE_DIR, false, true);
 
@@ -168,7 +168,7 @@ static void driver_add_define(struct driver *ctx, struct sv name, struct sv valu
     list_add_tail(&new->node, &ctx->defines);
 }
 
-static inline int sv_strncmp(const char *str, struct sv s)
+static int sv_strncmp(const char *str, struct sv s)
 {
     return strncmp(str, s.data, s.size);
 }

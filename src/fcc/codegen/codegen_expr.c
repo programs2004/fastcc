@@ -10,12 +10,12 @@
 
 #include <assert.h>
 
-static inline struct HirValue codegen_zero(struct codegen *ctx, struct Type *type)
+static struct HirValue codegen_zero(struct codegen *ctx, struct Type *type)
 {
     return hir_emit_zero(ctx->module, codegen_type(ctx, type));
 }
 
-static inline struct HirValue codegen_iconst(struct codegen *ctx, struct Type *type, struct mpi value)
+static struct HirValue codegen_iconst(struct codegen *ctx, struct Type *type, struct mpi value)
 {
     if (IsBoolType(type))
         return hir_emit_bool(ctx->module, mpi_to_u64(value));
@@ -23,33 +23,33 @@ static inline struct HirValue codegen_iconst(struct codegen *ctx, struct Type *t
     return hir_emit_integer(ctx->module, codegen_type(ctx, type), value);
 }
 
-static inline struct HirValue codegen_fconst(struct codegen *ctx, struct Type *type, struct mpf value)
+static struct HirValue codegen_fconst(struct codegen *ctx, struct Type *type, struct mpf value)
 {
     return hir_emit_float(ctx->module, codegen_type(ctx, type), value);
 }
 
-static inline struct HirValue codegen_add_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
+static struct HirValue codegen_add_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue imm = hir_emit_integer(module, lhs.type, u64_to_mpi(rhs));
     return hir_emit_add(ctx, lhs, imm);
 }
 
-static inline struct HirValue codegen_mul_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
+static struct HirValue codegen_mul_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue imm = hir_emit_integer(module, lhs.type, u64_to_mpi(rhs));
     return hir_emit_mul(ctx, lhs, imm);
 }
 
-static inline struct HirValue codegen_div_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
+static struct HirValue codegen_div_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue imm = hir_emit_integer(module, lhs.type, u64_to_mpi(rhs));
     return hir_emit_div(ctx, lhs, imm);
 }
 
-static inline struct HirValue codegen_xor_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
+static struct HirValue codegen_xor_imm(struct HirBuilder *ctx, struct HirValue lhs, u64 rhs)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue imm = hir_emit_integer(module, lhs.type, u64_to_mpi(rhs));
@@ -72,7 +72,7 @@ static struct HirValue codegen_gep_imm(struct codegen *ctx, struct HirValue ptr,
     return hir_emit_ptr_stride(&ctx->builder, ptr, idx);
 }
 
-static inline void codegen_array_tail(struct codegen *ctx, struct AggValueSlot *dst, u64 lo)
+static void codegen_array_tail(struct codegen *ctx, struct AggValueSlot *dst, u64 lo)
 {
     auto ptr_ty = container_of(dst->addr.type, struct HirPointerType, type);
     auto array_ty = container_of(ptr_ty->pointee, struct HirArrayType, type);
@@ -105,7 +105,7 @@ static inline void codegen_array_tail(struct codegen *ctx, struct AggValueSlot *
     hir_builder_append(&ctx->builder, bb_cont);
 }
 
-static inline void codegen_zero_padding(struct codegen *ctx, struct AggValueSlot *slot, u64 lo, u64 hi)
+static void codegen_zero_padding(struct codegen *ctx, struct AggValueSlot *slot, u64 lo, u64 hi)
 {
     if (slot->zeroed || lo >= hi)
         return;
@@ -2165,7 +2165,7 @@ static struct HirValue codegen_builtin_isfpclass(struct codegen *ctx, struct Cal
     return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, expr->type->base));
 }
 
-static inline enum BuiltinFunctionClass codegen_builtin_function(struct CallExpr *expr)
+static enum BuiltinFunctionClass codegen_builtin_function(struct CallExpr *expr)
 {
     struct Expr *callee = expr->callee;
     if (callee->kind != DeclRefExpr)
@@ -3895,7 +3895,7 @@ static struct HirValue codegen_vector_init(struct codegen *ctx, struct InitListE
     return result;
 }
 
-static inline struct HirValue codegen_expr_load(struct codegen *ctx, struct Expr *expr)
+static struct HirValue codegen_expr_load(struct codegen *ctx, struct Expr *expr)
 {
     struct LValue addr = codegen_lvalue(ctx, expr);
     return lvalue_load(ctx, addr);

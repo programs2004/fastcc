@@ -292,8 +292,8 @@ struct Decl *parser_get(struct parser *ctx, struct sv symbol, enum Namespace nam
     }
 }
 
-static inline void builtin_fn_proto(struct parser *ctx, struct sv fn_sym, struct QualType *ret_ty, bool is_vararg,
-                                    size_t num_params, ...)
+static void builtin_fn_proto(struct parser *ctx, struct sv fn_sym, struct QualType *ret_ty, bool is_vararg,
+                             size_t num_params, ...)
 {
     va_list ap;
     va_start(ap);
@@ -880,7 +880,7 @@ void parser_skip(struct parser *ctx, enum StopFlags flags)
     }
 }
 
-static inline void builtin_typedef(struct parser *ctx, struct list_head *decls, struct sv ty_sym, struct QualType *type)
+static void builtin_typedef(struct parser *ctx, struct list_head *decls, struct sv ty_sym, struct QualType *type)
 {
     LIST_HEAD(empty);
 

@@ -7,7 +7,7 @@
 #include <assert.h>
 #include <ctype.h>
 
-static inline int octval(int c)
+static int octval(int c)
 {
     if ('0' <= c && c <= '7')
         return c - '0';
@@ -15,7 +15,7 @@ static inline int octval(int c)
     return -1;
 }
 
-static inline int hexval(int c)
+static int hexval(int c)
 {
     if ('0' <= c && c <= '9')
         return c - '0';
@@ -123,7 +123,7 @@ static struct sv sv_unescape(struct ASTContext *ctx, struct SrcLoc Loc, struct s
     return unescaped;
 }
 
-static inline void exprs_format(FFILE *ctx, struct list_head *exprs)
+static void exprs_format(FFILE *ctx, struct list_head *exprs)
 {
     struct Expr *it;
     list_for_each_entry (it, exprs, node) {
@@ -1201,8 +1201,7 @@ static struct QualType *E_UsualUnaryConversions(struct ASTContext *ctx, struct E
     return (*expr)->type;
 }
 
-static inline struct QualType *E_UsualArithmeticConversions(struct ASTContext *ctx, struct Expr **LHS,
-                                                            struct Expr **RHS)
+static struct QualType *E_UsualArithmeticConversions(struct ASTContext *ctx, struct Expr **LHS, struct Expr **RHS)
 {
     struct QualType *ResultTy = UsualArithmeticConversions(ctx, (*LHS)->type, (*RHS)->type);
     struct Type *canonLT = type_canonical((*LHS)->type->base);
@@ -1381,8 +1380,8 @@ static struct QualType *E_UsualVectorConversions(struct ASTContext *ctx, struct 
     return nullptr;
 }
 
-static inline void expr_init(struct Expr *expr, struct SrcLoc Loc, struct QualType *type, enum ExprClass kind,
-                             bool IsLValue, bool IsXValue, bool IsBitField, bool IsRegister, bool IsVectorElement)
+static void expr_init(struct Expr *expr, struct SrcLoc Loc, struct QualType *type, enum ExprClass kind, bool IsLValue,
+                      bool IsXValue, bool IsBitField, bool IsRegister, bool IsVectorElement)
 {
     expr->Loc = Loc;
     expr->type = type;
@@ -1539,7 +1538,7 @@ struct Expr *CreateStmtExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Co
     return &new->expr;
 }
 
-static inline bool IsModifiableLValueExpr(struct ASTContext *ctx, struct Expr *expr)
+static bool IsModifiableLValueExpr(struct ASTContext *ctx, struct Expr *expr)
 {
     if (!IsLValueExpr(expr))
         return false;
@@ -1559,7 +1558,7 @@ static inline bool IsModifiableLValueExpr(struct ASTContext *ctx, struct Expr *e
     return true;
 }
 
-static inline bool CheckPointerArithmetic(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *pointee)
+static bool CheckPointerArithmetic(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *pointee)
 {
     struct Type *canon = type_canonical(pointee->base);
     if (IsVoidType(canon)) {
@@ -1581,7 +1580,7 @@ static inline bool CheckPointerArithmetic(struct ASTContext *ctx, struct SrcLoc 
     return true;
 }
 
-static inline bool CheckAssignable(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS)
+static bool CheckAssignable(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS)
 {
     if (IsModifiableLValueExpr(ctx, LHS))
         return true;
@@ -1634,8 +1633,7 @@ static inline bool CheckAssignable(struct ASTContext *ctx, struct SrcLoc Loc, st
     return false;
 }
 
-static inline bool CheckBoolVectorOperands(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *LT,
-                                           struct QualType *RT)
+static bool CheckBoolVectorOperands(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *LT, struct QualType *RT)
 {
     struct Type *canonLT = type_canonical(LT->base);
     struct Type *canonRT = type_canonical(RT->base);
@@ -1659,7 +1657,7 @@ static inline bool CheckBoolVectorOperands(struct ASTContext *ctx, struct SrcLoc
     return false;
 }
 
-static inline struct QualType *CheckIncExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
+static struct QualType *CheckIncExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
     struct QualType *T = (*sub)->type;
 
@@ -1681,7 +1679,7 @@ static inline struct QualType *CheckIncExpr(struct ASTContext *ctx, struct SrcLo
     return T;
 }
 
-static inline struct QualType *CheckDecExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
+static struct QualType *CheckDecExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
     struct QualType *T = (*sub)->type;
 
@@ -1703,7 +1701,7 @@ static inline struct QualType *CheckDecExpr(struct ASTContext *ctx, struct SrcLo
     return T;
 }
 
-static inline struct QualType *CheckAddrOfExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
+static struct QualType *CheckAddrOfExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
     struct Type *canon = type_canonical((*sub)->type->base);
     if (!IsFunctionProtoType(canon)) {
@@ -1731,7 +1729,7 @@ static inline struct QualType *CheckAddrOfExpr(struct ASTContext *ctx, struct Sr
     return CreatePointerType(ctx, (*sub)->type);
 }
 
-static inline struct QualType *CheckDerefExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
+static struct QualType *CheckDerefExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
     struct QualType *T = (*sub)->type;
     struct QualType *type = E_UsualUnaryConversions(ctx, sub);
@@ -1745,7 +1743,7 @@ static inline struct QualType *CheckDerefExpr(struct ASTContext *ctx, struct Src
     return GetPointeeType(type->base);
 }
 
-static inline struct QualType *CheckPlusMinusExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
+static struct QualType *CheckPlusMinusExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
     struct QualType *T = (*sub)->type;
     struct QualType *type = E_UsualUnaryConversions(ctx, sub);
@@ -1759,7 +1757,7 @@ static inline struct QualType *CheckPlusMinusExpr(struct ASTContext *ctx, struct
     return type;
 }
 
-static inline struct QualType *CheckNotExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
+static struct QualType *CheckNotExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
     struct QualType *T = (*sub)->type;
     struct QualType *type = E_UsualUnaryConversions(ctx, sub);
@@ -1814,7 +1812,7 @@ static struct QualType *GetSignedVectorType(struct ASTContext *ctx, struct QualT
     return CreateGNUVectorType(ctx, elem->base, vector->count);
 }
 
-static inline struct QualType *CheckLNotExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
+static struct QualType *CheckLNotExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
 {
     struct QualType *T = (*sub)->type;
     struct QualType *type = FunctionArrayLValueConversion(ctx, sub);
@@ -1831,8 +1829,8 @@ static inline struct QualType *CheckLNotExpr(struct ASTContext *ctx, struct SrcL
     return GetIntType(ctx);
 }
 
-static inline struct QualType *CheckUnaryExpr(struct ASTContext *ctx, enum UnaryClass opcode, struct SrcLoc Loc,
-                                              struct Expr **sub)
+static struct QualType *CheckUnaryExpr(struct ASTContext *ctx, enum UnaryClass opcode, struct SrcLoc Loc,
+                                       struct Expr **sub)
 {
     switch (opcode) {
     case UE_PostInc:
@@ -1880,8 +1878,7 @@ struct Expr *CreateUnaryExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum Una
     return &new->expr;
 }
 
-static inline struct QualType *CheckMulDivExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                               struct Expr **RHS)
+static struct QualType *CheckMulDivExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS, struct Expr **RHS)
 {
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
@@ -1909,7 +1906,7 @@ static inline struct QualType *CheckMulDivExpr(struct ASTContext *ctx, struct Sr
     return E_UsualArithmeticConversions(ctx, LHS, RHS);
 }
 
-static inline bool HasIntegerRepresentation(struct Type *type)
+static bool HasIntegerRepresentation(struct Type *type)
 {
     if (IsVectorType(type)) {
         auto vector = container_of(type, struct VectorType, type);
@@ -1919,8 +1916,8 @@ static inline bool HasIntegerRepresentation(struct Type *type)
     return IsIntegralType(type);
 }
 
-static inline struct QualType *CheckBitwiseExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                                struct Expr **RHS)
+static struct QualType *CheckBitwiseExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
+                                         struct Expr **RHS)
 {
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
@@ -1951,8 +1948,7 @@ static inline struct QualType *CheckBitwiseExpr(struct ASTContext *ctx, struct S
     return E_UsualArithmeticConversions(ctx, LHS, RHS);
 }
 
-static inline struct QualType *CheckRemExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                            struct Expr **RHS)
+static struct QualType *CheckRemExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS, struct Expr **RHS)
 {
     if (!CheckBoolVectorOperands(ctx, Loc, (*LHS)->type, (*RHS)->type))
         return nullptr;
@@ -1960,8 +1956,7 @@ static inline struct QualType *CheckRemExpr(struct ASTContext *ctx, struct SrcLo
     return CheckBitwiseExpr(ctx, Loc, LHS, RHS);
 }
 
-static inline struct QualType *CheckAddExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                            struct Expr **RHS)
+static struct QualType *CheckAddExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS, struct Expr **RHS)
 {
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
@@ -2005,7 +2000,7 @@ static inline struct QualType *CheckAddExpr(struct ASTContext *ctx, struct SrcLo
     return E_UsualArithmeticConversions(ctx, LHS, RHS);
 }
 
-static inline bool CheckPointerSubtraction(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *pointee)
+static bool CheckPointerSubtraction(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *pointee)
 {
     struct Type *canon = type_canonical(pointee->base);
     if (IsVoidType(canon)) {
@@ -2027,8 +2022,7 @@ static inline bool CheckPointerSubtraction(struct ASTContext *ctx, struct SrcLoc
     return true;
 }
 
-static inline struct QualType *CheckSubExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                            struct Expr **RHS)
+static struct QualType *CheckSubExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS, struct Expr **RHS)
 {
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
@@ -2138,8 +2132,7 @@ static struct QualType *CheckVectorShiftOperands(struct ASTContext *ctx, struct 
     return LT;
 }
 
-static inline struct QualType *CheckShiftExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                              struct Expr **RHS)
+static struct QualType *CheckShiftExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS, struct Expr **RHS)
 {
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
@@ -2164,8 +2157,7 @@ static inline struct QualType *CheckShiftExpr(struct ASTContext *ctx, struct Src
     return ConvLT;
 }
 
-static inline struct QualType *CheckRelExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                            struct Expr **RHS)
+static struct QualType *CheckRelExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS, struct Expr **RHS)
 {
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
@@ -2209,8 +2201,7 @@ static inline struct QualType *CheckRelExpr(struct ASTContext *ctx, struct SrcLo
     return nullptr;
 }
 
-static inline struct QualType *CheckEqExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                           struct Expr **RHS)
+static struct QualType *CheckEqExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS, struct Expr **RHS)
 {
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
@@ -2274,8 +2265,8 @@ static inline struct QualType *CheckEqExpr(struct ASTContext *ctx, struct SrcLoc
     return nullptr;
 }
 
-static inline struct QualType *CheckLogicalExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
-                                                struct Expr **RHS)
+static struct QualType *CheckLogicalExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **LHS,
+                                         struct Expr **RHS)
 {
     struct QualType *LT = (*LHS)->type;
     struct QualType *RT = (*RHS)->type;
@@ -2326,7 +2317,7 @@ static inline struct QualType *CheckLogicalExpr(struct ASTContext *ctx, struct S
     return GetIntType(ctx);
 }
 
-static inline struct QualType *CheckCommaExpr(struct ASTContext *ctx, struct Expr **LHS, struct Expr **RHS)
+static struct QualType *CheckCommaExpr(struct ASTContext *ctx, struct Expr **LHS, struct Expr **RHS)
 {
     IgnoredValueConversions(ctx, LHS);
     return FunctionArrayLValueConversion(ctx, RHS);
@@ -2353,8 +2344,7 @@ static void report_incompatible_assignment(struct ASTContext *ctx, struct SrcLoc
     report_error(ctx->report, Loc, "assigning to '%T' from incompatible type '%T'", LT, RT);
 }
 
-static inline struct QualType *CheckAssignExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS,
-                                               struct Expr **RHS)
+static struct QualType *CheckAssignExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS, struct Expr **RHS)
 {
     if (!CheckAssignable(ctx, Loc, LHS))
         return nullptr;
@@ -2373,8 +2363,8 @@ static inline struct QualType *CheckAssignExpr(struct ASTContext *ctx, struct Sr
     return LHS->type;
 }
 
-static inline struct QualType *CheckBinaryExpr(struct ASTContext *ctx, enum BinaryClass opcode, struct SrcLoc Loc,
-                                               struct Expr **LHS, struct Expr **RHS)
+static struct QualType *CheckBinaryExpr(struct ASTContext *ctx, enum BinaryClass opcode, struct SrcLoc Loc,
+                                        struct Expr **LHS, struct Expr **RHS)
 {
     switch (opcode) {
     case BE_Mul:
@@ -2432,8 +2422,8 @@ struct Expr *CreateBinaryExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum Bi
     return &new->expr;
 }
 
-static inline struct QualType *CheckCompoundAssignExpr(struct ASTContext *ctx, enum BinaryClass opcode,
-                                                       struct SrcLoc Loc, struct Expr **LHS, struct Expr **RHS)
+static struct QualType *CheckCompoundAssignExpr(struct ASTContext *ctx, enum BinaryClass opcode, struct SrcLoc Loc,
+                                                struct Expr **LHS, struct Expr **RHS)
 {
     switch (opcode) {
     case BE_MulAssign:
@@ -2870,7 +2860,7 @@ struct Expr *CreateDesignatedInitExpr(struct ASTContext *ctx, struct SrcLoc Loc,
     return &new->expr;
 }
 
-static inline struct QualType *init_expr_typeof(struct ASTContext *ast, struct InitListExpr *expr, size_t index)
+static struct QualType *init_expr_typeof(struct ASTContext *ast, struct InitListExpr *expr, size_t index)
 {
     struct Type *canon = type_canonical(expr->type->base);
     if (IsArrayType(canon) || IsVectorType(canon))
@@ -2947,7 +2937,7 @@ static struct Expr *writer_get(struct InitWriter *ctx)
     return list_entry(ctx->node, struct Expr, node);
 }
 
-static inline struct Expr *__writer_reserve(struct InitWriter *ctx, struct ASTContext *ast, size_t index)
+static struct Expr *__writer_reserve(struct InitWriter *ctx, struct ASTContext *ast, size_t index)
 {
     struct QualType *type = init_expr_typeof(ast, ctx->init, index);
     struct Expr *new = CreateImplicitValueInitExpr(ast, ctx->init->Loc, type);
@@ -2979,7 +2969,7 @@ static void writer_put(struct InitWriter *ctx, struct ASTContext *ast, struct Ex
     writer_next(ctx, ast);
 }
 
-static inline void __writer_prev(struct InitWriter *ctx)
+static void __writer_prev(struct InitWriter *ctx)
 {
     assert(ctx->index > 0);
     ctx->index--;
@@ -2995,7 +2985,7 @@ static void writer_index(struct InitWriter *ctx, struct ASTContext *ast, size_t 
         __writer_prev(ctx);
 }
 
-static inline struct QualType *InitListSemanticType(struct ASTContext *ctx, struct QualType *type)
+static struct QualType *InitListSemanticType(struct ASTContext *ctx, struct QualType *type)
 {
     struct Type *canon = type_canonical(type->base);
     if (IsRecordType(canon))
@@ -4086,8 +4076,8 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
     return CreateRecoveryExpr(ctx, Loc);
 }
 
-static inline struct Expr *NewImplicitCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum CastKind kind,
-                                               struct QualType *type, struct Expr *sub, bool IsLValue)
+static struct Expr *NewImplicitCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum CastKind kind,
+                                        struct QualType *type, struct Expr *sub, bool IsLValue)
 {
     struct CastExpr *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, type, ImplicitCastExpr, IsLValue, false, false, false, false);
@@ -4111,8 +4101,8 @@ struct Expr *CreateImplicitCastExpr(struct ASTContext *ctx, enum CastKind kind, 
     }
 }
 
-static inline struct Expr *NewArraySubscriptExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS,
-                                                 struct Expr *RHS, bool IsRegister, struct QualType *type)
+static struct Expr *NewArraySubscriptExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS, struct Expr *RHS,
+                                          bool IsRegister, struct QualType *type)
 {
     struct Type *canon = type_canonical(LHS->type->base);
     bool IsVectorElement = IsVectorType(canon);
@@ -4125,7 +4115,7 @@ static inline struct Expr *NewArraySubscriptExpr(struct ASTContext *ctx, struct 
     return &new->expr;
 }
 
-static inline bool CheckSubscriptType(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *pointee)
+static bool CheckSubscriptType(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *pointee)
 {
     struct Type *canon = type_canonical(pointee->base);
     if (IsVoidType(canon)) {

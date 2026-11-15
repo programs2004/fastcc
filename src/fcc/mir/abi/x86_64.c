@@ -8,22 +8,22 @@
 
 #include <assert.h>
 
-static inline u64 type_aligned(struct HirType *type, u64 alignment)
+static u64 type_aligned(struct HirType *type, u64 alignment)
 {
     return ALIGN(DIV_ROUND_UP(type->size, 8), alignment);
 }
 
-static inline u64 type_sizeof(struct HirType *type)
+static u64 type_sizeof(struct HirType *type)
 {
     return type_aligned(type, type->alignment);
 }
 
-static inline bool type_promotable_integer(struct HirType *type)
+static bool type_promotable_integer(struct HirType *type)
 {
     return hir_type_is_bool_or_integer(type) && type->size < 32;
 }
 
-static inline bool type_bitint(struct HirType *type)
+static bool type_bitint(struct HirType *type)
 {
     if (!hir_type_is_integer(type))
         return false;
@@ -32,12 +32,12 @@ static inline bool type_bitint(struct HirType *type)
     return integer_ty->IsBitInt;
 }
 
-static inline bool type_illegal_vector(struct HirType *type)
+static bool type_illegal_vector(struct HirType *type)
 {
     return hir_type_is_vector(type) && (type->size <= 64 || type->size > 128);
 }
 
-static inline bool type_incomplete_array(struct HirType *type)
+static bool type_incomplete_array(struct HirType *type)
 {
     if (!hir_type_is_array(type))
         return false;
@@ -799,13 +799,13 @@ void x86_compute_info(struct HirModule *ctx, struct FunctionInfo *info)
     }
 }
 
-static inline struct HirValue imm32(struct HirBuilder *ctx, u32 imm)
+static struct HirValue imm32(struct HirBuilder *ctx, u32 imm)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     return hir_emit_integer(module, hir_type_u32(), u64_to_mpi(imm));
 }
 
-static inline struct HirValue imm64(struct HirBuilder *ctx, u64 imm)
+static struct HirValue imm64(struct HirBuilder *ctx, u64 imm)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     return hir_emit_integer(module, hir_type_u64(), u64_to_mpi(imm));
@@ -838,7 +838,7 @@ static struct HirValue va_arg_memory(struct HirBuilder *ctx, struct HirValue ptr
     return hir_emit_bitcast(ctx, overflow_arg_area, hir_type_pointer(module, type));
 }
 
-static inline bool x86_class_fp(enum X86Class class)
+static bool x86_class_fp(enum X86Class class)
 {
     return class == X86_SSE || class == X86_SSE_UP || class == X86_X87_UP;
 }

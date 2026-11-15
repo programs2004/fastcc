@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <sys/sysctl.h>
 
-static inline const char *uname_release(void)
+static const char *uname_release(void)
 {
     static struct utsname u;
     if (uname(&u) != 0)
@@ -80,7 +80,7 @@ const char *triple_macos_version(void)
 
 #endif
 
-static inline bool parse_os(const char *target, enum target_os *os)
+static bool parse_os(const char *target, enum target_os *os)
 {
     if (strstr(target, "linux")) {
         *os = TRIPLE_OS_LINUX;
@@ -95,7 +95,7 @@ static inline bool parse_os(const char *target, enum target_os *os)
     return false;
 }
 
-static inline bool parse_arch(const char *target, enum target_arch *arch)
+static bool parse_arch(const char *target, enum target_arch *arch)
 {
     if (strstr(target, "x86_64") || strstr(target, "amd64")) {
         *arch = TRIPLE_ARCH_X86_64;
@@ -110,7 +110,7 @@ static inline bool parse_arch(const char *target, enum target_arch *arch)
     return false;
 }
 
-static inline void target_layout(struct target *ctx)
+static void target_layout(struct target *ctx)
 {
     if (target_x86_64(ctx)) {
         ctx->num_gpregs = 6;
@@ -149,7 +149,7 @@ bool target_init(struct target *ctx, const char *triple)
     return true;
 }
 
-static inline const char *darwin_default_sysroot(void)
+static const char *darwin_default_sysroot(void)
 {
     return "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk";
 }

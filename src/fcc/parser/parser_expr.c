@@ -333,7 +333,7 @@ static struct Expr *parse_integer_number(struct parser *ctx, struct SrcLoc Loc, 
     return CreateIntegerLiteral(ctx->ast, Loc, type, value);
 }
 
-static inline struct Expr *parse_number(struct parser *ctx, struct SrcLoc Loc, struct sv lexeme)
+static struct Expr *parse_number(struct parser *ctx, struct SrcLoc Loc, struct sv lexeme)
 {
     if (token_is_float(lexeme))
         return parse_float_number(ctx, Loc, lexeme);

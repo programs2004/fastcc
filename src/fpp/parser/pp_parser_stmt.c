@@ -774,7 +774,7 @@ static bool validate_fn_replacement(struct pp_parser *ctx, struct fn_macro *fn)
     return true;
 }
 
-static inline bool macro_is_variadic(struct macro *m)
+static bool macro_is_variadic(struct macro *m)
 {
     if (m->kind != MACRO_FUNCTION)
         return false;

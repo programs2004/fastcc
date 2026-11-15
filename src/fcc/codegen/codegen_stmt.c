@@ -263,7 +263,7 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
     }
 }
 
-static inline void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *stmt)
+static void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *stmt)
 {
     struct Expr *result = stmt->result;
     if (result == nullptr) {

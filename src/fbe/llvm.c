@@ -89,7 +89,7 @@ static void llvm_value_put(struct LLVMModule *ctx, const void *key, LLVMValueRef
     hash_add(ctx->values, &new->node, (uintptr_t)key);
 }
 
-static inline LLVMCodeGenOptLevel llvm_codegen_level(enum opt_level level)
+static LLVMCodeGenOptLevel llvm_codegen_level(enum opt_level level)
 {
     switch (level) {
     case OPT_LEVEL_O0:
@@ -204,7 +204,7 @@ static void llvm_builder_dispose(struct LLVMBuilder *ctx)
     LLVMDisposeBuilder(ctx->builder);
 }
 
-static inline LLVMLinkage llvm_linkage(enum MirLinkageKind linkage)
+static LLVMLinkage llvm_linkage(enum MirLinkageKind linkage)
 {
     switch (linkage) {
     case MIR_LINKAGE_LOCAL:
@@ -436,13 +436,13 @@ static LLVMValueRef llvm_build_alloca(struct LLVMBuilder *ctx, struct MirType *t
     return value;
 }
 
-static inline LLVMAttributeRef llvm_enum_attr(LLVMContextRef ctx, const char *name, uint64_t value)
+static LLVMAttributeRef llvm_enum_attr(LLVMContextRef ctx, const char *name, uint64_t value)
 {
     unsigned kind = LLVMGetEnumAttributeKindForName(name, strlen(name));
     return LLVMCreateEnumAttribute(ctx, kind, value);
 }
 
-static inline LLVMAttributeRef llvm_type_attr(LLVMContextRef ctx, const char *name, LLVMTypeRef type)
+static LLVMAttributeRef llvm_type_attr(LLVMContextRef ctx, const char *name, LLVMTypeRef type)
 {
     unsigned kind = LLVMGetEnumAttributeKindForName(name, strlen(name));
     return LLVMCreateTypeAttribute(ctx, kind, type);
@@ -826,7 +826,7 @@ static LLVMValueRef llvm_emit_sincospi(struct LLVMBuilder *ctx, struct UnaryInst
     return llvm_build_intrinsic(ctx, "llvm.sincospi", &type, 1, &value, 1);
 }
 
-static inline LLVMValueRef llvm_emit_fmath(struct LLVMBuilder *ctx, struct UnaryInst *inst, const char *name)
+static LLVMValueRef llvm_emit_fmath(struct LLVMBuilder *ctx, struct UnaryInst *inst, const char *name)
 {
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
     LLVMTypeRef type = LLVMTypeOf(value);

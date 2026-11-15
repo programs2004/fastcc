@@ -20,7 +20,7 @@ void declspec_init(struct declspec *spec, struct SrcLoc Loc)
     INIT_LIST_HEAD(&spec->attrs);
 }
 
-static inline bool declspec_has_type(struct declspec *spec)
+static bool declspec_has_type(struct declspec *spec)
 {
     return spec->type || (spec->specs != TS_None);
 }
@@ -459,7 +459,7 @@ void declarator_set_symbol(struct declarator *ctx, struct SrcLoc Loc, struct sv 
     ctx->symbol = symbol;
 }
 
-static inline void InitDeclTail(struct decltail *decl, enum TailClass kind)
+static void InitDeclTail(struct decltail *decl, enum TailClass kind)
 {
     decl->kind = kind;
 }
@@ -599,14 +599,14 @@ static bool parse_function_specifier(struct parser *ctx, struct declspec *spec)
     }
 }
 
-static inline bool is_type_qualifier(struct parser *ctx)
+static bool is_type_qualifier(struct parser *ctx)
 {
     return lexer_is(ctx->lexer, ConstToken) || lexer_is(ctx->lexer, RestrictToken) ||
            lexer_is(ctx->lexer, VolatileToken) ||
            (lexer_is(ctx->lexer, AtomicToken) && !lexer_next_is(ctx->lexer, LeftParenToken));
 }
 
-static inline bool is_typedef_name(struct parser *ctx)
+static bool is_typedef_name(struct parser *ctx)
 {
     struct token ident = ctx->lexer->current;
     if (!token_is(&ident, IdentToken))
@@ -616,7 +616,7 @@ static inline bool is_typedef_name(struct parser *ctx)
     return decl && (decl->kind == TypedefDecl);
 }
 
-static inline bool is_unknown_type_name(struct parser *ctx)
+static bool is_unknown_type_name(struct parser *ctx)
 {
     if (!lexer_is(ctx->lexer, IdentToken))
         return false;
@@ -1032,7 +1032,7 @@ panic:
     return true;
 }
 
-static inline void push_enum_constants(struct parser *ctx, struct list_head *enums)
+static void push_enum_constants(struct parser *ctx, struct list_head *enums)
 {
     struct Decl *it;
     list_for_each_entry (it, enums, node) {
@@ -1529,7 +1529,7 @@ void parse_attribute_specifiers_opt(struct parser *ctx, struct list_head *attrs)
     }
 }
 
-static inline void parse_balanced_tokens_opt(struct parser *ctx)
+static void parse_balanced_tokens_opt(struct parser *ctx)
 {
     if (lexer_is(ctx->lexer, LeftParenToken))
         parse_balanced_tokens(ctx);

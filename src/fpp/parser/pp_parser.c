@@ -5,7 +5,7 @@
 #include <assert.h>
 #include <string.h>
 
-static inline int octval(int c)
+static int octval(int c)
 {
     if ('0' <= c && c <= '7')
         return c - '0';
@@ -13,7 +13,7 @@ static inline int octval(int c)
     return -1;
 }
 
-static inline int hexval(int c)
+static int hexval(int c)
 {
     if ('0' <= c && c <= '9')
         return c - '0';
@@ -27,7 +27,7 @@ static inline int hexval(int c)
     return -1;
 }
 
-static inline struct sv sv_string_prefix(struct sv s)
+static struct sv sv_string_prefix(struct sv s)
 {
     if (s.size >= 2 && s.data[0] == 'u' && s.data[1] == '8')
         return sv_slice(s, 2, s.size);
@@ -38,7 +38,7 @@ static inline struct sv sv_string_prefix(struct sv s)
     return s;
 }
 
-static inline struct sv sv_strip(struct sv s, char c)
+static struct sv sv_strip(struct sv s, char c)
 {
     if (s.size > 0 && s.data[0] == c)
         s = sv_slice(s, 1, s.size);
@@ -55,7 +55,7 @@ struct sv sv_string_literal(struct sv s)
     return sv_strip(s, '"');
 }
 
-static inline struct sv sv_character_literal(struct sv s)
+static struct sv sv_character_literal(struct sv s)
 {
     s = sv_string_prefix(s);
     return sv_strip(s, '\'');
@@ -229,7 +229,7 @@ static int fn_macro_indexof(struct fn_macro *fn, struct sv name)
     return i;
 }
 
-static inline bool fn_macro_equals(struct fn_macro *a, struct fn_macro *b)
+static bool fn_macro_equals(struct fn_macro *a, struct fn_macro *b)
 {
     if (list_count_nodes(&a->params) != list_count_nodes(&b->params))
         return false;
@@ -348,7 +348,7 @@ bool pp_macro_next(struct pp_macro *ctx, struct pp_token *token)
     return true;
 }
 
-static inline struct macro *builtin_macro(struct pp_parser *ctx, struct sv macro)
+static struct macro *builtin_macro(struct pp_parser *ctx, struct sv macro)
 {
     struct macro *new = arena_bump(&ctx->arena, sizeof *new);
     macro_init(new, macro);
@@ -358,7 +358,7 @@ static inline struct macro *builtin_macro(struct pp_parser *ctx, struct sv macro
     return new;
 }
 
-static inline void builtin_keyword_macro(struct pp_parser *ctx, struct sv macro)
+static void builtin_keyword_macro(struct pp_parser *ctx, struct sv macro)
 {
     struct macro *new = builtin_macro(ctx, macro);
     new->usable = false;
@@ -406,7 +406,7 @@ static void predefine_fn_macro(struct pp_parser *ctx, struct sv name, struct sv 
     macro_put(&ctx->macros, &new->macro);
 }
 
-static inline void pp_parser_init_time(struct pp_parser *ctx)
+static void pp_parser_init_time(struct pp_parser *ctx)
 {
     time_t now = time(nullptr);
 
@@ -422,7 +422,7 @@ static inline void pp_parser_init_time(struct pp_parser *ctx)
     ctx->time = sv_strdup(&ctx->driver->arena, sv_from(timebuf));
 }
 
-static inline void pp_parser_init_macro(struct pp_parser *ctx)
+static void pp_parser_init_macro(struct pp_parser *ctx)
 {
     ctx->macros = RB_ROOT;
 
@@ -800,7 +800,7 @@ void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_stream *new)
     ctx->include_stack = frame;
 }
 
-static inline void pp_parser_pop(struct pp_parser *ctx)
+static void pp_parser_pop(struct pp_parser *ctx)
 {
     struct pp_include_frame *top = ctx->include_stack;
     if (top && top->stream == ctx->stream) {
@@ -1146,19 +1146,19 @@ static bool pp_parser_arguments(struct pp_parser *ctx, struct pp_token *ident, s
     return false;
 }
 
-static inline struct sv sv_itoa(struct arena *ctx, int num)
+static struct sv sv_itoa(struct arena *ctx, int num)
 {
     const char *str = fcc_aprintf(ctx, "%d", num);
     return sv_from(str);
 }
 
-static inline struct sv sv_quote(struct arena *ctx, const char *path)
+static struct sv sv_quote(struct arena *ctx, const char *path)
 {
     const char *str = fcc_aprintf(ctx, "\"%s\"", path);
     return sv_from(str);
 }
 
-static inline struct sv sv_timestamp(struct arena *ctx, time_t *time)
+static struct sv sv_timestamp(struct arena *ctx, time_t *time)
 {
     static const char *weekdays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
     static const char *months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};

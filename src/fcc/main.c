@@ -10,21 +10,21 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-static inline const char *setdir(struct driver *driver, const char *path, const char *filepath)
+static const char *setdir(struct driver *driver, const char *path, const char *filepath)
 {
     const char *slash = strrchr(filepath, '/');
     const char *filename = slash ? slash + 1 : filepath;
     return fcc_aprintf(&driver->arena, "%s/%s", path, filename);
 }
 
-static inline const char *setext(struct driver *driver, const char *path, const char *ext)
+static const char *setext(struct driver *driver, const char *path, const char *ext)
 {
     const char *dot = strrchr(path, '.');
     size_t len = dot ? dot - path : strlen(path);
     return fcc_aprintf(&driver->arena, "%S.%s", sv_new(path, len), ext);
 }
 
-static inline const char *llvm_output_ext(struct driver *driver)
+static const char *llvm_output_ext(struct driver *driver)
 {
     if (driver->emit_llvm)
         return driver->asm_only ? "ll" : "bc";
@@ -117,7 +117,7 @@ static enum linkarg_type linkarg_type(const char *arg)
     return LINKARG_OPT;
 }
 
-static inline bool linker_execute(struct driver *driver, const char **argv)
+static bool linker_execute(struct driver *driver, const char **argv)
 {
     pid_t pid = fork();
     if (pid < 0) {
@@ -157,7 +157,7 @@ void linker_init(struct linker *ctx, struct driver *driver)
     ctx->cap = 0;
 }
 
-static inline void linker_append(struct linker *ctx, const char *arg)
+static void linker_append(struct linker *ctx, const char *arg)
 {
     if (ctx->argc + 1 >= ctx->cap) {
         size_t new_cap = ctx->cap ? ctx->cap : 64;
@@ -177,7 +177,7 @@ static inline void linker_append(struct linker *ctx, const char *arg)
     ctx->argv[ctx->argc++] = arg;
 }
 
-static inline void linker_append_fmt(struct linker *ctx, const char *fmt, ...)
+static void linker_append_fmt(struct linker *ctx, const char *fmt, ...)
 {
     va_list args;
     va_start(args);

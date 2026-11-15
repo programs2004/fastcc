@@ -12,18 +12,17 @@
 #define rb_is_red(rb) __rb_is_red((rb)->__rb_parent_color)
 #define rb_is_black(rb) __rb_is_black((rb)->__rb_parent_color)
 
-static inline void rb_set_parent(struct rb_node *rb, struct rb_node *p)
+static void rb_set_parent(struct rb_node *rb, struct rb_node *p)
 {
     rb->__rb_parent_color = rb_color(rb) + (unsigned long)p;
 }
 
-static inline void rb_set_parent_color(struct rb_node *rb, struct rb_node *p, int color)
+static void rb_set_parent_color(struct rb_node *rb, struct rb_node *p, int color)
 {
     rb->__rb_parent_color = (unsigned long)p + color;
 }
 
-static inline void __rb_change_child(struct rb_node *old, struct rb_node *new, struct rb_node *parent,
-                                     struct rb_root *root)
+static void __rb_change_child(struct rb_node *old, struct rb_node *new, struct rb_node *parent, struct rb_root *root)
 {
     if (parent) {
         if (parent->rb_left == old)
@@ -34,7 +33,7 @@ static inline void __rb_change_child(struct rb_node *old, struct rb_node *new, s
         root->rb_node = new;
 }
 
-static inline struct rb_node *__rb_erase(struct rb_node *node, struct rb_root *root)
+static struct rb_node *__rb_erase(struct rb_node *node, struct rb_root *root)
 {
     struct rb_node *child = node->rb_right;
     struct rb_node *tmp = node->rb_left;
@@ -130,17 +129,17 @@ static inline struct rb_node *__rb_erase(struct rb_node *node, struct rb_root *r
     return rebalance;
 }
 
-static inline void rb_set_black(struct rb_node *rb)
+static void rb_set_black(struct rb_node *rb)
 {
     rb->__rb_parent_color += RB_BLACK;
 }
 
-static inline struct rb_node *rb_red_parent(struct rb_node *red)
+static struct rb_node *rb_red_parent(struct rb_node *red)
 {
     return (struct rb_node *)red->__rb_parent_color;
 }
 
-static inline void __rb_rotate_set_parents(struct rb_node *old, struct rb_node *new, struct rb_root *root, int color)
+static void __rb_rotate_set_parents(struct rb_node *old, struct rb_node *new, struct rb_root *root, int color)
 {
     struct rb_node *parent = rb_parent(old);
     new->__rb_parent_color = old->__rb_parent_color;
@@ -278,7 +277,7 @@ void rb_insert_color(struct rb_node *node, struct rb_root *root)
     }
 }
 
-static inline void __rb_erase_color(struct rb_node *parent, struct rb_root *root)
+static void __rb_erase_color(struct rb_node *parent, struct rb_root *root)
 {
     struct rb_node *node = nullptr, *sibling, *tmp1, *tmp2;
 

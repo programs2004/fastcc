@@ -14,7 +14,7 @@
 
 static struct FieldDecl *record_flexible(struct ASTContext *ctx, struct RecordDecl *record);
 
-static inline bool is_char_pointer_pointer(struct ASTContext *ctx, struct Type *type)
+static bool is_char_pointer_pointer(struct ASTContext *ctx, struct Type *type)
 {
     struct Type *canon = type_canonical(type);
     if (!IsPointerType(canon))
@@ -70,7 +70,7 @@ struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr)
     return CreateAttr(ctx, attr->kind, attr->Loc);
 }
 
-static inline void attr_init(struct Attr *attr, enum AttrClass kind, struct SrcLoc Loc)
+static void attr_init(struct Attr *attr, enum AttrClass kind, struct SrcLoc Loc)
 {
     attr->kind = kind;
     attr->Loc = Loc;
@@ -139,7 +139,7 @@ struct AlignedAttr *attrs_max_aligned(struct list_head *attrs)
     return found;
 }
 
-static inline void InitAlignedAttr(struct AlignedAttr *new, struct SrcLoc Loc, bool gnu)
+static void InitAlignedAttr(struct AlignedAttr *new, struct SrcLoc Loc, bool gnu)
 {
     attr_init(&new->attr, AlignedAttr, Loc);
     new->gnu = gnu;
@@ -149,7 +149,7 @@ static inline void InitAlignedAttr(struct AlignedAttr *new, struct SrcLoc Loc, b
     new->is_invalid = false;
 }
 
-static inline bool ispow2(size_t n)
+static bool ispow2(size_t n)
 {
     return n != 0 && (n & (n - 1)) == 0;
 }
@@ -286,7 +286,7 @@ struct DeclGroup *CreateDeclGroup(struct ASTContext *ctx, struct list_head *decl
     return new;
 }
 
-static inline void decl_init(struct Decl *decl, struct SrcLoc Loc, enum DeclClass kind)
+static void decl_init(struct Decl *decl, struct SrcLoc Loc, enum DeclClass kind)
 {
     decl->Loc = Loc;
     decl->kind = kind;
@@ -294,7 +294,7 @@ static inline void decl_init(struct Decl *decl, struct SrcLoc Loc, enum DeclClas
     INIT_LIST_HEAD(&decl->attrs);
 }
 
-static inline void InitValueDecl(struct ValueDecl *vdecl, struct SrcLoc Loc, enum DeclClass kind)
+static void InitValueDecl(struct ValueDecl *vdecl, struct SrcLoc Loc, enum DeclClass kind)
 {
     decl_init(&vdecl->decl, Loc, kind);
     vdecl->type = nullptr;
@@ -305,7 +305,7 @@ static inline void InitValueDecl(struct ValueDecl *vdecl, struct SrcLoc Loc, enu
     vdecl->is_file_scope = false;
 }
 
-static inline void InitRedecl(struct Redecl *redecl, struct SrcLoc Loc, enum DeclClass kind, bool is_definition)
+static void InitRedecl(struct Redecl *redecl, struct SrcLoc Loc, enum DeclClass kind, bool is_definition)
 {
     InitValueDecl(&redecl->vdecl, Loc, kind);
     redecl->prev = redecl;
@@ -334,7 +334,7 @@ struct Redecl *redecl_definition(struct Redecl *redecl)
     return redecl;
 }
 
-static inline bool apvalue_is_zero(struct ExprConstant *constant)
+static bool apvalue_is_zero(struct ExprConstant *constant)
 {
     if (IsIntegerConstant(constant)) {
         auto integral = container_of(constant, struct IntegerConstant, constant);
@@ -555,7 +555,7 @@ static void diagnose_array_type(struct ASTContext *ctx, struct SrcLoc Loc, struc
     }
 }
 
-static inline void diagnose_decl_alignment(struct ASTContext *ctx, struct QualType *type, struct list_head *attrs)
+static void diagnose_decl_alignment(struct ASTContext *ctx, struct QualType *type, struct list_head *attrs)
 {
     struct AlignedAttr *attr = attrs_max_aligned(attrs);
     if (!attr || attr->is_invalid)
@@ -834,7 +834,7 @@ bool enum_compatible(struct ASTContext *ctx, struct EnumDecl *decl, struct list_
     return list_entry_is_head(a, enums, node) && list_entry_is_head(b, decl_enums, node);
 }
 
-static inline void enum_required_bits(struct list_head *enums, size_t *positive_bits, size_t *negative_bits)
+static void enum_required_bits(struct list_head *enums, size_t *positive_bits, size_t *negative_bits)
 {
     *positive_bits = 0;
     *negative_bits = 0;
@@ -857,8 +857,8 @@ static inline void enum_required_bits(struct list_head *enums, size_t *positive_
     }
 }
 
-static inline struct QualType *enum_compatible_type(struct ASTContext *ctx, struct SrcLoc Loc,
-                                                    struct QualType *underlying, struct list_head *enums)
+static struct QualType *enum_compatible_type(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *underlying,
+                                             struct list_head *enums)
 {
     if (underlying) {
         struct QualType *canon = type_desugar(ctx, underlying);
@@ -899,7 +899,7 @@ static inline struct QualType *enum_compatible_type(struct ASTContext *ctx, stru
     }
 }
 
-static inline bool enum_int_representable(struct ASTContext *ctx, struct EnumDecl *decl)
+static bool enum_int_representable(struct ASTContext *ctx, struct EnumDecl *decl)
 {
     size_t positive_bits, negative_bits;
     enum_required_bits(&decl->enums, &positive_bits, &negative_bits);
@@ -908,7 +908,7 @@ static inline bool enum_int_representable(struct ASTContext *ctx, struct EnumDec
     return positive_bits < bits && negative_bits <= bits;
 }
 
-static inline void enum_complete(struct ASTContext *ctx, struct SrcLoc Loc, struct EnumDecl *decl)
+static void enum_complete(struct ASTContext *ctx, struct SrcLoc Loc, struct EnumDecl *decl)
 {
     if (!decl->is_definition) {
         report_warning(ctx->report, Loc, "ISO C forbids forward references to 'enum' types");
@@ -995,7 +995,7 @@ struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, s
     return &new->decl;
 }
 
-static inline size_t record_named_members(struct RecordDecl *record)
+static size_t record_named_members(struct RecordDecl *record)
 {
     size_t num_members = 0;
     struct ValueDecl *it = nullptr;
