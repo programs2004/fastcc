@@ -191,8 +191,8 @@ struct HirType *codegen_type(struct codegen *ctx, struct Type *type)
         return codegen_record_type(ctx, derived);
     }
 
-    case VectorType:
-    case ExtVectorType: {
+    case ExtVectorType: 
+    case GNUVectorType:{
         auto derived = container_of(canon, struct VectorType, type);
         struct HirType *elem = codegen_type(ctx, derived->elem->base);
         return hir_type_vector(ctx->module, elem, derived->count);

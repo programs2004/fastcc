@@ -2117,6 +2117,16 @@ struct MirValue *mir_emit_ctz(struct MirBuilder *ctx, struct MirValue *value, bo
     return mir_count_zero(ctx, MIR_INST_CTZ, value, is_zero_poison);
 }
 
+static struct MirType *mir_compare_type(struct MirBuilder *ctx, struct MirType *type)
+{
+    if (mir_type_is_vector(type)) {
+        auto vector = container_of(type, struct MirVectorType, type);
+        return &mir_type_vector(ctx->module, mir_type_i1(), vector->count)->type;
+    }
+
+    return mir_type_i1();
+}
+
 struct MirValue *mir_emit_is_fp_class(struct MirBuilder *ctx, struct MirValue *value, u32 mask)
 {
     if (block_terminated(ctx))
@@ -2130,7 +2140,7 @@ struct MirValue *mir_emit_is_fp_class(struct MirBuilder *ctx, struct MirValue *v
     mir_inst_init(ctx, &new->inst, MIR_INST_IS_FP_CLASS);
     new->mask = mask;
     mir_emit_use(&new->value, value);
-    return mir_emit_new(ctx->module, &new->inst, mir_type_i1());
+    return mir_emit_new(ctx->module, &new->inst, mir_compare_type(ctx, value->type));
 }
 
 static struct MirValue *mir_binary(struct MirBuilder *ctx, enum MirInstKind kind, struct MirType *type,
@@ -2772,16 +2782,6 @@ struct MirValue *mir_emit_pdep(struct MirBuilder *ctx, struct MirValue *lhs, str
         return mir_emit_integer(ctx->module, lhs->type, mpi_pdep(a, b));
 
     return mir_binary(ctx, MIR_INST_PDEP, lhs->type, lhs, rhs);
-}
-
-static struct MirType *mir_compare_type(struct MirBuilder *ctx, struct MirType *type)
-{
-    if (mir_type_is_vector(type)) {
-        auto vector = container_of(type, struct MirVectorType, type);
-        return &mir_type_vector(ctx->module, mir_type_i1(), vector->count)->type;
-    }
-
-    return mir_type_i1();
 }
 
 struct MirValue *mir_emit_icmp_eq(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)

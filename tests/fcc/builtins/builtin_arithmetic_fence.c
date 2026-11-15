@@ -60,3 +60,16 @@ _Complex double arithmetic_fence_complex_constant(void)
 {
     return __arithmetic_fence((_Complex double){1.0, 2.0});
 }
+
+typedef float float4 __attribute__((vector_size(16)));
+typedef double ext_double3 __attribute__((ext_vector_type(3)));
+
+float4 arithmetic_fence_float4(float4 value, float4 other)
+{
+    return __arithmetic_fence(value + other);
+}
+
+ext_double3 arithmetic_fence_ext_double3(ext_double3 value)
+{
+    return __arithmetic_fence(value);
+}

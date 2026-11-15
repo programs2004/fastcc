@@ -197,3 +197,51 @@ void elementwise_clzg_mismatched_fallback(unsigned value)
     // CHECK: error: arguments are of different types ('unsigned int' vs 'int')
     __builtin_elementwise_clzg(value, 32);
 }
+
+typedef int int4 __attribute__((vector_size(16)));
+typedef unsigned int uint4 __attribute__((vector_size(16)));
+typedef float float4 __attribute__((vector_size(16)));
+typedef long long2 __attribute__((vector_size(16)));
+typedef bool ext_bool4 __attribute__((ext_vector_type(4)));
+
+void elementwise_abs_invalid_unsigned_vector(uint4 value)
+{
+    // CHECK: error: 1st argument must be a scalar or vector of signed integer or floating-point types (was 'uint4')
+    __builtin_elementwise_abs(value);
+}
+
+void elementwise_abs_invalid_bool_vector(ext_bool4 value)
+{
+    // CHECK: error: 1st argument must be a scalar or vector of signed integer or floating-point types (was 'ext_bool4')
+    __builtin_elementwise_abs(value);
+}
+
+void elementwise_popcount_invalid_floating_vector(float4 value)
+{
+    // CHECK: error: 1st argument must be a scalar or vector of integer types (was 'float4')
+    __builtin_elementwise_popcount(value);
+}
+
+void elementwise_fma_invalid_integer_vector(int4 value)
+{
+    // CHECK: error: 1st argument must be a scalar or vector of floating-point types (was 'int4')
+    __builtin_elementwise_fma(value, value, value);
+}
+
+void elementwise_max_mismatched_vector_scalar(int4 lhs, int rhs)
+{
+    // CHECK: error: arguments are of different types ('int4' vs 'int')
+    __builtin_elementwise_max(lhs, rhs);
+}
+
+void elementwise_add_sat_mismatched_vector_lanes(int4 lhs, long2 rhs)
+{
+    // CHECK: error: arguments are of different types ('int4' vs 'long2')
+    __builtin_elementwise_add_sat(lhs, rhs);
+}
+
+void elementwise_clzg_mismatched_vector_fallback(uint4 value, int4 fallback)
+{
+    // CHECK: error: arguments are of different types ('uint4' vs 'int4')
+    __builtin_elementwise_clzg(value, fallback);
+}

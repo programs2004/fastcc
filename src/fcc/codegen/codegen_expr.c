@@ -1978,7 +1978,8 @@ static struct HirValue codegen_builtin_elementwise_abs(struct codegen *ctx, stru
     auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct HirValue value = codegen_expr(ctx, arg);
 
-    if (hir_type_is_floating(value.type))
+    struct Type *scalar = GetScalarType(arg->type->base);
+    if (IsFloatingType(scalar))
         return hir_emit_fabs(&ctx->builder, value);
 
     return hir_emit_abs(&ctx->builder, value, false);
@@ -2015,6 +2016,18 @@ static struct HirValue codegen_builtin_elementwise_count_zero(struct codegen *ct
     struct HirValue result =
         leading ? hir_emit_clz(&ctx->builder, value, true) : hir_emit_ctz(&ctx->builder, value, true);
 
+    struct Type *canon = type_canonical(arg1->type->base);
+    if (IsVectorType(canon)) {
+        auto vector = container_of(canon, struct VectorType, type);
+        struct HirType *type = hir_type_vector(ctx->module, hir_type_bool(), vector->count);
+
+        struct HirValue zero = codegen_zero(ctx, arg1->type->base);
+        struct HirValue is_zero = hir_emit_vec_eq(&ctx->builder, value, zero, type);
+
+        struct HirValue fallback = codegen_expr(ctx, arg2);
+        return hir_emit_vec_ternary(&ctx->builder, is_zero, fallback, result);
+    }
+
     struct HirValue zero = codegen_zero(ctx, arg1->type->base);
     struct HirValue is_zero = hir_emit_eq(&ctx->builder, value, zero);
 
@@ -2026,8 +2039,8 @@ static struct HirValue codegen_builtin_constant_p(struct codegen *ctx, struct Ca
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-    struct APValue *constant = eval_expr(ctx->ast, arg);
-    if (IsAPConst(constant) && !IsAPLValue(constant))
+    struct APValue *constant = eval_expr(ctx->ast, &expr->expr);
+    if (!IsAPZero(constant))
         return codegen_iconst(ctx, expr->type->base, u64_to_mpi(1));
 
     if (expr_has_side_effects(ctx->ast, arg))

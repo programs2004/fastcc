@@ -4481,7 +4481,7 @@ static bool CheckBuiltinArithmeticFence(struct ASTContext *ctx, struct CallExpr 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
     FunctionArrayLValueConversion(ctx, &arg);
 
-    struct Type *canon = type_canonical(arg->type->base);
+    struct Type *canon = GetScalarType(arg->type->base);
     if (!IsFloatingType(canon) && !IsComplexFloatingType(canon)) {
         report_error(ctx->report, arg->Loc,
                      "invalid operand of type '%T' where floating, complex or a vector of such types is required",
@@ -4694,6 +4694,19 @@ static bool CheckBuiltinCountZeroGeneric(struct ASTContext *ctx, struct CallExpr
     return true;
 }
 
+static bool IsSameElementwiseType(struct ASTContext *ctx, struct Type *LT, struct Type *RT)
+{
+    struct Type *canonLT = type_canonical(LT);
+    struct Type *canonRT = type_canonical(RT);
+
+    if (!IsVectorType(canonLT) || !IsVectorType(canonRT))
+        return type_unqual_equals(ctx, canonLT, canonRT);
+
+    auto VLT = container_of(canonLT, struct VectorType, type);
+    auto VRT = container_of(canonRT, struct VectorType, type);
+    return VLT->count == VRT->count && type_unqual_equals(ctx, VLT->elem->base, VRT->elem->base);
+}
+
 static bool CheckBuiltinElementwiseAbs(struct ASTContext *ctx, struct CallExpr *expr)
 {
     if (!CheckArgCount(ctx, expr, 1))
@@ -4702,7 +4715,7 @@ static bool CheckBuiltinElementwiseAbs(struct ASTContext *ctx, struct CallExpr *
     auto arg = list_first_entry(&expr->args, struct Expr, node);
     FunctionArrayLValueConversion(ctx, &arg);
 
-    struct Type *canon = type_canonical(arg->type->base);
+    struct Type *canon = GetScalarType(arg->type->base);
     if (!IsFloatingType(canon) && !IsSignedIntegerOrEnumerationType(ctx, canon)) {
         report_error(ctx->report, arg->Loc,
                      "1st argument must be a scalar or vector of signed integer or floating-point types (was '%T')",
@@ -4728,14 +4741,14 @@ static bool CheckBuiltinElementwiseSaturate(struct ASTContext *ctx, struct CallE
     FunctionArrayLValueConversion(ctx, &arg1);
     FunctionArrayLValueConversion(ctx, &arg2);
 
-    struct Type *canon = type_canonical(arg1->type->base);
+    struct Type *canon = GetScalarType(arg1->type->base);
     if (!IsIntegralType(canon)) {
         report_error(ctx->report, arg1->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      arg1->type);
         return false;
     }
 
-    if (!type_unqual_equals(ctx, arg1->type->base, arg2->type->base)) {
+    if (!IsSameElementwiseType(ctx, arg1->type->base, arg2->type->base)) {
         report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg2->type);
         return false;
     }
@@ -4756,7 +4769,7 @@ static bool CheckBuiltinElementwiseBitreverse(struct ASTContext *ctx, struct Cal
     auto arg = list_first_entry(&expr->args, struct Expr, node);
     FunctionArrayLValueConversion(ctx, &arg);
 
-    struct Type *canon = type_canonical(arg->type->base);
+    struct Type *canon = GetScalarType(arg->type->base);
     if (!IsIntegralType(canon)) {
         report_error(ctx->report, arg->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      arg->type);
@@ -4781,14 +4794,14 @@ static bool CheckBuiltinElementwiseClmul(struct ASTContext *ctx, struct CallExpr
     FunctionArrayLValueConversion(ctx, &arg1);
     FunctionArrayLValueConversion(ctx, &arg2);
 
-    struct Type *canon = type_canonical(arg1->type->base);
+    struct Type *canon = GetScalarType(arg1->type->base);
     if (!IsIntegralType(canon)) {
         report_error(ctx->report, arg1->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      arg1->type);
         return false;
     }
 
-    if (!type_unqual_equals(ctx, arg1->type->base, arg2->type->base)) {
+    if (!IsSameElementwiseType(ctx, arg1->type->base, arg2->type->base)) {
         report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg2->type);
         return false;
     }
@@ -4811,7 +4824,7 @@ static bool CheckBuiltinElementwiseCountZero(struct ASTContext *ctx, struct Call
     auto arg2 = list_next_entry(arg1, node);
     FunctionArrayLValueConversion(ctx, &arg1);
 
-    struct Type *canon = type_canonical(arg1->type->base);
+    struct Type *canon = GetScalarType(arg1->type->base);
     if (!IsIntegralType(canon)) {
         report_error(ctx->report, arg1->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      arg1->type);
@@ -4823,7 +4836,7 @@ static bool CheckBuiltinElementwiseCountZero(struct ASTContext *ctx, struct Call
 
     if (num_args == 2) {
         FunctionArrayLValueConversion(ctx, &arg2);
-        if (!type_unqual_equals(ctx, arg1->type->base, arg2->type->base)) {
+        if (!IsSameElementwiseType(ctx, arg1->type->base, arg2->type->base)) {
             report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type,
                          arg2->type);
             return false;
@@ -4849,19 +4862,19 @@ static bool CheckBuiltinElementwiseFma(struct ASTContext *ctx, struct CallExpr *
     FunctionArrayLValueConversion(ctx, &arg2);
     FunctionArrayLValueConversion(ctx, &arg3);
 
-    struct Type *canon = type_canonical(arg1->type->base);
+    struct Type *canon = GetScalarType(arg1->type->base);
     if (!IsFloatingType(canon)) {
         report_error(ctx->report, arg1->Loc,
                      "1st argument must be a scalar or vector of floating-point types (was '%T')", arg1->type);
         return false;
     }
 
-    if (!type_unqual_equals(ctx, arg1->type->base, arg2->type->base)) {
+    if (!IsSameElementwiseType(ctx, arg1->type->base, arg2->type->base)) {
         report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg2->type);
         return false;
     }
 
-    if (!type_unqual_equals(ctx, arg1->type->base, arg3->type->base)) {
+    if (!IsSameElementwiseType(ctx, arg1->type->base, arg3->type->base)) {
         report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg3->type);
         return false;
     }
@@ -4888,19 +4901,19 @@ static bool CheckBuiltinElementwiseFunnelShift(struct ASTContext *ctx, struct Ca
     FunctionArrayLValueConversion(ctx, &arg2);
     FunctionArrayLValueConversion(ctx, &arg3);
 
-    struct Type *canon = type_canonical(arg1->type->base);
+    struct Type *canon = GetScalarType(arg1->type->base);
     if (!IsIntegralType(canon)) {
         report_error(ctx->report, arg1->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      arg1->type);
         return false;
     }
 
-    if (!type_unqual_equals(ctx, arg1->type->base, arg2->type->base)) {
+    if (!IsSameElementwiseType(ctx, arg1->type->base, arg2->type->base)) {
         report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg2->type);
         return false;
     }
 
-    if (!type_unqual_equals(ctx, arg1->type->base, arg3->type->base)) {
+    if (!IsSameElementwiseType(ctx, arg1->type->base, arg3->type->base)) {
         report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg3->type);
         return false;
     }
@@ -4926,13 +4939,13 @@ static bool CheckBuiltinElementwiseMinMax(struct ASTContext *ctx, struct CallExp
     FunctionArrayLValueConversion(ctx, &arg2);
 
     struct Type *canon = type_canonical(arg1->type->base);
-    if (!IsFloatingType(canon) && !IsIntegerType(canon) && !IsBitIntType(canon)) {
+    if (!IsVectorType(canon) && !IsFloatingType(canon) && !IsIntegerType(canon) && !IsBitIntType(canon)) {
         report_error(ctx->report, arg1->Loc, "1st argument must be a vector, integer or floating-point type (was '%T')",
                      arg1->type);
         return false;
     }
 
-    if (!type_unqual_equals(ctx, arg1->type->base, arg2->type->base)) {
+    if (!IsSameElementwiseType(ctx, arg1->type->base, arg2->type->base)) {
         report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg2->type);
         return false;
     }
@@ -4956,14 +4969,14 @@ static bool CheckBuiltinElementwisePdep(struct ASTContext *ctx, struct CallExpr 
     FunctionArrayLValueConversion(ctx, &arg1);
     FunctionArrayLValueConversion(ctx, &arg2);
 
-    struct Type *canon = type_canonical(arg1->type->base);
+    struct Type *canon = GetScalarType(arg1->type->base);
     if (!IsIntegralType(canon)) {
         report_error(ctx->report, arg1->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      arg1->type);
         return false;
     }
 
-    if (!type_unqual_equals(ctx, arg1->type->base, arg2->type->base)) {
+    if (!IsSameElementwiseType(ctx, arg1->type->base, arg2->type->base)) {
         report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg2->type);
         return false;
     }
@@ -4987,14 +5000,14 @@ static bool CheckBuiltinElementwisePext(struct ASTContext *ctx, struct CallExpr 
     FunctionArrayLValueConversion(ctx, &arg1);
     FunctionArrayLValueConversion(ctx, &arg2);
 
-    struct Type *canon = type_canonical(arg1->type->base);
+    struct Type *canon = GetScalarType(arg1->type->base);
     if (!IsIntegralType(canon)) {
         report_error(ctx->report, arg1->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      arg1->type);
         return false;
     }
 
-    if (!type_unqual_equals(ctx, arg1->type->base, arg2->type->base)) {
+    if (!IsSameElementwiseType(ctx, arg1->type->base, arg2->type->base)) {
         report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg2->type);
         return false;
     }
@@ -5015,7 +5028,7 @@ static bool CheckBuiltinElementwisePopcount(struct ASTContext *ctx, struct CallE
     auto arg = list_first_entry(&expr->args, struct Expr, node);
     FunctionArrayLValueConversion(ctx, &arg);
 
-    struct Type *canon = type_canonical(arg->type->base);
+    struct Type *canon = GetScalarType(arg->type->base);
     if (!IsIntegralType(canon)) {
         report_error(ctx->report, arg->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
                      arg->type);
@@ -5230,7 +5243,7 @@ static bool CheckBuiltinIsfpclass(struct ASTContext *ctx, struct CallExpr *expr)
     FunctionArrayLValueConversion(ctx, &arg1);
     FunctionArrayLValueConversion(ctx, &arg2);
 
-    struct Type *canonLT = type_canonical(arg1->type->base);
+    struct Type *canonLT = GetScalarType(arg1->type->base);
     struct Type *canonRT = type_canonical(arg2->type->base);
 
     if (!IsFloatingType(canonLT)) {
@@ -5262,6 +5275,11 @@ static bool CheckBuiltinIsfpclass(struct ASTContext *ctx, struct CallExpr *expr)
     INIT_LIST_HEAD(&expr->args);
     list_add_tail(&arg1->node, &expr->args);
     list_add_tail(&arg2->node, &expr->args);
+
+    struct Type *canon = type_canonical(arg1->type->base);
+    if (IsVectorType(canon)) {
+        expr->type = GetSignedVectorType(ctx, arg1->type);
+    }
 
     return true;
 }
@@ -7347,6 +7365,10 @@ static struct mpi eval_builtin_classify_type(struct ASTContext *ctx, struct Call
     case BitIntType:
         return u64_to_mpi(18);
 
+    case ExtVectorType:
+    case GNUVectorType:
+        return u64_to_mpi(19);
+
     default:
         return u64_to_mpi(-1);
     }
@@ -7587,18 +7609,45 @@ static struct APValue *eval_builtin_is_aligned(struct ASTContext *ctx, struct Ca
     return apint_u64(ctx, expr->type->base, !mps_sign(result));
 }
 
+static struct APVector *eval_lanes(struct ASTContext *ctx, struct Expr *expr)
+{
+    struct APValue *value = eval_expr(ctx, expr);
+    if (IsAPVector(value))
+        return container_of(value, struct APVector, base);
+
+    struct APValue *lanes = CreateAPVector(ctx, 1);
+    auto vector = container_of(lanes, struct APVector, base);
+    vector->elems[0] = value;
+
+    return vector;
+}
+
+static struct APValue *lanes_value(struct Type *type, struct APVector *lanes)
+{
+    struct Type *canon = type_canonical(type);
+    return IsVectorType(canon) ? &lanes->base : lanes->elems[0];
+}
+
 static struct APValue *eval_builtin_bitreverse(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-    struct APValue *value = eval_expr(ctx, arg);
-    if (!IsAPInt(value))
-        return CreateAPInvalid(ctx);
+    struct APVector *value = eval_lanes(ctx, arg);
+    struct Type *type = GetScalarType(expr->type->base);
+    bool sign = IsSignedIntegerOrEnumerationType(ctx, type);
 
-    auto ival = container_of(value, struct APInt, base);
-    bool sign = IsSignedIntegerOrEnumerationType(ctx, expr->type->base);
-    struct mps result = mps_new(mpi_bitrev(ival->value.mpi), sign);
-    return CreateAPInt(ctx, result);
+    struct APValue *lanes = CreateAPVector(ctx, value->count);
+    auto result = container_of(lanes, struct APVector, base);
+
+    for (size_t i = 0; i < value->count; i++) {
+        if (!IsAPInt(value->elems[i]))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value->elems[i], struct APInt, base);
+        result->elems[i] = CreateAPInt(ctx, mps_new(mpi_bitrev(ival->value.mpi), sign));
+    }
+
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_bswap(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7632,22 +7681,30 @@ static struct APValue *eval_builtin_clz(struct ASTContext *ctx, struct CallExpr 
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct APValue *value = eval_expr(ctx, arg1);
-    if (!IsAPInt(value))
-        return CreateAPInvalid(ctx);
+    struct APVector *value = eval_lanes(ctx, arg1);
+    struct APVector *fallback = !list_is_singular(&expr->args) ? eval_lanes(ctx, arg2) : nullptr;
+    struct Type *type = GetScalarType(expr->type->base);
 
-    struct APValue *fallback = nullptr;
-    if (!list_is_singular(&expr->args)) {
-        fallback = eval_expr(ctx, arg2);
-        if (!IsAPInt(fallback))
+    struct APValue *lanes = CreateAPVector(ctx, value->count);
+    auto result = container_of(lanes, struct APVector, base);
+
+    for (size_t i = 0; i < value->count; i++) {
+        if (!IsAPInt(value->elems[i]) || (fallback && !IsAPInt(fallback->elems[i])))
             return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value->elems[i], struct APInt, base);
+        if (mpi_usign(ival->value.mpi)) {
+            result->elems[i] = apint_mpi(ctx, type, mpi_clz(ival->value.mpi));
+            continue;
+        }
+
+        if (!fallback)
+            return CreateAPInvalid(ctx);
+
+        result->elems[i] = fallback->elems[i];
     }
 
-    auto ival = container_of(value, struct APInt, base);
-    if (!mpi_usign(ival->value.mpi))
-        return fallback ?: CreateAPInvalid(ctx);
-
-    return apint_mpi(ctx, expr->type->base, mpi_clz(ival->value.mpi));
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_copysign(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7676,22 +7733,30 @@ static struct APValue *eval_builtin_ctz(struct ASTContext *ctx, struct CallExpr 
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct APValue *value = eval_expr(ctx, arg1);
-    if (!IsAPInt(value))
-        return CreateAPInvalid(ctx);
+    struct APVector *value = eval_lanes(ctx, arg1);
+    struct APVector *fallback = !list_is_singular(&expr->args) ? eval_lanes(ctx, arg2) : nullptr;
+    struct Type *type = GetScalarType(expr->type->base);
 
-    struct APValue *fallback = nullptr;
-    if (!list_is_singular(&expr->args)) {
-        fallback = eval_expr(ctx, arg2);
-        if (!IsAPInt(fallback))
+    struct APValue *lanes = CreateAPVector(ctx, value->count);
+    auto result = container_of(lanes, struct APVector, base);
+
+    for (size_t i = 0; i < value->count; i++) {
+        if (!IsAPInt(value->elems[i]) || (fallback && !IsAPInt(fallback->elems[i])))
             return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value->elems[i], struct APInt, base);
+        if (mpi_usign(ival->value.mpi)) {
+            result->elems[i] = apint_mpi(ctx, type, mpi_ctz(ival->value.mpi));
+            continue;
+        }
+
+        if (!fallback)
+            return CreateAPInvalid(ctx);
+
+        result->elems[i] = fallback->elems[i];
     }
 
-    auto ival = container_of(value, struct APInt, base);
-    if (!mpi_usign(ival->value.mpi))
-        return fallback ?: CreateAPInvalid(ctx);
-
-    return apint_mpi(ctx, expr->type->base, mpi_ctz(ival->value.mpi));
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_eh_return_data_regno(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7712,18 +7777,30 @@ static struct APValue *eval_builtin_elementwise_abs(struct ASTContext *ctx, stru
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-    struct APValue *value = eval_expr(ctx, arg);
-    if (IsAPFloat(value)) {
-        auto fvalue = container_of(value, struct APFloat, base);
-        return CreateAPFloat(ctx, mpf_convert(mpf_abs(fvalue->value), type_float_semantics(ctx, expr->type->base)));
+    struct APVector *value = eval_lanes(ctx, arg);
+    struct Type *type = GetScalarType(expr->type->base);
+
+    struct APValue *lanes = CreateAPVector(ctx, value->count);
+    auto result = container_of(lanes, struct APVector, base);
+
+    for (size_t i = 0; i < value->count; i++) {
+        if (IsAPInt(value->elems[i])) {
+            auto ival = container_of(value->elems[i], struct APInt, base);
+            result->elems[i] = CreateAPInt(ctx, mps_abs(ival->value));
+            continue;
+        }
+
+        if (IsAPFloat(value->elems[i])) {
+            auto fval = container_of(value->elems[i], struct APFloat, base);
+            struct mpf_type semantics = type_float_semantics(ctx, type);
+            result->elems[i] = CreateAPFloat(ctx, mpf_convert(mpf_abs(fval->value), semantics));
+            continue;
+        }
+
+        return CreateAPInvalid(ctx);
     }
 
-    if (IsAPInt(value)) {
-        auto ivalue = container_of(value, struct APInt, base);
-        return CreateAPInt(ctx, mps_abs(ivalue->value));
-    }
-
-    return CreateAPInvalid(ctx);
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_elementwise_add_sat(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7731,17 +7808,22 @@ static struct APValue *eval_builtin_elementwise_add_sat(struct ASTContext *ctx, 
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct APValue *LHS = eval_expr(ctx, arg1);
-    if (!IsAPInt(LHS))
-        return CreateAPInvalid(ctx);
+    struct APVector *LHS = eval_lanes(ctx, arg1);
+    struct APVector *RHS = eval_lanes(ctx, arg2);
 
-    struct APValue *RHS = eval_expr(ctx, arg2);
-    if (!IsAPInt(RHS))
-        return CreateAPInvalid(ctx);
+    struct APValue *lanes = CreateAPVector(ctx, LHS->count);
+    auto result = container_of(lanes, struct APVector, base);
 
-    auto iLHS = container_of(LHS, struct APInt, base);
-    auto iRHS = container_of(RHS, struct APInt, base);
-    return CreateAPInt(ctx, mps_add_sat(iLHS->value, iRHS->value));
+    for (size_t i = 0; i < LHS->count; i++) {
+        if (!IsAPInt(LHS->elems[i]) || !IsAPInt(RHS->elems[i]))
+            return CreateAPInvalid(ctx);
+
+        auto iLHS = container_of(LHS->elems[i], struct APInt, base);
+        auto iRHS = container_of(RHS->elems[i], struct APInt, base);
+        result->elems[i] = CreateAPInt(ctx, mps_add_sat(iLHS->value, iRHS->value));
+    }
+
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_elementwise_fma(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7750,25 +7832,31 @@ static struct APValue *eval_builtin_elementwise_fma(struct ASTContext *ctx, stru
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct APValue *value = eval_expr(ctx, arg1);
-    if (!IsAPFloat(value))
-        return CreateAPInvalid(ctx);
+    struct APVector *a = eval_lanes(ctx, arg1);
+    struct APVector *b = eval_lanes(ctx, arg2);
+    struct APVector *c = eval_lanes(ctx, arg3);
 
-    struct APValue *mul = eval_expr(ctx, arg2);
-    if (!IsAPFloat(mul))
-        return CreateAPInvalid(ctx);
+    struct Type *type = GetScalarType(expr->type->base);
+    struct mpf_type semantics = type_float_semantics(ctx, type);
 
-    struct APValue *add = eval_expr(ctx, arg3);
-    if (!IsAPFloat(add))
-        return CreateAPInvalid(ctx);
+    struct APValue *lanes = CreateAPVector(ctx, a->count);
+    auto result = container_of(lanes, struct APVector, base);
 
-    auto fval = container_of(value, struct APFloat, base);
-    auto fmul = container_of(mul, struct APFloat, base);
-    auto fadd = container_of(add, struct APFloat, base);
+    for (size_t i = 0; i < a->count; i++) {
+        if (!IsAPFloat(a->elems[i]) || !IsAPFloat(b->elems[i]) || !IsAPFloat(c->elems[i]))
+            return CreateAPInvalid(ctx);
 
-    struct mpf_type semantics = type_float_semantics(ctx, expr->type->base);
-    return CreateAPFloat(ctx, mpf_fma(mpf_convert(fval->value, semantics), mpf_convert(fmul->value, semantics),
-                                      mpf_convert(fadd->value, semantics)));
+        auto fval = container_of(a->elems[i], struct APFloat, base);
+        auto fmul = container_of(b->elems[i], struct APFloat, base);
+        auto fadd = container_of(c->elems[i], struct APFloat, base);
+
+        struct mpf a = mpf_convert(fval->value, semantics);
+        struct mpf b = mpf_convert(fmul->value, semantics);
+        struct mpf c = mpf_convert(fadd->value, semantics);
+        result->elems[i] = CreateAPFloat(ctx, mpf_fma(a, b, c));
+    }
+
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_elementwise_sub_sat(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7776,17 +7864,22 @@ static struct APValue *eval_builtin_elementwise_sub_sat(struct ASTContext *ctx, 
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct APValue *LHS = eval_expr(ctx, arg1);
-    if (!IsAPInt(LHS))
-        return CreateAPInvalid(ctx);
+    struct APVector *LHS = eval_lanes(ctx, arg1);
+    struct APVector *RHS = eval_lanes(ctx, arg2);
 
-    struct APValue *RHS = eval_expr(ctx, arg2);
-    if (!IsAPInt(RHS))
-        return CreateAPInvalid(ctx);
+    struct APValue *lanes = CreateAPVector(ctx, LHS->count);
+    auto result = container_of(lanes, struct APVector, base);
 
-    auto iLHS = container_of(LHS, struct APInt, base);
-    auto iRHS = container_of(RHS, struct APInt, base);
-    return CreateAPInt(ctx, mps_sub_sat(iLHS->value, iRHS->value));
+    for (size_t i = 0; i < LHS->count; i++) {
+        if (!IsAPInt(LHS->elems[i]) || !IsAPInt(RHS->elems[i]))
+            return CreateAPInvalid(ctx);
+
+        auto iLHS = container_of(LHS->elems[i], struct APInt, base);
+        auto iRHS = container_of(RHS->elems[i], struct APInt, base);
+        result->elems[i] = CreateAPInt(ctx, mps_sub_sat(iLHS->value, iRHS->value));
+    }
+
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_elementwise_clmul(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7794,20 +7887,23 @@ static struct APValue *eval_builtin_elementwise_clmul(struct ASTContext *ctx, st
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct APValue *LHS = eval_expr(ctx, arg1);
-    if (!IsAPInt(LHS))
-        return CreateAPInvalid(ctx);
+    struct APVector *LHS = eval_lanes(ctx, arg1);
+    struct APVector *RHS = eval_lanes(ctx, arg2);
+    struct Type *type = GetScalarType(expr->type->base);
 
-    struct APValue *RHS = eval_expr(ctx, arg2);
-    if (!IsAPInt(RHS))
-        return CreateAPInvalid(ctx);
+    struct APValue *lanes = CreateAPVector(ctx, LHS->count);
+    auto result = container_of(lanes, struct APVector, base);
 
-    auto iLHS = container_of(LHS, struct APInt, base);
-    auto iRHS = container_of(RHS, struct APInt, base);
+    for (size_t i = 0; i < LHS->count; i++) {
+        if (!IsAPInt(LHS->elems[i]) || !IsAPInt(RHS->elems[i]))
+            return CreateAPInvalid(ctx);
 
-    struct mpi lhs = iLHS->value.mpi;
-    struct mpi rhs = iRHS->value.mpi;
-    return apint_mpi(ctx, expr->type->base, mpi_clmul(lhs, rhs));
+        auto iLHS = container_of(LHS->elems[i], struct APInt, base);
+        auto iRHS = container_of(RHS->elems[i], struct APInt, base);
+        result->elems[i] = apint_mpi(ctx, type, mpi_clmul(iLHS->value.mpi, iRHS->value.mpi));
+    }
+
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_elementwise_funnel_shift(struct ASTContext *ctx, struct CallExpr *expr, bool left)
@@ -7816,27 +7912,29 @@ static struct APValue *eval_builtin_elementwise_funnel_shift(struct ASTContext *
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct APValue *LHS = eval_expr(ctx, arg1);
-    if (!IsAPInt(LHS))
-        return CreateAPInvalid(ctx);
+    struct APVector *LHS = eval_lanes(ctx, arg1);
+    struct APVector *RHS = eval_lanes(ctx, arg2);
+    struct APVector *amount = eval_lanes(ctx, arg3);
+    struct Type *type = GetScalarType(expr->type->base);
 
-    struct APValue *RHS = eval_expr(ctx, arg2);
-    if (!IsAPInt(RHS))
-        return CreateAPInvalid(ctx);
+    struct APValue *lanes = CreateAPVector(ctx, LHS->count);
+    auto result = container_of(lanes, struct APVector, base);
 
-    struct APValue *amount = eval_expr(ctx, arg3);
-    if (!IsAPInt(amount))
-        return CreateAPInvalid(ctx);
+    for (size_t i = 0; i < LHS->count; i++) {
+        if (!IsAPInt(LHS->elems[i]) || !IsAPInt(RHS->elems[i]) || !IsAPInt(amount->elems[i]))
+            return CreateAPInvalid(ctx);
 
-    auto iLHS = container_of(LHS, struct APInt, base);
-    auto iRHS = container_of(RHS, struct APInt, base);
-    auto iamount = container_of(amount, struct APInt, base);
+        auto iLHS = container_of(LHS->elems[i], struct APInt, base);
+        auto iRHS = container_of(RHS->elems[i], struct APInt, base);
+        auto iamount = container_of(amount->elems[i], struct APInt, base);
 
-    struct mpi lhs = iLHS->value.mpi;
-    struct mpi rhs = iRHS->value.mpi;
-    struct mpi shift = iamount->value.mpi;
+        struct mpi lhs = iLHS->value.mpi;
+        struct mpi rhs = iRHS->value.mpi;
+        struct mpi shift = iamount->value.mpi;
+        result->elems[i] = apint_mpi(ctx, type, left ? mpi_fshl(lhs, rhs, shift) : mpi_fshr(lhs, rhs, shift));
+    }
 
-    return apint_mpi(ctx, expr->type->base, left ? mpi_fshl(lhs, rhs, shift) : mpi_fshr(lhs, rhs, shift));
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_elementwise_pdep(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7844,20 +7942,23 @@ static struct APValue *eval_builtin_elementwise_pdep(struct ASTContext *ctx, str
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct APValue *LHS = eval_expr(ctx, arg1);
-    if (!IsAPInt(LHS))
-        return CreateAPInvalid(ctx);
+    struct APVector *LHS = eval_lanes(ctx, arg1);
+    struct APVector *RHS = eval_lanes(ctx, arg2);
+    struct Type *type = GetScalarType(expr->type->base);
 
-    struct APValue *RHS = eval_expr(ctx, arg2);
-    if (!IsAPInt(RHS))
-        return CreateAPInvalid(ctx);
+    struct APValue *lanes = CreateAPVector(ctx, LHS->count);
+    auto result = container_of(lanes, struct APVector, base);
 
-    auto iLHS = container_of(LHS, struct APInt, base);
-    auto iRHS = container_of(RHS, struct APInt, base);
+    for (size_t i = 0; i < LHS->count; i++) {
+        if (!IsAPInt(LHS->elems[i]) || !IsAPInt(RHS->elems[i]))
+            return CreateAPInvalid(ctx);
 
-    struct mpi lhs = iLHS->value.mpi;
-    struct mpi rhs = iRHS->value.mpi;
-    return apint_mpi(ctx, expr->type->base, mpi_pdep(lhs, rhs));
+        auto iLHS = container_of(LHS->elems[i], struct APInt, base);
+        auto iRHS = container_of(RHS->elems[i], struct APInt, base);
+        result->elems[i] = apint_mpi(ctx, type, mpi_pdep(iLHS->value.mpi, iRHS->value.mpi));
+    }
+
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_elementwise_pext(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7865,20 +7966,23 @@ static struct APValue *eval_builtin_elementwise_pext(struct ASTContext *ctx, str
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct APValue *LHS = eval_expr(ctx, arg1);
-    if (!IsAPInt(LHS))
-        return CreateAPInvalid(ctx);
+    struct APVector *LHS = eval_lanes(ctx, arg1);
+    struct APVector *RHS = eval_lanes(ctx, arg2);
+    struct Type *type = GetScalarType(expr->type->base);
 
-    struct APValue *RHS = eval_expr(ctx, arg2);
-    if (!IsAPInt(RHS))
-        return CreateAPInvalid(ctx);
+    struct APValue *lanes = CreateAPVector(ctx, LHS->count);
+    auto result = container_of(lanes, struct APVector, base);
 
-    auto iLHS = container_of(LHS, struct APInt, base);
-    auto iRHS = container_of(RHS, struct APInt, base);
+    for (size_t i = 0; i < LHS->count; i++) {
+        if (!IsAPInt(LHS->elems[i]) || !IsAPInt(RHS->elems[i]))
+            return CreateAPInvalid(ctx);
 
-    struct mpi lhs = iLHS->value.mpi;
-    struct mpi rhs = iRHS->value.mpi;
-    return apint_mpi(ctx, expr->type->base, mpi_pext(lhs, rhs));
+        auto iLHS = container_of(LHS->elems[i], struct APInt, base);
+        auto iRHS = container_of(RHS->elems[i], struct APInt, base);
+        result->elems[i] = apint_mpi(ctx, type, mpi_pext(iLHS->value.mpi, iRHS->value.mpi));
+    }
+
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_elementwise_max(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7886,17 +7990,22 @@ static struct APValue *eval_builtin_elementwise_max(struct ASTContext *ctx, stru
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct APValue *LHS = eval_expr(ctx, arg1);
-    if (!IsAPInt(LHS))
-        return CreateAPInvalid(ctx);
+    struct APVector *LHS = eval_lanes(ctx, arg1);
+    struct APVector *RHS = eval_lanes(ctx, arg2);
 
-    struct APValue *RHS = eval_expr(ctx, arg2);
-    if (!IsAPInt(RHS))
-        return CreateAPInvalid(ctx);
+    struct APValue *lanes = CreateAPVector(ctx, LHS->count);
+    auto result = container_of(lanes, struct APVector, base);
 
-    auto iLHS = container_of(LHS, struct APInt, base);
-    auto iRHS = container_of(RHS, struct APInt, base);
-    return CreateAPInt(ctx, mps_max(iLHS->value, iRHS->value));
+    for (size_t i = 0; i < LHS->count; i++) {
+        if (!IsAPInt(LHS->elems[i]) || !IsAPInt(RHS->elems[i]))
+            return CreateAPInvalid(ctx);
+
+        auto iLHS = container_of(LHS->elems[i], struct APInt, base);
+        auto iRHS = container_of(RHS->elems[i], struct APInt, base);
+        result->elems[i] = CreateAPInt(ctx, mps_max(iLHS->value, iRHS->value));
+    }
+
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_elementwise_min(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7904,17 +8013,22 @@ static struct APValue *eval_builtin_elementwise_min(struct ASTContext *ctx, stru
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct APValue *LHS = eval_expr(ctx, arg1);
-    if (!IsAPInt(LHS))
-        return CreateAPInvalid(ctx);
+    struct APVector *LHS = eval_lanes(ctx, arg1);
+    struct APVector *RHS = eval_lanes(ctx, arg2);
 
-    struct APValue *RHS = eval_expr(ctx, arg2);
-    if (!IsAPInt(RHS))
-        return CreateAPInvalid(ctx);
+    struct APValue *lanes = CreateAPVector(ctx, LHS->count);
+    auto result = container_of(lanes, struct APVector, base);
 
-    auto iLHS = container_of(LHS, struct APInt, base);
-    auto iRHS = container_of(RHS, struct APInt, base);
-    return CreateAPInt(ctx, mps_min(iLHS->value, iRHS->value));
+    for (size_t i = 0; i < LHS->count; i++) {
+        if (!IsAPInt(LHS->elems[i]) || !IsAPInt(RHS->elems[i]))
+            return CreateAPInvalid(ctx);
+
+        auto iLHS = container_of(LHS->elems[i], struct APInt, base);
+        auto iRHS = container_of(RHS->elems[i], struct APInt, base);
+        result->elems[i] = CreateAPInt(ctx, mps_min(iLHS->value, iRHS->value));
+    }
+
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_fabs(struct ASTContext *ctx, struct CallExpr *expr)
@@ -8483,12 +8597,21 @@ static struct APValue *eval_builtin_popcount(struct ASTContext *ctx, struct Call
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
 
-    struct APValue *value = eval_expr(ctx, arg);
-    if (!IsAPInt(value))
-        return CreateAPInvalid(ctx);
+    struct APVector *value = eval_lanes(ctx, arg);
+    struct Type *type = GetScalarType(expr->type->base);
 
-    auto ival = container_of(value, struct APInt, base);
-    return apint_mpi(ctx, expr->type->base, mpi_popcnt(ival->value.mpi));
+    struct APValue *lanes = CreateAPVector(ctx, value->count);
+    auto result = container_of(lanes, struct APVector, base);
+
+    for (size_t i = 0; i < value->count; i++) {
+        if (!IsAPInt(value->elems[i]))
+            return CreateAPInvalid(ctx);
+
+        auto ival = container_of(value->elems[i], struct APInt, base);
+        result->elems[i] = apint_mpi(ctx, type, mpi_popcnt(ival->value.mpi));
+    }
+
+    return lanes_value(expr->type->base, result);
 }
 
 static struct APValue *eval_builtin_rotate_left(struct ASTContext *ctx, struct CallExpr *expr)
@@ -9138,7 +9261,8 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
     case BI__arithmetic_fence: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        return eval_expr(ctx, arg);
+        struct APValue *value = eval_expr(ctx, arg);
+        return IsAPVector(value) ? CreateAPInvalid(ctx) : value;
     }
 
     case BI__atomic_always_lock_free:
@@ -9203,6 +9327,10 @@ static struct APValue *eval_call_expr(struct ASTContext *ctx, struct CallExpr *e
 
     case BI__builtin_constant_p: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
+        struct Type *canon = type_canonical(arg->type->base);
+        if (!IsScalarType(canon))
+            return apint_u64(ctx, expr->type->base, 0);
+
         struct APValue *value = eval_expr(ctx, arg);
         return apint_u64(ctx, expr->type->base, IsAPConst(value) && !IsAPLValue(value));
     }

@@ -1424,7 +1424,7 @@ static void ast_dump_flush_type(struct ASTDumper *ctx, struct QualType *type)
         break;
     }
 
-    case VectorType: {
+    case GNUVectorType: {
         auto derived = type_container_of(type, struct VectorType);
         ast_dump_type_name(ctx, "VectorType", type);
         fcc_printf(" %zu\n", derived->count);
