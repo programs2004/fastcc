@@ -221,7 +221,7 @@ struct VarDecl {
     bool is_nrvo;
     bool is_constexpr;
     struct Expr *expr;
-    struct APValue *value;
+    struct ExprConstant *constant;
     struct list_head nrvo;
 };
 
@@ -277,7 +277,7 @@ struct EnumConstantDecl {
     };
 
     struct Expr *expr;
-    struct APInt *value;
+    struct IntegerConstant *constant;
 };
 
 struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,

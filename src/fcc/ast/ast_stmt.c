@@ -267,14 +267,14 @@ struct Stmt *CreateSwitchStmt(struct ASTContext *ctx, struct SwitchContext *scop
     return &new->stmt;
 }
 
-static inline struct CaseStmt *switch_lookup(struct SwitchContext *scope, struct APInt *cond)
+static inline struct CaseStmt *switch_lookup(struct SwitchContext *scope, struct IntegerConstant *cond)
 {
     struct CaseStmt *it;
     list_for_each_entry (it, &scope->cases, sw_node) {
-        if (!it->Cond_v)
+        if (!it->constant)
             continue;
 
-        if (IntegerValueEquals(it->Cond_v, cond))
+        if (integer_constant_equals(it->constant, cond))
             return it;
     }
 
@@ -289,7 +289,7 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
 
     new->Sub = Sub;
     new->Cond = LHS;
-    new->Cond_v = nullptr;
+    new->constant = nullptr;
 
     if (scope == nullptr) {
         report_error(ctx->report, Loc, "'case' statement not in switch statement");
@@ -301,10 +301,10 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
             TryImplicitConversion(ctx, &LHS, scope->cond);
 
             new->Cond = LHS;
-            new->Cond_v = EvalIntegerExpr(ctx, new->Cond);
+            new->constant = expr_evaluate_integer(ctx, new->Cond);
 
-            if (new->Cond_v && switch_lookup(scope, new->Cond_v)) {
-                struct mps value = new->Cond_v->value;
+            if (new->constant && switch_lookup(scope, new->constant)) {
+                struct mps value = new->constant->value;
                 report_error(ctx->report, Loc, "duplicate case value '%I'", value);
             }
         }

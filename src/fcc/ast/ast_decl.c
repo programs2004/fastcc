@@ -161,27 +161,27 @@ struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, st
     new->gnu = gnu;
     new->expr = expr;
 
-    struct APValue *val = eval_expr(ctx, expr);
-    if (!IsAPInt(val)) {
+    struct ExprConstant *constant = expr_evaluate(ctx, expr);
+    if (!IsIntegerConstant(constant)) {
         new->is_invalid = true;
         report_error(ctx->report, expr->Loc, "'aligned' attribute requires integer constant");
         return &new->attr;
     }
 
-    auto ival = container_of(val, struct APInt, base);
-    if (mps_sign(ival->value) < 0) {
+    auto integral = container_of(constant, struct IntegerConstant, constant);
+    if (mps_sign(integral->value) < 0) {
         new->is_invalid = true;
         report_error(ctx->report, Loc, "requested alignment is not a power of 2");
         return &new->attr;
     }
 
-    if (zu(mps_log2(ival->value)) >= sizeof(size_t) * 8) {
+    if (zu(mps_log2(integral->value)) >= sizeof(size_t) * 8) {
         new->is_invalid = true;
         report_error(ctx->report, Loc, "requested alignment must be 4294967296 bytes or smaller");
         return &new->attr;
     }
 
-    size_t align = mps_to_u64(ival->value);
+    size_t align = mps_to_u64(integral->value);
     if (align > 0 && !ispow2(align)) {
         new->is_invalid = true;
         report_error(ctx->report, Loc, "requested alignment is not a power of 2");
@@ -264,13 +264,13 @@ bool decl_equal(struct ASTContext *ctx, struct Decl *da, struct Decl *db)
         auto a = container_of(da, struct EnumConstantDecl, decl);
         auto b = container_of(db, struct EnumConstantDecl, decl);
 
-        if (!a->value || !b->value)
+        if (!a->constant || !b->constant)
             return false;
 
         if (sv_strcmp(a->symbol, b->symbol))
             return false;
 
-        return IntegerValueEquals(a->value, b->value);
+        return integer_constant_equals(a->constant, b->constant);
     }
 
     default:
@@ -334,16 +334,16 @@ struct Redecl *redecl_definition(struct Redecl *redecl)
     return redecl;
 }
 
-static inline bool apvalue_is_zero(struct APValue *value)
+static inline bool apvalue_is_zero(struct ExprConstant *constant)
 {
-    if (IsAPInt(value)) {
-        auto ival = container_of(value, struct APInt, base);
-        return !mps_sign(ival->value);
+    if (IsIntegerConstant(constant)) {
+        auto integral = container_of(constant, struct IntegerConstant, constant);
+        return !mps_sign(integral->value);
     }
 
-    if (IsAPFloat(value)) {
-        auto fval = container_of(value, struct APFloat, base);
-        return !mpf_sign(fval->value);
+    if (IsFloatingConstant(constant)) {
+        auto floating = container_of(constant, struct FloatingConstant, constant);
+        return !mpf_sign(floating->value);
     }
 
     return false;
@@ -352,7 +352,7 @@ static inline bool apvalue_is_zero(struct APValue *value)
 struct Decl *CreateStaticAssertDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Expr *message)
 {
     struct QualType *type = cond->type;
-    struct APValue *value = eval_expr(ctx, cond);
+    struct ExprConstant *constant = expr_evaluate(ctx, cond);
     TryImplicitConversion(ctx, &cond, GetBoolType(ctx));
 
     struct StaticAssertDecl *new = arena_bump(&ctx->arena, sizeof *new);
@@ -360,15 +360,15 @@ struct Decl *CreateStaticAssertDecl(struct ASTContext *ctx, struct SrcLoc Loc, s
     new->cond = cond;
     new->message = message;
 
-    if (IsAPLValue(value) || IsAPInvalid(value)) {
+    if (IsLValueConstant(constant) || IsInvalidConstant(constant)) {
         report_error(ctx->report, cond->Loc, "static assertion expression is not an integral constant expression");
         return &new->decl;
     }
 
-    if (!IsAPInt(value))
+    if (!IsIntegerConstant(constant))
         report_warning(ctx->report, cond->Loc, "expression is not an integer constant expression");
 
-    if (apvalue_is_zero(value)) {
+    if (apvalue_is_zero(constant)) {
         if (IsNullptrType(type->base)) {
             report_error(ctx->report, cond->Loc, "static assertion failed due to requirement 'nullptr'");
             return &new->decl;
@@ -578,7 +578,7 @@ struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *decl, st
     new->type = type;
     new->symbol = symbol;
     new->expr = nullptr;
-    new->value = nullptr;
+    new->constant = nullptr;
     INIT_LIST_HEAD(&new->nrvo);
 
     new->is_nrvo = false;
@@ -720,21 +720,21 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
     decl->is_definition = true;
 
     if (decl->is_constexpr) {
-        decl->value = eval_expr(ctx, expr);
+        decl->constant = expr_evaluate(ctx, expr);
         if (IsPointerType(canon)) {
-            if (!IsAPInt(decl->value)) {
+            if (!IsIntegerConstant(decl->constant)) {
                 report_error(ctx->report, decl->Loc, "constexpr pointer initializer is not null");
                 return;
             }
 
-            auto ival = container_of(decl->value, struct APInt, base);
-            if (mps_sign(ival->value)) {
+            auto integral = container_of(decl->constant, struct IntegerConstant, constant);
+            if (mps_sign(integral->value)) {
                 report_error(ctx->report, decl->Loc, "constexpr pointer initializer is not null");
                 return;
             }
         }
 
-        if (IsAPLValue(decl->value) || IsAPInvalid(decl->value)) {
+        if (IsLValueConstant(decl->constant) || IsInvalidConstant(decl->constant)) {
             report_error(ctx->report, expr->Loc, "constexpr variable '%S' must be initialized by a constant expression",
                          decl->symbol);
             return;
@@ -845,10 +845,10 @@ static inline void enum_required_bits(struct list_head *enums, size_t *positive_
             continue;
 
         auto item = container_of(it, struct EnumConstantDecl, decl);
-        if (!item->value)
+        if (!item->constant)
             continue;
 
-        struct mps value = item->value->value;
+        struct mps value = item->constant->value;
         if (mps_sign(value) > 0) {
             *positive_bits = max(*positive_bits, zu(mps_log2(value) + 1));
         } else if (mps_sign(value) < 0) {
@@ -934,15 +934,15 @@ static inline void enum_complete(struct ASTContext *ctx, struct SrcLoc Loc, stru
         if (item->expr)
             TryImplicitConversion(ctx, &item->expr, type);
 
-        if (item->value) {
-            struct mps ivalue = item->value->value;
+        if (item->constant) {
+            struct mps ivalue = item->constant->value;
             if (ivalue.size > bits)
                 ivalue = mps_reduce(ivalue, bits);
 
             if (ivalue.size < bits)
                 ivalue = mps_extend(ivalue, bits);
 
-            item->value->value = mps_signed(ivalue, is_signed);
+            item->constant->value = mps_signed(ivalue, is_signed);
         }
     }
 }
@@ -977,19 +977,19 @@ struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, s
 
     if (expr) {
         new->expr = CreateConstantExpr(ctx, expr);
-        new->value = EvalIntegerExpr(ctx, new->expr);
+        new->constant = expr_evaluate_integer(ctx, new->expr);
     } else {
         struct mps value;
         if (prev) {
-            value = mps_extend(prev->value->value, 128);
+            value = mps_extend(prev->constant->value, 128);
             value = mps_add_imm_u(value, 1);
         } else {
             value = mps_new(mpi_umin_new(128), true);
         }
 
-        struct APValue *ival = CreateAPInt(ctx, value);
+        struct ExprConstant *integral = CreateIntegerConstant(ctx, value);
         new->expr = nullptr;
-        new->value = container_of(ival, struct APInt, base);
+        new->constant = container_of(integral, struct IntegerConstant, constant);
     }
 
     return &new->decl;
@@ -1060,8 +1060,8 @@ static void record_layout(struct ASTContext *ctx, struct RecordDecl *record)
             offset = size;
             size += field_size;
         } else {
-            struct APInt *ival = EvalIntegerExpr(ctx, field->bits);
-            size_t width = mps_to_u64(ival->value);
+            struct IntegerConstant *integral = expr_evaluate_integer(ctx, field->bits);
+            size_t width = mps_to_u64(integral->value);
 
             size_t start = ALIGN_DOWN(size, field_alignment * 8);
             size_t available = start + field_size - size;
@@ -1387,40 +1387,40 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
             return &new->decl;
         }
 
-        struct APInt *ival = EvalIntegerExpr(ctx, bits);
-        if (!ival) {
+        struct IntegerConstant *integral = expr_evaluate_integer(ctx, bits);
+        if (!integral) {
             new->is_invalid = true;
             return &new->decl;
         }
 
-        if (mps_sign(ival->value) < 0) {
+        if (mps_sign(integral->value) < 0) {
             new->is_invalid = true;
             if (sv_empty(symbol)) {
-                report_error(ctx->report, Loc, "anonymous bit-field has negative width (%I)", ival->value);
+                report_error(ctx->report, Loc, "anonymous bit-field has negative width (%I)", integral->value);
             } else {
-                report_error(ctx->report, Loc, "bit-field '%S' has negative width (%I)", symbol, ival->value);
+                report_error(ctx->report, Loc, "bit-field '%S' has negative width (%I)", symbol, integral->value);
             }
             return &new->decl;
         }
 
-        if (zu(mps_log2(ival->value)) >= sizeof(size_t) * 8) {
+        if (zu(mps_log2(integral->value)) >= sizeof(size_t) * 8) {
             new->is_invalid = true;
             if (sv_empty(symbol)) {
-                report_error(ctx->report, Loc, "anonymous bit-field is too wide (%I bits)", ival->value);
+                report_error(ctx->report, Loc, "anonymous bit-field is too wide (%I bits)", integral->value);
             } else {
-                report_error(ctx->report, Loc, "bit-field '%S' is too wide (%I bits)", symbol, ival->value);
+                report_error(ctx->report, Loc, "bit-field '%S' is too wide (%I bits)", symbol, integral->value);
             }
             return &new->decl;
         }
 
-        size_t bits = mps_to_u64(ival->value);
+        size_t bits = mps_to_u64(integral->value);
         if (bits == 0 && !sv_empty(symbol)) {
             new->is_invalid = true;
             report_error(ctx->report, Loc, "named bit-field '%S' has zero width", symbol);
         }
 
         size_t max_bits = type_bitsof(ctx, canon);
-        if (mps_gt_imm_u(ival->value, max_bits)) {
+        if (mps_gt_imm_u(integral->value, max_bits)) {
             new->is_invalid = true;
             if (sv_empty(symbol)) {
                 report_error(ctx->report, Loc,

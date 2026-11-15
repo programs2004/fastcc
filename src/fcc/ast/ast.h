@@ -6,7 +6,6 @@
 #include "mps.h"
 
 struct Expr;
-struct Type;
 
 struct ASTContext {
     struct arena arena;
@@ -20,231 +19,224 @@ void InitASTContext(struct ASTContext *ctx, struct driver *driver);
 
 void DisposeASTContext(struct ASTContext *ctx);
 
-bool expr_zero(struct ASTContext *ctx, struct Expr *expr);
-
-size_t expr_nonzero(struct ASTContext *ctx, struct Expr *expr);
-
-size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr);
-
-struct mps apint_cast(struct ASTContext *ctx, struct mps value, struct Type *type);
-
-struct APValue {
-    enum APValueKind {
-        APV_Invalid,
-        APV_Array,
-        APV_ComplexFloat,
-        APV_ComplexInt,
-        APV_Float,
-        APV_Int,
-        APV_LValue,
-        APV_String,
-        APV_Struct,
-        APV_Union,
-        APV_WideString,
-        APV_Vector,
+struct ExprConstant {
+    enum ExprConstantClass {
+        InvalidConstant,
+        ArrayConstant,
+        ComplexFloatingConstant,
+        ComplexIntegerConstant,
+        FloatingConstant,
+        IntegerConstant,
+        LValueConstant,
+        StringConstant,
+        StructConstant,
+        UnionConstant,
+        VectorConstant,
+        WideStringConstant,
     } kind;
 };
 
-bool IsAPZero(struct APValue *value);
+bool IsZeroConstant(struct ExprConstant *constant);
 
-bool IsAPConst(struct APValue *value);
+bool IsCompileTimeConstant(struct ExprConstant *constant);
 
-struct APValue *eval_expr(struct ASTContext *ctx, struct Expr *expr);
+struct ExprConstant *expr_evaluate(struct ASTContext *ctx, struct Expr *expr);
 
-bool eval_bool_expr(struct ASTContext *ctx, struct Expr *expr, bool *eval);
+bool expr_evaluate_bool(struct ASTContext *ctx, struct Expr *expr, bool *result);
 
-static inline bool IsAPInvalid(struct APValue *value)
+static inline bool IsInvalidConstant(struct ExprConstant *constant)
 {
-    return value->kind == APV_Invalid;
+    return constant->kind == InvalidConstant;
 }
 
-struct APValue *CreateAPInvalid(struct ASTContext *ctx);
+struct ExprConstant *CreateInvalidConstant(struct ASTContext *ctx);
 
-struct APInt {
+struct IntegerConstant {
     union {
-        struct APValue;
-        struct APValue base;
+        struct ExprConstant;
+        struct ExprConstant constant;
     };
 
     struct mps value;
 };
 
-static inline bool IsAPInt(struct APValue *value)
+static inline bool IsIntegerConstant(struct ExprConstant *constant)
 {
-    return value->kind == APV_Int;
+    return constant->kind == IntegerConstant;
 }
 
-struct APValue *CreateAPInt(struct ASTContext *ctx, struct mps value);
+struct ExprConstant *CreateIntegerConstant(struct ASTContext *ctx, struct mps value);
 
-struct APInt *EvalIntegerExpr(struct ASTContext *ctx, struct Expr *expr);
+struct IntegerConstant *expr_evaluate_integer(struct ASTContext *ctx, struct Expr *expr);
 
-bool IntegerValueEquals(struct APInt *a, struct APInt *b);
+bool integer_constant_equals(struct IntegerConstant *a, struct IntegerConstant *b);
 
-struct APFloat {
+struct FloatingConstant {
     union {
-        struct APValue;
-        struct APValue base;
+        struct ExprConstant;
+        struct ExprConstant constant;
     };
 
     struct mpf value;
 };
 
-static inline bool IsAPFloat(struct APValue *value)
+static inline bool IsFloatingConstant(struct ExprConstant *constant)
 {
-    return value->kind == APV_Float;
+    return constant->kind == FloatingConstant;
 }
 
-struct APValue *CreateAPFloat(struct ASTContext *ctx, struct mpf value);
+struct ExprConstant *CreateFloatingConstant(struct ASTContext *ctx, struct mpf value);
 
-struct APComplexInt {
+struct ComplexIntegerConstant {
     union {
-        struct APValue;
-        struct APValue base;
+        struct ExprConstant;
+        struct ExprConstant constant;
     };
 
     struct mps real, imag;
 };
 
-static inline bool IsAPComplexInt(struct APValue *value)
+static inline bool IsComplexIntegerConstant(struct ExprConstant *constant)
 {
-    return value->kind == APV_ComplexInt;
+    return constant->kind == ComplexIntegerConstant;
 }
 
-struct APValue *CreateAPComplexInt(struct ASTContext *ctx, struct mps real, struct mps imag);
+struct ExprConstant *CreateComplexIntegerConstant(struct ASTContext *ctx, struct mps real, struct mps imag);
 
-struct APComplexFloat {
+struct ComplexFloatingConstant {
     union {
-        struct APValue;
-        struct APValue base;
+        struct ExprConstant;
+        struct ExprConstant constant;
     };
 
     struct mpf real, imag;
 };
 
-static inline bool IsAPComplexFloat(struct APValue *value)
+static inline bool IsComplexFloatingConstant(struct ExprConstant *constant)
 {
-    return value->kind == APV_ComplexFloat;
+    return constant->kind == ComplexFloatingConstant;
 }
 
-struct APValue *CreateAPComplexFloat(struct ASTContext *ctx, struct mpf real, struct mpf imag);
+struct ExprConstant *CreateComplexFloatingConstant(struct ASTContext *ctx, struct mpf real, struct mpf imag);
 
-struct APString {
+struct StringConstant {
     union {
-        struct APValue;
-        struct APValue base;
+        struct ExprConstant;
+        struct ExprConstant constant;
     };
 
     size_t offset;
     struct sv value;
 };
 
-static inline bool IsAPString(struct APValue *value)
+static inline bool IsStringConstant(struct ExprConstant *constant)
 {
-    return value->kind == APV_String;
+    return constant->kind == StringConstant;
 }
 
-struct APValue *CreateAPString(struct ASTContext *ctx, struct sv value, size_t offset);
+struct ExprConstant *CreateStringConstant(struct ASTContext *ctx, struct sv value, size_t offset);
 
-struct APWideString {
+struct WideStringConstant {
     union {
-        struct APValue;
-        struct APValue base;
+        struct ExprConstant;
+        struct ExprConstant constant;
     };
 
     size_t offset;
     struct sv value;
 };
 
-static inline bool IsAPWideString(struct APValue *value)
+static inline bool IsWideStringConstant(struct ExprConstant *constant)
 {
-    return value->kind == APV_WideString;
+    return constant->kind == WideStringConstant;
 }
 
-struct APValue *CreateAPWideString(struct ASTContext *ctx, struct sv value, size_t offset);
+struct ExprConstant *CreateWideStringConstant(struct ASTContext *ctx, struct sv value, size_t offset);
 
-struct APArray {
+struct ArrayConstant {
     union {
-        struct APValue;
-        struct APValue base;
+        struct ExprConstant;
+        struct ExprConstant constant;
     };
 
     size_t count;
-    struct APValue *elems[];
+    struct ExprConstant *elems[];
 };
 
-static inline bool IsAPArray(struct APValue *value)
+static inline bool IsArrayConstant(struct ExprConstant *constant)
 {
-    return value->kind == APV_Array;
+    return constant->kind == ArrayConstant;
 }
 
-struct APValue *CreateAPArray(struct ASTContext *ctx, size_t count);
+struct ExprConstant *CreateArrayConstant(struct ASTContext *ctx, size_t count);
 
-struct APVector {
+struct VectorConstant {
     union {
-        struct APValue;
-        struct APValue base;
+        struct ExprConstant;
+        struct ExprConstant constant;
     };
 
     size_t count;
-    struct APValue *elems[];
+    struct ExprConstant *elems[];
 };
 
-static inline bool IsAPVector(struct APValue *value)
+static inline bool IsVectorConstant(struct ExprConstant *constant)
 {
-    return value->kind == APV_Vector;
+    return constant->kind == VectorConstant;
 }
 
-struct APValue *CreateAPVector(struct ASTContext *ctx, size_t count);
+struct ExprConstant *CreateVectorConstant(struct ASTContext *ctx, size_t count);
 
-struct APStruct {
+struct StructConstant {
     union {
-        struct APValue;
-        struct APValue base;
+        struct ExprConstant;
+        struct ExprConstant constant;
     };
 
     size_t count;
-    struct APValue *fields[];
+    struct ExprConstant *fields[];
 };
 
-static inline bool IsAPStruct(struct APValue *value)
+static inline bool IsStructConstant(struct ExprConstant *constant)
 {
-    return value->kind == APV_Struct;
+    return constant->kind == StructConstant;
 }
 
-struct APValue *CreateAPStruct(struct ASTContext *ctx, size_t count);
+struct ExprConstant *CreateStructConstant(struct ASTContext *ctx, size_t count);
 
-struct APUnion {
+struct UnionConstant {
     union {
-        struct APValue;
-        struct APValue base;
+        struct ExprConstant;
+        struct ExprConstant constant;
     };
 
-    struct APValue *value;
+    struct ExprConstant *member;
     struct FieldDecl *field;
 };
 
-static inline bool IsAPUnion(struct APValue *value)
+static inline bool IsUnionConstant(struct ExprConstant *constant)
 {
-    return value->kind == APV_Union;
+    return constant->kind == UnionConstant;
 }
 
-struct APValue *CreateAPUnion(struct ASTContext *ctx, struct FieldDecl *field, struct APValue *value);
+struct ExprConstant *CreateUnionConstant(struct ASTContext *ctx, struct FieldDecl *field,
+                                         struct ExprConstant *constant);
 
-struct APLValue {
+struct LValueConstant {
     union {
-        struct APValue;
-        struct APValue base;
+        struct ExprConstant;
+        struct ExprConstant constant;
     };
 
     size_t offset;
     struct ValueDecl *symbol;
 };
 
-static inline bool IsAPLValue(struct APValue *value)
+static inline bool IsLValueConstant(struct ExprConstant *constant)
 {
-    return value->kind == APV_LValue;
+    return constant->kind == LValueConstant;
 }
 
-struct APValue *CreateAPLValue(struct ASTContext *ctx, struct ValueDecl *symbol, size_t offset);
+struct ExprConstant *CreateLValueConstant(struct ASTContext *ctx, struct ValueDecl *symbol, size_t offset);
 
 #endif

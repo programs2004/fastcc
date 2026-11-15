@@ -104,8 +104,8 @@ static struct HirType *codegen_record_type(struct codegen *ctx, struct RecordTyp
 
         u64 size = 0;
         if (bitfield) {
-            struct APInt *ival = EvalIntegerExpr(ctx->ast, field->bits);
-            size = mps_to_u64(ival->value);
+            struct IntegerConstant *integral = expr_evaluate_integer(ctx->ast, field->bits);
+            size = mps_to_u64(integral->value);
         }
 
         struct HirFieldInfo *new = hir_type_field(ctx->module, field_ty, size, offset, bitfield, unnamed);
@@ -191,8 +191,8 @@ struct HirType *codegen_type(struct codegen *ctx, struct Type *type)
         return codegen_record_type(ctx, derived);
     }
 
-    case ExtVectorType: 
-    case GNUVectorType:{
+    case ExtVectorType:
+    case GNUVectorType: {
         auto derived = container_of(canon, struct VectorType, type);
         struct HirType *elem = codegen_type(ctx, derived->elem->base);
         return hir_type_vector(ctx->module, elem, derived->count);
