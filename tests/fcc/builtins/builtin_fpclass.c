@@ -138,3 +138,44 @@ double subnormal_value(void)
 {
     return 0x1p-1074;
 }
+
+typedef float float4 __attribute__((vector_size(16)));
+typedef double double2 __attribute__((vector_size(16)));
+typedef double double4 __attribute__((vector_size(32)));
+typedef float ext_float3 __attribute__((ext_vector_type(3)));
+typedef double ext_double2 __attribute__((ext_vector_type(2)));
+typedef int int4 __attribute__((vector_size(16)));
+typedef long long long2 __attribute__((vector_size(16)));
+typedef long long long4 __attribute__((vector_size(32)));
+typedef int ext_int3 __attribute__((ext_vector_type(3)));
+typedef long ext_long2 __attribute__((ext_vector_type(2)));
+
+int4 isfpclass_float4_nan(float4 value)
+{
+    return __builtin_isfpclass(value, 3);
+}
+
+int4 isfpclass_float4_normal(float4 value)
+{
+    return __builtin_isfpclass(value, 0x108);
+}
+
+long2 isfpclass_double2_zero(double2 value)
+{
+    return __builtin_isfpclass(value, 0x60);
+}
+
+long4 isfpclass_double4_finite(double4 value)
+{
+    return __builtin_isfpclass(value, 0x1f8);
+}
+
+ext_int3 isfpclass_ext_float3_infinity(ext_float3 value)
+{
+    return __builtin_isfpclass(value, 0x204);
+}
+
+ext_long2 isfpclass_ext_double2_subnormal(ext_double2 value)
+{
+    return __builtin_isfpclass(value, 0x90);
+}

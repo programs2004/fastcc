@@ -311,3 +311,216 @@ unsigned int elementwise_ctzg_u32_fallback(unsigned int value, unsigned int fall
 {
     return __builtin_elementwise_ctzg(value, fallback);
 }
+
+typedef int int4 __attribute__((vector_size(16)));
+typedef unsigned int uint4 __attribute__((vector_size(16)));
+typedef unsigned int uint8 __attribute__((vector_size(32)));
+typedef unsigned char uchar4 __attribute__((vector_size(4)));
+typedef float float4 __attribute__((vector_size(16)));
+typedef double double2 __attribute__((vector_size(16)));
+typedef int ext_int3 __attribute__((ext_vector_type(3)));
+typedef int ext_int4 __attribute__((ext_vector_type(4)));
+typedef float ext_float3 __attribute__((ext_vector_type(3)));
+typedef bool ext_bool8 __attribute__((ext_vector_type(8)));
+
+constexpr int4 int4_value = {-1, 2, -2147483647 - 1, 2147483647};
+constexpr uint4 uint4_value = {0u, 1u, 0x80u, 0xf0f0u};
+constexpr uint4 uint4_mask = {6u, 6u, 0xf0u, 0xff00u};
+constexpr uchar4 uchar4_value = {0x12, 0x80, 1, 0};
+constexpr float4 float4_value = {-1.5f, 2.0f, -0.0f, 3.0f};
+constexpr ext_int3 ext_int3_value = {-3, 4, -5};
+constexpr ext_bool8 ext_bool8_value = {true, false, true, true, false, false, true, false};
+
+constexpr int4 int4_abs = __builtin_elementwise_abs(int4_value);
+static_assert(int4_abs[0] == 1 && int4_abs[1] == 2 && int4_abs[2] == -2147483647 - 1 && int4_abs[3] == 2147483647);
+
+constexpr float4 float4_abs = __builtin_elementwise_abs(float4_value);
+static_assert(float4_abs[0] == 1.5f && float4_abs[1] == 2.0f && float4_abs[2] == 0.0f && float4_abs[3] == 3.0f);
+
+constexpr ext_int3 ext_int3_abs = __builtin_elementwise_abs(ext_int3_value);
+static_assert(ext_int3_abs[0] == 3 && ext_int3_abs[1] == 4 && ext_int3_abs[2] == 5);
+
+constexpr int4 int4_add_sat = __builtin_elementwise_add_sat(int4_value, int4_value);
+static_assert(int4_add_sat[0] == -2 && int4_add_sat[2] == -2147483647 - 1 && int4_add_sat[3] == 2147483647);
+
+constexpr uint4 uint4_sub_sat = __builtin_elementwise_sub_sat(uint4_value, (uint4){1u, 1u, 1u, 1u});
+static_assert(uint4_sub_sat[0] == 0u && uint4_sub_sat[1] == 0u && uint4_sub_sat[2] == 0x7fu);
+
+constexpr uchar4 uchar4_bitreverse = __builtin_elementwise_bitreverse(uchar4_value);
+static_assert(uchar4_bitreverse[0] == 0x48 && uchar4_bitreverse[1] == 1 && uchar4_bitreverse[2] == 0x80);
+
+constexpr uint4 uint4_clmul = __builtin_elementwise_clmul(uint4_value, (uint4){3u, 3u, 3u, 1u});
+static_assert(uint4_clmul[0] == 0u && uint4_clmul[1] == 3u && uint4_clmul[2] == 0x180u && uint4_clmul[3] == 0xf0f0u);
+
+constexpr uint4 uint4_clzg = __builtin_elementwise_clzg(uint4_value, (uint4){7u, 7u, 7u, 7u});
+static_assert(uint4_clzg[0] == 7u && uint4_clzg[1] == 31u && uint4_clzg[2] == 24u && uint4_clzg[3] == 16u);
+
+constexpr uint4 uint4_ctzg = __builtin_elementwise_ctzg(uint4_value, (uint4){7u, 7u, 7u, 7u});
+static_assert(uint4_ctzg[0] == 7u && uint4_ctzg[1] == 0u && uint4_ctzg[2] == 7u && uint4_ctzg[3] == 4u);
+
+constexpr float4 float4_fma = __builtin_elementwise_fma(float4_value, float4_value, (float4){1.0f, 1.0f, 1.0f, 1.0f});
+static_assert(float4_fma[0] == 3.25f && float4_fma[1] == 5.0f && float4_fma[2] == 1.0f && float4_fma[3] == 10.0f);
+
+constexpr uint4 uint4_fshl = __builtin_elementwise_fshl(uint4_value, uint4_value, (uint4){1u, 1u, 1u, 36u});
+static_assert(uint4_fshl[0] == 0u && uint4_fshl[1] == 2u && uint4_fshl[2] == 0x100u && uint4_fshl[3] == 0xf0f00u);
+
+constexpr uint4 uint4_fshr = __builtin_elementwise_fshr(uint4_value, uint4_value, (uint4){1u, 1u, 1u, 4u});
+static_assert(uint4_fshr[1] == 0x80000000u && uint4_fshr[2] == 0x40u && uint4_fshr[3] == 0xf0fu);
+
+constexpr int4 int4_max = __builtin_elementwise_max(int4_value, (int4){0, 0, 0, 0});
+static_assert(int4_max[0] == 0 && int4_max[1] == 2 && int4_max[2] == 0 && int4_max[3] == 2147483647);
+
+constexpr int4 int4_min = __builtin_elementwise_min(int4_value, (int4){0, 0, 0, 0});
+static_assert(int4_min[0] == -1 && int4_min[1] == 0 && int4_min[2] == -2147483647 - 1 && int4_min[3] == 0);
+
+constexpr uint4 uint4_pdep = __builtin_elementwise_pdep(uint4_value, uint4_mask);
+static_assert(uint4_pdep[0] == 0u && uint4_pdep[1] == 2u && uint4_pdep[2] == 0u && uint4_pdep[3] == 0xf000u);
+
+constexpr uint4 uint4_pext = __builtin_elementwise_pext(uint4_value, uint4_mask);
+static_assert(uint4_pext[0] == 0u && uint4_pext[1] == 0u && uint4_pext[2] == 8u && uint4_pext[3] == 0xf0u);
+
+constexpr uint4 uint4_popcount = __builtin_elementwise_popcount(uint4_value);
+static_assert(uint4_popcount[0] == 0u && uint4_popcount[1] == 1u && uint4_popcount[2] == 1u && uint4_popcount[3] == 8u);
+
+constexpr ext_bool8 ext_bool8_popcount = __builtin_elementwise_popcount(ext_bool8_value);
+static_assert(ext_bool8_popcount[0] && !ext_bool8_popcount[1] && ext_bool8_popcount[6]);
+
+int4 elementwise_abs_int4(int4 value)
+{
+    return __builtin_elementwise_abs(value);
+}
+
+float4 elementwise_abs_float4(float4 value)
+{
+    return __builtin_elementwise_abs(value);
+}
+
+ext_float3 elementwise_abs_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_abs(value);
+}
+
+int4 elementwise_add_sat_int4(int4 lhs, int4 rhs)
+{
+    return __builtin_elementwise_add_sat(lhs, rhs);
+}
+
+uint8 elementwise_add_sat_uint8(uint8 lhs, uint8 rhs)
+{
+    return __builtin_elementwise_add_sat(lhs, rhs);
+}
+
+ext_bool8 elementwise_add_sat_ext_bool8(ext_bool8 lhs, ext_bool8 rhs)
+{
+    return __builtin_elementwise_add_sat(lhs, rhs);
+}
+
+int4 elementwise_sub_sat_int4(int4 lhs, int4 rhs)
+{
+    return __builtin_elementwise_sub_sat(lhs, rhs);
+}
+
+uchar4 elementwise_sub_sat_uchar4(uchar4 lhs, uchar4 rhs)
+{
+    return __builtin_elementwise_sub_sat(lhs, rhs);
+}
+
+uint4 elementwise_bitreverse_uint4(uint4 value)
+{
+    return __builtin_elementwise_bitreverse(value);
+}
+
+uchar4 elementwise_bitreverse_uchar4(uchar4 value)
+{
+    return __builtin_elementwise_bitreverse(value);
+}
+
+uint4 elementwise_clmul_uint4(uint4 lhs, uint4 rhs)
+{
+    return __builtin_elementwise_clmul(lhs, rhs);
+}
+
+uint4 elementwise_clzg_uint4(uint4 value)
+{
+    return __builtin_elementwise_clzg(value);
+}
+
+uint4 elementwise_clzg_uint4_fallback(uint4 value, uint4 fallback)
+{
+    return __builtin_elementwise_clzg(value, fallback);
+}
+
+ext_int3 elementwise_ctzg_ext_int3(ext_int3 value)
+{
+    return __builtin_elementwise_ctzg(value);
+}
+
+uint8 elementwise_ctzg_uint8_fallback(uint8 value, uint8 fallback)
+{
+    return __builtin_elementwise_ctzg(value, fallback);
+}
+
+float4 elementwise_fma_float4(float4 value, float4 mul, float4 add)
+{
+    return __builtin_elementwise_fma(value, mul, add);
+}
+
+double2 elementwise_fma_double2(double2 value, double2 mul, double2 add)
+{
+    return __builtin_elementwise_fma(value, mul, add);
+}
+
+uint4 elementwise_fshl_uint4(uint4 lhs, uint4 rhs, uint4 amount)
+{
+    return __builtin_elementwise_fshl(lhs, rhs, amount);
+}
+
+uchar4 elementwise_fshr_uchar4(uchar4 lhs, uchar4 rhs, uchar4 amount)
+{
+    return __builtin_elementwise_fshr(lhs, rhs, amount);
+}
+
+int4 elementwise_max_int4(int4 lhs, int4 rhs)
+{
+    return __builtin_elementwise_max(lhs, rhs);
+}
+
+float4 elementwise_max_float4(float4 lhs, float4 rhs)
+{
+    return __builtin_elementwise_max(lhs, rhs);
+}
+
+uint4 elementwise_min_uint4(uint4 lhs, uint4 rhs)
+{
+    return __builtin_elementwise_min(lhs, rhs);
+}
+
+double2 elementwise_min_double2(double2 lhs, double2 rhs)
+{
+    return __builtin_elementwise_min(lhs, rhs);
+}
+
+uint4 elementwise_pdep_uint4(uint4 value, uint4 mask)
+{
+    return __builtin_elementwise_pdep(value, mask);
+}
+
+uint4 elementwise_pext_uint4(uint4 value, uint4 mask)
+{
+    return __builtin_elementwise_pext(value, mask);
+}
+
+uint4 elementwise_popcount_uint4(uint4 value)
+{
+    return __builtin_elementwise_popcount(value);
+}
+
+ext_bool8 elementwise_popcount_ext_bool8(ext_bool8 value)
+{
+    return __builtin_elementwise_popcount(value);
+}
+
+int4 elementwise_max_int4_ext_int4(int4 lhs, ext_int4 rhs)
+{
+    return __builtin_elementwise_max(lhs, rhs);
+}

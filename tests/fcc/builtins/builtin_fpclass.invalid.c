@@ -54,6 +54,22 @@ void isfpclass_wrong_type(int value)
     __builtin_isfpclass(value, 3);
 }
 
+typedef int fpclass_int4 __attribute__((vector_size(16)));
+
+// CHECK: error: floating point classification requires argument of floating point type (passed in 'fpclass_int4')
+void isfpclass_integer_vector(fpclass_int4 value)
+{
+    __builtin_isfpclass(value, 3);
+}
+
+typedef float fpclass_float4 __attribute__((vector_size(16)));
+
+// CHECK: error: floating point classification requires argument of floating point type (passed in 'fpclass_float4')
+void isnan_vector(fpclass_float4 value)
+{
+    __builtin_isnan(value);
+}
+
 // CHECK: error: too few arguments to function call, expected 1, have 0
 void isfinite_too_few(void)
 {

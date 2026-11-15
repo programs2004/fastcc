@@ -17,6 +17,20 @@ static_assert(__builtin_constant_p(1));
 static_assert(__builtin_constant_p(1 + 2));
 static_assert(__builtin_constant_p("text"));
 
+typedef int constant_p_int4 __attribute__((vector_size(16)));
+
+struct constant_p_pair {
+    int first;
+    int second;
+};
+
+constexpr constant_p_int4 constant_p_vector_value = {1, 2, 3, 4};
+constexpr struct constant_p_pair constant_p_pair_value = {1, 2};
+
+static_assert(!__builtin_constant_p(constant_p_vector_value));
+static_assert(__builtin_constant_p(constant_p_vector_value[0]));
+static_assert(!__builtin_constant_p(constant_p_pair_value));
+
 int constant_p_int(int value)
 {
     return __builtin_constant_p(value);
@@ -92,4 +106,14 @@ int constant_p_sizeof(int *value)
 int constant_p_generic(int value)
 {
     return __builtin_constant_p(_Generic(value++, int: value, default: value++));
+}
+
+int constant_p_vector(constant_p_int4 value)
+{
+    return __builtin_constant_p(value);
+}
+
+int constant_p_constant_vector(void)
+{
+    return __builtin_constant_p(constant_p_vector_value);
 }

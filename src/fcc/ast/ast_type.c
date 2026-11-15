@@ -398,7 +398,7 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
         return;
     }
 
-    case VectorType: {
+    case GNUVectorType: {
         auto derived = type_container_of(type, struct VectorType);
         fcc_putf(ctx, "__attribute__((__vector_size__(%zu * sizeof(%T)))) ", derived->count, derived->elem);
         type_prefix(ctx, derived->elem, empty);
@@ -771,7 +771,7 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
         return record->layout ? record->layout->size : 0;
     }
 
-    case VectorType:
+    case GNUVectorType:
     case ExtVectorType: {
         auto derived = container_of(canon, struct VectorType, type);
         if (IsBoolType(derived->elem->base))
@@ -859,7 +859,7 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
         return record->layout ? record->layout->alignment : 1;
     }
 
-    case VectorType:
+    case GNUVectorType:
     case ExtVectorType: {
         size_t size = type_sizeof(ctx, type);
         return target_aarch64(ctx->target) || target_darwin(ctx->target) ? min(size, zu(16)) : size;
@@ -923,7 +923,7 @@ bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
     case ComplexType:
     case EnumType:
     case RecordType:
-    case VectorType:
+    case GNUVectorType:
     case ExtVectorType:
         return type_unqual_equals(ctx, a->base, b->base);
 
@@ -1036,7 +1036,7 @@ bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b)
         return type_unqual_equals(ctx, ta->elem->base, tb->elem->base);
     }
 
-    case VectorType:
+    case GNUVectorType:
     case ExtVectorType: {
         auto ta = container_of(a, struct VectorType, type);
         auto tb = container_of(b, struct VectorType, type);
@@ -1584,6 +1584,16 @@ struct QualType *CreateComplexType(struct ASTContext *ctx, struct Type *elem)
     return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
+struct Type *GetScalarType(struct Type *type)
+{
+    struct Type *canon = type_canonical(type);
+    if (!IsVectorType(canon))
+        return canon;
+
+    auto vector = container_of(canon, struct VectorType, type);
+    return vector->elem->base;
+}
+
 struct QualType *CreateExtVectorType(struct ASTContext *ctx, struct Type *elem, size_t count)
 {
     struct Type *canon = type_canonical(elem);
@@ -1598,7 +1608,7 @@ struct QualType *CreateGNUVectorType(struct ASTContext *ctx, struct Type *elem, 
 {
     struct Type *canon = type_canonical(elem);
     struct VectorType *new = arena_bump(&ctx->arena, sizeof *new);
-    type_init(&new->type, VectorType);
+    type_init(&new->type, GNUVectorType);
     new->elem = CreateQualType(ctx, canon, TQ_NONE);
     new->count = count;
     return CreateQualType(ctx, &new->type, TQ_NONE);

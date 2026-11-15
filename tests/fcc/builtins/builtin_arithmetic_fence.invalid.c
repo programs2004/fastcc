@@ -29,3 +29,11 @@ void arithmetic_fence_complex_integer(_Complex int value)
     // CHECK: error: invalid operand of type '_Complex int' where floating, complex or a vector of such types is required
     __arithmetic_fence(value);
 }
+
+typedef int arithmetic_fence_int4 __attribute__((vector_size(16)));
+
+void arithmetic_fence_integer_vector(arithmetic_fence_int4 value)
+{
+    // CHECK: error: invalid operand of type 'arithmetic_fence_int4' where floating, complex or a vector of such types is required
+    __arithmetic_fence(value);
+}

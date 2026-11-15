@@ -14,19 +14,19 @@ struct Type {
         BuiltinType,
         ComplexType,
         ConstantArray,
-        VariableArray,
-        IncompleteArray,
         EnumType,
         ExtVectorType,
         FunctionProto,
+        GNUVectorType,
+        IncompleteArray,
         NullptrType,
         ParenType,
         PointerType,
         RecordType,
         TypedefType,
-        TypeOfType,
         TypeOfExprType,
-        VectorType,
+        TypeOfType,
+        VariableArray,
     } kind;
 };
 
@@ -398,6 +398,8 @@ struct VectorType {
     struct QualType *elem;
 };
 
+struct Type *GetScalarType(struct Type *type);
+
 struct QualType *CreateExtVectorType(struct ASTContext *ctx, struct Type *elem, size_t count);
 
 struct QualType *CreateGNUVectorType(struct ASTContext *ctx, struct Type *elem, size_t count);
@@ -409,7 +411,7 @@ static inline bool IsExtVectorType(struct Type *type)
 
 static inline bool IsGNUVectorType(struct Type *type)
 {
-    return type->kind == VectorType;
+    return type->kind == GNUVectorType;
 }
 
 static inline bool IsVectorType(struct Type *type)

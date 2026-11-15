@@ -11,6 +11,10 @@
 // RUN: clang -std=c23 -target x86_64-apple-darwin -S -emit-llvm -o %t.x86_64-darwin.clang.ll %s
 // RUN: llvm-diff %t.x86_64-darwin.fcc.ll %t.x86_64-darwin.clang.ll
 
+typedef int classify_type_int4 __attribute__((vector_size(16)));
+typedef float classify_type_ext_float4 __attribute__((ext_vector_type(4)));
+typedef bool classify_type_ext_bool8 __attribute__((ext_vector_type(8)));
+
 struct classify_type_record {
     int value;
 };
@@ -55,6 +59,9 @@ static_assert(__builtin_classify_type((_BitInt(17))0) == 18);
 static_assert(__builtin_classify_type((struct classify_type_record){0}) == 12);
 static_assert(__builtin_classify_type((union classify_type_union){0}) == 13);
 static_assert(__builtin_classify_type(nullptr) == -1);
+static_assert(__builtin_classify_type((classify_type_int4){0}) == 19);
+static_assert(__builtin_classify_type((classify_type_ext_float4){0}) == 19);
+static_assert(__builtin_classify_type((classify_type_ext_bool8){0}) == 19);
 static_assert(__builtin_classify_type((_Complex signed char){0}) == 9);
 static_assert(__builtin_classify_type((_Complex short){0}) == 9);
 static_assert(__builtin_classify_type((_Complex int){0}) == 9);
@@ -85,4 +92,9 @@ int classify_type_record(void)
 int classify_type_union(void)
 {
     return __builtin_classify_type((union classify_type_union){0});
+}
+
+int classify_type_vector(classify_type_int4 value)
+{
+    return __builtin_classify_type(value);
 }
