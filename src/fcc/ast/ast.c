@@ -23,7 +23,7 @@ void DisposeASTContext(struct ASTContext *ctx)
     arena_dispose(&ctx->arena);
 }
 
-static inline void InitExprConstant(struct ExprConstant *constant, enum ExprConstantClass kind)
+static void InitExprConstant(struct ExprConstant *constant, enum ExprConstantClass kind)
 {
     constant->kind = kind;
 }
@@ -43,7 +43,7 @@ struct ExprConstant *CreateIntegerConstant(struct ASTContext *ctx, struct mps va
     return &new->constant;
 }
 
-static inline struct ExprConstant *CreateIntegerConstantAs(struct ASTContext *ctx, struct Type *type, struct mps value)
+static struct ExprConstant *CreateIntegerConstantAs(struct ASTContext *ctx, struct Type *type, struct mps value)
 {
     return CreateIntegerConstant(ctx, type_normalize_integer(ctx, type, value));
 }

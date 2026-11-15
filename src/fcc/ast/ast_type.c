@@ -8,7 +8,7 @@
 
 #include <assert.h>
 
-static inline void type_init(struct Type *type, enum TypeClass kind)
+static void type_init(struct Type *type, enum TypeClass kind)
 {
     type->kind = kind;
 }
@@ -252,7 +252,7 @@ struct Type *type_canonical(struct Type *type)
     return nullptr;
 }
 
-static inline void type_space(FFILE *ctx, bool empty)
+static void type_space(FFILE *ctx, bool empty)
 {
     if (!empty) {
         fcc_putc(ctx, ' ');
@@ -1644,7 +1644,7 @@ struct QualType *GetWCharType(struct ASTContext *ctx)
     return target_aarch64(ctx->target) ? GetUIntType(ctx) : GetIntType(ctx);
 }
 
-static inline struct QualType *GetVaListTagTypeSysvAmd64(struct ASTContext *ctx)
+static struct QualType *GetVaListTagTypeSysvAmd64(struct ASTContext *ctx)
 {
     LIST_HEAD(attrs);
     LIST_HEAD(fields);
@@ -1670,7 +1670,7 @@ static inline struct QualType *GetVaListTagTypeSysvAmd64(struct ASTContext *ctx)
     return CreateRecordType(ctx, record_ty);
 }
 
-static inline struct QualType *GetVaListTagTypeAapcs64(struct ASTContext *ctx)
+static struct QualType *GetVaListTagTypeAapcs64(struct ASTContext *ctx)
 {
     LIST_HEAD(attrs);
     LIST_HEAD(fields);

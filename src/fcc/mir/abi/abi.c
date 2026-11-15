@@ -8,7 +8,7 @@
 
 #include <assert.h>
 
-static inline struct ArgInfo abi_init(enum ArgKind kind)
+static struct ArgInfo abi_init(enum ArgKind kind)
 {
     return (struct ArgInfo){.kind = kind};
 }

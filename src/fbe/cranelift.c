@@ -64,7 +64,7 @@ struct CLModule {
     struct CraneliftModule *module;
 };
 
-static inline CraneliftOptLevel cl_opt_level(enum opt_level level)
+static CraneliftOptLevel cl_opt_level(enum opt_level level)
 {
     switch (level) {
     case OPT_LEVEL_O0:
@@ -326,7 +326,7 @@ struct VariadicUsage {
     u64 stack_bytes;
 };
 
-static inline bool cranelift_type_is_integer(CraneliftType type)
+static bool cranelift_type_is_integer(CraneliftType type)
 {
     switch (type) {
     case CRANELIFT_TYPE_I8:
@@ -340,7 +340,7 @@ static inline bool cranelift_type_is_integer(CraneliftType type)
     }
 }
 
-static inline void variadic_usage_add_stack(struct VariadicUsage *usage, u64 size)
+static void variadic_usage_add_stack(struct VariadicUsage *usage, u64 size)
 {
     usage->stack_bytes = ALIGN(usage->stack_bytes, size) + size;
 }
@@ -425,7 +425,7 @@ static struct VariadicUsage call_variadic_usage(struct CLModule *ctx, struct Lir
     return usage;
 }
 
-static inline CraneliftArgumentExtension cl_argument_extension(enum LirAbiKind kind)
+static CraneliftArgumentExtension cl_argument_extension(enum LirAbiKind kind)
 {
     switch (kind) {
     case LIR_ABI_NONE:
@@ -439,8 +439,8 @@ static inline CraneliftArgumentExtension cl_argument_extension(enum LirAbiKind k
     }
 }
 
-static inline void cl_signature_add_param(struct CLModule *ctx, struct CraneliftSignature *new,
-                                          struct LirSignatureParam *param)
+static void cl_signature_add_param(struct CLModule *ctx, struct CraneliftSignature *new,
+                                   struct LirSignatureParam *param)
 {
     switch (param->kind) {
     case LIR_ABI_BYVAL:
@@ -1864,7 +1864,7 @@ static CraneliftBlock cl_block(struct CLBuilder *ctx, struct LirBlock *block)
     return new;
 }
 
-static inline enum CraneliftLinkage cl_linkage(enum LirLinkageKind linkage)
+static enum CraneliftLinkage cl_linkage(enum LirLinkageKind linkage)
 {
     switch (linkage) {
     case LIR_LINKAGE_LOCAL:

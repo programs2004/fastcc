@@ -471,7 +471,7 @@ bool mir_value_is_zero(struct MirValue *value)
     }
 }
 
-static inline void mir_emit_init(struct MirValue *new, enum MirValueKind kind, struct MirType *type)
+static void mir_emit_init(struct MirValue *new, enum MirValueKind kind, struct MirType *type)
 {
     new->kind = kind;
     new->type = type;
@@ -566,7 +566,7 @@ struct MirInst *mir_emit_inst(struct MirValue *value)
     return container_of(value, struct MirInstValue, value)->inst;
 }
 
-static inline void mir_builder_clear(struct MirBuilder *ctx)
+static void mir_builder_clear(struct MirBuilder *ctx)
 {
     ctx->current = nullptr;
 }
@@ -598,7 +598,7 @@ static void mir_block_del_pred(struct MirBlock *block, struct MirBlock *pred)
     }
 }
 
-static inline void mir_emit_unuse(struct MirValue *value)
+static void mir_emit_unuse(struct MirValue *value)
 {
     if (value) {
         assert(value->num_uses > 0);
@@ -606,7 +606,7 @@ static inline void mir_emit_unuse(struct MirValue *value)
     }
 }
 
-static inline void mir_values_unuse(struct MirValue *values[], size_t num_values)
+static void mir_values_unuse(struct MirValue *values[], size_t num_values)
 {
     for (size_t i = 0; i < num_values; i++)
         mir_emit_unuse(values[i]);
@@ -990,7 +990,7 @@ struct MirBlock *mir_block_new(struct MirBuilder *ctx)
     return new;
 }
 
-static inline void mir_branch_replace(struct MirInst *inst, struct MirBlock *from, struct MirBlock *to)
+static void mir_branch_replace(struct MirInst *inst, struct MirBlock *from, struct MirBlock *to)
 {
     switch (inst->kind) {
     case MIR_INST_BR: {
@@ -1379,7 +1379,7 @@ struct MirValue *mir_get_operand(struct MirInst *inst, size_t index)
     return *mir_inst_operand(inst, index);
 }
 
-static inline void mir_emit_use(struct MirValue **dest, struct MirValue *src)
+static void mir_emit_use(struct MirValue **dest, struct MirValue *src)
 {
     if (src) {
         src->num_uses++;
@@ -1394,12 +1394,12 @@ void mir_set_operand(struct MirInst *inst, size_t index, struct MirValue *value)
     mir_emit_use(operand, value);
 }
 
-static inline bool block_terminated(struct MirBuilder *ctx)
+static bool block_terminated(struct MirBuilder *ctx)
 {
     return !ctx->current;
 }
 
-static inline void mir_inst_init(struct MirBuilder *ctx, struct MirInst *new, enum MirInstKind kind)
+static void mir_inst_init(struct MirBuilder *ctx, struct MirInst *new, enum MirInstKind kind)
 {
     new->kind = kind;
     list_add_tail(&new->node, &ctx->current->insts);
@@ -1593,7 +1593,7 @@ struct MirInst *mir_emit_memset(struct MirBuilder *ctx, struct MirValue *dst, st
     return &new->inst;
 }
 
-static inline void mir_values_use(struct MirValue *dest[], struct MirValue *values[], size_t num_values)
+static void mir_values_use(struct MirValue *dest[], struct MirValue *values[], size_t num_values)
 {
     for (size_t i = 0; i < num_values; i++)
         mir_emit_use(&dest[i], values[i]);

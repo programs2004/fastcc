@@ -28,7 +28,7 @@ static struct mps pp_parser_multiplicative(struct pp_parser *ctx, struct pp_toke
 
 static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token, bool eval);
 
-static inline void pp_mps_promote(struct mps *a, struct mps *b)
+static void pp_mps_promote(struct mps *a, struct mps *b)
 {
     bool sign = a->sign && b->sign;
     *a = mps_signed(*a, sign);
@@ -293,7 +293,7 @@ static struct mps pp_parser_multiplicative(struct pp_parser *ctx, struct pp_toke
     }
 }
 
-static inline bool pp_number_is_float(struct sv suffix)
+static bool pp_number_is_float(struct sv suffix)
 {
     if (sv_empty(suffix))
         return false;
@@ -302,7 +302,7 @@ static inline bool pp_number_is_float(struct sv suffix)
     return c == '.' || c == 'e' || c == 'E' || c == 'p' || c == 'P';
 }
 
-static inline struct mps pp_parser_number(struct pp_parser *ctx, struct pp_token *token)
+static struct mps pp_parser_number(struct pp_parser *ctx, struct pp_token *token)
 {
     struct sv suffix;
     struct mps value = str_to_mps(token->lexeme, &suffix, 0);

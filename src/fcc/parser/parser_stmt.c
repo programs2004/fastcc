@@ -3,7 +3,7 @@
 #include "parser_decl.h"
 #include "parser_expr.h"
 
-static inline struct Stmt *parse_stmt_body(struct parser *ctx, bool in_break, bool in_continue)
+static struct Stmt *parse_stmt_body(struct parser *ctx, bool in_break, bool in_continue)
 {
     parser_push(ctx);
 
@@ -17,7 +17,7 @@ static inline struct Stmt *parse_stmt_body(struct parser *ctx, bool in_break, bo
     return stmt;
 }
 
-static inline struct Stmt *parse_switch_body(struct parser *ctx, struct SwitchContext *swctx)
+static struct Stmt *parse_switch_body(struct parser *ctx, struct SwitchContext *swctx)
 {
     parser_push(ctx);
 

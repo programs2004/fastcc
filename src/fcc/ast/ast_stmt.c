@@ -3,7 +3,7 @@
 #include "ast_expr.h"
 #include "ast_type.h"
 
-static inline void stmt_init(struct Stmt *stmt, struct SrcLoc Loc, enum StmtClass kind)
+static void stmt_init(struct Stmt *stmt, struct SrcLoc Loc, enum StmtClass kind)
 {
     stmt->Loc = Loc;
     stmt->kind = kind;
@@ -267,7 +267,7 @@ struct Stmt *CreateSwitchStmt(struct ASTContext *ctx, struct SwitchContext *scop
     return &new->stmt;
 }
 
-static inline struct CaseStmt *switch_lookup(struct SwitchContext *scope, struct IntegerConstant *cond)
+static struct CaseStmt *switch_lookup(struct SwitchContext *scope, struct IntegerConstant *cond)
 {
     struct CaseStmt *it;
     list_for_each_entry (it, &scope->cases, sw_node) {

@@ -51,7 +51,7 @@ static void codegen_store_params(struct codegen *ctx, struct FunctionDecl *decl)
     }
 }
 
-static inline bool codegen_is_constant_storage(struct codegen *ctx, struct QualType *type)
+static bool codegen_is_constant_storage(struct codegen *ctx, struct QualType *type)
 {
     struct QualType *canon = type_desugar(ctx->ast, type);
     if (canon->quals & TQ_CONST)
@@ -97,7 +97,7 @@ struct HirGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
     return global;
 }
 
-static inline bool should_defer_function(struct FunctionDecl *decl)
+static bool should_defer_function(struct FunctionDecl *decl)
 {
     return decl->body && decl->is_static;
 }
@@ -146,14 +146,14 @@ struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct F
     return fn;
 }
 
-static inline void codegen_enter_function(struct codegen *ctx, struct FunctionDecl *fn_decl)
+static void codegen_enter_function(struct codegen *ctx, struct FunctionDecl *fn_decl)
 {
     struct HirFunction *fn = codegen_get_or_create_function(ctx, fn_decl);
     hir_builder_init(&ctx->builder, ctx->module, fn);
     ctx->fn_decl = fn_decl;
 }
 
-static inline void codegen_leave_function(struct codegen *ctx)
+static void codegen_leave_function(struct codegen *ctx)
 {
     ctx->fn_decl = nullptr;
     hir_builder_dispose(&ctx->builder);
@@ -180,7 +180,7 @@ static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl
     codegen_leave_function(ctx);
 }
 
-static inline bool should_emit_global(struct VarDecl *decl)
+static bool should_emit_global(struct VarDecl *decl)
 {
     if (decl->is_constexpr)
         return false;
@@ -194,7 +194,7 @@ static inline bool should_emit_global(struct VarDecl *decl)
     return true;
 }
 
-static inline bool should_emit_function(struct FunctionDecl *decl)
+static bool should_emit_function(struct FunctionDecl *decl)
 {
     if (should_defer_function(decl))
         return false;

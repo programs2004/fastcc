@@ -168,7 +168,7 @@ struct LValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, struct
     return codegen_member_path(ctx, ptr, field->paths, field->num_paths);
 }
 
-static inline struct Expr *expr_lvalue(struct Expr *expr)
+static struct Expr *expr_lvalue(struct Expr *expr)
 {
     expr = expr_unsugar(expr);
     if (expr->kind != ImplicitCastExpr)

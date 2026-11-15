@@ -7,20 +7,20 @@ struct pp_lexer_mark {
     const char *source;
 };
 
-static inline void pp_lexer_mark_init(struct pp_lexer *ctx, struct pp_lexer_mark *new)
+static void pp_lexer_mark_init(struct pp_lexer *ctx, struct pp_lexer_mark *new)
 {
     new->Loc = ctx->Loc;
     new->source = ctx->source;
 }
 
-static inline void pp_lexer_token(struct pp_lexer *ctx, struct pp_token *token, struct pp_lexer_mark *mark,
-                                  enum pp_token_kind kind)
+static void pp_lexer_token(struct pp_lexer *ctx, struct pp_token *token, struct pp_lexer_mark *mark,
+                           enum pp_token_kind kind)
 {
     struct sv lexeme = sv_new(mark->source, ctx->source - mark->source);
     pp_token_init(token, kind, mark->Loc, lexeme, ctx->space, ctx->newline);
 }
 
-static inline void pp_lexer_match(struct pp_lexer *ctx)
+static void pp_lexer_match(struct pp_lexer *ctx)
 {
     if (ctx->source[0] == '\0')
         return;
@@ -35,7 +35,7 @@ static inline void pp_lexer_match(struct pp_lexer *ctx)
     ctx->Loc.column++;
 }
 
-static inline const char *pp_lexer_splice(const char *source)
+static const char *pp_lexer_splice(const char *source)
 {
     if (*source != '\\')
         return nullptr;
@@ -47,7 +47,7 @@ static inline const char *pp_lexer_splice(const char *source)
     return *newline == '\n' ? newline : nullptr;
 }
 
-static inline bool pp_lexer_skip_splice(struct pp_lexer *ctx)
+static bool pp_lexer_skip_splice(struct pp_lexer *ctx)
 {
     const char *newline = pp_lexer_splice(ctx->source);
     if (newline == nullptr)
@@ -61,7 +61,7 @@ static inline bool pp_lexer_skip_splice(struct pp_lexer *ctx)
     return true;
 }
 
-static inline struct sv pp_lexer_literal_lexeme(struct pp_lexer *ctx, struct pp_lexer_mark *mark)
+static struct sv pp_lexer_literal_lexeme(struct pp_lexer *ctx, struct pp_lexer_mark *mark)
 {
     const char *src = mark->source;
     const char *end = ctx->source;
@@ -82,8 +82,8 @@ static inline struct sv pp_lexer_literal_lexeme(struct pp_lexer *ctx, struct pp_
     return sv_new(new, dst - new);
 }
 
-static inline void pp_lexer_literal(struct pp_lexer *ctx, struct pp_token *token, struct pp_lexer_mark *mark,
-                                    enum pp_token_kind kind)
+static void pp_lexer_literal(struct pp_lexer *ctx, struct pp_token *token, struct pp_lexer_mark *mark,
+                             enum pp_token_kind kind)
 {
     struct sv lexeme = pp_lexer_literal_lexeme(ctx, mark);
     pp_token_init(token, kind, mark->Loc, lexeme, ctx->space, ctx->newline);
@@ -120,17 +120,17 @@ static void pp_lexer_block_comment(struct pp_lexer *ctx)
     }
 }
 
-static inline bool is_digit(char c)
+static bool is_digit(char c)
 {
     return '0' <= c && c <= '9';
 }
 
-static inline bool is_nondigit(char c)
+static bool is_nondigit(char c)
 {
     return c == '_' || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z');
 }
 
-static inline bool is_exponent(char c)
+static bool is_exponent(char c)
 {
     return c == 'e' || c == 'E' || c == 'p' || c == 'P';
 }
@@ -166,7 +166,7 @@ static void pp_lexer_number(struct pp_lexer *ctx, struct pp_token *token)
     pp_lexer_token(ctx, token, &mark, PP_NUMBER);
 }
 
-static inline bool is_character_constant(struct pp_lexer *ctx)
+static bool is_character_constant(struct pp_lexer *ctx)
 {
     if (ctx->source[0] == '\'')
         return true;
@@ -226,7 +226,7 @@ static void pp_lexer_character(struct pp_lexer *ctx, struct pp_token *token)
     pp_lexer_literal(ctx, token, &mark, PP_CHAR);
 }
 
-static inline bool is_string_literal(struct pp_lexer *ctx)
+static bool is_string_literal(struct pp_lexer *ctx)
 {
     if (ctx->source[0] == '"')
         return true;
@@ -283,7 +283,7 @@ static void pp_lexer_string(struct pp_lexer *ctx, struct pp_token *token)
     pp_lexer_literal(ctx, token, &mark, PP_STRING);
 }
 
-static inline enum pp_token_kind pp_lexer_keyword(struct sv lexeme)
+static enum pp_token_kind pp_lexer_keyword(struct sv lexeme)
 {
     switch (lexeme.data[0]) {
     case '_':
@@ -900,7 +900,7 @@ void pp_embed_init(struct pp_embed *ctx, struct driver *driver, struct source *s
     pp_stream_init(&ctx->stream, pp_embed_stream_next);
 }
 
-static inline bool pp_embed_next_token(struct pp_embed *ctx, struct pp_token *token)
+static bool pp_embed_next_token(struct pp_embed *ctx, struct pp_token *token)
 {
     if (!ctx->num_bytes)
         return pp_buffer_next(&ctx->empty, token);

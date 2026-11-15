@@ -8,12 +8,12 @@
 
 #include <assert.h>
 
-static inline u64 type_aligned(struct HirType *type, u64 alignment)
+static u64 type_aligned(struct HirType *type, u64 alignment)
 {
     return ALIGN(DIV_ROUND_UP(type->size, 8), alignment);
 }
 
-static inline u64 type_sizeof(struct HirType *type)
+static u64 type_sizeof(struct HirType *type)
 {
     return type_aligned(type, type->alignment);
 }
@@ -252,7 +252,7 @@ static struct ArgInfo classify_scalar(struct HirModule *ctx, struct HirType *typ
     return abi_init_extend(type);
 }
 
-static inline bool ispow2(u64 value)
+static bool ispow2(u64 value)
 {
     return value != 0 && (value & (value - 1)) == 0;
 }
@@ -391,13 +391,13 @@ static void classify_va_arg(struct HirType *type, struct ArgInfo *abi, size_t *n
     *num_gp = type_aligned(coercion, alignment) / 8;
 }
 
-static inline struct HirValue imm32(struct HirBuilder *ctx, u32 imm)
+static struct HirValue imm32(struct HirBuilder *ctx, u32 imm)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     return hir_emit_integer(module, hir_type_i32(), u64_to_mpi(imm));
 }
 
-static inline struct HirValue imm64(struct HirBuilder *ctx, u64 imm)
+static struct HirValue imm64(struct HirBuilder *ctx, u64 imm)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     return hir_emit_integer(module, hir_type_i64(), u64_to_mpi(imm));

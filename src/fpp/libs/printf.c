@@ -40,7 +40,7 @@ void fcc_putf(FFILE *ctx, const char *restrict format, ...)
     va_end(ap);
 }
 
-static inline void put_padding(FFILE *ctx, int count, char c)
+static void put_padding(FFILE *ctx, int count, char c)
 {
     while (count-- > 0) {
         fcc_putc(ctx, c);
