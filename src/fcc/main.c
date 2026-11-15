@@ -63,14 +63,6 @@ static int compile_obj(struct driver *driver, struct source *src, const char *pa
     parser_init(&parser, report, &lexer, &ast);
 
     struct TranslationUnitDecl *unit = parse_translation_unit(&parser);
-    if (driver->ast_dump) {
-        struct ASTDumper dump;
-        InitASTDumper(&dump, &ast);
-        ast_dump(&dump, unit);
-        DisposeASTContext(&ast);
-        goto cleanup;
-    }
-
     if (driver->cc_only || report->num_error > 0) {
         DisposeASTContext(&ast);
         goto cleanup;
@@ -289,8 +281,7 @@ static bool link_executable(struct driver *driver)
 
 static bool compile(struct driver *driver)
 {
-    bool nolink = (driver->pp_only || driver->cc_only || driver->ast_dump || driver->asm_only || driver->obj_only ||
-                   driver->emit_llvm);
+    bool nolink = (driver->pp_only || driver->cc_only || driver->asm_only || driver->obj_only || driver->emit_llvm);
 
     struct source *source;
     list_for_each_entry (source, &driver->sources, node) {

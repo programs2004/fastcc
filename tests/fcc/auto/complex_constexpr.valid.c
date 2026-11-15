@@ -1,5 +1,4 @@
 // RUN: %cc -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=DIAG --allow-empty
-// RUN: %cc -ast-dump -fno-color-diagnostics %s | FileCheck --strict-whitespace %s
 
 constexpr _Complex int ia = {3, 4};
 constexpr _Complex int ib = {1, -2};
@@ -183,46 +182,10 @@ static_assert((unsigned _BitInt(3))4 >> 1UL == 2);
 // DIAG-NOT: error:
 // DIAG-NOT: warning:
 
-// CHECK:      |-VarDecl {{.+}} iproduct 'const _Complex int' constexpr cinit
-// CHECK-NEXT: | |-value: ComplexInt 11 + -2i
-// CHECK:      |-VarDecl {{.+}} iquotient 'const _Complex int' constexpr cinit
-// CHECK-NEXT: | |-value: ComplexInt -1 + 2i
-// CHECK:      |-VarDecl {{.+}} fproduct 'const _Complex double' constexpr cinit
-// CHECK-NEXT: | |-value: ComplexFloat 1.100000e+01 + -2.000000e+00i
-// CHECK:      |-VarDecl {{.+}} fquotient 'const _Complex double' constexpr cinit
-// CHECK-NEXT: | |-value: ComplexFloat -1.000000e+00 + 2.000000e+00i
-// CHECK:      |-VarDecl {{.+}} signed_zero 'const _Complex double' constexpr cinit
-// CHECK-NEXT: | |-value: ComplexFloat -0.000000e+00 + -0.000000e+00i
-// CHECK:      |-VarDecl {{.+}} zero_added 'const _Complex double' constexpr cinit
-// CHECK-NEXT: | |-value: ComplexFloat 0.000000e+00 + -0.000000e+00i
-
-// CHECK:      |-VarDecl {{.+}} add_real 'const _Complex double' constexpr cinit
-// CHECK-NEXT: | |-value: ComplexFloat 0.000000e+00 + -0.000000e+00i
-// CHECK:      |-VarDecl {{.+}} real_add 'const _Complex double' constexpr cinit
-// CHECK-NEXT: | |-value: ComplexFloat 0.000000e+00 + -0.000000e+00i
-// CHECK:      |-VarDecl {{.+}} subtract_real 'const _Complex double' constexpr cinit
-// CHECK-NEXT: | |-value: ComplexFloat -0.000000e+00 + -0.000000e+00i
-// CHECK:      |-VarDecl {{.+}} real_subtract 'const _Complex double' constexpr cinit
-// CHECK-NEXT: | |-value: ComplexFloat 0.000000e+00 + 0.000000e+00i
-// CHECK:      |-VarDecl {{.+}} add_complex 'const _Complex double' constexpr cinit
-// CHECK-NEXT: | |-value: ComplexFloat 0.000000e+00 + 0.000000e+00i
-
-// CHECK: |-VarDecl {{.+}} referenced mixed_float 'const double' constexpr cinit
-// CHECK-NEXT: | |-value: Float 1.677722e+07
-// CHECK-NEXT: | `-BinaryOperator {{.+}} 'double' '+'
-// CHECK-NEXT: |   |-ImplicitCastExpr {{.+}} 'double' <FloatingCast>
-// CHECK-NEXT: |   | `-FloatingLiteral {{.+}} 'float' 1.677722e+07
-// CHECK-NEXT: |   `-FloatingLiteral {{.+}} 'double' 1.000000e+00
-// CHECK-NEXT: |-VarDecl {{.+}} referenced mixed_integer 'const float' constexpr cinit
-// CHECK-NEXT: | |-value: Float 1.677722e+07
-// CHECK-NEXT: | `-BinaryOperator {{.+}} 'float' '+'
-// CHECK-NEXT: |   |-ImplicitCastExpr {{.+}} 'float' <IntegralToFloating>
-// CHECK-NEXT: |   | `-IntegerLiteral {{.+}} 'int' 16777217
-// CHECK-NEXT: |   `-FloatingLiteral {{.+}} 'float' 0.000000e+00
-// CHECK-NEXT: |-VarDecl {{.+}} referenced mixed_signedness 'const long' constexpr cinit
-// CHECK-NEXT: | |-value: Int 4294967294
-// CHECK-NEXT: | `-BinaryOperator {{.+}} 'long' '+'
-// CHECK-NEXT: |   |-ImplicitCastExpr {{.+}} 'long' <IntegralCast>
-// CHECK-NEXT: |   | `-IntegerLiteral {{.+}} 'unsigned int' 4294967295
-// CHECK-NEXT: |   `-UnaryOperator {{.+}} 'long' prefix '-'
-// CHECK-NEXT: |     `-IntegerLiteral {{.+}} 'long' 1
+static_assert(__builtin_signbit((double)negative_zero));
+static_assert(!__builtin_signbit((double)zero_added));
+static_assert(!__builtin_signbit((double)add_real));
+static_assert(!__builtin_signbit((double)real_add));
+static_assert(__builtin_signbit((double)subtract_real));
+static_assert(!__builtin_signbit((double)real_subtract));
+static_assert(!__builtin_signbit((double)add_complex));

@@ -3,8 +3,6 @@
 
 #include "driver.h"
 
-struct TranslationUnitDecl;
-
 struct ASTContext {
     struct arena arena;
     struct driver *driver;
@@ -16,15 +14,5 @@ struct ASTContext {
 void InitASTContext(struct ASTContext *ctx, struct driver *driver);
 
 void DisposeASTContext(struct ASTContext *ctx);
-
-struct ASTDumper {
-    struct arena arena;
-    struct ASTContext *context;
-    struct ASTNode *top;
-};
-
-void InitASTDumper(struct ASTDumper *ctx, struct ASTContext *ast);
-
-void ast_dump(struct ASTDumper *ctx, struct TranslationUnitDecl *unit);
 
 #endif

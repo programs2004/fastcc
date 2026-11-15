@@ -202,11 +202,6 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
             continue;
         }
 
-        if (!strcmp(arg, "-ast-dump")) {
-            ctx->ast_dump = true;
-            continue;
-        }
-
         if (!strcmp(arg, "-emit-llvm")) {
             ctx->emit_llvm = true;
             continue;

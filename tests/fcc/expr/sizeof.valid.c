@@ -1,4 +1,4 @@
-// RUN: %cc -ast-dump -fno-color-diagnostics %s | FileCheck --strict-whitespace %s
+// RUN: %cc -fsyntax-only %s
 
 int g;
 
@@ -6,11 +6,6 @@ int a = sizeof g;
 
 int b = sizeof(int);
 
-// CHECK: |-VarDecl {{.+}} referenced g 'int'
-// CHECK-NEXT: |-VarDecl {{.+}} a 'int' cinit
-// CHECK-NEXT: | `-ImplicitCastExpr {{.+}} 'int' <IntegralCast>
-// CHECK-NEXT: |   `-UnaryExprOrTypeTraitExpr {{.+}} '__size_t':'unsigned long' sizeof
-// CHECK-NEXT: |     `-DeclRefExpr {{.+}} 'int' lvalue Var {{.+}} 'g' 'int'
-// CHECK-NEXT: `-VarDecl {{.+}} b 'int' cinit
-// CHECK-NEXT:   `-ImplicitCastExpr {{.+}} 'int' <IntegralCast>
-// CHECK-NEXT:     `-UnaryExprOrTypeTraitExpr {{.+}} '__size_t':'unsigned long' sizeof 'int'
+static_assert(sizeof g == sizeof(int));
+static_assert(sizeof(char) == 1);
+static_assert(sizeof(int[3]) == 3 * sizeof(int));

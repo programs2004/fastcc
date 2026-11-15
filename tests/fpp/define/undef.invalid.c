@@ -1,4 +1,4 @@
-// RUN: %cpp %s 2>&1 | FileCheck %s --implicit-check-not="error:"
+// RUN: %cpp %s 2>&1 | FileCheck %s --implicit-check-not="error:" --implicit-check-not="warning:"
 
 // CHECK: warning: undefining builtin macro
 #undef __has_embed
