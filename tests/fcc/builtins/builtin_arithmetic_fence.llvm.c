@@ -15,6 +15,8 @@ static_assert(__arithmetic_fence(1.0f) == 1.0f);
 static_assert(__arithmetic_fence(1.0) == 1.0);
 static_assert(__arithmetic_fence(1.0L) == 1.0L);
 static_assert(__arithmetic_fence((_Float16)1.0f) == (_Float16)1.0f);
+static_assert(__builtin_constant_p(__arithmetic_fence(1.0)));
+static_assert(!__builtin_constant_p(__arithmetic_fence(__builtin_complex(1.0, 2.0))));
 
 float arithmetic_fence_float(float value, float other)
 {

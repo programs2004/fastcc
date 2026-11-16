@@ -29,3 +29,20 @@ enum { C = 1 / 0 };
 
 // CHECK: error: static assertion expression is not an integral constant expression
 static_assert(1 % 0);
+
+// CHECK: error: static assertion expression is not an integral constant expression
+static_assert(a);
+
+int runtime_value(void);
+
+// CHECK: error: constexpr variable 'array' must be initialized by a constant expression
+constexpr int array[] = {1, runtime_value()};
+
+// CHECK: error: constexpr variable 'nested_array' must be initialized by a constant expression
+constexpr int nested_array[2][2] = {{1, 2}, {3, runtime_value()}};
+
+// CHECK: error: constexpr variable 'float_division' must be initialized by a constant expression
+constexpr float float_division = 1.0f / 0.0f;
+
+// CHECK: error: constexpr variable 'double_division' must be initialized by a constant expression
+constexpr double double_division = 0.0 / -0.0;

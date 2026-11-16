@@ -607,25 +607,13 @@ size_t expr_nonzero(struct ASTContext *ctx, struct Expr *expr)
 size_t expr_object_size(struct ASTContext *ctx, struct Expr *expr)
 {
     struct ExprConstant *constant = expr_evaluate(ctx, expr);
-    if (IsStringConstant(constant)) {
-        auto string = container_of(constant, struct StringConstant, constant);
-        return (string->value.size + 1) - string->offset;
-    }
-
-    if (IsWideStringConstant(constant)) {
-        auto string = container_of(constant, struct WideStringConstant, constant);
-        size_t count = (string->value.size + 1) - string->offset;
-        return count * type_sizeof(ctx, GetWCharType(ctx)->base);
-    }
-
     if (!IsLValueConstant(constant))
         return 0;
 
     auto lvalue = container_of(constant, struct LValueConstant, constant);
-    if (!lvalue->symbol)
-        return 0;
+    struct QualType *base = lvalue->expr ? lvalue->expr->type : lvalue->decl->type;
 
-    struct Type *type = type_canonical(lvalue->symbol->type->base);
+    struct Type *type = type_canonical(base->base);
     if (!IsObjectType(ctx, type) || !IsCompleteType(ctx, type) ||
         (IsArrayType(type) && IsVariablyModifiedType(ctx, type)))
         return 0;

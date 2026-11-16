@@ -342,11 +342,6 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
         return ptr_entry_lookup(&ctx->functions, derived->function);
     }
 
-    case MIR_VALUE_STRING: {
-        auto derived = container_of(value, struct MirStringValue, value);
-        return LLVMConstStringInContext2(ctx->context, derived->string.data, derived->string.size, false);
-    }
-
     case MIR_VALUE_INTEGER: {
         auto derived = container_of(value, struct MirIntegerValue, value);
         LLVMTypeRef type = llvm_type(ctx, derived->type);

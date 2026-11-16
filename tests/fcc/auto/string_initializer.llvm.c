@@ -11,6 +11,8 @@
 // RUN: clang -std=c23 -target x86_64-apple-darwin -S -emit-llvm -o %t.x86_64-darwin.clang.ll %s
 // RUN: llvm-diff %t.x86_64-darwin.fcc.ll %t.x86_64-darwin.clang.ll
 
+#include <stddef.h>
+
 struct S {
     char zName[7];
 };
@@ -32,3 +34,15 @@ void f(void)
 
 static_assert(sizeof(b) == 7);
 static_assert(sizeof(matrix) == 8);
+static_assert("" && 1);
+static_assert("" ? 1 : 0);
+static_assert((bool)"");
+
+const char *string_pointer = "second";
+const char *string_pointers[] = {"second", "second", "x"};
+const wchar_t *wide_string_pointer = L"second";
+
+const char *string_select(int value)
+{
+    return value ? "second" : "x";
+}

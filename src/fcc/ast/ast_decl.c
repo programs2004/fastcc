@@ -360,7 +360,7 @@ struct Decl *CreateStaticAssertDecl(struct ASTContext *ctx, struct SrcLoc Loc, s
     new->cond = cond;
     new->message = message;
 
-    if (IsLValueConstant(constant) || IsInvalidConstant(constant)) {
+    if (IsInvalidConstant(constant)) {
         report_error(ctx->report, cond->Loc, "static assertion expression is not an integral constant expression");
         return &new->decl;
     }
@@ -676,6 +676,8 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
             report_error(ctx->report, expr->Loc, "array initializer must be an initializer list or string literal");
             return;
         }
+
+        expr->type = decl->type;
     } else {
         struct QualType *type = type_unqual(ctx, decl->type);
         struct Expr *conv = expr;

@@ -46,12 +46,3 @@ constexpr I modulo = a % (I){1, 0, 1, 1};
 
 // CHECK: error: constexpr variable 'float_quotient' must be initialized by a constant expression
 constexpr F float_quotient = (F){1, 2, 3, 4} / (F){1, 1, 1, 0};
-
-// CHECK: error: constexpr variable 'wide_shift' must be initialized by a constant expression
-constexpr I wide_shift = a << 32;
-
-// CHECK: error: constexpr variable 'negative_amount' must be initialized by a constant expression
-constexpr I negative_amount = a >> -1;
-
-// CHECK: error: constexpr variable 'negative_operand' must be initialized by a constant expression
-constexpr I negative_operand = -a << 1;

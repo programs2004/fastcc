@@ -24,22 +24,38 @@ wchar_t *wmemmove(wchar_t *, const wchar_t *, size_t);
 
 wchar_t wide_array[] = L"abc";
 wchar_t wide_array_sized[4] = L"abc";
+constexpr wchar_t wide_constant_array[] = L"abc";
+constexpr wchar_t wide_unterminated_array[3] = L"abc";
+constexpr wchar_t wide_padded_array[8] = L"ab";
+constexpr wchar_t wide_padded_list[8] = {L'a', L'b'};
+
+static_assert(!__builtin_constant_p(__builtin_wcslen(wide_unterminated_array)));
+static_assert(!__builtin_constant_p(__builtin_wcschr(wide_unterminated_array, L'\0')));
+static_assert(__builtin_wmemcmp(wide_padded_array + 2, L"\0\0\0\0\0", 6) == 0);
+static_assert(__builtin_wmemcmp(wide_padded_list + 2, L"\0\0\0\0\0", 6) == 0);
+static_assert(__builtin_wcslen(wide_padded_array + 7) == 0);
+static_assert(__builtin_wcslen(wide_padded_list + 7) == 0);
 
 static_assert(__builtin_wcschr(L"abc", L'b') != nullptr);
 static_assert(wcschr(L"abc", L'b') != nullptr);
 static_assert(__builtin_wcschr(L"abc", L'z') == nullptr);
 static_assert(wcschr(L"abc", L'z') == nullptr);
 static_assert(__builtin_wcschr(L"abc", L'\0') != nullptr);
+static_assert(__builtin_wcscmp(__builtin_wcschr(L"abc", L'b'), L"bc") == 0);
 
 static_assert(__builtin_wcscmp(L"abc", L"abc") == 0);
 static_assert(wcscmp(L"abc", L"abc") == 0);
 static_assert(__builtin_wcscmp(L"abc", L"abd") == -1);
 static_assert(wcscmp(L"abd", L"abc") == 1);
 static_assert(__builtin_wcscmp(L"a\0b", L"a\0c") == 0);
+static_assert(wcscmp(wide_constant_array, L"abd") == -1);
 
 static_assert(__builtin_wcslen(L"") == 0);
 static_assert(wcslen(L"fastcc") == 6);
 static_assert(__builtin_wcslen(L"a\0b") == 1);
+static_assert(wcslen(wide_constant_array) == 3);
+static_assert(__builtin_wcslen(&L"abc"[1]) == 2);
+static_assert(wcslen(wide_constant_array + 2) == 1);
 
 static_assert(__builtin_wcsncmp(L"abc", L"abd", 0) == 0);
 static_assert(wcsncmp(L"abc", L"abd", 2) == 0);
@@ -59,6 +75,7 @@ static_assert(wmemcmp(L"abc", L"abd", 3) == -1);
 static_assert(__builtin_wmemcmp(L"abc", L"abd", 1) == 0);
 static_assert(wmemcmp(L"a\0b", L"a\0c", 3) == -1);
 static_assert(wmemcmp(nullptr, nullptr, 0) == 0);
+static_assert(wmemcmp(wide_constant_array, L"abd", 3) == -1);
 
 static_assert(__builtin_wmemcpy(nullptr, nullptr, 0) == nullptr);
 static_assert(wmemcpy(nullptr, nullptr, 0) == nullptr);
@@ -67,6 +84,9 @@ static_assert(wmemmove(nullptr, nullptr, 0) == nullptr);
 
 const wchar_t *wcschr_builtin_constant = __builtin_wcschr(L"abc", L'b');
 const wchar_t *wcschr_implicit_constant = wcschr(L"abc", L'b');
+const wchar_t *wmemchr_array_constant = __builtin_wmemchr(wide_constant_array, L'c', 3);
+const wchar_t *wide_offset_constant = __builtin_wcschr(L"abc", L'a') + 1;
+const wchar_t *wide_constants[] = {L"abc", L"abc"};
 
 wchar_t *wcschr_builtin(const wchar_t *value, wchar_t character)
 {

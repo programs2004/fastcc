@@ -17,6 +17,8 @@
         _x > _y ? _x : _y;                                                                                             \
     })
 
+#define min3(x, y, z) min((typeof(x))min(x, y), z)
+
 #define swap(a, b)                                                                                                     \
     do {                                                                                                               \
         typeof(a) __tmp = (a);                                                                                         \

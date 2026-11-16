@@ -926,12 +926,6 @@ struct HirValue hir_emit_complex(struct HirModule *ctx, struct HirValue real, st
     return hir_value(mir_emit_struct(&ctx->module, record, fields), type);
 }
 
-struct HirValue hir_emit_string(struct HirModule *ctx, struct sv value)
-{
-    struct HirType *type = hir_type_array(ctx, hir_type_i8(), value.size + 1);
-    return hir_value(mir_emit_string(&ctx->module, value), type);
-}
-
 static struct MirValue **hir_values_convert(struct HirModule *ctx, struct HirValue values[], size_t num_values)
 {
     if (num_values == 0)

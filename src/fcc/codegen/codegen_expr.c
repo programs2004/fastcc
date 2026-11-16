@@ -9,6 +9,7 @@
 #include "linux/minmax.h"
 
 #include <assert.h>
+#include <string.h>
 
 static struct HirValue codegen_zero(struct codegen *ctx, struct Type *type)
 {
@@ -774,7 +775,7 @@ static struct HirValue codegen_decl_addr(struct codegen *ctx, struct ValueDecl *
 }
 
 struct string_entry {
-    bool wide;
+    size_t size;
     struct sv value;
     struct HirGlobal *global;
     struct rb_node node;
@@ -785,8 +786,8 @@ static int string_entry_cmp(const void *key, const struct rb_node *node)
     const struct string_entry *a = key;
     auto b = rb_entry(node, struct string_entry, node);
 
-    if (a->wide != b->wide)
-        return a->wide - b->wide;
+    if (a->size != b->size)
+        return a->size < b->size ? -1 : 1;
 
     return sv_strcmp(a->value, b->value);
 }
@@ -797,49 +798,58 @@ static bool string_entry_less(struct rb_node *node, const struct rb_node *parent
     return string_entry_cmp(entry, parent) < 0;
 }
 
-static struct string_entry *codegen_string_entry(struct codegen *ctx, struct sv value, bool wide)
+static struct string_entry *codegen_string_entry(struct codegen *ctx, struct ArrayConstant *array, struct Type *type)
 {
-    struct string_entry key = {.value = value, .wide = wide};
+    auto array_ty = container_of(type, struct ConstantArrayType, type);
+    size_t size = type_sizeof(ctx->ast, array_ty->elem->base);
+
+    char *bytes = arena_bump(&ctx->arena, array_ty->size * size);
+    memset(bytes, 0, array_ty->size * size);
+
+    for (size_t i = 0; i < array->count; i++) {
+        if (!IsIntegerConstant(array->elems[i]))
+            return nullptr;
+
+        auto integral = container_of(array->elems[i], struct IntegerConstant, constant);
+        mpi_memcpy(bytes + i * size, integral->value.mpi);
+    }
+
+    struct sv value = sv_new(bytes, array_ty->size * size);
+    struct string_entry key = {.size = size, .value = value};
+
     struct rb_node *node = rb_find(&key, &ctx->strings, string_entry_cmp);
     if (node)
         return rb_entry(node, struct string_entry, node);
 
     struct string_entry *entry = arena_bump(&ctx->arena, sizeof *entry);
-    entry->wide = wide;
-    entry->value = value;
+    entry->size = key.size;
+    entry->value = key.value;
     entry->global = nullptr;
 
     rb_add(&entry->node, &ctx->strings, string_entry_less);
     return entry;
 }
 
-static struct HirValue codegen_string_literal(struct codegen *ctx, struct sv val, s64 offset)
+static struct HirValue codegen_array_address(struct codegen *ctx, struct Expr *expr, size_t offset)
 {
-    struct string_entry *entry = codegen_string_entry(ctx, val, false);
-    if (!entry->global) {
-        struct HirValue init = hir_emit_string(ctx->module, val);
-        entry->global = hir_module_global(ctx->module, ".str", init.type, init, MIR_LINKAGE_LOCAL, true, true, false);
-    }
-    return hir_emit_global(ctx->module, entry->global, offset);
-}
+    struct ExprConstant *constant = expr_evaluate(ctx->ast, expr);
+    auto array = container_of(constant, struct ArrayConstant, constant);
 
-static struct HirValue codegen_wide_string_literal(struct codegen *ctx, struct sv val, s64 offset)
-{
-    struct HirType *type = codegen_type(ctx, GetWCharType(ctx->ast)->base);
-    struct string_entry *entry = codegen_string_entry(ctx, val, true);
-    if (entry->global)
-        return hir_emit_global(ctx->module, entry->global, offset * (type->size / 8));
+    struct Type *canon = type_canonical(expr->type->base);
+    struct string_entry *entry = codegen_string_entry(ctx, array, canon);
 
-    struct HirValue *elems = arena_bump(&ctx->arena, val.size * sizeof(struct HirValue));
-    for (size_t i = 0; i < val.size; i++) {
-        elems[i] = hir_emit_integer(ctx->module, type, u64_to_mpi(val.data[i]));
+    if (entry && entry->global)
+        return hir_emit_global(ctx->module, entry->global, offset);
+
+    struct HirValue init = codegen_constant_as(ctx, constant, canon);
+    struct HirGlobal *global =
+        hir_module_global(ctx->module, ".str", init.type, init, MIR_LINKAGE_LOCAL, true, true, false);
+
+    if (entry) {
+        entry->global = global;
     }
 
-    struct HirType *array_ty = hir_type_array(ctx->module, type, val.size + 1);
-    struct HirValue array = hir_emit_array(ctx->module, array_ty, elems, val.size);
-
-    entry->global = hir_module_global(ctx->module, ".str", array_ty, array, MIR_LINKAGE_LOCAL, true, true, false);
-    return hir_emit_global(ctx->module, entry->global, offset * (type->size / 8));
+    return hir_emit_global(ctx->module, global, offset);
 }
 
 struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *expr)
@@ -863,19 +873,8 @@ struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *expr)
     }
 
     case StringLiteral:
-    case PredefinedExpr: {
-        auto derived = container_of(expr, struct StringLiteral, expr);
-        struct QualType *element = GetElementType(ctx->ast, derived->type);
-
-        struct HirValue addr;
-        if (IsCharType(element->base)) {
-            addr = codegen_string_literal(ctx, derived->value, 0);
-        } else {
-            addr = codegen_wide_string_literal(ctx, derived->value, 0);
-        }
-
-        return lvalue_new(addr, nullptr);
-    }
+    case PredefinedExpr:
+        return lvalue_new(codegen_array_address(ctx, expr, 0), nullptr);
 
     case DeclRefExpr: {
         auto derived = container_of(expr, struct DeclRefExpr, expr);
@@ -2047,7 +2046,7 @@ static struct HirValue codegen_builtin_constant_p(struct codegen *ctx, struct Ca
         return codegen_iconst(ctx, expr->type->base, u64_to_mpi(0));
 
     struct Type *canon = type_canonical(arg->type->base);
-    if (!IsArithmeticType(canon))
+    if (!IsArithmeticType(canon) || IsComplexIntegerType(canon))
         return codegen_iconst(ctx, expr->type->base, u64_to_mpi(0));
 
     struct HirValue value = codegen_expr(ctx, arg);
@@ -3733,7 +3732,7 @@ static struct HirValue codegen_complex_expr(struct codegen *ctx, struct Expr *ex
                 return codegen_constant_as(ctx, var->constant, var->type->base);
 
             struct QualType *type = type_desugar(ctx->ast, var->type);
-            if ((type->quals & TQ_CONST) && var->expr) {
+            if ((type->quals & (TQ_CONST | TQ_VOLATILE)) == TQ_CONST && var->expr) {
                 struct ExprConstant *constant = expr_evaluate(ctx->ast, var->expr);
                 if (IsCompileTimeConstant(constant))
                     return codegen_constant_as(ctx, constant, var->type->base);
@@ -4043,7 +4042,7 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
                 return codegen_constant_as(ctx, var->constant, var->type->base);
 
             struct QualType *type = type_desugar(ctx->ast, var->type);
-            if ((type->quals & TQ_CONST) && var->expr) {
+            if ((type->quals & (TQ_CONST | TQ_VOLATILE)) == TQ_CONST && var->expr) {
                 struct ExprConstant *constant = expr_evaluate(ctx->ast, var->expr);
                 if (IsCompileTimeConstant(constant))
                     return codegen_constant_as(ctx, constant, var->type->base);
@@ -4225,28 +4224,12 @@ static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConst
         return hir_emit_complex(ctx->module, real, imag);
     }
 
-    case StringConstant: {
-        auto derived = container_of(constant, struct StringConstant, constant);
-        return codegen_string_literal(ctx, derived->value, derived->offset);
-    }
-
-    case WideStringConstant: {
-        auto derived = container_of(constant, struct WideStringConstant, constant);
-        return codegen_wide_string_literal(ctx, derived->value, derived->offset);
-    }
-
     case ArrayConstant: {
         auto derived = container_of(constant, struct ArrayConstant, constant);
-        size_t num_elems = derived->count;
+        auto array = container_of(canon, struct IncompleteArrayType, type);
 
-        struct Type *elem;
-        if (IsPointerType(canon)) {
-            auto pointer = container_of(canon, struct PointerType, type);
-            elem = pointer->pointee->base;
-        } else {
-            auto array = container_of(canon, struct IncompleteArrayType, type);
-            elem = array->elem->base;
-        }
+        size_t num_elems = derived->count;
+        struct Type *elem = array->elem->base;
 
         size_t count = num_elems;
         if (IsConstantArrayType(canon)) {
@@ -4261,18 +4244,7 @@ static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConst
 
         struct HirType *elem_ty = codegen_type(ctx, elem);
         struct HirType *array_ty = hir_type_array(ctx->module, elem_ty, count);
-        struct HirValue new = hir_emit_array(ctx->module, array_ty, elems, num_elems);
-
-        if (IsPointerType(canon)) {
-            static int num_array;
-            const char *sym = fcc_aprintf(&ctx->arena, ".const.arr.%d", num_array++);
-
-            struct HirGlobal *global =
-                hir_module_global(ctx->module, sym, new.type, new, MIR_LINKAGE_LOCAL, true, false, false);
-            return hir_emit_global(ctx->module, global, 0);
-        }
-
-        return new;
+        return hir_emit_array(ctx->module, array_ty, elems, num_elems);
     }
 
     case UnionConstant: {
@@ -4309,7 +4281,13 @@ static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConst
 
     case LValueConstant: {
         auto derived = container_of(constant, struct LValueConstant, constant);
-        return codegen_decl_addr(ctx, derived->symbol, derived->offset);
+        if (derived->decl)
+            return codegen_decl_addr(ctx, derived->decl, derived->offset);
+
+        if (derived->expr)
+            return codegen_array_address(ctx, derived->expr, derived->offset);
+
+        unreachable();
     }
     }
 }
