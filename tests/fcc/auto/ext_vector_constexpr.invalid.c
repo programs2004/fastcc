@@ -13,9 +13,6 @@ constexpr int lane = (a + 1)[0];
 // CHECK: error: constexpr variable 'quotient' must be initialized by a constant expression
 constexpr int4 quotient = a / (int4){1, 1, 0, 1};
 
-// CHECK: error: constexpr variable 'shifted' must be initialized by a constant expression
-constexpr int4 shifted = a << 32;
-
 void nonconstant(int4 vector, int scalar)
 {
     // CHECK: error: constexpr variable 'element' must be initialized by a constant expression

@@ -631,21 +631,6 @@ static struct LirgenValues *lirgen_values(struct Lirgen *ctx, struct MirValue *s
         return lirgen_single(ctx, value);
     }
 
-    case MIR_VALUE_STRING: {
-        auto derived = container_of(source, struct MirStringValue, value);
-
-        struct LirType *type = lir_type_i8();
-        size_t count = lirgen_num_fields(ctx, source->type);
-
-        struct LirgenValues *new = lirgen_values_new(ctx, count);
-        for (size_t i = 0; i < new->count; i++) {
-            struct mpi number = mpi_new(8, derived->string.data[i], 0);
-            new->values[i] = lir_emit_iconst(&ctx->builder, type, number);
-        }
-
-        return new;
-    }
-
     case MIR_VALUE_ARRAY: {
         auto derived = container_of(source, struct MirArrayValue, value);
         auto array = container_of(source->type, struct MirArrayType, type);
@@ -758,12 +743,6 @@ static void lirgen_data(struct Lirgen *ctx, struct LirData *data, size_t offset,
     case MIR_VALUE_FLOAT: {
         auto derived = container_of(value, struct MirFloatValue, value);
         mpf_memcpy(data->bytes + offset, derived->number);
-        break;
-    }
-
-    case MIR_VALUE_STRING: {
-        auto derived = container_of(value, struct MirStringValue, value);
-        memcpy(data->bytes + offset, derived->string.data, derived->string.size);
         break;
     }
 

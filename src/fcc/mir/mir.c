@@ -417,16 +417,6 @@ bool mir_value_is_zero(struct MirValue *value)
         return mpi_usign(derived->number) == 0;
     }
 
-    case MIR_VALUE_STRING: {
-        auto derived = container_of(value, struct MirStringValue, value);
-        for (size_t i = 0; i < derived->string.size; i++) {
-            if (derived->string.data[i] != 0)
-                return false;
-        }
-
-        return true;
-    }
-
     case MIR_VALUE_ARRAY: {
         auto derived = container_of(value, struct MirArrayValue, value);
         size_t count = container_of(value->type, struct MirArrayType, type)->count;
@@ -505,15 +495,6 @@ struct MirValue *mir_emit_float(struct MirModule *ctx, struct MirType *type, str
     struct MirFloatValue *new = arena_bump(&ctx->arena, sizeof *new);
     mir_emit_init(&new->value, MIR_VALUE_FLOAT, type);
     new->number = value;
-    return &new->value;
-}
-
-struct MirValue *mir_emit_string(struct MirModule *ctx, struct sv value)
-{
-    struct MirStringValue *new = arena_bump(&ctx->arena, sizeof *new);
-    struct MirArrayType *array_ty = mir_type_array(ctx, mir_type_i8(), value.size + 1);
-    mir_emit_init(&new->value, MIR_VALUE_STRING, &array_ty->type);
-    new->string = sv_strdup(&ctx->arena, value);
     return &new->value;
 }
 

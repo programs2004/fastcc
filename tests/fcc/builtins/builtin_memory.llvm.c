@@ -19,6 +19,8 @@ void *memcpy(void *, const void *, size_t);
 void *memmove(void *, const void *, size_t);
 void *memset(void *, int, size_t);
 
+constexpr unsigned char memory_array[] = {'a', 'b', 'c', '\0'};
+
 static_assert(__builtin_bcmp("abc", "abc", 3) == 0);
 static_assert(__builtin_bcmp("abc", "abd", 3) != 0);
 static_assert(__builtin_bcmp("abc", "abd", 1) == 0);
@@ -38,6 +40,10 @@ static_assert(__builtin_memcmp("abc", "abd", 3) == -1);
 static_assert(memcmp("abd", "abc", 3) == 1);
 static_assert(__builtin_memcmp("abc", "abd", 1) == 0);
 static_assert(memcmp(nullptr, nullptr, 0) == 0);
+static_assert(memcmp(memory_array, "abd", 3) == -1);
+static_assert(__builtin_memcmp("abc", "abd", 100) == -1);
+static_assert(memcmp(memory_array + 1, "bc", 2) == 0);
+static_assert(__builtin_memcmp(__builtin_char_memchr("abc", 'a', 3) + 1, "bd", 2) == -1);
 
 static_assert(__builtin_char_memchr("abc", 'b', 3) != nullptr);
 static_assert(__builtin_char_memchr("abc", 'z', 3) == nullptr);
@@ -52,6 +58,7 @@ static_assert(memmove(nullptr, nullptr, 0) == nullptr);
 const void *memchr_builtin_constant = __builtin_memchr("abc", 'b', 3);
 const void *memchr_implicit_constant = memchr("abc", 'b', 3);
 char *char_memchr_builtin_constant = __builtin_char_memchr("abc", 'b', 3);
+const void *memchr_array_constant = __builtin_memchr(memory_array, 'c', 4);
 
 void *memchr_builtin(const void *value, int character, size_t size)
 {

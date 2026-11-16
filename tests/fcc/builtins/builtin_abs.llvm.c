@@ -54,3 +54,28 @@ long long llabs_min(void)
 {
     return __builtin_llabs(-9223372036854775807LL - 1LL);
 }
+
+int abs_side_effect(void);
+
+int abs_comma(void)
+{
+    return __builtin_abs((abs_side_effect(), -2));
+}
+
+int abs_array_initializer(void)
+{
+    return __builtin_abs(((int[]){-2, abs_side_effect()})[0]);
+}
+
+int abs_nested_initializer(void)
+{
+    return __builtin_abs(((int[2][2]){{-2, 1}, {abs_side_effect(), 3}})[0][0]);
+}
+
+constexpr int abs_values[2] = {-2, 3};
+static_assert(!__builtin_constant_p(*(const volatile int *)abs_values));
+
+int abs_volatile_element(void)
+{
+    return __builtin_abs(*(const volatile int *)abs_values);
+}

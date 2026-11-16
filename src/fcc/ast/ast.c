@@ -106,24 +106,6 @@ struct ExprConstant *CreateComplexFloatingConstant(struct ASTContext *ctx, struc
     return &new->constant;
 }
 
-struct ExprConstant *CreateStringConstant(struct ASTContext *ctx, struct sv value, size_t offset)
-{
-    struct StringConstant *new = arena_bump(&ctx->arena, sizeof *new);
-    InitExprConstant(&new->constant, StringConstant);
-    new->value = value;
-    new->offset = offset;
-    return &new->constant;
-}
-
-struct ExprConstant *CreateWideStringConstant(struct ASTContext *ctx, struct sv value, size_t offset)
-{
-    struct WideStringConstant *new = arena_bump(&ctx->arena, sizeof *new);
-    InitExprConstant(&new->constant, WideStringConstant);
-    new->value = value;
-    new->offset = offset;
-    return &new->constant;
-}
-
 struct ExprConstant *CreateArrayConstant(struct ASTContext *ctx, size_t count)
 {
     struct ArrayConstant *new = arena_bump(&ctx->arena, struct_size(new, elems, count));
@@ -157,11 +139,13 @@ struct ExprConstant *CreateUnionConstant(struct ASTContext *ctx, struct FieldDec
     return &new->constant;
 }
 
-struct ExprConstant *CreateLValueConstant(struct ASTContext *ctx, struct ValueDecl *symbol, size_t offset)
+struct ExprConstant *CreateLValueConstant(struct ASTContext *ctx, struct Expr *expr, struct ValueDecl *decl,
+                                          size_t offset)
 {
     struct LValueConstant *new = arena_bump(&ctx->arena, sizeof(struct LValueConstant));
     InitExprConstant(&new->constant, LValueConstant);
-    new->symbol = symbol;
+    new->decl = decl;
+    new->expr = expr;
     new->offset = offset;
     return &new->constant;
 }
@@ -233,8 +217,6 @@ bool IsCompileTimeConstant(struct ExprConstant *constant)
     case FloatingConstant:
     case ComplexIntegerConstant:
     case ComplexFloatingConstant:
-    case StringConstant:
-    case WideStringConstant:
         return true;
 
     case ArrayConstant: {
@@ -262,10 +244,13 @@ bool IsCompileTimeConstant(struct ExprConstant *constant)
 
     case LValueConstant: {
         auto derived = container_of(constant, struct LValueConstant, constant);
-        if (derived->symbol && derived->symbol->kind == FunctionDecl)
+        if (derived->expr)
+            return IsStringLiteralExpr(derived->expr);
+
+        if (derived->decl->kind == FunctionDecl)
             return true;
 
-        return derived->symbol && !IsLocalStorage(derived->symbol);
+        return !IsLocalStorage(derived->decl);
     }
 
     case VectorConstant: {
@@ -364,39 +349,6 @@ static struct ExprConstant *CreateZeroConstant(struct ASTContext *ctx, struct Ty
     unreachable();
 }
 
-static void record_set_path(struct ASTContext *ctx, struct ExprConstant *record, struct FieldDecl **paths,
-                            size_t num_paths, struct ExprConstant *constant)
-{
-    for (size_t i = 0; i < num_paths; i++) {
-        struct FieldDecl *head = paths[i];
-        bool end = (i == num_paths - 1);
-
-        if (IsStructConstant(record)) {
-            auto derived = container_of(record, struct StructConstant, constant);
-            if (end) {
-                derived->fields[head->index] = constant;
-                return;
-            }
-
-            record = derived->fields[head->index];
-        } else {
-            auto derived = container_of(record, struct UnionConstant, constant);
-            if (end) {
-                derived->field = head;
-                derived->member = constant;
-                return;
-            }
-
-            if (derived->field != head) {
-                derived->field = head;
-                derived->member = CreateZeroConstant(ctx, head->type->base);
-            }
-
-            record = derived->member;
-        }
-    }
-}
-
 static struct ExprConstant *eval_init_record(struct ASTContext *ctx, struct InitListExpr *init)
 {
     struct Type *canon = type_canonical(init->type->base);
@@ -406,14 +358,22 @@ static struct ExprConstant *eval_init_record(struct ASTContext *ctx, struct Init
     struct ExprConstant *result = CreateZeroConstant(ctx, init->type->base);
 
     if (record->is_union) {
+        auto derived = container_of(result, struct UnionConstant, constant);
+
         auto it = list_first_entry_or_null(&init->inits, struct Expr, node);
         if (it && it->kind != ImplicitValueInitExpr) {
             struct ExprConstant *constant = expr_evaluate(ctx, it);
-            record_set_path(ctx, result, &init->field, 1, constant);
+            if (IsInvalidConstant(constant))
+                return constant;
+
+            derived->field = init->field;
+            derived->member = constant;
         }
 
         return result;
     } else {
+        auto derived = container_of(result, struct StructConstant, constant);
+
         struct Expr *it;
         struct ValueDecl *field = nullptr;
 
@@ -430,21 +390,18 @@ static struct ExprConstant *eval_init_record(struct ASTContext *ctx, struct Init
                 continue;
 
             struct ExprConstant *constant = expr_evaluate(ctx, it);
-            if (field->kind == FieldDecl) {
-                auto decl = container_of(field, struct FieldDecl, vdecl);
-                record_set_path(ctx, result, &decl, 1, constant);
-            } else {
-                assert(field->kind == IndirectFieldDecl);
-                auto idecl = container_of(field, struct IndirectFieldDecl, vdecl);
-                record_set_path(ctx, result, idecl->paths, idecl->num_paths, constant);
-            }
+            if (IsInvalidConstant(constant))
+                return constant;
+
+            auto decl = container_of(field, struct FieldDecl, vdecl);
+            derived->fields[decl->index] = constant;
         }
 
         return result;
     }
 }
 
-static struct ExprConstant *eval_init_complex(struct ASTContext *ctx, struct InitListExpr *init)
+static struct ExprConstant *eval_init_scalar(struct ASTContext *ctx, struct InitListExpr *init)
 {
     if (list_empty(&init->inits))
         return CreateZeroConstant(ctx, init->type->base);
@@ -458,26 +415,19 @@ static struct ExprConstant *eval_init_complex(struct ASTContext *ctx, struct Ini
     auto second = list_next_entry(first, node);
     struct ExprConstant *imag = expr_evaluate(ctx, second);
 
-    struct Type *canon = type_canonical(init->type->base);
-    if (IsComplexIntegerType(canon)) {
-        if (!IsIntegerConstant(real) || !IsIntegerConstant(imag))
-            return CreateInvalidConstant(ctx);
-
+    if (IsIntegerConstant(real) && IsIntegerConstant(imag)) {
         auto a = container_of(real, struct IntegerConstant, constant);
         auto b = container_of(imag, struct IntegerConstant, constant);
         return CreateComplexIntegerConstant(ctx, a->value, b->value);
     }
 
-    if (IsComplexFloatingType(canon)) {
-        if (!IsFloatingConstant(real) || !IsFloatingConstant(imag))
-            return CreateInvalidConstant(ctx);
-
+    if (IsFloatingConstant(real) && IsFloatingConstant(imag)) {
         auto a = container_of(real, struct FloatingConstant, constant);
         auto b = container_of(imag, struct FloatingConstant, constant);
         return CreateComplexFloatingConstant(ctx, a->value, b->value);
     }
 
-    unreachable();
+    return CreateInvalidConstant(ctx);
 }
 
 static struct ExprConstant *eval_unary_expr_or_type_trait(struct ASTContext *ctx, struct UnaryExprOrTypeTraitExpr *expr)
@@ -487,12 +437,68 @@ static struct ExprConstant *eval_unary_expr_or_type_trait(struct ASTContext *ctx
     return CreateIntegerConstantAs(ctx, GetSizeType(ctx)->base, u64_to_mps(value));
 }
 
+static struct ExprConstant *eval_address_offset(struct ASTContext *ctx, struct ExprConstant *address, size_t offset)
+{
+    auto lvalue = container_of(address, struct LValueConstant, constant);
+    return CreateLValueConstant(ctx, lvalue->expr, lvalue->decl, lvalue->offset + offset);
+}
+
+static struct ExprConstant *eval_lvalue_base(struct ASTContext *ctx, struct LValueConstant *lvalue)
+{
+    if (lvalue->expr)
+        return expr_evaluate(ctx, lvalue->expr);
+
+    if (lvalue->decl->kind != VarDecl)
+        return CreateInvalidConstant(ctx);
+
+    auto var = container_of(lvalue->decl, struct VarDecl, vdecl);
+    if (!var->constant)
+        return CreateInvalidConstant(ctx);
+
+    return var->constant;
+}
+
+static struct ExprConstant *eval_deref_value(struct ASTContext *ctx, struct ExprConstant *address,
+                                             struct QualType *type)
+{
+    if (!IsLValueConstant(address))
+        return CreateInvalidConstant(ctx);
+
+    auto lvalue = container_of(address, struct LValueConstant, constant);
+    struct ExprConstant *value = eval_lvalue_base(ctx, lvalue);
+
+    size_t offset = lvalue->offset;
+    struct QualType *base = lvalue->expr ? lvalue->expr->type : lvalue->decl->type;
+
+    while (offset || !type_unqual_equals(ctx, base->base, type->base)) {
+        if (!IsArrayConstant(value))
+            return CreateInvalidConstant(ctx);
+
+        struct Type *canon = type_canonical(base->base);
+        auto array_ty = container_of(canon, struct ConstantArrayType, type);
+
+        size_t size = type_sizeof(ctx, array_ty->elem->base);
+        size_t index = offset / size;
+
+        if (index >= array_ty->size)
+            return CreateInvalidConstant(ctx);
+
+        auto array = container_of(value, struct ArrayConstant, constant);
+        value = array->elems[index];
+
+        base = array_ty->elem;
+        offset %= size;
+    }
+
+    return value;
+}
+
 static struct ExprConstant *eval_lvalue_address(struct ASTContext *ctx, struct Expr *expr)
 {
     expr = expr_unsugar(expr);
     if (expr->kind == DeclRefExpr) {
         auto ref = container_of(expr, struct DeclRefExpr, expr);
-        return CreateLValueConstant(ctx, ref->decl, 0);
+        return CreateLValueConstant(ctx, nullptr, ref->decl, 0);
     }
 
     if (expr->kind == UnaryExpr) {
@@ -535,10 +541,7 @@ static struct ExprConstant *eval_lvalue_address(struct ASTContext *ctx, struct E
         struct RecordDecl *record = type_record_decl(record_ty);
 
         struct ValueDecl *decl = record_lookup(record, member->member->symbol);
-        size_t offset = record_offset(ctx, record, decl);
-
-        auto lvalue = container_of(address, struct LValueConstant, constant);
-        return CreateLValueConstant(ctx, lvalue->symbol, lvalue->offset + offset);
+        return eval_address_offset(ctx, address, record_offset(ctx, record, decl));
     }
 
     if (expr->kind == ArraySubscriptExpr) {
@@ -572,10 +575,7 @@ static struct ExprConstant *eval_lvalue_address(struct ASTContext *ctx, struct E
             return CreateInvalidConstant(ctx);
 
         size_t elem = type_sizeof(ctx, subscript->type->base);
-        size_t offset = elem * mps_to_u64(integral->value);
-
-        auto lvalue = container_of(address, struct LValueConstant, constant);
-        return CreateLValueConstant(ctx, lvalue->symbol, lvalue->offset + offset);
+        return eval_address_offset(ctx, address, elem * mps_to_u64(integral->value));
     }
 
     return CreateInvalidConstant(ctx);
@@ -584,17 +584,21 @@ static struct ExprConstant *eval_lvalue_address(struct ASTContext *ctx, struct E
 static struct ExprConstant *eval_scalar_unary(struct ASTContext *ctx, struct UnaryExpr *expr,
                                               struct ExprConstant *constant)
 {
+    struct Type *type = GetScalarType(expr->type->base);
+
+    if (expr->opcode == UE_Plus)
+        return constant;
+
+    if (expr->opcode == UE_LNot)
+        return CreateIntegerConstantAs(ctx, type, u64_to_mps(IsZeroConstant(constant)));
+
     if (IsIntegerConstant(constant)) {
         auto integral = container_of(constant, struct IntegerConstant, constant);
         switch (expr->opcode) {
-        case UE_Plus:
-            return CreateIntegerConstant(ctx, integral->value);
         case UE_Minus:
             return CreateIntegerConstant(ctx, mps_neg(integral->value));
         case UE_Not:
             return CreateIntegerConstant(ctx, mps_not(integral->value));
-        case UE_LNot:
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(!mps_sign(integral->value)));
         default:
             return CreateInvalidConstant(ctx);
         }
@@ -602,29 +606,19 @@ static struct ExprConstant *eval_scalar_unary(struct ASTContext *ctx, struct Una
 
     if (IsFloatingConstant(constant)) {
         auto floating = container_of(constant, struct FloatingConstant, constant);
-        switch (expr->opcode) {
-        case UE_Plus:
-            return CreateFloatingConstant(ctx, floating->value);
-        case UE_Minus:
-            return CreateFloatingConstant(ctx, mpf_neg(floating->value));
-        case UE_LNot:
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(!mpf_sign(floating->value)));
-        default:
+        if (expr->opcode != UE_Minus)
             return CreateInvalidConstant(ctx);
-        }
+
+        return CreateFloatingConstant(ctx, mpf_neg(floating->value));
     }
 
     if (IsComplexIntegerConstant(constant)) {
         auto complex = container_of(constant, struct ComplexIntegerConstant, constant);
         switch (expr->opcode) {
-        case UE_Plus:
-            return constant;
         case UE_Minus:
             return CreateComplexIntegerConstant(ctx, mps_neg(complex->real), mps_neg(complex->imag));
         case UE_Not:
             return CreateComplexIntegerConstant(ctx, complex->real, mps_neg(complex->imag));
-        case UE_LNot:
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(IsZeroConstant(constant)));
         default:
             return CreateInvalidConstant(ctx);
         }
@@ -633,14 +627,10 @@ static struct ExprConstant *eval_scalar_unary(struct ASTContext *ctx, struct Una
     if (IsComplexFloatingConstant(constant)) {
         auto complex = container_of(constant, struct ComplexFloatingConstant, constant);
         switch (expr->opcode) {
-        case UE_Plus:
-            return constant;
         case UE_Minus:
             return CreateComplexFloatingConstant(ctx, mpf_neg(complex->real), mpf_neg(complex->imag));
         case UE_Not:
             return CreateComplexFloatingConstant(ctx, complex->real, mpf_neg(complex->imag));
-        case UE_LNot:
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(IsZeroConstant(constant)));
         default:
             return CreateInvalidConstant(ctx);
         }
@@ -657,45 +647,17 @@ static struct ExprConstant *eval_vector_unary(struct ASTContext *ctx, struct Una
     struct ExprConstant *result = CreateVectorConstant(ctx, src->count);
     auto dst = container_of(result, struct VectorConstant, constant);
 
-    switch (expr->opcode) {
-    case UE_Plus:
-        for (size_t i = 0; i < src->count; i++) {
-            dst->elems[i] = src->elems[i];
-        }
-        break;
+    for (size_t i = 0; i < src->count; i++) {
+        struct ExprConstant *elem = eval_scalar_unary(ctx, expr, src->elems[i]);
+        if (IsInvalidConstant(elem))
+            return elem;
 
-    case UE_Minus:
-        for (size_t i = 0; i < src->count; i++) {
-            if (IsIntegerConstant(src->elems[i])) {
-                auto integral = container_of(src->elems[i], struct IntegerConstant, constant);
-                dst->elems[i] = CreateIntegerConstant(ctx, mps_neg(integral->value));
-            } else {
-                auto floating = container_of(src->elems[i], struct FloatingConstant, constant);
-                dst->elems[i] = CreateFloatingConstant(ctx, mpf_neg(floating->value));
-            }
+        if (expr->opcode == UE_LNot) {
+            auto mask = container_of(elem, struct IntegerConstant, constant);
+            elem = CreateIntegerConstant(ctx, mps_neg(mask->value));
         }
-        break;
 
-    case UE_Not:
-        for (size_t i = 0; i < src->count; i++) {
-            auto integral = container_of(src->elems[i], struct IntegerConstant, constant);
-            dst->elems[i] = CreateIntegerConstant(ctx, mps_not(integral->value));
-        }
-        break;
-
-    case UE_LNot: {
-        struct QualType *elem = GetElementType(ctx, expr->type);
-        for (size_t i = 0; i < src->count; i++) {
-            struct ExprConstant *mask =
-                CreateIntegerConstantAs(ctx, elem->base, u64_to_mps(IsZeroConstant(src->elems[i])));
-            auto integral = container_of(mask, struct IntegerConstant, constant);
-            dst->elems[i] = CreateIntegerConstant(ctx, mps_neg(integral->value));
-        }
-        break;
-    }
-
-    default:
-        return CreateInvalidConstant(ctx);
+        dst->elems[i] = elem;
     }
 
     return result;
@@ -707,6 +669,12 @@ static struct ExprConstant *eval_unary_expr(struct ASTContext *ctx, struct Unary
         return eval_lvalue_address(ctx, expr->sub);
 
     struct ExprConstant *constant = expr_evaluate(ctx, expr->sub);
+    if (expr->opcode == UE_Deref)
+        return eval_deref_value(ctx, constant, expr->type);
+
+    if (IsInvalidConstant(constant))
+        return constant;
+
     if (IsVectorConstant(constant))
         return eval_vector_unary(ctx, expr, constant);
 
@@ -716,45 +684,40 @@ static struct ExprConstant *eval_unary_expr(struct ASTContext *ctx, struct Unary
 static struct ExprConstant *eval_pointer_arithmetic(struct ASTContext *ctx, struct BinaryExpr *expr,
                                                     struct ExprConstant *LHS, struct ExprConstant *RHS)
 {
-    struct mps index;
-    struct ExprConstant *address;
-
     switch (expr->opcode) {
-    case BE_Add:
-        if (IsLValueConstant(LHS) && IsIntegerConstant(RHS)) {
-            auto integral = container_of(RHS, struct IntegerConstant, constant);
-            index = integral->value;
-            address = LHS;
-        } else if (IsIntegerConstant(LHS) && IsLValueConstant(RHS)) {
-            auto integral = container_of(LHS, struct IntegerConstant, constant);
-            index = integral->value;
-            address = RHS;
-        } else {
-            return CreateInvalidConstant(ctx);
-        }
-        break;
+    case BE_Add: {
+        struct QualType *pointee = GetPointeeType(expr->type->base);
+        size_t scale = type_sizeof(ctx, pointee->base);
 
-    case BE_Sub:
-        if (!IsLValueConstant(LHS) || !IsIntegerConstant(RHS))
+        if (IsIntegerConstant(LHS)) {
+            auto integral = container_of(LHS, struct IntegerConstant, constant);
+            s64 count = mps_to_s64(integral->value);
+            return eval_address_offset(ctx, RHS, count * scale);
+        }
+
+        if (!IsIntegerConstant(RHS))
             return CreateInvalidConstant(ctx);
 
         auto integral = container_of(RHS, struct IntegerConstant, constant);
-        index = mps_neg(integral->value);
-        address = LHS;
-        break;
+        s64 count = mps_to_s64(integral->value);
+        return eval_address_offset(ctx, LHS, count * scale);
+    }
+
+    case BE_Sub: {
+        if (!IsIntegerConstant(RHS))
+            return CreateInvalidConstant(ctx);
+
+        struct QualType *pointee = GetPointeeType(expr->type->base);
+        size_t scale = type_sizeof(ctx, pointee->base);
+
+        auto integral = container_of(RHS, struct IntegerConstant, constant);
+        s64 count = mps_to_s64(mps_neg(integral->value));
+        return eval_address_offset(ctx, LHS, count * scale);
+    }
 
     default:
         return CreateInvalidConstant(ctx);
     }
-
-    struct QualType *pointee = GetPointeeType(expr->type->base);
-    size_t scale = type_sizeof(ctx, pointee->base);
-
-    s64 count = mps_to_s64(index);
-    size_t offset = count * scale;
-
-    auto lvalue = container_of(address, struct LValueConstant, constant);
-    return CreateLValueConstant(ctx, lvalue->symbol, lvalue->offset + offset);
 }
 
 static struct mpf complex_floating_normalize_inf(struct mpf value)
@@ -960,8 +923,10 @@ static struct ExprConstant *eval_complex_floating_real_binary(struct ASTContext 
 static struct ExprConstant *eval_scalar_binary(struct ASTContext *ctx, struct BinaryExpr *expr,
                                                struct ExprConstant *LHS, struct ExprConstant *RHS)
 {
-    struct Type *canon = type_canonical(expr->type->base);
-    struct QualType *type = IsVectorType(canon) ? GetElementType(ctx, expr->type) : expr->type;
+    struct Type *type = GetScalarType(expr->type->base);
+
+    if ((expr->opcode == BE_Div || expr->opcode == BE_Rem) && IsZeroConstant(RHS))
+        return CreateInvalidConstant(ctx);
 
     if (IsFloatingConstant(LHS)) {
         auto fLHS = container_of(LHS, struct FloatingConstant, constant);
@@ -977,17 +942,17 @@ static struct ExprConstant *eval_scalar_binary(struct ASTContext *ctx, struct Bi
         case BE_Sub:
             return CreateFloatingConstant(ctx, mpf_sub(fLHS->value, fRHS->value));
         case BE_LT:
-            return CreateIntegerConstantAs(ctx, type->base, u64_to_mps(mpf_olt(fLHS->value, fRHS->value)));
+            return CreateIntegerConstantAs(ctx, type, u64_to_mps(mpf_olt(fLHS->value, fRHS->value)));
         case BE_GT:
-            return CreateIntegerConstantAs(ctx, type->base, u64_to_mps(mpf_ogt(fLHS->value, fRHS->value)));
+            return CreateIntegerConstantAs(ctx, type, u64_to_mps(mpf_ogt(fLHS->value, fRHS->value)));
         case BE_LE:
-            return CreateIntegerConstantAs(ctx, type->base, u64_to_mps(mpf_ole(fLHS->value, fRHS->value)));
+            return CreateIntegerConstantAs(ctx, type, u64_to_mps(mpf_ole(fLHS->value, fRHS->value)));
         case BE_GE:
-            return CreateIntegerConstantAs(ctx, type->base, u64_to_mps(mpf_oge(fLHS->value, fRHS->value)));
+            return CreateIntegerConstantAs(ctx, type, u64_to_mps(mpf_oge(fLHS->value, fRHS->value)));
         case BE_EQ:
-            return CreateIntegerConstantAs(ctx, type->base, u64_to_mps(mpf_oeq(fLHS->value, fRHS->value)));
+            return CreateIntegerConstantAs(ctx, type, u64_to_mps(mpf_oeq(fLHS->value, fRHS->value)));
         case BE_NE:
-            return CreateIntegerConstantAs(ctx, type->base, u64_to_mps(mpf_une(fLHS->value, fRHS->value)));
+            return CreateIntegerConstantAs(ctx, type, u64_to_mps(mpf_une(fLHS->value, fRHS->value)));
         default:
             unreachable();
         }
@@ -1001,14 +966,8 @@ static struct ExprConstant *eval_scalar_binary(struct ASTContext *ctx, struct Bi
         case BE_Mul:
             return CreateIntegerConstant(ctx, mps_mul(iLHS->value, iRHS->value));
         case BE_Div:
-            if (!mps_sign(iRHS->value))
-                return CreateInvalidConstant(ctx);
-
             return CreateIntegerConstant(ctx, mps_div(iLHS->value, iRHS->value));
         case BE_Rem:
-            if (!mps_sign(iRHS->value))
-                return CreateInvalidConstant(ctx);
-
             return CreateIntegerConstant(ctx, mps_rem(iLHS->value, iRHS->value));
         case BE_Add:
             return CreateIntegerConstant(ctx, mps_add(iLHS->value, iRHS->value));
@@ -1019,17 +978,17 @@ static struct ExprConstant *eval_scalar_binary(struct ASTContext *ctx, struct Bi
         case BE_Shr:
             return CreateIntegerConstant(ctx, mps_shr(iLHS->value, iRHS->value));
         case BE_LT:
-            return CreateIntegerConstantAs(ctx, type->base, u64_to_mps(mps_lt(iLHS->value, iRHS->value)));
+            return CreateIntegerConstantAs(ctx, type, u64_to_mps(mps_lt(iLHS->value, iRHS->value)));
         case BE_GT:
-            return CreateIntegerConstantAs(ctx, type->base, u64_to_mps(mps_gt(iLHS->value, iRHS->value)));
+            return CreateIntegerConstantAs(ctx, type, u64_to_mps(mps_gt(iLHS->value, iRHS->value)));
         case BE_LE:
-            return CreateIntegerConstantAs(ctx, type->base, u64_to_mps(mps_le(iLHS->value, iRHS->value)));
+            return CreateIntegerConstantAs(ctx, type, u64_to_mps(mps_le(iLHS->value, iRHS->value)));
         case BE_GE:
-            return CreateIntegerConstantAs(ctx, type->base, u64_to_mps(mps_ge(iLHS->value, iRHS->value)));
+            return CreateIntegerConstantAs(ctx, type, u64_to_mps(mps_ge(iLHS->value, iRHS->value)));
         case BE_EQ:
-            return CreateIntegerConstantAs(ctx, type->base, u64_to_mps(mps_eq(iLHS->value, iRHS->value)));
+            return CreateIntegerConstantAs(ctx, type, u64_to_mps(mps_eq(iLHS->value, iRHS->value)));
         case BE_NE:
-            return CreateIntegerConstantAs(ctx, type->base, u64_to_mps(mps_ne(iLHS->value, iRHS->value)));
+            return CreateIntegerConstantAs(ctx, type, u64_to_mps(mps_ne(iLHS->value, iRHS->value)));
         case BE_And:
             return CreateIntegerConstant(ctx, mps_and(iLHS->value, iRHS->value));
         case BE_Xor:
@@ -1053,161 +1012,45 @@ static struct ExprConstant *eval_vector_binary(struct ASTContext *ctx, struct Bi
     struct ExprConstant *result = CreateVectorConstant(ctx, vLHS->count);
     auto dst = container_of(result, struct VectorConstant, constant);
 
-    switch (expr->opcode) {
-    case BE_Add:
-        for (size_t i = 0; i < vLHS->count; i++) {
-            if (IsIntegerConstant(vLHS->elems[i])) {
-                auto iLHS = container_of(vLHS->elems[i], struct IntegerConstant, constant);
-                auto iRHS = container_of(vRHS->elems[i], struct IntegerConstant, constant);
-                dst->elems[i] = CreateIntegerConstant(ctx, mps_add(iLHS->value, iRHS->value));
-            } else {
-                auto fLHS = container_of(vLHS->elems[i], struct FloatingConstant, constant);
-                auto fRHS = container_of(vRHS->elems[i], struct FloatingConstant, constant);
-                dst->elems[i] = CreateFloatingConstant(ctx, mpf_add(fLHS->value, fRHS->value));
-            }
+    struct QualType *elem = GetElementType(ctx, expr->type);
+    for (size_t i = 0; i < vLHS->count; i++) {
+        struct ExprConstant *a = vLHS->elems[i];
+        struct ExprConstant *b = vRHS->elems[i];
+
+        switch (expr->opcode) {
+        case BE_LAnd: {
+            bool value = !IsZeroConstant(a) && !IsZeroConstant(b);
+            dst->elems[i] = CreateIntegerConstantAs(ctx, elem->base, u64_to_mps(value));
+            continue;
         }
-        break;
 
-    case BE_Sub:
-        for (size_t i = 0; i < vLHS->count; i++) {
-            if (IsIntegerConstant(vLHS->elems[i])) {
-                auto iLHS = container_of(vLHS->elems[i], struct IntegerConstant, constant);
-                auto iRHS = container_of(vRHS->elems[i], struct IntegerConstant, constant);
-                dst->elems[i] = CreateIntegerConstant(ctx, mps_sub(iLHS->value, iRHS->value));
-            } else {
-                auto fLHS = container_of(vLHS->elems[i], struct FloatingConstant, constant);
-                auto fRHS = container_of(vRHS->elems[i], struct FloatingConstant, constant);
-                dst->elems[i] = CreateFloatingConstant(ctx, mpf_sub(fLHS->value, fRHS->value));
-            }
+        case BE_LOr: {
+            bool value = !IsZeroConstant(a) || !IsZeroConstant(b);
+            dst->elems[i] = CreateIntegerConstantAs(ctx, elem->base, u64_to_mps(value));
+            continue;
         }
-        break;
 
-    case BE_Mul:
-        for (size_t i = 0; i < vLHS->count; i++) {
-            if (IsIntegerConstant(vLHS->elems[i])) {
-                auto iLHS = container_of(vLHS->elems[i], struct IntegerConstant, constant);
-                auto iRHS = container_of(vRHS->elems[i], struct IntegerConstant, constant);
-                dst->elems[i] = CreateIntegerConstant(ctx, mps_mul(iLHS->value, iRHS->value));
-            } else {
-                auto fLHS = container_of(vLHS->elems[i], struct FloatingConstant, constant);
-                auto fRHS = container_of(vRHS->elems[i], struct FloatingConstant, constant);
-                dst->elems[i] = CreateFloatingConstant(ctx, mpf_mul(fLHS->value, fRHS->value));
-            }
-        }
-        break;
-
-    case BE_Div:
-        for (size_t i = 0; i < vLHS->count; i++) {
-            if (IsZeroConstant(vRHS->elems[i]))
-                return CreateInvalidConstant(ctx);
-
-            if (IsIntegerConstant(vLHS->elems[i])) {
-                auto iLHS = container_of(vLHS->elems[i], struct IntegerConstant, constant);
-                auto iRHS = container_of(vRHS->elems[i], struct IntegerConstant, constant);
-                dst->elems[i] = CreateIntegerConstant(ctx, mps_div(iLHS->value, iRHS->value));
-            } else {
-                auto fLHS = container_of(vLHS->elems[i], struct FloatingConstant, constant);
-                auto fRHS = container_of(vRHS->elems[i], struct FloatingConstant, constant);
-                dst->elems[i] = CreateFloatingConstant(ctx, mpf_div(fLHS->value, fRHS->value));
-            }
-        }
-        break;
-
-    case BE_Rem:
-        for (size_t i = 0; i < vLHS->count; i++) {
-            if (IsZeroConstant(vRHS->elems[i]))
-                return CreateInvalidConstant(ctx);
-
-            auto iLHS = container_of(vLHS->elems[i], struct IntegerConstant, constant);
-            auto iRHS = container_of(vRHS->elems[i], struct IntegerConstant, constant);
-            dst->elems[i] = CreateIntegerConstant(ctx, mps_rem(iLHS->value, iRHS->value));
-        }
-        break;
-
-    case BE_Shl:
-        for (size_t i = 0; i < vLHS->count; i++) {
-            auto iLHS = container_of(vLHS->elems[i], struct IntegerConstant, constant);
-            auto iRHS = container_of(vRHS->elems[i], struct IntegerConstant, constant);
-
-            if (mps_sign(iLHS->value) < 0)
-                return CreateInvalidConstant(ctx);
-
-            if (mps_sign(iRHS->value) < 0 || mps_ge_imm_u(iRHS->value, iLHS->value.size))
-                return CreateInvalidConstant(ctx);
-
-            dst->elems[i] = CreateIntegerConstant(ctx, mps_shl(iLHS->value, iRHS->value));
-        }
-        break;
-
-    case BE_Shr:
-        for (size_t i = 0; i < vLHS->count; i++) {
-            auto iLHS = container_of(vLHS->elems[i], struct IntegerConstant, constant);
-            auto iRHS = container_of(vRHS->elems[i], struct IntegerConstant, constant);
-
-            if (mps_sign(iRHS->value) < 0 || mps_ge_imm_u(iRHS->value, iLHS->value.size))
-                return CreateInvalidConstant(ctx);
-
-            dst->elems[i] = CreateIntegerConstant(ctx, mps_shr(iLHS->value, iRHS->value));
-        }
-        break;
-
-    case BE_And:
-        for (size_t i = 0; i < vLHS->count; i++) {
-            auto iLHS = container_of(vLHS->elems[i], struct IntegerConstant, constant);
-            auto iRHS = container_of(vRHS->elems[i], struct IntegerConstant, constant);
-            dst->elems[i] = CreateIntegerConstant(ctx, mps_and(iLHS->value, iRHS->value));
-        }
-        break;
-
-    case BE_Xor:
-        for (size_t i = 0; i < vLHS->count; i++) {
-            auto iLHS = container_of(vLHS->elems[i], struct IntegerConstant, constant);
-            auto iRHS = container_of(vRHS->elems[i], struct IntegerConstant, constant);
-            dst->elems[i] = CreateIntegerConstant(ctx, mps_xor(iLHS->value, iRHS->value));
-        }
-        break;
-
-    case BE_Or:
-        for (size_t i = 0; i < vLHS->count; i++) {
-            auto iLHS = container_of(vLHS->elems[i], struct IntegerConstant, constant);
-            auto iRHS = container_of(vRHS->elems[i], struct IntegerConstant, constant);
-            dst->elems[i] = CreateIntegerConstant(ctx, mps_or(iLHS->value, iRHS->value));
-        }
-        break;
-
-    case BE_LT:
-    case BE_GT:
-    case BE_LE:
-    case BE_GE:
-    case BE_EQ:
-    case BE_NE:
-        for (size_t i = 0; i < vLHS->count; i++) {
-            struct ExprConstant *constant = eval_scalar_binary(ctx, expr, vLHS->elems[i], vRHS->elems[i]);
-            auto mask = container_of(constant, struct IntegerConstant, constant);
+        case BE_LT:
+        case BE_GT:
+        case BE_LE:
+        case BE_GE:
+        case BE_EQ:
+        case BE_NE: {
+            struct ExprConstant *value = eval_scalar_binary(ctx, expr, a, b);
+            auto mask = container_of(value, struct IntegerConstant, constant);
             dst->elems[i] = CreateIntegerConstant(ctx, mps_neg(mask->value));
+            continue;
         }
-        break;
 
-    case BE_LAnd: {
-        struct QualType *elem = GetElementType(ctx, expr->type);
-        for (size_t i = 0; i < vLHS->count; i++) {
-            bool value = !IsZeroConstant(vLHS->elems[i]) && !IsZeroConstant(vRHS->elems[i]);
-            dst->elems[i] = CreateIntegerConstantAs(ctx, elem->base, u64_to_mps(value));
+        default:
+            break;
         }
-        break;
-    }
 
-    case BE_LOr: {
-        struct QualType *elem = GetElementType(ctx, expr->type);
-        for (size_t i = 0; i < vLHS->count; i++) {
-            bool value = !IsZeroConstant(vLHS->elems[i]) || !IsZeroConstant(vRHS->elems[i]);
-            dst->elems[i] = CreateIntegerConstantAs(ctx, elem->base, u64_to_mps(value));
-        }
-        break;
-    }
+        struct ExprConstant *value = eval_scalar_binary(ctx, expr, a, b);
+        if (IsInvalidConstant(value))
+            return value;
 
-    default:
-        unreachable();
+        dst->elems[i] = value;
     }
 
     return result;
@@ -1218,7 +1061,7 @@ static struct ExprConstant *eval_binary_expr(struct ASTContext *ctx, struct Bina
     struct Type *canon = type_canonical(expr->type->base);
     if ((expr->opcode == BE_LAnd || expr->opcode == BE_LOr) && !IsVectorType(canon)) {
         struct ExprConstant *LHS = expr_evaluate(ctx, expr->LHS);
-        if (IsInvalidConstant(LHS) || IsArrayConstant(LHS) || IsLValueConstant(LHS))
+        if (IsInvalidConstant(LHS))
             return CreateInvalidConstant(ctx);
 
         bool bLHS = !IsZeroConstant(LHS);
@@ -1226,7 +1069,7 @@ static struct ExprConstant *eval_binary_expr(struct ASTContext *ctx, struct Bina
             return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(bLHS));
 
         struct ExprConstant *RHS = expr_evaluate(ctx, expr->RHS);
-        if (IsInvalidConstant(RHS) || IsArrayConstant(RHS) || IsLValueConstant(RHS))
+        if (IsInvalidConstant(RHS))
             return CreateInvalidConstant(ctx);
 
         bool bRHS = !IsZeroConstant(RHS);
@@ -1236,44 +1079,34 @@ static struct ExprConstant *eval_binary_expr(struct ASTContext *ctx, struct Bina
     struct ExprConstant *LHS = expr_evaluate(ctx, expr->LHS);
     struct ExprConstant *RHS = expr_evaluate(ctx, expr->RHS);
 
-    if (expr->opcode == BE_Comma)
-        return RHS;
-
     if (IsInvalidConstant(LHS) || IsInvalidConstant(RHS))
         return CreateInvalidConstant(ctx);
 
-    if (IsVectorConstant(LHS)) {
-        if (expr->opcode == BE_Assign)
-            return CreateInvalidConstant(ctx);
+    if (expr->opcode == BE_Assign)
+        return CreateInvalidConstant(ctx);
 
+    if (expr->opcode == BE_Comma)
+        return RHS;
+
+    if (IsVectorConstant(LHS))
         return eval_vector_binary(ctx, expr, LHS, RHS);
-    }
-
-    if (IsStringConstant(LHS) || IsWideStringConstant(LHS) || IsStringConstant(RHS) || IsWideStringConstant(RHS)) {
-        if (expr->opcode != BE_EQ && expr->opcode != BE_NE)
-            return CreateInvalidConstant(ctx);
-
-        if (IsStringConstant(LHS) && IsStringConstant(RHS)) {
-            auto sLHS = container_of(LHS, struct StringConstant, constant);
-            auto sRHS = container_of(RHS, struct StringConstant, constant);
-
-            if (!sv_strcmp(sLHS->value, sRHS->value))
-                return CreateInvalidConstant(ctx);
-        }
-
-        if (IsWideStringConstant(LHS) && IsWideStringConstant(RHS)) {
-            auto wLHS = container_of(LHS, struct WideStringConstant, constant);
-            auto wRHS = container_of(RHS, struct WideStringConstant, constant);
-
-            if (!sv_strcmp(wLHS->value, wRHS->value))
-                return CreateInvalidConstant(ctx);
-        }
-
-        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(expr->opcode == BE_NE));
-    }
 
     if (IsLValueConstant(LHS) || IsLValueConstant(RHS)) {
-        return eval_pointer_arithmetic(ctx, expr, LHS, RHS);
+        if (expr->opcode != BE_EQ && expr->opcode != BE_NE)
+            return eval_pointer_arithmetic(ctx, expr, LHS, RHS);
+
+        bool equal = false;
+        if (IsLValueConstant(LHS) && IsLValueConstant(RHS)) {
+            auto lLHS = container_of(LHS, struct LValueConstant, constant);
+            auto lRHS = container_of(RHS, struct LValueConstant, constant);
+
+            if (lLHS->decl != lRHS->decl || lLHS->expr != lRHS->expr)
+                return CreateInvalidConstant(ctx);
+
+            equal = lLHS->offset == lRHS->offset;
+        }
+
+        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(equal == (expr->opcode == BE_EQ)));
     }
 
     if (IsComplexIntegerConstant(LHS) || IsComplexIntegerConstant(RHS))
@@ -1292,7 +1125,7 @@ static struct ExprConstant *eval_binary_expr(struct ASTContext *ctx, struct Bina
 static struct ExprConstant *eval_conditional_expr(struct ASTContext *ctx, struct ConditionalExpr *expr)
 {
     struct ExprConstant *cond = expr_evaluate(ctx, expr->Cond);
-    if (IsInvalidConstant(cond) || IsLValueConstant(cond) || IsVectorConstant(cond))
+    if (IsInvalidConstant(cond) || IsVectorConstant(cond))
         return CreateInvalidConstant(ctx);
 
     return expr_evaluate(ctx, !IsZeroConstant(cond) ? expr->LHS : expr->RHS);
@@ -1306,15 +1139,12 @@ static struct ExprConstant *eval_decl_ref_expr(struct ASTContext *ctx, struct De
         if (derived->constant)
             return derived->constant;
 
-        if (!IsLocalStorage(decl))
-            return CreateLValueConstant(ctx, decl, 0);
-
         return CreateInvalidConstant(ctx);
     }
 
     if (decl->kind == FunctionDecl) {
         auto derived = container_of(decl, struct FunctionDecl, vdecl);
-        return CreateLValueConstant(ctx, &derived->vdecl, 0);
+        return CreateLValueConstant(ctx, nullptr, &derived->vdecl, 0);
     }
 
     if (decl->kind == EnumConstantDecl) {
@@ -1325,94 +1155,92 @@ static struct ExprConstant *eval_decl_ref_expr(struct ASTContext *ctx, struct De
     return CreateInvalidConstant(ctx);
 }
 
-static struct ExprConstant *apstruct_field(struct ExprConstant *constant, size_t index)
+static struct ExprConstant *eval_member_expr(struct ASTContext *ctx, struct MemberExpr *expr)
 {
-    auto derived = container_of(constant, struct StructConstant, constant);
-    assert(index < derived->count);
-    return derived->fields[index];
-}
+    struct QualType *type = expr->base->type;
+    struct ExprConstant *constant = expr_evaluate(ctx, expr->base);
 
-static struct ExprConstant *eval_record_member(struct ExprConstant *constant, struct ValueDecl *member)
-{
-    if (member->kind == FieldDecl) {
-        auto field = container_of(member, struct FieldDecl, vdecl);
-        if (IsStructConstant(constant))
-            return apstruct_field(constant, field->index);
-
-        if (IsUnionConstant(constant)) {
-            auto derived = container_of(constant, struct UnionConstant, constant);
-            return derived->field == field ? derived->member : nullptr;
-        }
-
-        return nullptr;
+    if (expr->IsArrow) {
+        type = GetPointeeType(type->base);
+        constant = eval_deref_value(ctx, constant, type);
     }
 
-    assert(member->kind == IndirectFieldDecl);
-    auto indirect = container_of(member, struct IndirectFieldDecl, vdecl);
+    struct Type *canon = type_canonical(type->base);
+    auto record_ty = container_of(canon, struct RecordType, type);
 
-    for (size_t i = 0; i < indirect->num_paths; i++) {
-        struct FieldDecl *field = indirect->paths[i];
+    struct RecordDecl *record = type_record_decl(record_ty);
+    struct ValueDecl *member = record_lookup(record, expr->member->symbol);
+
+    struct FieldDecl *field;
+    struct FieldDecl **paths = &field;
+
+    size_t num_paths = 1;
+    if (member->kind == FieldDecl) {
+        field = container_of(member, struct FieldDecl, vdecl);
+    } else {
+        auto indirect = container_of(member, struct IndirectFieldDecl, vdecl);
+        paths = indirect->paths;
+        num_paths = indirect->num_paths;
+    }
+
+    for (size_t i = 0; i < num_paths; i++) {
         if (IsStructConstant(constant)) {
-            constant = apstruct_field(constant, field->index);
-            if (!constant)
-                return nullptr;
-
+            auto derived = container_of(constant, struct StructConstant, constant);
+            constant = derived->fields[paths[i]->index];
             continue;
         }
 
-        if (IsUnionConstant(constant)) {
-            auto derived = container_of(constant, struct UnionConstant, constant);
-            if (derived->field != field)
-                return nullptr;
+        if (!IsUnionConstant(constant))
+            return CreateInvalidConstant(ctx);
 
-            constant = derived->member;
-            if (!constant)
-                return nullptr;
+        auto derived = container_of(constant, struct UnionConstant, constant);
+        if (derived->field != paths[i])
+            return CreateInvalidConstant(ctx);
 
-            continue;
-        }
-
-        return nullptr;
+        constant = derived->member;
     }
 
     return constant;
 }
 
-static struct ExprConstant *eval_member_expr(struct ASTContext *ctx, struct MemberExpr *expr)
+static struct mps array_element(struct ArrayConstant *array, size_t index)
 {
-    struct ExprConstant *constant = expr_evaluate(ctx, expr->base);
-    if (expr->IsArrow) {
-        if (!IsLValueConstant(constant))
-            return CreateInvalidConstant(ctx);
+    return container_of(array->elems[index], struct IntegerConstant, constant)->value;
+}
 
-        auto lvalue = container_of(constant, struct LValueConstant, constant);
-        if (!lvalue->symbol || lvalue->offset || lvalue->symbol->kind != VarDecl)
-            return CreateInvalidConstant(ctx);
+static struct ArrayConstant *eval_pointee_array(struct ASTContext *ctx, struct ExprConstant *constant, size_t size)
+{
+    if (!IsLValueConstant(constant))
+        return nullptr;
 
-        auto var = container_of(lvalue->symbol, struct VarDecl, vdecl);
-        if (!var->constant)
-            return CreateInvalidConstant(ctx);
+    auto lvalue = container_of(constant, struct LValueConstant, constant);
+    struct ExprConstant *base = eval_lvalue_base(ctx, lvalue);
 
-        constant = var->constant;
+    if (!IsArrayConstant(base))
+        return nullptr;
+
+    struct QualType *type = lvalue->expr ? lvalue->expr->type : lvalue->decl->type;
+    struct QualType *elem = GetElementType(ctx, type);
+
+    if (type_sizeof(ctx, elem->base) != size || lvalue->offset % size)
+        return nullptr;
+
+    auto array = container_of(base, struct ArrayConstant, constant);
+    size_t offset = lvalue->offset / size;
+
+    if (offset > array->count)
+        return nullptr;
+
+    struct ExprConstant *slice = CreateArrayConstant(ctx, array->count - offset);
+    auto result = container_of(slice, struct ArrayConstant, constant);
+
+    for (size_t i = 0; i < result->count; i++) {
+        struct ExprConstant *value = array->elems[i + offset];
+        if (!IsIntegerConstant(value))
+            return nullptr;
+
+        result->elems[i] = value;
     }
-
-    if (!IsStructConstant(constant) && !IsUnionConstant(constant))
-        return CreateInvalidConstant(ctx);
-
-    struct Type *canon = type_canonical(expr->base->type->base);
-    if (expr->IsArrow) {
-        canon = type_canonical(GetPointeeType(expr->base->type->base)->base);
-    }
-
-    assert(IsRecordType(canon));
-
-    auto record_ty = container_of(canon, struct RecordType, type);
-    struct RecordDecl *record = type_record_decl(record_ty);
-    struct ValueDecl *member = record_lookup(record, expr->member->symbol);
-
-    struct ExprConstant *result = eval_record_member(constant, member);
-    if (!result)
-        return CreateInvalidConstant(ctx);
 
     return result;
 }
@@ -1422,13 +1250,24 @@ static struct ExprConstant *eval_builtin_nan(struct ASTContext *ctx, struct Call
     auto arg = list_first_entry(&expr->args, struct Expr, node);
 
     struct ExprConstant *constant = expr_evaluate(ctx, arg);
-    if (!IsStringConstant(constant))
+    struct ArrayConstant *string = eval_pointee_array(ctx, constant, 1);
+
+    if (!string)
         return CreateInvalidConstant(ctx);
 
-    auto string = container_of(constant, struct StringConstant, constant);
+    size_t length = 0;
+    char *data = arena_bump(&ctx->arena, string->count);
+
+    while (length < string->count && mps_sign(array_element(string, length))) {
+        data[length] = mps_to_u64(array_element(string, length));
+        length++;
+    }
+
+    if (length == string->count)
+        return CreateInvalidConstant(ctx);
 
     struct sv end;
-    struct mpi payload = str_to_mpi(string->value, &end, 0);
+    struct mpi payload = str_to_mpi(sv_new(data, length), &end, 0);
 
     struct mpf_type semantics = type_float_semantics(ctx, expr->type->base);
     payload = mpi_ireduce(payload, semantics.mantissas);
@@ -1665,15 +1504,7 @@ static struct ExprConstant *eval_builtin_align_down(struct ASTContext *ctx, stru
     auto b = container_of(alignment, struct IntegerConstant, constant);
 
     struct mps input = a->value;
-    struct mps amount = b->value;
-
-    if (amount.size > input.size)
-        amount = mps_reduce(amount, input.size);
-
-    if (amount.size < input.size)
-        amount = mps_extend(amount, input.size);
-
-    amount = mps_signed(amount, input.sign);
+    struct mps amount = type_normalize_integer(ctx, arg1->type->base, b->value);
 
     struct mps result = mps_and(input, mps_neg(amount));
     return CreateIntegerConstantAs(ctx, expr->type->base, result);
@@ -1698,15 +1529,7 @@ static struct ExprConstant *eval_builtin_align_up(struct ASTContext *ctx, struct
     auto b = container_of(alignment, struct IntegerConstant, constant);
 
     struct mps input = a->value;
-    struct mps amount = b->value;
-
-    if (amount.size > input.size)
-        amount = mps_reduce(amount, input.size);
-
-    if (amount.size < input.size)
-        amount = mps_extend(amount, input.size);
-
-    amount = mps_signed(amount, input.sign);
+    struct mps amount = type_normalize_integer(ctx, arg1->type->base, b->value);
 
     struct mps offset = mps_sub_imm_u(amount, 1);
     struct mps result = mps_and(mps_add(input, offset), mps_neg(amount));
@@ -1732,15 +1555,7 @@ static struct ExprConstant *eval_builtin_is_aligned(struct ASTContext *ctx, stru
     auto b = container_of(alignment, struct IntegerConstant, constant);
 
     struct mps input = a->value;
-    struct mps amount = b->value;
-
-    if (amount.size > input.size)
-        amount = mps_reduce(amount, input.size);
-
-    if (amount.size < input.size)
-        amount = mps_extend(amount, input.size);
-
-    amount = mps_signed(amount, input.sign);
+    struct mps amount = type_normalize_integer(ctx, arg1->type->base, b->value);
 
     struct mps result = mps_and(input, mps_sub_imm_u(amount, 1));
     return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(!mps_sign(result)));
@@ -2559,27 +2374,24 @@ static struct ExprConstant *eval_builtin_memchr(struct ASTContext *ctx, struct C
     if (!size)
         return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
-    if (IsStringConstant(ptr)) {
-        auto string = container_of(ptr, struct StringConstant, constant);
-        struct sv sv = sv_slice(string->value, string->offset, string->value.size);
+    struct ArrayConstant *string = eval_pointee_array(ctx, ptr, 1);
+    if (!string)
+        return CreateInvalidConstant(ctx);
 
-        if (size > sv.size + 1)
-            return CreateInvalidConstant(ctx);
+    auto ichr = container_of(chr, struct IntegerConstant, constant);
+    unsigned char target = mps_to_u64(ichr->value);
 
-        auto integral = container_of(chr, struct IntegerConstant, constant);
-        unsigned char target = mps_to_u64(integral->value);
-
-        for (size_t i = 0; i < size; i++) {
-            unsigned char byte = i < sv.size ? sv.data[i] : 0;
-
-            if (byte == target)
-                return CreateStringConstant(ctx, sv, i);
-        }
-
-        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
+    size_t count = min(size, string->count);
+    for (size_t i = 0; i < count; i++) {
+        unsigned char byte = mps_to_u64(array_element(string, i));
+        if (byte == target)
+            return eval_address_offset(ctx, ptr, i);
     }
 
-    return CreateInvalidConstant(ctx);
+    if (size > count)
+        return CreateInvalidConstant(ctx);
+
+    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 }
 
 static struct ExprConstant *eval_builtin_memcmp(struct ASTContext *ctx, struct CallExpr *expr)
@@ -2601,91 +2413,28 @@ static struct ExprConstant *eval_builtin_memcmp(struct ASTContext *ctx, struct C
     if (!size)
         return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
-    if (IsStringConstant(lhs) && IsStringConstant(rhs)) {
-        auto sLHS = container_of(lhs, struct StringConstant, constant);
-        auto sRHS = container_of(rhs, struct StringConstant, constant);
+    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, 1);
+    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, 1);
 
-        struct sv a = sv_slice(sLHS->value, sLHS->offset, sLHS->value.size);
-        struct sv b = sv_slice(sRHS->value, sRHS->offset, sRHS->value.size);
+    if (!LHS || !RHS)
+        return CreateInvalidConstant(ctx);
 
-        if (size > a.size + 1 || size > b.size + 1)
-            return CreateInvalidConstant(ctx);
+    size_t count = min3(size, LHS->count, RHS->count);
+    for (size_t i = 0; i < count; i++) {
+        unsigned char a = mps_to_u64(array_element(LHS, i));
+        unsigned char b = mps_to_u64(array_element(RHS, i));
 
-        for (size_t i = 0; i < size; i++) {
-            unsigned char lhs_byte = i < a.size ? a.data[i] : 0;
-            unsigned char rhs_byte = i < b.size ? b.data[i] : 0;
-
-            if (lhs_byte != rhs_byte)
-                return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(lhs_byte < rhs_byte ? -1 : 1));
-        }
-
-        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
+        if (a != b)
+            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(a < b ? -1 : 1));
     }
 
-    return CreateInvalidConstant(ctx);
+    if (size > count)
+        return CreateInvalidConstant(ctx);
+
+    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 }
 
 static struct ExprConstant *eval_builtin_memcpy(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-    auto arg3 = list_next_entry(arg2, node);
-
-    struct ExprConstant *dst = expr_evaluate(ctx, arg1);
-    struct ExprConstant *src = expr_evaluate(ctx, arg2);
-    struct ExprConstant *len = expr_evaluate(ctx, arg3);
-
-    if (IsInvalidConstant(dst) || IsInvalidConstant(src) || !IsIntegerConstant(len))
-        return CreateInvalidConstant(ctx);
-
-    auto integral = container_of(len, struct IntegerConstant, constant);
-    if (mps_sign(integral->value))
-        return CreateInvalidConstant(ctx);
-
-    return dst;
-}
-
-static struct ExprConstant *eval_builtin_memmove(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-    auto arg3 = list_next_entry(arg2, node);
-
-    struct ExprConstant *dst = expr_evaluate(ctx, arg1);
-    struct ExprConstant *src = expr_evaluate(ctx, arg2);
-    struct ExprConstant *len = expr_evaluate(ctx, arg3);
-
-    if (IsInvalidConstant(dst) || IsInvalidConstant(src) || !IsIntegerConstant(len))
-        return CreateInvalidConstant(ctx);
-
-    auto integral = container_of(len, struct IntegerConstant, constant);
-    if (mps_sign(integral->value))
-        return CreateInvalidConstant(ctx);
-
-    return dst;
-}
-
-static struct ExprConstant *eval_builtin_wmemcpy(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-    auto arg3 = list_next_entry(arg2, node);
-
-    struct ExprConstant *dst = expr_evaluate(ctx, arg1);
-    struct ExprConstant *src = expr_evaluate(ctx, arg2);
-    struct ExprConstant *len = expr_evaluate(ctx, arg3);
-
-    if (IsInvalidConstant(dst) || IsInvalidConstant(src) || !IsIntegerConstant(len))
-        return CreateInvalidConstant(ctx);
-
-    auto integral = container_of(len, struct IntegerConstant, constant);
-    if (mps_sign(integral->value))
-        return CreateInvalidConstant(ctx);
-
-    return dst;
-}
-
-static struct ExprConstant *eval_builtin_wmemmove(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -2779,12 +2528,7 @@ static struct ExprConstant *eval_builtin_rotate_left(struct ASTContext *ctx, str
     struct mpi input = ivalue->value.mpi;
     struct mpi shift = iamount->value.mpi;
 
-    if (shift.size < input.size)
-        shift = mpi_uextend(shift, input.size);
-
-    if (shift.size > input.size)
-        shift = mpi_ireduce(shift, input.size);
-
+    shift = mpi_new(input.size, shift.lo, shift.hi);
     return CreateIntegerConstantAs(ctx, expr->type->base, mps_new(mpi_rotl(input, shift), false));
 }
 
@@ -2805,12 +2549,7 @@ static struct ExprConstant *eval_builtin_rotate_right(struct ASTContext *ctx, st
     struct mpi input = ivalue->value.mpi;
     struct mpi shift = iamount->value.mpi;
 
-    if (shift.size < input.size)
-        shift = mpi_uextend(shift, input.size);
-
-    if (shift.size > input.size)
-        shift = mpi_ireduce(shift, input.size);
-
+    shift = mpi_new(input.size, shift.lo, shift.hi);
     return CreateIntegerConstantAs(ctx, expr->type->base, mps_new(mpi_rotr(input, shift), false));
 }
 
@@ -3049,26 +2788,23 @@ static struct ExprConstant *eval_builtin_strchr(struct ASTContext *ctx, struct C
     struct ExprConstant *ptr = expr_evaluate(ctx, arg1);
     struct ExprConstant *chr = expr_evaluate(ctx, arg2);
 
-    if (!IsStringConstant(ptr) || !IsIntegerConstant(chr))
+    struct ArrayConstant *string = eval_pointee_array(ctx, ptr, 1);
+    if (!string || !IsIntegerConstant(chr))
         return CreateInvalidConstant(ctx);
-
-    auto string = container_of(ptr, struct StringConstant, constant);
-    struct sv sv = sv_slice(string->value, string->offset, string->value.size);
 
     auto integral = container_of(chr, struct IntegerConstant, constant);
     unsigned char target = mps_to_u64(integral->value);
 
-    for (size_t i = 0; i <= sv.size; i++) {
-        unsigned char byte = i < sv.size ? sv.data[i] : 0;
-
+    for (size_t i = 0; i < string->count; i++) {
+        unsigned char byte = mps_to_u64(array_element(string, i));
         if (byte == target)
-            return CreateStringConstant(ctx, sv, i);
+            return eval_address_offset(ctx, ptr, i);
 
         if (byte == '\0')
             return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
     }
 
-    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
+    return CreateInvalidConstant(ctx);
 }
 
 static struct ExprConstant *eval_builtin_strcmp(struct ASTContext *ctx, struct CallExpr *expr)
@@ -3079,50 +2815,44 @@ static struct ExprConstant *eval_builtin_strcmp(struct ASTContext *ctx, struct C
     struct ExprConstant *lhs = expr_evaluate(ctx, arg1);
     struct ExprConstant *rhs = expr_evaluate(ctx, arg2);
 
-    if (!IsStringConstant(lhs) || !IsStringConstant(rhs))
+    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, 1);
+    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, 1);
+
+    if (!LHS || !RHS)
         return CreateInvalidConstant(ctx);
 
-    auto sLHS = container_of(lhs, struct StringConstant, constant);
-    auto sRHS = container_of(rhs, struct StringConstant, constant);
+    size_t count = min(LHS->count, RHS->count);
+    for (size_t i = 0; i < count; i++) {
+        unsigned char a = mps_to_u64(array_element(LHS, i));
+        unsigned char b = mps_to_u64(array_element(RHS, i));
 
-    struct sv lhs_value = sv_slice(sLHS->value, sLHS->offset, sLHS->value.size);
-    struct sv rhs_value = sv_slice(sRHS->value, sRHS->offset, sRHS->value.size);
+        if (a != b)
+            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(a < b ? -1 : 1));
 
-    size_t lhs_length = lhs_value.size;
-    size_t rhs_length = rhs_value.size;
-
-    size_t length = max(lhs_length, rhs_length);
-    for (size_t i = 0; i <= length; i++) {
-        unsigned char lhs_byte = i < lhs_length ? lhs_value.data[i] : 0;
-        unsigned char rhs_byte = i < rhs_length ? rhs_value.data[i] : 0;
-
-        if (lhs_byte != rhs_byte)
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(lhs_byte < rhs_byte ? -1 : 1));
-
-        if (lhs_byte == '\0')
+        if (a == '\0')
             return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
     }
 
-    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
+    return CreateInvalidConstant(ctx);
 }
 
 static struct ExprConstant *eval_builtin_strlen(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
+    struct QualType *elem = GetPointeeType(arg->type->base);
 
     struct ExprConstant *constant = expr_evaluate(ctx, arg);
-    if (!IsStringConstant(constant))
+    struct ArrayConstant *string = eval_pointee_array(ctx, constant, type_sizeof(ctx, elem->base));
+
+    if (!string)
         return CreateInvalidConstant(ctx);
 
-    auto string = container_of(constant, struct StringConstant, constant);
-    struct sv sv = sv_slice(string->value, string->offset, string->value.size);
-
-    for (size_t i = 0; i < sv.size; i++) {
-        if (sv.data[i] == '\0')
+    for (size_t i = 0; i < string->count; i++) {
+        if (!mps_sign(array_element(string, i)))
             return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(i));
     }
 
-    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(sv.size));
+    return CreateInvalidConstant(ctx);
 }
 
 static struct ExprConstant *eval_builtin_strncmp(struct ASTContext *ctx, struct CallExpr *expr)
@@ -3141,34 +2871,29 @@ static struct ExprConstant *eval_builtin_strncmp(struct ASTContext *ctx, struct 
     auto integral = container_of(len, struct IntegerConstant, constant);
     size_t size = mps_to_u64(integral->value);
 
-    if (size == 0)
+    if (!size)
         return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
-    if (!IsStringConstant(lhs) || !IsStringConstant(rhs))
+    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, 1);
+    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, 1);
+
+    if (!LHS || !RHS)
         return CreateInvalidConstant(ctx);
 
-    auto sLHS = container_of(lhs, struct StringConstant, constant);
-    auto sRHS = container_of(rhs, struct StringConstant, constant);
+    size_t count = min3(size, LHS->count, RHS->count);
+    for (size_t i = 0; i < count; i++) {
+        unsigned char a = mps_to_u64(array_element(LHS, i));
+        unsigned char b = mps_to_u64(array_element(RHS, i));
 
-    struct sv lhs_value = sv_slice(sLHS->value, sLHS->offset, sLHS->value.size);
-    struct sv rhs_value = sv_slice(sRHS->value, sRHS->offset, sRHS->value.size);
+        if (a != b)
+            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(a < b ? -1 : 1));
 
-    size_t lhs_length = lhs_value.size;
-    size_t rhs_length = rhs_value.size;
-
-    if (size > lhs_length + 1 || size > rhs_length + 1)
-        return CreateInvalidConstant(ctx);
-
-    for (size_t i = 0; i < size; i++) {
-        unsigned char lhs_byte = i < lhs_length ? lhs_value.data[i] : 0;
-        unsigned char rhs_byte = i < rhs_length ? rhs_value.data[i] : 0;
-
-        if (lhs_byte != rhs_byte)
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(lhs_byte < rhs_byte ? -1 : 1));
-
-        if (lhs_byte == '\0')
+        if (a == '\0')
             return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
     }
+
+    if (size > count)
+        return CreateInvalidConstant(ctx);
 
     return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 }
@@ -3181,26 +2906,24 @@ static struct ExprConstant *eval_builtin_wcschr(struct ASTContext *ctx, struct C
     struct ExprConstant *ptr = expr_evaluate(ctx, arg1);
     struct ExprConstant *chr = expr_evaluate(ctx, arg2);
 
-    if (!IsWideStringConstant(ptr) || !IsIntegerConstant(chr))
+    struct Type *wchar = GetWCharType(ctx)->base;
+    struct ArrayConstant *string = eval_pointee_array(ctx, ptr, type_sizeof(ctx, wchar));
+    if (!string || !IsIntegerConstant(chr))
         return CreateInvalidConstant(ctx);
 
-    auto string = container_of(ptr, struct WideStringConstant, constant);
-    struct sv sv = sv_slice(string->value, string->offset, string->value.size);
-
     auto integral = container_of(chr, struct IntegerConstant, constant);
-    unsigned char target = mps_to_u64(integral->value);
+    struct mps target = type_normalize_integer(ctx, wchar, integral->value);
 
-    for (size_t i = 0; i <= sv.size; i++) {
-        unsigned char byte = i < sv.size ? sv.data[i] : 0;
+    for (size_t i = 0; i < string->count; i++) {
+        struct mps value = type_normalize_integer(ctx, wchar, array_element(string, i));
+        if (mps_eq(value, target))
+            return eval_address_offset(ctx, ptr, i * type_sizeof(ctx, wchar));
 
-        if (byte == target)
-            return CreateWideStringConstant(ctx, sv, i);
-
-        if (byte == '\0')
+        if (!mps_sign(value))
             return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
     }
 
-    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
+    return CreateInvalidConstant(ctx);
 }
 
 static struct ExprConstant *eval_builtin_wcscmp(struct ASTContext *ctx, struct CallExpr *expr)
@@ -3211,50 +2934,27 @@ static struct ExprConstant *eval_builtin_wcscmp(struct ASTContext *ctx, struct C
     struct ExprConstant *lhs = expr_evaluate(ctx, arg1);
     struct ExprConstant *rhs = expr_evaluate(ctx, arg2);
 
-    if (!IsWideStringConstant(lhs) || !IsWideStringConstant(rhs))
+    struct Type *wchar = GetWCharType(ctx)->base;
+    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, type_sizeof(ctx, wchar));
+    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, type_sizeof(ctx, wchar));
+
+    if (!LHS || !RHS)
         return CreateInvalidConstant(ctx);
 
-    auto sLHS = container_of(lhs, struct WideStringConstant, constant);
-    auto sRHS = container_of(rhs, struct WideStringConstant, constant);
+    size_t count = min(LHS->count, RHS->count);
+    for (size_t i = 0; i < count; i++) {
+        struct mps a = type_normalize_integer(ctx, wchar, array_element(LHS, i));
+        struct mps b = type_normalize_integer(ctx, wchar, array_element(RHS, i));
 
-    struct sv lhs_value = sv_slice(sLHS->value, sLHS->offset, sLHS->value.size);
-    struct sv rhs_value = sv_slice(sRHS->value, sRHS->offset, sRHS->value.size);
+        int cmp = mps_cmp(a, b);
+        if (cmp)
+            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(cmp < 0 ? -1 : 1));
 
-    size_t lhs_length = lhs_value.size;
-    size_t rhs_length = rhs_value.size;
-
-    size_t length = max(lhs_length, rhs_length);
-    for (size_t i = 0; i <= length; i++) {
-        unsigned char lhs_byte = i < lhs_length ? lhs_value.data[i] : 0;
-        unsigned char rhs_byte = i < rhs_length ? rhs_value.data[i] : 0;
-
-        if (lhs_byte != rhs_byte)
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(lhs_byte < rhs_byte ? -1 : 1));
-
-        if (lhs_byte == '\0')
+        if (!mps_sign(a))
             return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
     }
 
-    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
-}
-
-static struct ExprConstant *eval_builtin_wcslen(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-    struct ExprConstant *constant = expr_evaluate(ctx, arg);
-    if (!IsWideStringConstant(constant))
-        return CreateInvalidConstant(ctx);
-
-    auto string = container_of(constant, struct WideStringConstant, constant);
-    struct sv sv = sv_slice(string->value, string->offset, string->value.size);
-
-    for (size_t i = 0; i < sv.size; i++) {
-        if (sv.data[i] == '\0')
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(i));
-    }
-
-    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(sv.size));
+    return CreateInvalidConstant(ctx);
 }
 
 static struct ExprConstant *eval_builtin_wcsncmp(struct ASTContext *ctx, struct CallExpr *expr)
@@ -3276,28 +2976,28 @@ static struct ExprConstant *eval_builtin_wcsncmp(struct ASTContext *ctx, struct 
     if (!size)
         return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
-    if (!IsWideStringConstant(lhs) || !IsWideStringConstant(rhs))
+    struct Type *wchar = GetWCharType(ctx)->base;
+    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, type_sizeof(ctx, wchar));
+    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, type_sizeof(ctx, wchar));
+
+    if (!LHS || !RHS)
         return CreateInvalidConstant(ctx);
 
-    auto LHS = container_of(lhs, struct WideStringConstant, constant);
-    auto RHS = container_of(rhs, struct WideStringConstant, constant);
+    size_t count = min3(size, LHS->count, RHS->count);
+    for (size_t i = 0; i < count; i++) {
+        struct mps a = type_normalize_integer(ctx, wchar, array_element(LHS, i));
+        struct mps b = type_normalize_integer(ctx, wchar, array_element(RHS, i));
 
-    struct sv sLHS = sv_slice(LHS->value, LHS->offset, LHS->value.size);
-    struct sv sRHS = sv_slice(RHS->value, RHS->offset, RHS->value.size);
+        int cmp = mps_cmp(a, b);
+        if (cmp)
+            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(cmp < 0 ? -1 : 1));
 
-    if (size > sLHS.size + 1 || size > sRHS.size + 1)
-        return CreateInvalidConstant(ctx);
-
-    for (size_t i = 0; i < size; i++) {
-        unsigned char a = i < sLHS.size ? sLHS.data[i] : 0;
-        unsigned char b = i < sRHS.size ? sRHS.data[i] : 0;
-
-        if (a != b)
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(a < b ? -1 : 1));
-
-        if (a == '\0')
+        if (!mps_sign(a))
             return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
     }
+
+    if (size > count)
+        return CreateInvalidConstant(ctx);
 
     return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 }
@@ -3321,24 +3021,23 @@ static struct ExprConstant *eval_builtin_wmemchr(struct ASTContext *ctx, struct 
     if (!size)
         return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
-    if (!IsWideStringConstant(ptr))
-        return CreateInvalidConstant(ctx);
-
-    auto string = container_of(ptr, struct WideStringConstant, constant);
-    struct sv sv = sv_slice(string->value, string->offset, string->value.size);
-
-    if (size > sv.size + 1)
+    struct Type *wchar = GetWCharType(ctx)->base;
+    struct ArrayConstant *string = eval_pointee_array(ctx, ptr, type_sizeof(ctx, wchar));
+    if (!string)
         return CreateInvalidConstant(ctx);
 
     auto ichr = container_of(chr, struct IntegerConstant, constant);
-    unsigned char target = mps_to_u64(ichr->value);
+    struct mps target = type_normalize_integer(ctx, wchar, ichr->value);
 
-    for (size_t i = 0; i < size; i++) {
-        unsigned char byte = i < sv.size ? sv.data[i] : 0;
-
-        if (byte == target)
-            return CreateWideStringConstant(ctx, sv, i);
+    size_t count = min(size, string->count);
+    for (size_t i = 0; i < count; i++) {
+        struct mps value = type_normalize_integer(ctx, wchar, array_element(string, i));
+        if (mps_eq(value, target))
+            return eval_address_offset(ctx, ptr, i * type_sizeof(ctx, wchar));
     }
+
+    if (size > count)
+        return CreateInvalidConstant(ctx);
 
     return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 }
@@ -3362,25 +3061,25 @@ static struct ExprConstant *eval_builtin_wmemcmp(struct ASTContext *ctx, struct 
     if (!size)
         return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
-    if (!IsWideStringConstant(lhs) || !IsWideStringConstant(rhs))
+    struct Type *wchar = GetWCharType(ctx)->base;
+    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, type_sizeof(ctx, wchar));
+    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, type_sizeof(ctx, wchar));
+
+    if (!LHS || !RHS)
         return CreateInvalidConstant(ctx);
 
-    auto LHS = container_of(lhs, struct WideStringConstant, constant);
-    auto RHS = container_of(rhs, struct WideStringConstant, constant);
+    size_t count = min3(size, LHS->count, RHS->count);
+    for (size_t i = 0; i < count; i++) {
+        struct mps a = type_normalize_integer(ctx, wchar, array_element(LHS, i));
+        struct mps b = type_normalize_integer(ctx, wchar, array_element(RHS, i));
 
-    struct sv sLHS = sv_slice(LHS->value, LHS->offset, LHS->value.size);
-    struct sv sRHS = sv_slice(RHS->value, RHS->offset, RHS->value.size);
-
-    if (size > sLHS.size + 1 || size > sRHS.size + 1)
-        return CreateInvalidConstant(ctx);
-
-    for (size_t i = 0; i < size; i++) {
-        unsigned char a = i < sLHS.size ? sLHS.data[i] : 0;
-        unsigned char b = i < sRHS.size ? sRHS.data[i] : 0;
-
-        if (a != b)
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(a < b ? -1 : 1));
+        int cmp = mps_cmp(a, b);
+        if (cmp)
+            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(cmp < 0 ? -1 : 1));
     }
+
+    if (size > count)
+        return CreateInvalidConstant(ctx);
 
     return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 }
@@ -3411,7 +3110,7 @@ static struct ExprConstant *eval_call_expr(struct ASTContext *ctx, struct CallEx
     case BI__arithmetic_fence: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct ExprConstant *constant = expr_evaluate(ctx, arg);
-        return IsVectorConstant(constant) ? CreateInvalidConstant(ctx) : constant;
+        return IsFloatingConstant(constant) ? constant : CreateInvalidConstant(ctx);
     }
 
     case BI__atomic_always_lock_free:
@@ -3481,8 +3180,13 @@ static struct ExprConstant *eval_call_expr(struct ASTContext *ctx, struct CallEx
             return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
         struct ExprConstant *constant = expr_evaluate(ctx, arg);
-        return CreateIntegerConstantAs(ctx, expr->type->base,
-                                       u64_to_mps(IsCompileTimeConstant(constant) && !IsLValueConstant(constant)));
+        bool value = IsCompileTimeConstant(constant);
+        if (IsLValueConstant(constant)) {
+            auto lvalue = container_of(constant, struct LValueConstant, constant);
+            value &= lvalue->expr && !lvalue->offset;
+        }
+
+        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(value));
     }
 
     case BI__builtin_copysignf:
@@ -3679,19 +3383,13 @@ static struct ExprConstant *eval_call_expr(struct ASTContext *ctx, struct CallEx
 
     case BI__builtin_memcpy:
     case BImemcpy:
-        return eval_builtin_memcpy(ctx, expr);
-
     case BI__builtin_memmove:
     case BImemmove:
-        return eval_builtin_memmove(ctx, expr);
-
     case BI__builtin_wmemcpy:
     case BIwmemcpy:
-        return eval_builtin_wmemcpy(ctx, expr);
-
     case BI__builtin_wmemmove:
     case BIwmemmove:
-        return eval_builtin_wmemmove(ctx, expr);
+        return eval_builtin_memcpy(ctx, expr);
 
     case BI__builtin_nanf:
     case BI__builtin_nan:
@@ -3862,6 +3560,8 @@ static struct ExprConstant *eval_call_expr(struct ASTContext *ctx, struct CallEx
 
     case BI__builtin_strlen:
     case BIstrlen:
+    case BI__builtin_wcslen:
+    case BIwcslen:
         return eval_builtin_strlen(ctx, expr);
 
     case BI__builtin_strncmp:
@@ -3875,10 +3575,6 @@ static struct ExprConstant *eval_call_expr(struct ASTContext *ctx, struct CallEx
     case BI__builtin_wcscmp:
     case BIwcscmp:
         return eval_builtin_wcscmp(ctx, expr);
-
-    case BI__builtin_wcslen:
-    case BIwcslen:
-        return eval_builtin_wcslen(ctx, expr);
 
     case BI__builtin_wcsncmp:
     case BIwcsncmp:
@@ -3969,12 +3665,7 @@ static struct ExprConstant *eval_cast_expr(struct ASTContext *ctx, struct CastEx
     switch (expr->opcode) {
     case CE_NoOp:
     case CE_FunctionToPointerDecay:
-        return constant;
-
     case CE_LValueToRValue:
-        if (IsLValueConstant(constant))
-            return CreateInvalidConstant(ctx);
-
         return constant;
 
     case CE_ToVoid:
@@ -3989,8 +3680,7 @@ static struct ExprConstant *eval_cast_expr(struct ASTContext *ctx, struct CastEx
         if (IsVectorType(src))
             return CreateInvalidConstant(ctx);
 
-        if (IsLValueConstant(constant) || IsArrayConstant(constant) || IsStringConstant(constant) ||
-            IsWideStringConstant(constant))
+        if (IsLValueConstant(constant))
             return constant;
     }
 
@@ -4006,27 +3696,28 @@ static struct ExprConstant *eval_cast_expr(struct ASTContext *ctx, struct CastEx
         return CreateIntegerConstant(ctx, value);
     }
 
-    case CE_IntegralToBoolean: {
-        if (IsIntegerConstant(constant)) {
-            auto integral = container_of(constant, struct IntegerConstant, constant);
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(mps_sign(integral->value)));
+    case CE_IntegralToBoolean:
+    case CE_FloatingToBoolean:
+    case CE_PointerToBoolean:
+    case CE_IntegralComplexToBoolean:
+    case CE_FloatingComplexToBoolean: {
+        if (IsInvalidConstant(constant))
+            return constant;
+
+        if (!IsVectorConstant(constant))
+            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(!IsZeroConstant(constant)));
+
+        auto src = container_of(constant, struct VectorConstant, constant);
+        struct ExprConstant *result = CreateVectorConstant(ctx, src->count);
+
+        auto dst = container_of(result, struct VectorConstant, constant);
+        struct QualType *elem = GetElementType(ctx, expr->type);
+
+        for (size_t i = 0; i < src->count; i++) {
+            dst->elems[i] = CreateIntegerConstantAs(ctx, elem->base, u64_to_mps(!IsZeroConstant(src->elems[i])));
         }
 
-        if (IsVectorConstant(constant)) {
-            auto src = container_of(constant, struct VectorConstant, constant);
-            struct ExprConstant *result = CreateVectorConstant(ctx, src->count);
-
-            auto dst = container_of(result, struct VectorConstant, constant);
-            struct QualType *elem = GetElementType(ctx, expr->type);
-
-            for (size_t i = 0; i < src->count; i++) {
-                dst->elems[i] = CreateIntegerConstantAs(ctx, elem->base, u64_to_mps(!IsZeroConstant(src->elems[i])));
-            }
-
-            return result;
-        }
-
-        return CreateInvalidConstant(ctx);
+        return result;
     }
 
     case CE_BooleanToSignedIntegral: {
@@ -4067,42 +3758,13 @@ static struct ExprConstant *eval_cast_expr(struct ASTContext *ctx, struct CastEx
                                      mpf_to_mps(floating->value, size, IsSignedIntegerOrEnumerationType(ctx, canon)));
     }
 
-    case CE_FloatingToBoolean: {
-        if (!IsFloatingConstant(constant))
-            return CreateInvalidConstant(ctx);
-
-        auto floating = container_of(constant, struct FloatingConstant, constant);
-        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(mpf_sign(floating->value)));
-    }
-
-    case CE_PointerToBoolean: {
-        if (IsStringConstant(constant) || IsWideStringConstant(constant))
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(1));
-
-        if (!IsIntegerConstant(constant))
-            return CreateInvalidConstant(ctx);
-
-        auto integral = container_of(constant, struct IntegerConstant, constant);
-        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(mps_sign(integral->value)));
-    }
-
     case CE_ArrayToPointerDecay: {
-        if (sub->kind == StringLiteral || sub->kind == PredefinedExpr) {
-            auto str = container_of(sub, struct StringLiteral, expr);
-            struct QualType *element = GetElementType(ctx, sub->type);
-
-            if (IsCharType(element->base))
-                return CreateStringConstant(ctx, str->value, 0);
-
-            return CreateWideStringConstant(ctx, str->value, 0);
-        }
-
         struct ExprConstant *address = eval_lvalue_address(ctx, sub);
         if (IsLValueConstant(address))
             return address;
 
         if (IsArrayConstant(constant))
-            return constant;
+            return CreateLValueConstant(ctx, sub, nullptr, 0);
 
         return CreateInvalidConstant(ctx);
     }
@@ -4196,18 +3858,6 @@ static struct ExprConstant *eval_cast_expr(struct ASTContext *ctx, struct CastEx
         return CreateComplexIntegerConstant(ctx, real, imag);
     }
 
-    case CE_IntegralComplexToBoolean:
-        if (!IsComplexIntegerConstant(constant))
-            return CreateInvalidConstant(ctx);
-
-        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(!IsZeroConstant(constant)));
-
-    case CE_FloatingComplexToBoolean:
-        if (!IsComplexFloatingConstant(constant))
-            return CreateInvalidConstant(ctx);
-
-        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(!IsZeroConstant(constant)));
-
     case CE_VectorSplat: {
         if (IsInvalidConstant(constant))
             return CreateInvalidConstant(ctx);
@@ -4255,7 +3905,7 @@ static struct ExprConstant *eval_offsetof_expr(struct ASTContext *ctx, struct Of
 
             struct ExprConstant *constant = expr_evaluate(ctx, it->index);
             if (!IsIntegerConstant(constant))
-                return CreateLValueConstant(ctx, nullptr, 0);
+                return CreateInvalidConstant(ctx);
 
             auto integral = container_of(constant, struct IntegerConstant, constant);
             offset += mps_to_s64(integral->value) * type_sizeof(ctx, array->elem->base);
@@ -4272,6 +3922,12 @@ static struct ExprConstant *eval_offsetof_expr(struct ASTContext *ctx, struct Of
 struct ExprConstant *expr_evaluate(struct ASTContext *ctx, struct Expr *expr)
 {
     expr = expr_unsugar(expr);
+    if (IsGLValueExpr(expr)) {
+        struct QualType *type = type_desugar(ctx, expr->type);
+        if ((type->quals & TQ_VOLATILE) && !IsArrayType(type->base))
+            return CreateInvalidConstant(ctx);
+    }
+
     switch (expr->kind) {
     case NullptrLiteralExpr:
         return CreateIntegerConstantAs(ctx, GetUIntPtrType(ctx)->base, u64_to_mps(0));
@@ -4303,14 +3959,13 @@ struct ExprConstant *expr_evaluate(struct ASTContext *ctx, struct Expr *expr)
         struct sv str = derived->value;
         struct QualType *element = GetElementType(ctx, derived->type);
 
-        struct ExprConstant *result = CreateArrayConstant(ctx, str.size + 1);
+        struct ExprConstant *result = CreateZeroConstant(ctx, derived->type->base);
         auto array = container_of(result, struct ArrayConstant, constant);
 
-        for (size_t i = 0; i < str.size; i++) {
+        for (size_t i = 0; i < min(str.size, array->count); i++) {
             array->elems[i] = CreateIntegerConstantAs(ctx, element->base, u64_to_mps(str.data[i]));
         }
 
-        array->elems[str.size] = CreateIntegerConstantAs(ctx, element->base, u64_to_mps(0));
         return result;
     }
 
@@ -4321,9 +3976,6 @@ struct ExprConstant *expr_evaluate(struct ASTContext *ctx, struct Expr *expr)
         auto derived = container_of(expr, struct InitListExpr, expr);
 
         struct Type *canon = type_canonical(derived->type->base);
-        if (IsComplexType(canon))
-            return eval_init_complex(ctx, derived);
-
         if (IsRecordType(canon))
             return eval_init_record(ctx, derived);
 
@@ -4333,14 +3985,16 @@ struct ExprConstant *expr_evaluate(struct ASTContext *ctx, struct Expr *expr)
                 return expr_evaluate(ctx, first);
 
             size_t index = 0;
-            size_t count = list_count_nodes(&derived->inits);
-
-            struct ExprConstant *new = CreateArrayConstant(ctx, count);
+            struct ExprConstant *new = CreateZeroConstant(ctx, canon);
             auto array = container_of(new, struct ArrayConstant, constant);
 
             struct Expr *it;
             list_for_each_entry (it, &derived->inits, node) {
-                array->elems[index++] = expr_evaluate(ctx, it);
+                struct ExprConstant *elem = expr_evaluate(ctx, it);
+                if (IsInvalidConstant(elem))
+                    return elem;
+
+                array->elems[index++] = elem;
             }
 
             return new;
@@ -4372,7 +4026,7 @@ struct ExprConstant *expr_evaluate(struct ASTContext *ctx, struct Expr *expr)
             return constant;
         }
 
-        unreachable();
+        return eval_init_scalar(ctx, derived);
     }
 
     case CompoundLiteralExpr: {
@@ -4383,16 +4037,24 @@ struct ExprConstant *expr_evaluate(struct ASTContext *ctx, struct Expr *expr)
     case ArraySubscriptExpr: {
         auto derived = container_of(expr, struct ArraySubscriptExpr, expr);
         struct Type *canon = type_canonical(derived->LHS->type->base);
-        if (!IsVectorType(canon) || !IsGLValueExpr(derived->LHS))
+
+        if (!IsVectorType(canon)) {
+            struct ExprConstant *address = eval_lvalue_address(ctx, expr);
+            return eval_deref_value(ctx, address, expr->type);
+        }
+
+        if (!IsGLValueExpr(derived->LHS))
             return CreateInvalidConstant(ctx);
 
         struct ExprConstant *value = expr_evaluate(ctx, derived->LHS);
         struct ExprConstant *index = expr_evaluate(ctx, derived->RHS);
+
         if (IsInvalidConstant(value) || IsInvalidConstant(index))
             return CreateInvalidConstant(ctx);
 
         auto vector = container_of(value, struct VectorConstant, constant);
         auto integer = container_of(index, struct IntegerConstant, constant);
+
         if (mps_sign(integer->value) < 0 || mps_ge_imm_u(integer->value, vector->count))
             return CreateInvalidConstant(ctx);
 

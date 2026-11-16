@@ -37,3 +37,6 @@ void arithmetic_fence_integer_vector(arithmetic_fence_int4 value)
     // CHECK: error: invalid operand of type 'arithmetic_fence_int4' where floating, complex or a vector of such types is required
     __arithmetic_fence(value);
 }
+
+// CHECK: error: constexpr variable 'arithmetic_fence_complex_constant' must be initialized by a constant expression
+constexpr _Complex double arithmetic_fence_complex_constant = __arithmetic_fence(__builtin_complex(1.0, 2.0));

@@ -28,11 +28,9 @@ struct ExprConstant {
         FloatingConstant,
         IntegerConstant,
         LValueConstant,
-        StringConstant,
         StructConstant,
         UnionConstant,
         VectorConstant,
-        WideStringConstant,
     } kind;
 };
 
@@ -119,40 +117,6 @@ static inline bool IsComplexFloatingConstant(struct ExprConstant *constant)
 
 struct ExprConstant *CreateComplexFloatingConstant(struct ASTContext *ctx, struct mpf real, struct mpf imag);
 
-struct StringConstant {
-    union {
-        struct ExprConstant;
-        struct ExprConstant constant;
-    };
-
-    size_t offset;
-    struct sv value;
-};
-
-static inline bool IsStringConstant(struct ExprConstant *constant)
-{
-    return constant->kind == StringConstant;
-}
-
-struct ExprConstant *CreateStringConstant(struct ASTContext *ctx, struct sv value, size_t offset);
-
-struct WideStringConstant {
-    union {
-        struct ExprConstant;
-        struct ExprConstant constant;
-    };
-
-    size_t offset;
-    struct sv value;
-};
-
-static inline bool IsWideStringConstant(struct ExprConstant *constant)
-{
-    return constant->kind == WideStringConstant;
-}
-
-struct ExprConstant *CreateWideStringConstant(struct ASTContext *ctx, struct sv value, size_t offset);
-
 struct ArrayConstant {
     union {
         struct ExprConstant;
@@ -229,7 +193,8 @@ struct LValueConstant {
     };
 
     size_t offset;
-    struct ValueDecl *symbol;
+    struct Expr *expr;
+    struct ValueDecl *decl;
 };
 
 static inline bool IsLValueConstant(struct ExprConstant *constant)
@@ -237,6 +202,7 @@ static inline bool IsLValueConstant(struct ExprConstant *constant)
     return constant->kind == LValueConstant;
 }
 
-struct ExprConstant *CreateLValueConstant(struct ASTContext *ctx, struct ValueDecl *symbol, size_t offset);
+struct ExprConstant *CreateLValueConstant(struct ASTContext *ctx, struct Expr *expr, struct ValueDecl *decl,
+                                          size_t offset);
 
 #endif

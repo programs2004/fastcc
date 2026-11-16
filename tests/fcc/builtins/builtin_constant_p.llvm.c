@@ -16,6 +16,8 @@ static int global;
 static_assert(__builtin_constant_p(1));
 static_assert(__builtin_constant_p(1 + 2));
 static_assert(__builtin_constant_p("text"));
+static_assert(!__builtin_constant_p(&"text"[1]));
+static_assert(!__builtin_constant_p(&global));
 
 typedef int constant_p_int4 __attribute__((vector_size(16)));
 
@@ -30,6 +32,7 @@ constexpr struct constant_p_pair constant_p_pair_value = {1, 2};
 static_assert(!__builtin_constant_p(constant_p_vector_value));
 static_assert(__builtin_constant_p(constant_p_vector_value[0]));
 static_assert(!__builtin_constant_p(constant_p_pair_value));
+static_assert(__builtin_constant_p(__builtin_complex(1.0, 2.0)));
 
 int constant_p_int(int value)
 {
@@ -49,6 +52,11 @@ int constant_p_global(void)
 int constant_p_literal(void)
 {
     return __builtin_constant_p(42);
+}
+
+int constant_p_complex_int(_Complex int value)
+{
+    return __builtin_constant_p(value);
 }
 
 int constant_p_pointer(void *value)

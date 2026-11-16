@@ -241,7 +241,6 @@ struct MirValue {
         MIR_VALUE_UNDEF,
         MIR_VALUE_FLOAT,
         MIR_VALUE_INTEGER,
-        MIR_VALUE_STRING,
         MIR_VALUE_ARRAY,
         MIR_VALUE_STRUCT,
         MIR_VALUE_VECTOR,
@@ -282,17 +281,6 @@ struct MirFloatValue {
 };
 
 struct MirValue *mir_emit_float(struct MirModule *ctx, struct MirType *type, struct mpf value);
-
-struct MirStringValue {
-    union {
-        struct MirValue;
-        struct MirValue value;
-    };
-
-    struct sv string;
-};
-
-struct MirValue *mir_emit_string(struct MirModule *ctx, struct sv value);
 
 struct MirArrayValue {
     union {

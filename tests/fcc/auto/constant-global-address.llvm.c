@@ -25,6 +25,14 @@ struct Object {
 static int values[4];
 static struct Object objects[2];
 
+static_assert(values + 1 && 1);
+static_assert(values + 3 ? 1 : 0);
+static_assert((bool)(values + 2));
+static_assert(values + 1 != nullptr);
+static_assert(&values[1] == values + 1);
+static_assert(&values[2] != values + 1);
+static_assert(&objects[1].suffix == &objects[1].suffix);
+
 int *array_element_address(void)
 {
     return &values[2];

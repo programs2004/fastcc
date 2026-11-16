@@ -272,8 +272,6 @@ struct HirValue hir_emit_float(struct HirModule *ctx, struct HirType *type, stru
 
 struct HirValue hir_emit_complex(struct HirModule *ctx, struct HirValue real, struct HirValue imag);
 
-struct HirValue hir_emit_string(struct HirModule *ctx, struct sv value);
-
 struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, struct HirValue elems[], size_t count);
 
 struct HirValue hir_emit_union(struct HirModule *ctx, struct HirType *type, struct HirValue value);
