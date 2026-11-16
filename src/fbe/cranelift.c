@@ -1113,6 +1113,14 @@ static CraneliftValue cl_emit_unary(struct CLBuilder *ctx, struct LirUnaryInst *
         return cranelift_fceil(ctx->builder, value);
     case LIR_INST_FLOOR:
         return cranelift_ffloor(ctx->builder, value);
+    case LIR_INST_TRUNC:
+        return cranelift_ftrunc(ctx->builder, value);
+    case LIR_INST_ROUNDEVEN:
+    case LIR_INST_RINT:
+    case LIR_INST_NEARBYINT:
+        return cranelift_fnearest(ctx->builder, value);
+    case LIR_INST_SQRT:
+        return cranelift_sqrt(ctx->builder, value);
     case LIR_INST_FNEG:
         return cranelift_fneg(ctx->builder, value);
     case LIR_INST_INEG:
@@ -1683,6 +1691,11 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
     case LIR_INST_FABS:
     case LIR_INST_CEIL:
     case LIR_INST_FLOOR:
+    case LIR_INST_TRUNC:
+    case LIR_INST_ROUNDEVEN:
+    case LIR_INST_RINT:
+    case LIR_INST_NEARBYINT:
+    case LIR_INST_SQRT:
     case LIR_INST_FNEG:
     case LIR_INST_INEG:
     case LIR_INST_BNOT:

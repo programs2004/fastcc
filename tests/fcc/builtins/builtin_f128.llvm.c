@@ -54,6 +54,16 @@ __float128 floorf128_constant(void)
     return __builtin_floorf128(1.5q);
 }
 
+__float128 frexpf128_value(__float128 value, int *exp)
+{
+    return __builtin_frexpf128(value, exp);
+}
+
+__float128 fmaf128_value(__float128 value, __float128 mul, __float128 add)
+{
+    return __builtin_fmaf128(value, mul, add);
+}
+
 __float128 fmaxf128_value(__float128 lhs, __float128 rhs)
 {
     return __builtin_fmaxf128(lhs, rhs);
@@ -102,6 +112,31 @@ __float128 copysignf128_value(__float128 value, __float128 sign)
 __float128 copysignf128_constant(void)
 {
     return __builtin_copysignf128(1.0q, 2.0q);
+}
+
+__float128 nearbyintf128_value(__float128 value)
+{
+    return __builtin_nearbyintf128(value);
+}
+
+__float128 rintf128_value(__float128 value)
+{
+    return __builtin_rintf128(value);
+}
+
+__float128 roundf128_value(__float128 value)
+{
+    return __builtin_roundf128(value);
+}
+
+__float128 roundevenf128_value(__float128 value)
+{
+    return __builtin_roundevenf128(value);
+}
+
+__float128 truncf128_value(__float128 value)
+{
+    return __builtin_truncf128(value);
 }
 
 int isgreaterf128_value(__float128 lhs, __float128 rhs)

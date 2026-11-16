@@ -416,6 +416,9 @@ struct MirInst {
         MIR_INST_COS,
         MIR_INST_COSH,
         MIR_INST_CTZ,
+        MIR_INST_EXP,
+        MIR_INST_EXP10,
+        MIR_INST_EXP2,
         MIR_INST_EXTRACT_ELEMENT,
         MIR_INST_EXTRACT_MEMBER,
         MIR_INST_FABS,
@@ -452,6 +455,8 @@ struct MirInst {
         MIR_INST_FMULADD,
         MIR_INST_FNEG,
         MIR_INST_FPROMOTE,
+        MIR_INST_FREM,
+        MIR_INST_FREXP,
         MIR_INST_FSHL,
         MIR_INST_FSHR,
         MIR_INST_FSUB,
@@ -484,24 +489,38 @@ struct MirInst {
         MIR_INST_ISUB_NSW,
         MIR_INST_ISUB_NUW,
         MIR_INST_ISUB,
+        MIR_INST_LDEXP,
+        MIR_INST_LLRINT,
+        MIR_INST_LLROUND,
         MIR_INST_LOAD_ACQUIRE,
         MIR_INST_LOAD_CONSUME,
         MIR_INST_LOAD_RELAXED,
         MIR_INST_LOAD_SEQ_CST,
         MIR_INST_LOAD,
+        MIR_INST_LOG,
+        MIR_INST_LOG10,
+        MIR_INST_LOG2,
+        MIR_INST_LRINT,
+        MIR_INST_LROUND,
         MIR_INST_MEMCPY,
         MIR_INST_MEMMOVE,
         MIR_INST_MEMSET,
+        MIR_INST_MODF,
+        MIR_INST_NEARBYINT,
         MIR_INST_OBJECT_SIZE,
         MIR_INST_PDEP,
         MIR_INST_PEXT,
         MIR_INST_PHI,
         MIR_INST_POPCNT,
+        MIR_INST_POW,
         MIR_INST_PTRMASK,
         MIR_INST_PTRTOINT,
         MIR_INST_RETURN,
+        MIR_INST_RINT,
         MIR_INST_ROTL,
         MIR_INST_ROTR,
+        MIR_INST_ROUND,
+        MIR_INST_ROUNDEVEN,
         MIR_INST_SADD_OVERFLOW,
         MIR_INST_SADD_SAT,
         MIR_INST_SDIV_EXACT,
@@ -516,6 +535,7 @@ struct MirInst {
         MIR_INST_SMAX,
         MIR_INST_SMIN,
         MIR_INST_SMUL_OVERFLOW,
+        MIR_INST_SQRT,
         MIR_INST_SREM,
         MIR_INST_SSHR,
         MIR_INST_SSUB_OVERFLOW,
@@ -527,6 +547,7 @@ struct MirInst {
         MIR_INST_SWITCH,
         MIR_INST_TAN,
         MIR_INST_TANH,
+        MIR_INST_TRUNC,
         MIR_INST_UADD_OVERFLOW,
         MIR_INST_UADD_SAT,
         MIR_INST_UDIV,
@@ -854,6 +875,34 @@ struct MirValue *mir_emit_sincos(struct MirBuilder *ctx, struct MirValue *value)
 
 struct MirValue *mir_emit_sincospi(struct MirBuilder *ctx, struct MirValue *value);
 
+struct MirValue *mir_emit_exp(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_exp2(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_exp10(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_log(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_log2(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_log10(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_sqrt(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_trunc(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_round(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_roundeven(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_rint(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_nearbyint(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_frexp(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_modf(struct MirBuilder *ctx, struct MirValue *value);
+
 struct IAbsInst {
     union {
         struct MirInst;
@@ -973,6 +1022,12 @@ struct MirValue *mir_emit_fmaximumnum(struct MirBuilder *ctx, struct MirValue *l
 struct MirValue *mir_emit_fcopysign(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_atan2(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_frem(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_pow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_ldexp(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_band(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
@@ -1103,6 +1158,14 @@ struct MirValue *mir_emit_fcvt_from_uint(struct MirBuilder *ctx, struct MirValue
 struct MirValue *mir_emit_fcvt_to_sint(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 
 struct MirValue *mir_emit_fcvt_to_uint(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
+
+struct MirValue *mir_emit_lround(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
+
+struct MirValue *mir_emit_llround(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
+
+struct MirValue *mir_emit_lrint(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
+
+struct MirValue *mir_emit_llrint(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 
 struct MirValue *mir_emit_ptrtoint(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type);
 

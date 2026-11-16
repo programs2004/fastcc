@@ -548,6 +548,31 @@ struct LirValue *lir_emit_ceil(struct LirBuilder *ctx, struct LirValue *value)
     return lir_unary(ctx, LIR_INST_CEIL, value);
 }
 
+struct LirValue *lir_emit_trunc(struct LirBuilder *ctx, struct LirValue *value)
+{
+    return lir_unary(ctx, LIR_INST_TRUNC, value);
+}
+
+struct LirValue *lir_emit_roundeven(struct LirBuilder *ctx, struct LirValue *value)
+{
+    return lir_unary(ctx, LIR_INST_ROUNDEVEN, value);
+}
+
+struct LirValue *lir_emit_rint(struct LirBuilder *ctx, struct LirValue *value)
+{
+    return lir_unary(ctx, LIR_INST_RINT, value);
+}
+
+struct LirValue *lir_emit_nearbyint(struct LirBuilder *ctx, struct LirValue *value)
+{
+    return lir_unary(ctx, LIR_INST_NEARBYINT, value);
+}
+
+struct LirValue *lir_emit_sqrt(struct LirBuilder *ctx, struct LirValue *value)
+{
+    return lir_unary(ctx, LIR_INST_SQRT, value);
+}
+
 struct LirValue *lir_emit_iabs(struct LirBuilder *ctx, struct LirValue *value)
 {
     return lir_unary(ctx, LIR_INST_IABS, value);
