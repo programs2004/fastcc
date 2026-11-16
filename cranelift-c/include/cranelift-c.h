@@ -220,6 +220,12 @@ CraneliftValue cranelift_fceil(struct CraneliftBuilder *ctx, CraneliftValue val)
 
 CraneliftValue cranelift_ffloor(struct CraneliftBuilder *ctx, CraneliftValue val);
 
+CraneliftValue cranelift_ftrunc(struct CraneliftBuilder *ctx, CraneliftValue val);
+
+CraneliftValue cranelift_fnearest(struct CraneliftBuilder *ctx, CraneliftValue val);
+
+CraneliftValue cranelift_sqrt(struct CraneliftBuilder *ctx, CraneliftValue val);
+
 CraneliftValue cranelift_fneg(struct CraneliftBuilder *ctx, CraneliftValue val);
 
 CraneliftValue cranelift_fadd(struct CraneliftBuilder *ctx, CraneliftValue lhs, CraneliftValue rhs);

@@ -290,12 +290,15 @@ struct LirInst {
         LIR_INST_LOAD_RELAXED,
         LIR_INST_LOAD_SEQ_CST,
         LIR_INST_LOAD,
+        LIR_INST_NEARBYINT,
         LIR_INST_PARAM,
         LIR_INST_PHI,
         LIR_INST_POPCNT,
         LIR_INST_RETURN,
+        LIR_INST_RINT,
         LIR_INST_ROTL,
         LIR_INST_ROTR,
+        LIR_INST_ROUNDEVEN,
         LIR_INST_SADD_OVERFLOW,
         LIR_INST_SDIV,
         LIR_INST_SELECT,
@@ -304,6 +307,7 @@ struct LirInst {
         LIR_INST_SMIN,
         LIR_INST_SMUL_OVERFLOW,
         LIR_INST_SPLAT,
+        LIR_INST_SQRT,
         LIR_INST_SREM,
         LIR_INST_SSHR,
         LIR_INST_SSUB_OVERFLOW,
@@ -312,6 +316,7 @@ struct LirInst {
         LIR_INST_STORE_SEQ_CST,
         LIR_INST_STORE,
         LIR_INST_SWITCH,
+        LIR_INST_TRUNC,
         LIR_INST_UADD_OVERFLOW,
         LIR_INST_UDIV,
         LIR_INST_UEXTEND,
@@ -497,6 +502,16 @@ struct LirValue *lir_emit_fabs(struct LirBuilder *ctx, struct LirValue *value);
 struct LirValue *lir_emit_floor(struct LirBuilder *ctx, struct LirValue *value);
 
 struct LirValue *lir_emit_ceil(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_trunc(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_roundeven(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_rint(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_nearbyint(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_sqrt(struct LirBuilder *ctx, struct LirValue *value);
 
 struct LirValue *lir_emit_iabs(struct LirBuilder *ctx, struct LirValue *value);
 

@@ -2775,6 +2775,84 @@ struct HirValue hir_emit_sincospi(struct HirBuilder *ctx, struct HirValue value,
     return hir_emit_sincos_result(ctx, value, cos, result);
 }
 
+struct HirValue hir_emit_exp(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_exp(&ctx->builder, value.real), value.type);
+}
+
+struct HirValue hir_emit_exp2(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_exp2(&ctx->builder, value.real), value.type);
+}
+
+struct HirValue hir_emit_exp10(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_exp10(&ctx->builder, value.real), value.type);
+}
+
+struct HirValue hir_emit_log(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_log(&ctx->builder, value.real), value.type);
+}
+
+struct HirValue hir_emit_log2(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_log2(&ctx->builder, value.real), value.type);
+}
+
+struct HirValue hir_emit_log10(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_log10(&ctx->builder, value.real), value.type);
+}
+
+struct HirValue hir_emit_sqrt(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_sqrt(&ctx->builder, value.real), value.type);
+}
+
+struct HirValue hir_emit_trunc(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_trunc(&ctx->builder, value.real), value.type);
+}
+
+struct HirValue hir_emit_round(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_round(&ctx->builder, value.real), value.type);
+}
+
+struct HirValue hir_emit_roundeven(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_roundeven(&ctx->builder, value.real), value.type);
+}
+
+struct HirValue hir_emit_rint(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_rint(&ctx->builder, value.real), value.type);
+}
+
+struct HirValue hir_emit_nearbyint(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_nearbyint(&ctx->builder, value.real), value.type);
+}
+
+struct HirValue hir_emit_frexp(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp)
+{
+    struct MirValue *result = mir_emit_frexp(&ctx->builder, value.real);
+    struct HirType *type = container_of(exp.type, struct HirPointerType, type)->pointee;
+    struct HirValue exponent = hir_value(mir_emit_extract_member(&ctx->builder, result, 1), type);
+    hir_emit_store(ctx, exp, exponent);
+    return hir_value(mir_emit_extract_member(&ctx->builder, result, 0), value.type);
+}
+
+struct HirValue hir_emit_modf(struct HirBuilder *ctx, struct HirValue value, struct HirValue iptr)
+{
+    struct MirValue *result = mir_emit_modf(&ctx->builder, value.real);
+    struct HirValue fraction = hir_value(mir_emit_extract_member(&ctx->builder, result, 0), value.type);
+    struct HirValue integral = hir_value(mir_emit_extract_member(&ctx->builder, result, 1), value.type);
+    hir_emit_store(ctx, iptr, integral);
+    return fraction;
+}
+
 struct HirValue hir_emit_abs(struct HirBuilder *ctx, struct HirValue value, bool poison)
 {
     return hir_value(mir_emit_iabs(&ctx->builder, value.real, poison), value.type);
@@ -3278,6 +3356,21 @@ struct HirValue hir_emit_atan2(struct HirBuilder *ctx, struct HirValue lhs, stru
     return hir_value(mir_emit_atan2(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
+struct HirValue hir_emit_fmod(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    return hir_value(mir_emit_frem(&ctx->builder, lhs.real, rhs.real), lhs.type);
+}
+
+struct HirValue hir_emit_pow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    return hir_value(mir_emit_pow(&ctx->builder, lhs.real, rhs.real), lhs.type);
+}
+
+struct HirValue hir_emit_ldexp(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp)
+{
+    return hir_value(mir_emit_ldexp(&ctx->builder, value.real, exp.real), value.type);
+}
+
 struct HirValue hir_emit_and(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     return hir_value(mir_emit_band(&ctx->builder, lhs.real, rhs.real), lhs.type);
@@ -3638,6 +3731,34 @@ struct HirValue hir_emit_float_to_int(struct HirBuilder *ctx, struct HirValue va
         return hir_value(mir_emit_fcvt_to_sint(&ctx->builder, value.real, mir_type), type);
 
     return hir_value(mir_emit_fcvt_to_uint(&ctx->builder, value.real, mir_type), type);
+}
+
+struct HirValue hir_emit_lround(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct MirType *mir_type = hir_type_convert(module, type);
+    return hir_value(mir_emit_lround(&ctx->builder, value.real, mir_type), type);
+}
+
+struct HirValue hir_emit_llround(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct MirType *mir_type = hir_type_convert(module, type);
+    return hir_value(mir_emit_llround(&ctx->builder, value.real, mir_type), type);
+}
+
+struct HirValue hir_emit_lrint(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct MirType *mir_type = hir_type_convert(module, type);
+    return hir_value(mir_emit_lrint(&ctx->builder, value.real, mir_type), type);
+}
+
+struct HirValue hir_emit_llrint(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct MirType *mir_type = hir_type_convert(module, type);
+    return hir_value(mir_emit_llrint(&ctx->builder, value.real, mir_type), type);
 }
 
 struct HirValue hir_emit_float_to_bool(struct HirBuilder *ctx, struct HirValue value)

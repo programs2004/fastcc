@@ -868,6 +868,78 @@ static LLVMValueRef llvm_emit_tanh(struct LLVMBuilder *ctx, struct UnaryInst *in
     return llvm_emit_fmath(ctx, inst, "llvm.tanh");
 }
 
+static LLVMValueRef llvm_emit_exp(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.exp");
+}
+
+static LLVMValueRef llvm_emit_exp2(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.exp2");
+}
+
+static LLVMValueRef llvm_emit_exp10(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.exp10");
+}
+
+static LLVMValueRef llvm_emit_log(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.log");
+}
+
+static LLVMValueRef llvm_emit_log2(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.log2");
+}
+
+static LLVMValueRef llvm_emit_log10(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.log10");
+}
+
+static LLVMValueRef llvm_emit_sqrt(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.sqrt");
+}
+
+static LLVMValueRef llvm_emit_trunc(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.trunc");
+}
+
+static LLVMValueRef llvm_emit_round(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.round");
+}
+
+static LLVMValueRef llvm_emit_roundeven(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.roundeven");
+}
+
+static LLVMValueRef llvm_emit_rint(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.rint");
+}
+
+static LLVMValueRef llvm_emit_nearbyint(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.nearbyint");
+}
+
+static LLVMValueRef llvm_emit_modf(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.modf");
+}
+
+static LLVMValueRef llvm_emit_frexp(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMTypeRef types[2] = {LLVMTypeOf(value), LLVMInt32TypeInContext(ctx->module->context)};
+    return llvm_build_intrinsic(ctx, "llvm.frexp", types, 2, &value, 1);
+}
+
 static LLVMValueRef llvm_emit_atan2(struct LLVMBuilder *ctx, struct BinaryInst *inst)
 {
     LLVMValueRef args[2] = {
@@ -877,6 +949,28 @@ static LLVMValueRef llvm_emit_atan2(struct LLVMBuilder *ctx, struct BinaryInst *
 
     LLVMTypeRef type = LLVMTypeOf(args[0]);
     return llvm_build_intrinsic(ctx, "llvm.atan2", &type, 1, args, 2);
+}
+
+static LLVMValueRef llvm_emit_pow(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+{
+    LLVMValueRef args[2] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->rhs),
+    };
+
+    LLVMTypeRef type = LLVMTypeOf(args[0]);
+    return llvm_build_intrinsic(ctx, "llvm.pow", &type, 1, args, 2);
+}
+
+static LLVMValueRef llvm_emit_ldexp(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+{
+    LLVMValueRef args[2] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->rhs),
+    };
+
+    LLVMTypeRef types[2] = {LLVMTypeOf(args[0]), LLVMTypeOf(args[1])};
+    return llvm_build_intrinsic(ctx, "llvm.ldexp", types, 2, args, 2);
 }
 
 static LLVMValueRef llvm_emit_pext(struct LLVMBuilder *ctx, struct BinaryInst *inst)
@@ -1133,6 +1227,12 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return llvm_emit_copysign(ctx, inst);
     case MIR_INST_ATAN2:
         return llvm_emit_atan2(ctx, inst);
+    case MIR_INST_FREM:
+        return LLVMBuildBinOp(ctx->builder, LLVMFRem, lhs, rhs, "");
+    case MIR_INST_POW:
+        return llvm_emit_pow(ctx, inst);
+    case MIR_INST_LDEXP:
+        return llvm_emit_ldexp(ctx, inst);
     case MIR_INST_IADD:
         return LLVMBuildBinOp(ctx->builder, LLVMAdd, lhs, rhs, "");
     case MIR_INST_IADD_NSW:
@@ -1273,6 +1373,33 @@ static LLVMValueRef llvm_emit_overflow(struct LLVMBuilder *ctx, struct BinaryIns
     }
 
     return llvm_build_intrinsic(ctx, name, &type, 1, args, 2);
+}
+
+static LLVMValueRef llvm_emit_fround_to_int(struct LLVMBuilder *ctx, struct CastInst *inst, const char *name)
+{
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMTypeRef types[2] = {llvm_type(ctx->module, inst->type), LLVMTypeOf(value)};
+    return llvm_build_intrinsic(ctx, name, types, 2, &value, 1);
+}
+
+static LLVMValueRef llvm_emit_lround(struct LLVMBuilder *ctx, struct CastInst *inst)
+{
+    return llvm_emit_fround_to_int(ctx, inst, "llvm.lround");
+}
+
+static LLVMValueRef llvm_emit_llround(struct LLVMBuilder *ctx, struct CastInst *inst)
+{
+    return llvm_emit_fround_to_int(ctx, inst, "llvm.llround");
+}
+
+static LLVMValueRef llvm_emit_lrint(struct LLVMBuilder *ctx, struct CastInst *inst)
+{
+    return llvm_emit_fround_to_int(ctx, inst, "llvm.lrint");
+}
+
+static LLVMValueRef llvm_emit_llrint(struct LLVMBuilder *ctx, struct CastInst *inst)
+{
+    return llvm_emit_fround_to_int(ctx, inst, "llvm.llrint");
 }
 
 static LLVMValueRef llvm_emit_cast(struct LLVMBuilder *ctx, struct CastInst *inst)
@@ -1553,6 +1680,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_FMINNUM:
     case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
+    case MIR_INST_FREM:
+    case MIR_INST_POW:
+    case MIR_INST_LDEXP:
     case MIR_INST_IADD:
     case MIR_INST_IADD_NSW:
     case MIR_INST_ISUB:
@@ -1713,6 +1843,76 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
         return llvm_emit_tanh(ctx, derived);
     }
 
+    case MIR_INST_EXP: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_exp(ctx, derived);
+    }
+
+    case MIR_INST_EXP2: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_exp2(ctx, derived);
+    }
+
+    case MIR_INST_EXP10: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_exp10(ctx, derived);
+    }
+
+    case MIR_INST_LOG: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_log(ctx, derived);
+    }
+
+    case MIR_INST_LOG2: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_log2(ctx, derived);
+    }
+
+    case MIR_INST_LOG10: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_log10(ctx, derived);
+    }
+
+    case MIR_INST_SQRT: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_sqrt(ctx, derived);
+    }
+
+    case MIR_INST_TRUNC: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_trunc(ctx, derived);
+    }
+
+    case MIR_INST_ROUND: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_round(ctx, derived);
+    }
+
+    case MIR_INST_ROUNDEVEN: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_roundeven(ctx, derived);
+    }
+
+    case MIR_INST_RINT: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_rint(ctx, derived);
+    }
+
+    case MIR_INST_NEARBYINT: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_nearbyint(ctx, derived);
+    }
+
+    case MIR_INST_MODF: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_modf(ctx, derived);
+    }
+
+    case MIR_INST_FREXP: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_frexp(ctx, derived);
+    }
+
     case MIR_INST_BSWAP: {
         auto derived = container_of(inst, struct UnaryInst, inst);
         return llvm_emit_bswap(ctx, derived);
@@ -1768,6 +1968,26 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_INTTOPTR: {
         auto derived = container_of(inst, struct CastInst, inst);
         return llvm_emit_cast(ctx, derived);
+    }
+
+    case MIR_INST_LROUND: {
+        auto derived = container_of(inst, struct CastInst, inst);
+        return llvm_emit_lround(ctx, derived);
+    }
+
+    case MIR_INST_LLROUND: {
+        auto derived = container_of(inst, struct CastInst, inst);
+        return llvm_emit_llround(ctx, derived);
+    }
+
+    case MIR_INST_LRINT: {
+        auto derived = container_of(inst, struct CastInst, inst);
+        return llvm_emit_lrint(ctx, derived);
+    }
+
+    case MIR_INST_LLRINT: {
+        auto derived = container_of(inst, struct CastInst, inst);
+        return llvm_emit_llrint(ctx, derived);
     }
 
     case MIR_INST_SELECT: {

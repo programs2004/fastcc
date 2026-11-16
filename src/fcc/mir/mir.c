@@ -791,6 +791,9 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
     case MIR_INST_FMINNUM:
     case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
+    case MIR_INST_FREM:
+    case MIR_INST_POW:
+    case MIR_INST_LDEXP:
     case MIR_INST_IADD:
     case MIR_INST_IADD_NSW:
     case MIR_INST_ISUB:
@@ -878,6 +881,20 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
     case MIR_INST_SINH:
     case MIR_INST_TAN:
     case MIR_INST_TANH:
+    case MIR_INST_EXP:
+    case MIR_INST_EXP2:
+    case MIR_INST_EXP10:
+    case MIR_INST_LOG:
+    case MIR_INST_LOG2:
+    case MIR_INST_LOG10:
+    case MIR_INST_SQRT:
+    case MIR_INST_TRUNC:
+    case MIR_INST_ROUND:
+    case MIR_INST_ROUNDEVEN:
+    case MIR_INST_RINT:
+    case MIR_INST_NEARBYINT:
+    case MIR_INST_FREXP:
+    case MIR_INST_MODF:
     case MIR_INST_FNEG:
     case MIR_INST_INEG:
     case MIR_INST_INEG_NSW:
@@ -920,6 +937,10 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
     case MIR_INST_FCVT_FROM_UINT:
     case MIR_INST_FCVT_TO_SINT:
     case MIR_INST_FCVT_TO_UINT:
+    case MIR_INST_LROUND:
+    case MIR_INST_LLROUND:
+    case MIR_INST_LRINT:
+    case MIR_INST_LLRINT:
     case MIR_INST_FPROMOTE:
     case MIR_INST_FDEMOTE:
     case MIR_INST_BITCAST:
@@ -1244,6 +1265,9 @@ static struct MirValue **mir_inst_operand(struct MirInst *inst, size_t index)
     case MIR_INST_FMINNUM:
     case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
+    case MIR_INST_FREM:
+    case MIR_INST_POW:
+    case MIR_INST_LDEXP:
     case MIR_INST_IADD:
     case MIR_INST_IADD_NSW:
     case MIR_INST_ISUB:
@@ -1324,6 +1348,20 @@ static struct MirValue **mir_inst_operand(struct MirInst *inst, size_t index)
     case MIR_INST_SINH:
     case MIR_INST_TAN:
     case MIR_INST_TANH:
+    case MIR_INST_EXP:
+    case MIR_INST_EXP2:
+    case MIR_INST_EXP10:
+    case MIR_INST_LOG:
+    case MIR_INST_LOG2:
+    case MIR_INST_LOG10:
+    case MIR_INST_SQRT:
+    case MIR_INST_TRUNC:
+    case MIR_INST_ROUND:
+    case MIR_INST_ROUNDEVEN:
+    case MIR_INST_RINT:
+    case MIR_INST_NEARBYINT:
+    case MIR_INST_FREXP:
+    case MIR_INST_MODF:
     case MIR_INST_FNEG:
     case MIR_INST_INEG:
     case MIR_INST_INEG_NSW:
@@ -1342,6 +1380,10 @@ static struct MirValue **mir_inst_operand(struct MirInst *inst, size_t index)
     case MIR_INST_FCVT_FROM_UINT:
     case MIR_INST_FCVT_TO_SINT:
     case MIR_INST_FCVT_TO_UINT:
+    case MIR_INST_LROUND:
+    case MIR_INST_LLROUND:
+    case MIR_INST_LRINT:
+    case MIR_INST_LLRINT:
     case MIR_INST_FPROMOTE:
     case MIR_INST_FDEMOTE:
     case MIR_INST_BITCAST:
@@ -2021,7 +2063,7 @@ struct MirValue *mir_emit_tanh(struct MirBuilder *ctx, struct MirValue *value)
     return mir_unary_type(ctx, MIR_INST_TANH, value->type, value);
 }
 
-static struct MirValue *mir_emit_sincos_result(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *value)
+static struct MirValue *mir_unary_pair(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *value)
 {
     struct MirType *fields[] = {value->type, value->type};
     struct MirType *type = &mir_type_struct(ctx->module, fields, 2, false)->type;
@@ -2033,7 +2075,7 @@ struct MirValue *mir_emit_sincos(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
-    return mir_emit_sincos_result(ctx, MIR_INST_SINCOS, value);
+    return mir_unary_pair(ctx, MIR_INST_SINCOS, value);
 }
 
 struct MirValue *mir_emit_sincospi(struct MirBuilder *ctx, struct MirValue *value)
@@ -2041,7 +2083,121 @@ struct MirValue *mir_emit_sincospi(struct MirBuilder *ctx, struct MirValue *valu
     if (block_terminated(ctx))
         return nullptr;
 
-    return mir_emit_sincos_result(ctx, MIR_INST_SINCOSPI, value);
+    return mir_unary_pair(ctx, MIR_INST_SINCOSPI, value);
+}
+
+struct MirValue *mir_emit_exp(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_type(ctx, MIR_INST_EXP, value->type, value);
+}
+
+struct MirValue *mir_emit_exp2(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_type(ctx, MIR_INST_EXP2, value->type, value);
+}
+
+struct MirValue *mir_emit_exp10(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_type(ctx, MIR_INST_EXP10, value->type, value);
+}
+
+struct MirValue *mir_emit_log(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_type(ctx, MIR_INST_LOG, value->type, value);
+}
+
+struct MirValue *mir_emit_log2(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_type(ctx, MIR_INST_LOG2, value->type, value);
+}
+
+struct MirValue *mir_emit_log10(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_type(ctx, MIR_INST_LOG10, value->type, value);
+}
+
+struct MirValue *mir_emit_sqrt(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_type(ctx, MIR_INST_SQRT, value->type, value);
+}
+
+struct MirValue *mir_emit_trunc(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_type(ctx, MIR_INST_TRUNC, value->type, value);
+}
+
+struct MirValue *mir_emit_round(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_type(ctx, MIR_INST_ROUND, value->type, value);
+}
+
+struct MirValue *mir_emit_roundeven(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_type(ctx, MIR_INST_ROUNDEVEN, value->type, value);
+}
+
+struct MirValue *mir_emit_rint(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_type(ctx, MIR_INST_RINT, value->type, value);
+}
+
+struct MirValue *mir_emit_nearbyint(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_type(ctx, MIR_INST_NEARBYINT, value->type, value);
+}
+
+struct MirValue *mir_emit_frexp(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct MirType *fields[] = {value->type, mir_type_i32()};
+    struct MirType *type = &mir_type_struct(ctx->module, fields, 2, false)->type;
+    return mir_unary_type(ctx, MIR_INST_FREXP, type, value);
+}
+
+struct MirValue *mir_emit_modf(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_pair(ctx, MIR_INST_MODF, value);
 }
 
 struct MirValue *mir_emit_iabs(struct MirBuilder *ctx, struct MirValue *value, bool poison)
@@ -2633,6 +2789,30 @@ struct MirValue *mir_emit_atan2(struct MirBuilder *ctx, struct MirValue *lhs, st
     return mir_binary(ctx, MIR_INST_ATAN2, lhs->type, lhs, rhs);
 }
 
+struct MirValue *mir_emit_frem(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_binary(ctx, MIR_INST_FREM, lhs->type, lhs, rhs);
+}
+
+struct MirValue *mir_emit_pow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_binary(ctx, MIR_INST_POW, lhs->type, lhs, rhs);
+}
+
+struct MirValue *mir_emit_ldexp(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_binary(ctx, MIR_INST_LDEXP, lhs->type, lhs, rhs);
+}
+
 struct MirValue *mir_emit_band(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     if (block_terminated(ctx))
@@ -3063,10 +3243,6 @@ struct MirValue *mir_emit_fma(struct MirBuilder *ctx, struct MirValue *a, struct
     if (block_terminated(ctx))
         return nullptr;
 
-    struct mpf a_const, b_const, c_const;
-    if (mir_is_float(a, &a_const) && mir_is_float(b, &b_const) && mir_is_float(c, &c_const))
-        return mir_emit_float(ctx->module, a->type, mpf_fma(a_const, b_const, c_const));
-
     struct FMulAddInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(ctx, &new->inst, MIR_INST_FMA);
     mir_emit_use(&new->a, a);
@@ -3274,6 +3450,38 @@ struct MirValue *mir_emit_fcvt_to_uint(struct MirBuilder *ctx, struct MirValue *
     }
 
     return mir_cast(ctx, MIR_INST_FCVT_TO_UINT, value, type);
+}
+
+struct MirValue *mir_emit_lround(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_cast(ctx, MIR_INST_LROUND, value, type);
+}
+
+struct MirValue *mir_emit_llround(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_cast(ctx, MIR_INST_LLROUND, value, type);
+}
+
+struct MirValue *mir_emit_lrint(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_cast(ctx, MIR_INST_LRINT, value, type);
+}
+
+struct MirValue *mir_emit_llrint(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_cast(ctx, MIR_INST_LLRINT, value, type);
 }
 
 struct MirValue *mir_emit_ptrtoint(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)

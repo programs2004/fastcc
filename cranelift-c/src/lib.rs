@@ -1479,6 +1479,45 @@ pub extern "C" fn cranelift_ffloor(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cranelift_ftrunc(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .trunc(Value::from_u32(val))
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_fnearest(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .nearest(Value::from_u32(val))
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_sqrt(
+    builder: *mut CraneliftBuilder,
+    val: CraneliftValue,
+) -> CraneliftValue {
+    unsafe {
+        builder_mut(builder)
+            .ins()
+            .sqrt(Value::from_u32(val))
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_fneg(
     builder: *mut CraneliftBuilder,
     val: CraneliftValue,

@@ -457,6 +457,34 @@ struct HirValue hir_emit_sincos(struct HirBuilder *ctx, struct HirValue value, s
 
 struct HirValue hir_emit_sincospi(struct HirBuilder *ctx, struct HirValue value, struct HirValue *cos);
 
+struct HirValue hir_emit_exp(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_exp2(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_exp10(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_log(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_log2(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_log10(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_sqrt(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_trunc(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_round(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_roundeven(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_rint(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_nearbyint(struct HirBuilder *ctx, struct HirValue value);
+
+struct HirValue hir_emit_frexp(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp);
+
+struct HirValue hir_emit_modf(struct HirBuilder *ctx, struct HirValue value, struct HirValue iptr);
+
 struct HirValue hir_emit_abs(struct HirBuilder *ctx, struct HirValue value, bool poison);
 
 struct HirValue hir_emit_clz(struct HirBuilder *ctx, struct HirValue value, bool is_zero_poison);
@@ -500,6 +528,12 @@ struct HirValue hir_emit_fmaximumnum(struct HirBuilder *ctx, struct HirValue lhs
 struct HirValue hir_emit_fcopysign(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
 struct HirValue hir_emit_atan2(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_fmod(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_pow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_ldexp(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp);
 
 struct HirValue hir_emit_and(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
@@ -570,6 +604,14 @@ struct HirValue hir_emit_int_to_bool(struct HirBuilder *ctx, struct HirValue val
 struct HirValue hir_emit_int_to_float(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
 
 struct HirValue hir_emit_float_to_int(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_lround(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_llround(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_lrint(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
+
+struct HirValue hir_emit_llrint(struct HirBuilder *ctx, struct HirValue value, struct HirType *type);
 
 struct HirValue hir_emit_float_to_bool(struct HirBuilder *ctx, struct HirValue value);
 
