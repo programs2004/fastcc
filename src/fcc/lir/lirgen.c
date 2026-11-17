@@ -1398,19 +1398,57 @@ static void lirgen_emit_memset_inline(struct Lirgen *ctx, struct LirValue *dst, 
     }
 }
 
-static struct LirValue *lirgen_emit_math_binary(struct Lirgen *ctx, const char *name, struct BinaryInst *inst)
+static struct LirgenValues *lirgen_emit_math_binary(struct Lirgen *ctx, const char *name, struct BinaryInst *inst)
 {
-    struct LirValue *lhs = lirgen_value(ctx, inst->lhs);
-    struct LirValue *rhs = lirgen_value(ctx, inst->rhs);
+    u32 count = mir_type_lanes(inst->lhs->type);
+    struct LirgenShape lhs_shape = lirgen_shape(ctx, inst->lhs->type);
+    struct LirgenShape rhs_shape = lirgen_shape(ctx, inst->rhs->type);
 
-    struct LirType *type = lhs->type;
-    struct LirValue *args[] = {lhs, rhs};
-    const char *symbol = lirgen_math_name(ctx, name, type);
+    struct LirValue **lhs = lirgen_lanes(ctx, lirgen_values(ctx, inst->lhs), lhs_shape.lanes, count);
+    struct LirValue **rhs = lirgen_lanes(ctx, lirgen_values(ctx, inst->rhs), rhs_shape.lanes, count);
 
-    struct LirValue *result;
-    lirgen_emit_libcall(ctx, symbol, type, 1, args, 2, &result);
+    const char *symbol = lirgen_math_name(ctx, name, lhs_shape.elem);
+    for (u32 i = 0; i < count; i++) {
+        struct LirValue *args[] = {lhs[i], rhs[i]};
+        lirgen_emit_libcall(ctx, symbol, lhs_shape.elem, 1, args, 2, &lhs[i]);
+    }
 
-    return result;
+    return lirgen_from_lanes(ctx, lhs_shape, lhs, count);
+}
+
+static struct LirgenValues *lirgen_emit_ldexp(struct Lirgen *ctx, struct BinaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->lhs->type);
+    struct LirgenShape lhs_shape = lirgen_shape(ctx, inst->lhs->type);
+    struct LirgenShape rhs_shape = lirgen_shape(ctx, inst->rhs->type);
+
+    struct LirValue **lhs_lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->lhs), lhs_shape.lanes, count);
+    struct LirValue **rhs_lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->rhs), rhs_shape.lanes, count);
+
+    u64 bits = lir_type_sizeof(rhs_shape.elem) * 8;
+    const char *symbol = lirgen_math_name(ctx, "ldexp", lhs_shape.elem);
+
+    for (u32 i = 0; i < count; i++) {
+        struct LirValue *exp = lirgen_sext(ctx, inst->rhs->type, rhs_lanes[i]);
+        if (bits > 32) {
+            struct mpi min = mpi_sextend(mpi_smin_new(32), bits);
+            struct mpi max = mpi_sextend(mpi_smax_new(32), bits);
+
+            struct LirValue *lower = lirgen_iconst(ctx, rhs_shape.elem, min);
+            struct LirValue *upper = lirgen_iconst(ctx, rhs_shape.elem, max);
+
+            exp = lir_emit_smax(&ctx->builder, exp, lower);
+            exp = lir_emit_smin(&ctx->builder, exp, upper);
+            exp = lir_emit_ireduce(&ctx->builder, exp, lir_type_i32());
+        } else if (bits < 32) {
+            exp = lir_emit_sextend(&ctx->builder, exp, lir_type_i32());
+        }
+
+        struct LirValue *args[] = {lhs_lanes[i], exp};
+        lirgen_emit_libcall(ctx, symbol, lhs_shape.elem, 1, args, 2, &lhs_lanes[i]);
+    }
+
+    return lirgen_from_lanes(ctx, lhs_shape, lhs_lanes, count);
 }
 
 static bool lirgen_is_exact(struct Lirgen *ctx, struct MirType *type)
@@ -1752,11 +1790,8 @@ static struct LirgenValues *lirgen_emit_fma(struct Lirgen *ctx, struct FMulAddIn
     return values;
 }
 
-static struct LirValue *lirgen_emit_fmaximumnum(struct Lirgen *ctx, struct BinaryInst *inst)
+static struct LirValue *lirgen_fmaximumnum(struct Lirgen *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirValue *lhs = lirgen_value(ctx, inst->lhs);
-    struct LirValue *rhs = lirgen_value(ctx, inst->rhs);
-
     struct LirValue *a = lir_emit_fcmp_uno(&ctx->builder, lhs, lhs);
     struct LirValue *b = lir_emit_fcmp_uno(&ctx->builder, rhs, rhs);
 
@@ -1765,11 +1800,8 @@ static struct LirValue *lirgen_emit_fmaximumnum(struct Lirgen *ctx, struct Binar
     return lir_emit_select(&ctx->builder, b, lhs, result);
 }
 
-static struct LirValue *lirgen_emit_fminimumnum(struct Lirgen *ctx, struct BinaryInst *inst)
+static struct LirValue *lirgen_fminimumnum(struct Lirgen *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirValue *lhs = lirgen_value(ctx, inst->lhs);
-    struct LirValue *rhs = lirgen_value(ctx, inst->rhs);
-
     struct LirValue *a = lir_emit_fcmp_uno(&ctx->builder, lhs, lhs);
     struct LirValue *b = lir_emit_fcmp_uno(&ctx->builder, rhs, rhs);
 
@@ -2041,6 +2073,37 @@ static struct LirValue *lirgen_emit_fpclass_range(struct Lirgen *ctx, struct Lir
     return result ? lir_emit_bor(&ctx->builder, result, match) : match;
 }
 
+static struct mpf_type lirgen_float_format(struct LirType *type)
+{
+    static constexpr struct mpf_type formats[] = {
+        [LIR_TYPE_F16] = mpf_f16, [LIR_TYPE_F32] = mpf_f32,   [LIR_TYPE_F64] = mpf_f64,
+        [LIR_TYPE_F80] = mpf_f80, [LIR_TYPE_F128] = mpf_f128,
+    };
+
+    return formats[type->kind];
+}
+
+static struct LirgenValues *lirgen_emit_canonicalize(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirgenValues *value = lirgen_values(ctx, inst->value);
+
+    struct mpf_type format = lirgen_float_format(shape.elem);
+    struct LirValue *one = lir_emit_fconst(&ctx->builder, shape.elem, f64_to_mpf(1.0, format));
+
+    if (shape.lanes > 1) {
+        struct LirType *type = lirgen_part_type(ctx, shape);
+        one = lir_emit_splat(&ctx->builder, one, type);
+    }
+
+    struct LirgenValues *values = lirgen_values_new(ctx, value->count);
+    for (size_t i = 0; i < value->count; i++) {
+        values->values[i] = lir_emit_fmul(&ctx->builder, value->values[i], one);
+    }
+
+    return values;
+}
+
 static struct LirValue *lirgen_is_fp_class(struct Lirgen *ctx, struct LirValue *value, u32 mask)
 {
     if (!mask || mask == 0x3ff)
@@ -2057,13 +2120,9 @@ static struct LirValue *lirgen_is_fp_class(struct Lirgen *ctx, struct LirValue *
         return lir_emit_fcmp_oeq(&ctx->builder, value, zero);
     }
 
-    static constexpr struct mpf_type formats[] = {
-        [LIR_TYPE_F16] = mpf_f16, [LIR_TYPE_F32] = mpf_f32,   [LIR_TYPE_F64] = mpf_f64,
-        [LIR_TYPE_F80] = mpf_f80, [LIR_TYPE_F128] = mpf_f128,
-    };
-
-    struct mpf_type format = formats[value->type->kind];
+    struct mpf_type format = lirgen_float_format(value->type);
     struct LirType *type = lirgen_integer_type(format.exponents + format.mantissas);
+
     struct mpi one = mpi_new(lir_type_sizeof(type) * 8, 1, 0);
     struct mpi sign = mpi_ishl_imm_u(one, format.exponents + format.mantissas - 1);
     struct mpi normal = mpi_ishl_imm_u(one, format.mantissas - 1);
@@ -2137,16 +2196,19 @@ static struct LirgenValues *lirgen_emit_load(struct Lirgen *ctx, struct LoadInst
     return lirgen_load_values(ctx, inst->type, addr, inst->alignment, inst->kind);
 }
 
-static struct LirValue *lirgen_emit_math_unary(struct Lirgen *ctx, const char *name, struct UnaryInst *inst)
+static struct LirgenValues *lirgen_emit_math_unary(struct Lirgen *ctx, const char *name, struct UnaryInst *inst)
 {
-    struct LirValue *arg = lirgen_value(ctx, inst->value);
-    struct LirType *type = arg->type;
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
 
-    struct LirValue *result;
-    const char *symbol = lirgen_math_name(ctx, name, type);
-    lirgen_emit_libcall(ctx, symbol, type, 1, &arg, 1, &result);
+    const char *symbol = lirgen_math_name(ctx, name, shape.elem);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
 
-    return result;
+    for (u32 i = 0; i < count; i++) {
+        lirgen_emit_libcall(ctx, symbol, shape.elem, 1, &lanes[i], 1, &lanes[i]);
+    }
+
+    return lirgen_from_lanes(ctx, shape, lanes, count);
 }
 
 static struct LirValue *lirgen_emit_math_to_int(struct Lirgen *ctx, const char *name, struct CastInst *inst)
@@ -2161,9 +2223,9 @@ static struct LirValue *lirgen_emit_math_to_int(struct Lirgen *ctx, const char *
     return result;
 }
 
-static struct LirValue *lirgen_emit_exp10(struct Lirgen *ctx, struct UnaryInst *inst)
+static struct LirgenValues *lirgen_emit_exp10(struct Lirgen *ctx, struct UnaryInst *inst)
 {
-    struct MirType *type = inst->value->type;
+    struct MirType *type = mir_type_lane(inst->value->type);
     const char *name =
         target_darwin(ctx->module->target) && (type == mir_type_f32() || type == mir_type_f64()) ? "__exp10" : "exp10";
     return lirgen_emit_math_unary(ctx, name, inst);
@@ -2824,6 +2886,224 @@ static struct LirgenValues *lirgen_emit_usub_sat(struct Lirgen *ctx, struct Bina
     return lirgen_from_lanes(ctx, shape, lhs, count);
 }
 
+static struct LirValue *lirgen_emit_reduce_add(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+
+    struct LirValue *result = lanes[0];
+    for (u32 i = 1; i < count; i++) {
+        result = lir_emit_iadd(&ctx->builder, result, lanes[i]);
+    }
+
+    struct MirType *elem = mir_type_lane(inst->value->type);
+    struct LirType *type = lirgen_scalar_type(elem);
+    return lirgen_integral_cast(ctx, result, type);
+}
+
+static struct LirValue *lirgen_emit_reduce_mul(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+
+    struct LirValue *result = lanes[0];
+    for (u32 i = 1; i < count; i++) {
+        result = lir_emit_imul(&ctx->builder, result, lanes[i]);
+    }
+
+    struct MirType *elem = mir_type_lane(inst->value->type);
+    struct LirType *type = lirgen_scalar_type(elem);
+    return lirgen_integral_cast(ctx, result, type);
+}
+
+static struct LirValue *lirgen_emit_reduce_and(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+
+    struct LirValue *result = lanes[0];
+    for (u32 i = 1; i < count; i++) {
+        result = lir_emit_band(&ctx->builder, result, lanes[i]);
+    }
+
+    struct MirType *elem = mir_type_lane(inst->value->type);
+    struct LirType *type = lirgen_scalar_type(elem);
+    return lirgen_integral_cast(ctx, result, type);
+}
+
+static struct LirValue *lirgen_emit_reduce_or(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+
+    struct LirValue *result = lanes[0];
+    for (u32 i = 1; i < count; i++) {
+        result = lir_emit_bor(&ctx->builder, result, lanes[i]);
+    }
+
+    struct MirType *elem = mir_type_lane(inst->value->type);
+    struct LirType *type = lirgen_scalar_type(elem);
+    return lirgen_integral_cast(ctx, result, type);
+}
+
+static struct LirValue *lirgen_emit_reduce_xor(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+
+    struct LirValue *result = lanes[0];
+    for (u32 i = 1; i < count; i++) {
+        result = lir_emit_bxor(&ctx->builder, result, lanes[i]);
+    }
+
+    struct MirType *elem = mir_type_lane(inst->value->type);
+    struct LirType *type = lirgen_scalar_type(elem);
+    return lirgen_integral_cast(ctx, result, type);
+}
+
+static struct LirValue *lirgen_emit_reduce_smax(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+
+    struct LirValue *result = lirgen_sext(ctx, inst->value->type, lanes[0]);
+    for (u32 i = 1; i < count; i++) {
+        struct LirValue *lane = lirgen_sext(ctx, inst->value->type, lanes[i]);
+        result = lir_emit_smax(&ctx->builder, result, lane);
+    }
+
+    struct MirType *elem = mir_type_lane(inst->value->type);
+    struct LirType *type = lirgen_scalar_type(elem);
+    return lirgen_integral_cast(ctx, result, type);
+}
+
+static struct LirValue *lirgen_emit_reduce_smin(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+
+    struct LirValue *result = lirgen_sext(ctx, inst->value->type, lanes[0]);
+    for (u32 i = 1; i < count; i++) {
+        struct LirValue *lane = lirgen_sext(ctx, inst->value->type, lanes[i]);
+        result = lir_emit_smin(&ctx->builder, result, lane);
+    }
+
+    struct MirType *elem = mir_type_lane(inst->value->type);
+    struct LirType *type = lirgen_scalar_type(elem);
+    return lirgen_integral_cast(ctx, result, type);
+}
+
+static struct LirValue *lirgen_emit_reduce_umax(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+
+    struct LirValue *result = lirgen_zext(ctx, inst->value->type, lanes[0]);
+    for (u32 i = 1; i < count; i++) {
+        struct LirValue *lane = lirgen_zext(ctx, inst->value->type, lanes[i]);
+        result = lir_emit_umax(&ctx->builder, result, lane);
+    }
+
+    struct MirType *elem = mir_type_lane(inst->value->type);
+    struct LirType *type = lirgen_scalar_type(elem);
+    return lirgen_integral_cast(ctx, result, type);
+}
+
+static struct LirValue *lirgen_emit_reduce_umin(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+
+    struct LirValue *result = lirgen_zext(ctx, inst->value->type, lanes[0]);
+    for (u32 i = 1; i < count; i++) {
+        struct LirValue *lane = lirgen_zext(ctx, inst->value->type, lanes[i]);
+        result = lir_emit_umin(&ctx->builder, result, lane);
+    }
+
+    struct MirType *elem = mir_type_lane(inst->value->type);
+    struct LirType *type = lirgen_scalar_type(elem);
+    return lirgen_integral_cast(ctx, result, type);
+}
+
+static struct LirValue *lirgen_emit_reduce_fmax(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+
+    struct LirValue *result = lanes[0];
+    for (u32 i = 1; i < count; i++) {
+        result = lirgen_fmaximumnum(ctx, result, lanes[i]);
+    }
+
+    return result;
+}
+
+static struct LirValue *lirgen_emit_reduce_fmin(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+
+    struct LirValue *result = lanes[0];
+    for (u32 i = 1; i < count; i++) {
+        result = lirgen_fminimumnum(ctx, result, lanes[i]);
+    }
+
+    return result;
+}
+
+static struct LirValue *lirgen_emit_reduce_fmaximum(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+
+    struct LirValue *result = lanes[0];
+    for (u32 i = 1; i < count; i++) {
+        result = lir_emit_fmaximum(&ctx->builder, result, lanes[i]);
+    }
+
+    return result;
+}
+
+static struct LirValue *lirgen_emit_reduce_fminimum(struct Lirgen *ctx, struct UnaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+
+    struct LirValue *result = lanes[0];
+    for (u32 i = 1; i < count; i++) {
+        result = lir_emit_fminimum(&ctx->builder, result, lanes[i]);
+    }
+
+    return result;
+}
+
+static struct LirValue *lirgen_emit_reduce_fadd(struct Lirgen *ctx, struct BinaryInst *inst)
+{
+    u32 count = mir_type_lanes(inst->rhs->type);
+    struct LirgenShape shape = lirgen_shape(ctx, inst->rhs->type);
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->rhs), shape.lanes, count);
+
+    struct LirValue *result = lirgen_value(ctx, inst->lhs);
+    for (u32 i = 0; i < count; i++) {
+        result = lir_emit_fadd(&ctx->builder, result, lanes[i]);
+    }
+
+    return result;
+}
+
 static struct LirgenValues *lirgen_emit_va_arg(struct Lirgen *ctx, struct VAArgInst *inst)
 {
     struct LirValue *ptr = lirgen_value(ctx, inst->addr);
@@ -2845,8 +3125,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     switch (inst->kind) {
     case MIR_INST_ACOS: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "acos", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "acos", derived);
     }
     case MIR_INST_ALLOCA: {
         auto derived = container_of(inst, struct AllocaInst, inst);
@@ -2855,8 +3134,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     }
     case MIR_INST_ASIN: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "asin", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "asin", derived);
     }
     case MIR_INST_ASSUME_ALIGNED:
     case MIR_INST_ASSUME_SEPARATE_STORAGE:
@@ -2864,13 +3142,11 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         return nullptr;
     case MIR_INST_ATAN: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "atan", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "atan", derived);
     }
     case MIR_INST_ATAN2: {
         auto derived = container_of(inst, struct BinaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_binary(ctx, "atan2", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_binary(ctx, "atan2", derived);
     }
     case MIR_INST_BAND: {
         auto derived = container_of(inst, struct BinaryInst, inst);
@@ -2949,6 +3225,10 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         auto derived = container_of(inst, struct CallInst, inst);
         return lirgen_emit_call(ctx, derived);
     }
+    case MIR_INST_CANONICALIZE: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return lirgen_emit_canonicalize(ctx, derived);
+    }
     case MIR_INST_CEIL: {
         auto derived = container_of(inst, struct UnaryInst, inst);
         struct LirgenValues *src = lirgen_values(ctx, derived->value);
@@ -2970,13 +3250,11 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     }
     case MIR_INST_COS: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "cos", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "cos", derived);
     }
     case MIR_INST_COSH: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "cosh", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "cosh", derived);
     }
     case MIR_INST_CTZ: {
         auto derived = container_of(inst, struct CountZeroInst, inst);
@@ -2984,18 +3262,15 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     }
     case MIR_INST_EXP: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "exp", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "exp", derived);
     }
     case MIR_INST_EXP10: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_exp10(ctx, derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_exp10(ctx, derived);
     }
     case MIR_INST_EXP2: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "exp2", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "exp2", derived);
     }
     case MIR_INST_EXTRACT_ELEMENT: {
         auto derived = container_of(inst, struct ExtractElementInst, inst);
@@ -3239,17 +3514,55 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         auto derived = container_of(inst, struct FMulAddInst, inst);
         return lirgen_emit_fma(ctx, derived);
     }
+    case MIR_INST_FMAXIMUM: {
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        struct LirgenValues *lhs = lirgen_values(ctx, derived->lhs);
+        struct LirgenValues *rhs = lirgen_values(ctx, derived->rhs);
+
+        struct LirgenValues *values = lirgen_values_new(ctx, lhs->count);
+        for (size_t i = 0; i < lhs->count; i++) {
+            values->values[i] = lir_emit_fmaximum(&ctx->builder, lhs->values[i], rhs->values[i]);
+        }
+
+        return values;
+    }
     case MIR_INST_FMAXIMUMNUM:
     case MIR_INST_FMAXNUM: {
         auto derived = container_of(inst, struct BinaryInst, inst);
-        struct LirValue *result = lirgen_emit_fmaximumnum(ctx, derived);
-        return lirgen_single(ctx, result);
+        struct LirgenValues *lhs = lirgen_values(ctx, derived->lhs);
+        struct LirgenValues *rhs = lirgen_values(ctx, derived->rhs);
+
+        struct LirgenValues *values = lirgen_values_new(ctx, lhs->count);
+        for (size_t i = 0; i < lhs->count; i++) {
+            values->values[i] = lirgen_fmaximumnum(ctx, lhs->values[i], rhs->values[i]);
+        }
+
+        return values;
+    }
+    case MIR_INST_FMINIMUM: {
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        struct LirgenValues *lhs = lirgen_values(ctx, derived->lhs);
+        struct LirgenValues *rhs = lirgen_values(ctx, derived->rhs);
+
+        struct LirgenValues *values = lirgen_values_new(ctx, lhs->count);
+        for (size_t i = 0; i < lhs->count; i++) {
+            values->values[i] = lir_emit_fminimum(&ctx->builder, lhs->values[i], rhs->values[i]);
+        }
+
+        return values;
     }
     case MIR_INST_FMINIMUMNUM:
     case MIR_INST_FMINNUM: {
         auto derived = container_of(inst, struct BinaryInst, inst);
-        struct LirValue *result = lirgen_emit_fminimumnum(ctx, derived);
-        return lirgen_single(ctx, result);
+        struct LirgenValues *lhs = lirgen_values(ctx, derived->lhs);
+        struct LirgenValues *rhs = lirgen_values(ctx, derived->rhs);
+
+        struct LirgenValues *values = lirgen_values_new(ctx, lhs->count);
+        for (size_t i = 0; i < lhs->count; i++) {
+            values->values[i] = lirgen_fminimumnum(ctx, lhs->values[i], rhs->values[i]);
+        }
+
+        return values;
     }
     case MIR_INST_FMUL: {
         auto derived = container_of(inst, struct BinaryInst, inst);
@@ -3296,8 +3609,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     }
     case MIR_INST_FREM: {
         auto derived = container_of(inst, struct BinaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_binary(ctx, "fmod", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_binary(ctx, "fmod", derived);
     }
     case MIR_INST_FREXP: {
         auto derived = container_of(inst, struct UnaryInst, inst);
@@ -3554,8 +3866,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     }
     case MIR_INST_LDEXP: {
         auto derived = container_of(inst, struct BinaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_binary(ctx, "ldexp", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_ldexp(ctx, derived);
     }
     case MIR_INST_LLRINT: {
         auto derived = container_of(inst, struct CastInst, inst);
@@ -3577,18 +3888,15 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     }
     case MIR_INST_LOG: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "log", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "log", derived);
     }
     case MIR_INST_LOG10: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "log10", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "log10", derived);
     }
     case MIR_INST_LOG2: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "log2", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "log2", derived);
     }
     case MIR_INST_LRINT: {
         auto derived = container_of(inst, struct CastInst, inst);
@@ -3662,8 +3970,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     }
     case MIR_INST_POW: {
         auto derived = container_of(inst, struct BinaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_binary(ctx, "pow", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_binary(ctx, "pow", derived);
     }
     case MIR_INST_PTRMASK: {
         auto derived = container_of(inst, struct PtrMaskInst, inst);
@@ -3675,6 +3982,77 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     case MIR_INST_PTRTOINT: {
         auto derived = container_of(inst, struct CastInst, inst);
         struct LirValue *result = lirgen_emit_pointer_cast(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_ADD: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_add(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_AND: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_and(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_FADD_REASSOC:
+    case MIR_INST_REDUCE_FADD: {
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_fadd(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_FMAX: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_fmax(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_FMAXIMUM: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_fmaximum(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_FMIN: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_fmin(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_FMINIMUM: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_fminimum(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_MUL: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_mul(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_OR: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_or(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_SMAX: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_smax(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_SMIN: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_smin(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_UMAX: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_umax(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_UMIN: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_umin(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
+    case MIR_INST_REDUCE_XOR: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        struct LirValue *result = lirgen_emit_reduce_xor(ctx, derived);
         return lirgen_single(ctx, result);
     }
     case MIR_INST_RETURN: {
@@ -3705,8 +4083,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     }
     case MIR_INST_ROUND: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "round", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "round", derived);
     }
     case MIR_INST_ROUNDEVEN: {
         auto derived = container_of(inst, struct UnaryInst, inst);
@@ -3751,8 +4128,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     }
     case MIR_INST_SIN: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "sin", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "sin", derived);
     }
     case MIR_INST_SINCOS: {
         auto derived = container_of(inst, struct UnaryInst, inst);
@@ -3768,8 +4144,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     }
     case MIR_INST_SINH: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "sinh", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "sinh", derived);
     }
     case MIR_INST_FCVT_FROM_SINT: {
         auto derived = container_of(inst, struct CastInst, inst);
@@ -3860,13 +4235,11 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     }
     case MIR_INST_TAN: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "tan", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "tan", derived);
     }
     case MIR_INST_TANH: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_math_unary(ctx, "tanh", derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_math_unary(ctx, "tanh", derived);
     }
     case MIR_INST_TRUNC: {
         auto derived = container_of(inst, struct UnaryInst, inst);

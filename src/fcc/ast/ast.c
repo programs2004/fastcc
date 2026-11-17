@@ -2511,6 +2511,146 @@ static struct ExprConstant *eval_builtin_popcount(struct ASTContext *ctx, struct
     return lanes_value(expr->type->base, result);
 }
 
+static struct ExprConstant *eval_builtin_reduce_add(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct VectorConstant *lanes = eval_lanes(ctx, arg);
+    if (!IsIntegerConstant(lanes->elems[0]))
+        return CreateInvalidConstant(ctx);
+
+    struct mps result = container_of(lanes->elems[0], struct IntegerConstant, constant)->value;
+    for (size_t i = 1; i < lanes->count; i++) {
+        if (!IsIntegerConstant(lanes->elems[i]))
+            return CreateInvalidConstant(ctx);
+
+        auto lane = container_of(lanes->elems[i], struct IntegerConstant, constant);
+        result = mps_add(result, lane->value);
+    }
+
+    return CreateIntegerConstantAs(ctx, expr->type->base, result);
+}
+
+static struct ExprConstant *eval_builtin_reduce_and(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct VectorConstant *lanes = eval_lanes(ctx, arg);
+    if (!IsIntegerConstant(lanes->elems[0]))
+        return CreateInvalidConstant(ctx);
+
+    struct mps result = container_of(lanes->elems[0], struct IntegerConstant, constant)->value;
+    for (size_t i = 1; i < lanes->count; i++) {
+        if (!IsIntegerConstant(lanes->elems[i]))
+            return CreateInvalidConstant(ctx);
+
+        auto lane = container_of(lanes->elems[i], struct IntegerConstant, constant);
+        result = mps_and(result, lane->value);
+    }
+
+    return CreateIntegerConstantAs(ctx, expr->type->base, result);
+}
+
+static struct ExprConstant *eval_builtin_reduce_max(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct VectorConstant *lanes = eval_lanes(ctx, arg);
+    if (!IsIntegerConstant(lanes->elems[0]))
+        return CreateInvalidConstant(ctx);
+
+    struct mps result = container_of(lanes->elems[0], struct IntegerConstant, constant)->value;
+    for (size_t i = 1; i < lanes->count; i++) {
+        if (!IsIntegerConstant(lanes->elems[i]))
+            return CreateInvalidConstant(ctx);
+
+        auto lane = container_of(lanes->elems[i], struct IntegerConstant, constant);
+        result = mps_max(result, lane->value);
+    }
+
+    return CreateIntegerConstantAs(ctx, expr->type->base, result);
+}
+
+static struct ExprConstant *eval_builtin_reduce_min(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct VectorConstant *lanes = eval_lanes(ctx, arg);
+    if (!IsIntegerConstant(lanes->elems[0]))
+        return CreateInvalidConstant(ctx);
+
+    struct mps result = container_of(lanes->elems[0], struct IntegerConstant, constant)->value;
+    for (size_t i = 1; i < lanes->count; i++) {
+        if (!IsIntegerConstant(lanes->elems[i]))
+            return CreateInvalidConstant(ctx);
+
+        auto lane = container_of(lanes->elems[i], struct IntegerConstant, constant);
+        result = mps_min(result, lane->value);
+    }
+
+    return CreateIntegerConstantAs(ctx, expr->type->base, result);
+}
+
+static struct ExprConstant *eval_builtin_reduce_mul(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct VectorConstant *lanes = eval_lanes(ctx, arg);
+    if (!IsIntegerConstant(lanes->elems[0]))
+        return CreateInvalidConstant(ctx);
+
+    struct mps result = container_of(lanes->elems[0], struct IntegerConstant, constant)->value;
+    for (size_t i = 1; i < lanes->count; i++) {
+        if (!IsIntegerConstant(lanes->elems[i]))
+            return CreateInvalidConstant(ctx);
+
+        auto lane = container_of(lanes->elems[i], struct IntegerConstant, constant);
+        result = mps_mul(result, lane->value);
+    }
+
+    return CreateIntegerConstantAs(ctx, expr->type->base, result);
+}
+
+static struct ExprConstant *eval_builtin_reduce_or(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct VectorConstant *lanes = eval_lanes(ctx, arg);
+    if (!IsIntegerConstant(lanes->elems[0]))
+        return CreateInvalidConstant(ctx);
+
+    struct mps result = container_of(lanes->elems[0], struct IntegerConstant, constant)->value;
+    for (size_t i = 1; i < lanes->count; i++) {
+        if (!IsIntegerConstant(lanes->elems[i]))
+            return CreateInvalidConstant(ctx);
+
+        auto lane = container_of(lanes->elems[i], struct IntegerConstant, constant);
+        result = mps_or(result, lane->value);
+    }
+
+    return CreateIntegerConstantAs(ctx, expr->type->base, result);
+}
+
+static struct ExprConstant *eval_builtin_reduce_xor(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+
+    struct VectorConstant *lanes = eval_lanes(ctx, arg);
+    if (!IsIntegerConstant(lanes->elems[0]))
+        return CreateInvalidConstant(ctx);
+
+    struct mps result = container_of(lanes->elems[0], struct IntegerConstant, constant)->value;
+    for (size_t i = 1; i < lanes->count; i++) {
+        if (!IsIntegerConstant(lanes->elems[i]))
+            return CreateInvalidConstant(ctx);
+
+        auto lane = container_of(lanes->elems[i], struct IntegerConstant, constant);
+        result = mps_xor(result, lane->value);
+    }
+
+    return CreateIntegerConstantAs(ctx, expr->type->base, result);
+}
+
 static struct ExprConstant *eval_builtin_rotate_left(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
@@ -3419,6 +3559,27 @@ static struct ExprConstant *eval_call_expr(struct ASTContext *ctx, struct CallEx
     case BI__builtin_popcountg:
         return eval_builtin_popcount(ctx, expr);
 
+    case BI__builtin_reduce_add:
+        return eval_builtin_reduce_add(ctx, expr);
+
+    case BI__builtin_reduce_and:
+        return eval_builtin_reduce_and(ctx, expr);
+
+    case BI__builtin_reduce_max:
+        return eval_builtin_reduce_max(ctx, expr);
+
+    case BI__builtin_reduce_min:
+        return eval_builtin_reduce_min(ctx, expr);
+
+    case BI__builtin_reduce_mul:
+        return eval_builtin_reduce_mul(ctx, expr);
+
+    case BI__builtin_reduce_or:
+        return eval_builtin_reduce_or(ctx, expr);
+
+    case BI__builtin_reduce_xor:
+        return eval_builtin_reduce_xor(ctx, expr);
+
     case BI__builtin_rotateleft8:
     case BI__builtin_rotateleft16:
     case BI__builtin_rotateleft32:
@@ -3880,6 +4041,75 @@ static struct ExprConstant *eval_cast_expr(struct ASTContext *ctx, struct CastEx
     }
 }
 
+static struct ExprConstant *eval_shuffle_vector_expr(struct ASTContext *ctx, struct ShuffleVectorExpr *expr)
+{
+    if (expr->count == 0)
+        return CreateInvalidConstant(ctx);
+
+    struct ExprConstant *LHS = expr_evaluate(ctx, expr->LHS);
+    struct ExprConstant *RHS = expr_evaluate(ctx, expr->RHS);
+
+    if (!IsVectorConstant(LHS) || !IsVectorConstant(RHS))
+        return CreateInvalidConstant(ctx);
+
+    auto vLHS = container_of(LHS, struct VectorConstant, constant);
+    auto vRHS = container_of(RHS, struct VectorConstant, constant);
+
+    struct ExprConstant *lanes = CreateVectorConstant(ctx, expr->count);
+    auto result = container_of(lanes, struct VectorConstant, constant);
+
+    for (u32 i = 0; i < expr->count; i++) {
+        if (expr->indices[i] < 0)
+            return CreateInvalidConstant(ctx);
+
+        size_t lane = expr->indices[i];
+        result->elems[i] = lane < vLHS->count ? vLHS->elems[lane] : vRHS->elems[lane - vLHS->count];
+    }
+
+    return lanes;
+}
+
+static struct ExprConstant *eval_convert_vector_expr(struct ASTContext *ctx, struct ConvertVectorExpr *expr)
+{
+    struct ExprConstant *constant = expr_evaluate(ctx, expr->sub);
+    if (!IsVectorConstant(constant))
+        return CreateInvalidConstant(ctx);
+
+    auto src = container_of(constant, struct VectorConstant, constant);
+    struct Type *elem = GetScalarType(expr->type->base);
+
+    struct ExprConstant *lanes = CreateVectorConstant(ctx, src->count);
+    auto result = container_of(lanes, struct VectorConstant, constant);
+
+    for (size_t i = 0; i < src->count; i++) {
+        if (IsInvalidConstant(src->elems[i]))
+            return CreateInvalidConstant(ctx);
+
+        if (IsIntegralType(elem)) {
+            if (IsIntegerConstant(src->elems[i])) {
+                auto integral = container_of(src->elems[i], struct IntegerConstant, constant);
+                result->elems[i] = CreateIntegerConstantAs(ctx, elem, integral->value);
+            } else {
+                auto floating = container_of(src->elems[i], struct FloatingConstant, constant);
+                size_t bits = type_bitsof(ctx, elem);
+                bool sign = IsSignedIntegerOrEnumerationType(ctx, elem);
+                result->elems[i] = CreateIntegerConstant(ctx, mpf_to_mps(floating->value, bits, sign));
+            }
+        } else {
+            struct mpf_type semantics = type_float_semantics(ctx, elem);
+            if (IsIntegerConstant(src->elems[i])) {
+                auto integral = container_of(src->elems[i], struct IntegerConstant, constant);
+                result->elems[i] = CreateFloatingConstant(ctx, mps_to_mpf(integral->value, semantics));
+            } else {
+                auto floating = container_of(src->elems[i], struct FloatingConstant, constant);
+                result->elems[i] = CreateFloatingConstant(ctx, mpf_convert(floating->value, semantics));
+            }
+        }
+    }
+
+    return lanes;
+}
+
 static struct ExprConstant *eval_offsetof_expr(struct ASTContext *ctx, struct OffsetOfExpr *expr)
 {
     size_t offset = 0;
@@ -4111,6 +4341,16 @@ struct ExprConstant *expr_evaluate(struct ASTContext *ctx, struct Expr *expr)
     case OffsetOfExpr: {
         auto derived = container_of(expr, struct OffsetOfExpr, expr);
         return eval_offsetof_expr(ctx, derived);
+    }
+
+    case ConvertVectorExpr: {
+        auto derived = container_of(expr, struct ConvertVectorExpr, expr);
+        return eval_convert_vector_expr(ctx, derived);
+    }
+
+    case ShuffleVectorExpr: {
+        auto derived = container_of(expr, struct ShuffleVectorExpr, expr);
+        return eval_shuffle_vector_expr(ctx, derived);
     }
 
     default:

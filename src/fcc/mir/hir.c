@@ -2565,6 +2565,34 @@ struct HirValue hir_emit_vec_shuffle(struct HirBuilder *ctx, struct HirValue vec
     return hir_value(mir_emit_shuffle_vector(&ctx->builder, vec1.real, vec2.real, indices, count), type);
 }
 
+struct HirValue hir_emit_vec_shuffle_dynamic(struct HirBuilder *ctx, struct HirValue vec, struct HirValue indices)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    auto vector = container_of(vec.type, struct HirVectorType, type);
+    auto mask = container_of(indices.type, struct HirVectorType, type);
+
+    u64 bound = roundup_pow_of_two(vector->count);
+    struct mpi bits = mpi_new(mask->elem->size, bound - 1, 0);
+
+    struct HirValue *elems = arena_bump(&module->arena, mask->count * sizeof(struct HirValue));
+    for (u32 i = 0; i < mask->count; i++) {
+        elems[i] = hir_emit_integer(module, mask->elem, bits);
+    }
+
+    struct HirValue wrap = hir_emit_vector(module, indices.type, elems);
+    indices = hir_emit_and(ctx, indices, wrap);
+
+    struct HirValue result = hir_emit_poison(module, vec.type);
+    for (u32 i = 0; i < vector->count; i++) {
+        struct HirValue lane = hir_emit_integer(module, hir_type_i64(), u64_to_mpi(i));
+        struct HirValue index = hir_emit_vec_extract(ctx, indices, lane);
+        struct HirValue value = hir_emit_vec_extract(ctx, vec, index);
+        result = hir_emit_vec_insert(ctx, result, value, lane);
+    }
+
+    return result;
+}
+
 struct HirValue hir_emit_vec_ternary(struct HirBuilder *ctx, struct HirValue cond, struct HirValue lhs,
                                      struct HirValue rhs)
 {
@@ -2586,6 +2614,83 @@ static struct HirType *hir_scalar_type(struct HirType *type)
         return type;
 
     return container_of(type, struct HirVectorType, type)->elem;
+}
+
+struct HirValue hir_emit_reduce_add(struct HirBuilder *ctx, struct HirValue vec)
+{
+    return hir_value(mir_emit_reduce_add(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+}
+
+struct HirValue hir_emit_reduce_mul(struct HirBuilder *ctx, struct HirValue vec)
+{
+    return hir_value(mir_emit_reduce_mul(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+}
+
+struct HirValue hir_emit_reduce_and(struct HirBuilder *ctx, struct HirValue vec)
+{
+    return hir_value(mir_emit_reduce_and(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+}
+
+struct HirValue hir_emit_reduce_or(struct HirBuilder *ctx, struct HirValue vec)
+{
+    return hir_value(mir_emit_reduce_or(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+}
+
+struct HirValue hir_emit_reduce_xor(struct HirBuilder *ctx, struct HirValue vec)
+{
+    return hir_value(mir_emit_reduce_xor(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+}
+
+struct HirValue hir_emit_reduce_max(struct HirBuilder *ctx, struct HirValue vec)
+{
+    struct HirType *type = hir_scalar_type(vec.type);
+
+    struct MirValue *inst;
+    if (hir_type_is_floating(type)) {
+        inst = mir_emit_reduce_fmax(&ctx->builder, vec.real);
+    } else if (hir_type_is_signed(type)) {
+        inst = mir_emit_reduce_smax(&ctx->builder, vec.real);
+    } else {
+        inst = mir_emit_reduce_umax(&ctx->builder, vec.real);
+    }
+
+    return hir_value(inst, type);
+}
+
+struct HirValue hir_emit_reduce_min(struct HirBuilder *ctx, struct HirValue vec)
+{
+    struct HirType *type = hir_scalar_type(vec.type);
+
+    struct MirValue *inst;
+    if (hir_type_is_floating(type)) {
+        inst = mir_emit_reduce_fmin(&ctx->builder, vec.real);
+    } else if (hir_type_is_signed(type)) {
+        inst = mir_emit_reduce_smin(&ctx->builder, vec.real);
+    } else {
+        inst = mir_emit_reduce_umin(&ctx->builder, vec.real);
+    }
+
+    return hir_value(inst, type);
+}
+
+struct HirValue hir_emit_reduce_fmaximum(struct HirBuilder *ctx, struct HirValue vec)
+{
+    return hir_value(mir_emit_reduce_fmaximum(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+}
+
+struct HirValue hir_emit_reduce_fminimum(struct HirBuilder *ctx, struct HirValue vec)
+{
+    return hir_value(mir_emit_reduce_fminimum(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+}
+
+struct HirValue hir_emit_reduce_fadd(struct HirBuilder *ctx, struct HirValue start, struct HirValue vec)
+{
+    return hir_value(mir_emit_reduce_fadd(&ctx->builder, start.real, vec.real), start.type);
+}
+
+struct HirValue hir_emit_reduce_fadd_reassoc(struct HirBuilder *ctx, struct HirValue start, struct HirValue vec)
+{
+    return hir_value(mir_emit_reduce_fadd_reassoc(&ctx->builder, start.real, vec.real), start.type);
 }
 
 struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value)
@@ -2833,6 +2938,11 @@ struct HirValue hir_emit_rint(struct HirBuilder *ctx, struct HirValue value)
 struct HirValue hir_emit_nearbyint(struct HirBuilder *ctx, struct HirValue value)
 {
     return hir_value(mir_emit_nearbyint(&ctx->builder, value.real), value.type);
+}
+
+struct HirValue hir_emit_canonicalize(struct HirBuilder *ctx, struct HirValue value)
+{
+    return hir_value(mir_emit_canonicalize(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_frexp(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp)
@@ -3336,6 +3446,16 @@ struct HirValue hir_emit_fmaxnum(struct HirBuilder *ctx, struct HirValue lhs, st
     return hir_value(mir_emit_fmaxnum(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
+struct HirValue hir_emit_fminimum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    return hir_value(mir_emit_fminimum(&ctx->builder, lhs.real, rhs.real), lhs.type);
+}
+
+struct HirValue hir_emit_fmaximum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
+{
+    return hir_value(mir_emit_fmaximum(&ctx->builder, lhs.real, rhs.real), lhs.type);
+}
+
 struct HirValue hir_emit_fminimumnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     return hir_value(mir_emit_fminimumnum(&ctx->builder, lhs.real, rhs.real), lhs.type);
@@ -3657,21 +3777,23 @@ struct HirValue hir_emit_integral(struct HirBuilder *ctx, struct HirValue value,
     auto module = container_of(ctx->builder.module, struct HirModule, module);
 
     struct HirType *from = value.type;
-    assert(hir_type_is_integer(type) && hir_type_is_integer(from));
+    struct HirType *src = hir_scalar_type(from);
+    struct HirType *dst = hir_scalar_type(type);
+    assert(hir_type_is_integer(dst) && hir_type_is_integer(src));
 
     if (from == type)
         return value;
 
-    if (from->size == type->size)
+    if (src->size == dst->size)
         return hir_value(value.real, type);
 
     struct MirType *mir_type = hir_type_convert(module, type);
-    if (type->size < from->size)
+    if (dst->size < src->size)
         return hir_value(mir_emit_ireduce(&ctx->builder, value.real, mir_type), type);
 
-    if (type->size > from->size) {
+    if (dst->size > src->size) {
         struct MirValue *inst;
-        if (hir_type_is_signed(from))
+        if (hir_type_is_signed(src))
             inst = mir_emit_sextend(&ctx->builder, value.real, mir_type);
         else
             inst = mir_emit_uextend(&ctx->builder, value.real, mir_type);
@@ -3709,11 +3831,12 @@ struct HirValue hir_emit_int_to_float(struct HirBuilder *ctx, struct HirValue va
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
 
-    struct HirType *from = value.type;
-    assert(hir_type_is_floating(type) && hir_type_is_integer(from));
+    struct HirType *src = hir_scalar_type(value.type);
+    struct HirType *dst = hir_scalar_type(type);
+    assert(hir_type_is_floating(dst) && hir_type_is_integer(src));
 
     struct MirType *mir_type = hir_type_convert(module, type);
-    if (hir_type_is_signed(from))
+    if (hir_type_is_signed(src))
         return hir_value(mir_emit_fcvt_from_sint(&ctx->builder, value.real, mir_type), type);
 
     return hir_value(mir_emit_fcvt_from_uint(&ctx->builder, value.real, mir_type), type);
@@ -3723,11 +3846,12 @@ struct HirValue hir_emit_float_to_int(struct HirBuilder *ctx, struct HirValue va
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
 
-    struct HirType *from = value.type;
-    assert(hir_type_is_floating(from) && hir_type_is_integer(type));
+    struct HirType *src = hir_scalar_type(value.type);
+    struct HirType *dst = hir_scalar_type(type);
+    assert(hir_type_is_floating(src) && hir_type_is_integer(dst));
 
     struct MirType *mir_type = hir_type_convert(module, type);
-    if (hir_type_is_signed(type))
+    if (hir_type_is_signed(dst))
         return hir_value(mir_emit_fcvt_to_sint(&ctx->builder, value.real, mir_type), type);
 
     return hir_value(mir_emit_fcvt_to_uint(&ctx->builder, value.real, mir_type), type);
@@ -3920,8 +4044,9 @@ struct HirValue hir_emit_bool_to_float(struct HirBuilder *ctx, struct HirValue v
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
 
-    struct HirType *from = value.type;
-    assert(hir_type_is_bool(from) && hir_type_is_floating(type));
+    struct HirType *src = hir_scalar_type(value.type);
+    struct HirType *dst = hir_scalar_type(type);
+    assert(hir_type_is_bool(src) && hir_type_is_floating(dst));
 
     struct MirType *mir_type = hir_type_convert(module, type);
     return hir_value(mir_emit_fcvt_from_uint(&ctx->builder, value.real, mir_type), type);

@@ -410,6 +410,7 @@ struct MirInst {
         MIR_INST_BSWAP,
         MIR_INST_BXOR,
         MIR_INST_CALL,
+        MIR_INST_CANONICALIZE,
         MIR_INST_CEIL,
         MIR_INST_CLMUL,
         MIR_INST_CLZ,
@@ -447,8 +448,10 @@ struct MirInst {
         MIR_INST_FENCE,
         MIR_INST_FLOOR,
         MIR_INST_FMA,
+        MIR_INST_FMAXIMUM,
         MIR_INST_FMAXIMUMNUM,
         MIR_INST_FMAXNUM,
+        MIR_INST_FMINIMUM,
         MIR_INST_FMINIMUMNUM,
         MIR_INST_FMINNUM,
         MIR_INST_FMUL,
@@ -515,6 +518,21 @@ struct MirInst {
         MIR_INST_POW,
         MIR_INST_PTRMASK,
         MIR_INST_PTRTOINT,
+        MIR_INST_REDUCE_ADD,
+        MIR_INST_REDUCE_AND,
+        MIR_INST_REDUCE_FADD_REASSOC,
+        MIR_INST_REDUCE_FADD,
+        MIR_INST_REDUCE_FMAX,
+        MIR_INST_REDUCE_FMAXIMUM,
+        MIR_INST_REDUCE_FMIN,
+        MIR_INST_REDUCE_FMINIMUM,
+        MIR_INST_REDUCE_MUL,
+        MIR_INST_REDUCE_OR,
+        MIR_INST_REDUCE_SMAX,
+        MIR_INST_REDUCE_SMIN,
+        MIR_INST_REDUCE_UMAX,
+        MIR_INST_REDUCE_UMIN,
+        MIR_INST_REDUCE_XOR,
         MIR_INST_RETURN,
         MIR_INST_RINT,
         MIR_INST_ROTL,
@@ -853,6 +871,8 @@ struct MirValue *mir_emit_floor(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_ceil(struct MirBuilder *ctx, struct MirValue *value);
 
+struct MirValue *mir_emit_canonicalize(struct MirBuilder *ctx, struct MirValue *value);
+
 struct MirValue *mir_emit_sin(struct MirBuilder *ctx, struct MirValue *value);
 
 struct MirValue *mir_emit_cos(struct MirBuilder *ctx, struct MirValue *value);
@@ -941,6 +961,32 @@ struct IsFPClassInst {
 
 struct MirValue *mir_emit_is_fp_class(struct MirBuilder *ctx, struct MirValue *value, u32 mask);
 
+struct MirValue *mir_emit_reduce_add(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_reduce_mul(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_reduce_and(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_reduce_or(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_reduce_xor(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_reduce_smax(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_reduce_smin(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_reduce_umax(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_reduce_umin(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_reduce_fmax(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_reduce_fmin(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_reduce_fmaximum(struct MirBuilder *ctx, struct MirValue *value);
+
+struct MirValue *mir_emit_reduce_fminimum(struct MirBuilder *ctx, struct MirValue *value);
+
 struct BinaryInst {
     union {
         struct MirInst;
@@ -1019,6 +1065,10 @@ struct MirValue *mir_emit_fminimumnum(struct MirBuilder *ctx, struct MirValue *l
 
 struct MirValue *mir_emit_fmaximumnum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+struct MirValue *mir_emit_fminimum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_fmaximum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
 struct MirValue *mir_emit_fcopysign(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_atan2(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
@@ -1050,6 +1100,10 @@ struct MirValue *mir_emit_clmul(struct MirBuilder *ctx, struct MirValue *lhs, st
 struct MirValue *mir_emit_pext(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_pdep(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_reduce_fadd(struct MirBuilder *ctx, struct MirValue *start, struct MirValue *value);
+
+struct MirValue *mir_emit_reduce_fadd_reassoc(struct MirBuilder *ctx, struct MirValue *start, struct MirValue *value);
 
 struct MirValue *mir_emit_icmp_eq(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 

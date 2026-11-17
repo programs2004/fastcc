@@ -636,6 +636,103 @@ static struct Expr *parse_atomic_expr(struct parser *ctx, struct SrcLoc Loc, enu
     return CreateAtomicExpr(ctx->ast, Loc, opcode, &args);
 }
 
+static struct Expr *parse_va_arg_expr(struct parser *ctx, struct SrcLoc Loc)
+{
+    if (!lexer_match(ctx->lexer, LeftParenToken)) {
+        lexer_error(ctx->lexer, "expected '('");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
+    struct Expr *ap = parse_assign_expr(ctx);
+    if (expr_invalid(ap))
+        return nullptr;
+
+    if (!lexer_match(ctx->lexer, CommaToken)) {
+        lexer_error(ctx->lexer, "expected ','");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
+    struct QualType *type = parse_type_name(ctx);
+    if (type_invalid(type))
+        return nullptr;
+
+    if (!lexer_match(ctx->lexer, RightParenToken)) {
+        lexer_error(ctx->lexer, "expected ')'");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
+    return CreateVaArgExpr(ctx->ast, Loc, ap, type);
+}
+
+static struct Expr *parse_convert_vector_expr(struct parser *ctx, struct SrcLoc Loc)
+{
+    if (!lexer_match(ctx->lexer, LeftParenToken)) {
+        lexer_error(ctx->lexer, "expected '('");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
+    struct Expr *sub = parse_assign_expr(ctx);
+    if (expr_invalid(sub))
+        return nullptr;
+
+    if (!lexer_match(ctx->lexer, CommaToken)) {
+        lexer_error(ctx->lexer, "expected ','");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
+    struct QualType *type = parse_type_name(ctx);
+    if (type_invalid(type))
+        return nullptr;
+
+    if (!lexer_match(ctx->lexer, RightParenToken)) {
+        lexer_error(ctx->lexer, "expected ')'");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
+    return CreateConvertVectorExpr(ctx->ast, Loc, sub, type);
+}
+
+static struct Expr *parse_shuffle_vector_expr(struct parser *ctx, struct SrcLoc Loc)
+{
+    if (!lexer_match(ctx->lexer, LeftParenToken)) {
+        lexer_error(ctx->lexer, "expected '('");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
+    LIST_HEAD(args);
+    if (!lexer_is(ctx->lexer, RightParenToken) && !parse_argument_exprs(ctx, &args)) {
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
+    if (!lexer_match(ctx->lexer, RightParenToken)) {
+        lexer_error(ctx->lexer, "expected ')'");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
+    size_t num_args = list_count_nodes(&args);
+    if (num_args < 2) {
+        report_error(ctx->report, Loc, "too few arguments to function call, expected at least 2, have %zu", num_args);
+        return nullptr;
+    }
+
+    auto LHS = list_first_entry(&args, struct Expr, node);
+    list_del_init(&LHS->node);
+
+    auto RHS = list_first_entry(&args, struct Expr, node);
+    list_del_init(&RHS->node);
+
+    return CreateShuffleVectorExpr(ctx->ast, Loc, LHS, RHS, &args);
+}
+
 struct Expr *parse_primary_expr(struct parser *ctx)
 {
     /**
@@ -697,35 +794,14 @@ struct Expr *parse_primary_expr(struct parser *ctx)
         if (!sv_strcmp(tt.lexeme, sv("__atomic_store_n")))
             return parse_atomic_expr(ctx, tt.Loc, AtomicStore);
 
-        if (!sv_strcmp(tt.lexeme, sv("__builtin_va_arg"))) {
-            if (!lexer_match(ctx->lexer, LeftParenToken)) {
-                lexer_error(ctx->lexer, "expected '('");
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return nullptr;
-            }
+        if (!sv_strcmp(tt.lexeme, sv("__builtin_va_arg")))
+            return parse_va_arg_expr(ctx, tt.Loc);
 
-            struct Expr *ap = parse_assign_expr(ctx);
-            if (expr_invalid(ap))
-                return nullptr;
+        if (!sv_strcmp(tt.lexeme, sv("__builtin_convertvector")))
+            return parse_convert_vector_expr(ctx, tt.Loc);
 
-            if (!lexer_match(ctx->lexer, CommaToken)) {
-                lexer_error(ctx->lexer, "expected ','");
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return nullptr;
-            }
-
-            struct QualType *type = parse_type_name(ctx);
-            if (type_invalid(type))
-                return nullptr;
-
-            if (!lexer_match(ctx->lexer, RightParenToken)) {
-                lexer_error(ctx->lexer, "expected ')'");
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return nullptr;
-            }
-
-            return CreateVaArgExpr(ctx->ast, tt.Loc, ap, type);
-        }
+        if (!sv_strcmp(tt.lexeme, sv("__builtin_shufflevector")))
+            return parse_shuffle_vector_expr(ctx, tt.Loc);
 
         struct Decl *decl = parser_get(ctx, tt.lexeme, NS_IDENT);
         if (!decl) {
