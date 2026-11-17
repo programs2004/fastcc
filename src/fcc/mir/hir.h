@@ -408,8 +408,32 @@ struct HirValue hir_emit_vec_splat(struct HirBuilder *ctx, struct HirValue value
 struct HirValue hir_emit_vec_shuffle(struct HirBuilder *ctx, struct HirValue vec1, struct HirValue vec2, s32 indices[],
                                      u32 count);
 
+struct HirValue hir_emit_vec_shuffle_dynamic(struct HirBuilder *ctx, struct HirValue vec, struct HirValue indices);
+
 struct HirValue hir_emit_vec_ternary(struct HirBuilder *ctx, struct HirValue cond, struct HirValue lhs,
                                      struct HirValue rhs);
+
+struct HirValue hir_emit_reduce_add(struct HirBuilder *ctx, struct HirValue vec);
+
+struct HirValue hir_emit_reduce_mul(struct HirBuilder *ctx, struct HirValue vec);
+
+struct HirValue hir_emit_reduce_and(struct HirBuilder *ctx, struct HirValue vec);
+
+struct HirValue hir_emit_reduce_or(struct HirBuilder *ctx, struct HirValue vec);
+
+struct HirValue hir_emit_reduce_xor(struct HirBuilder *ctx, struct HirValue vec);
+
+struct HirValue hir_emit_reduce_max(struct HirBuilder *ctx, struct HirValue vec);
+
+struct HirValue hir_emit_reduce_min(struct HirBuilder *ctx, struct HirValue vec);
+
+struct HirValue hir_emit_reduce_fmaximum(struct HirBuilder *ctx, struct HirValue vec);
+
+struct HirValue hir_emit_reduce_fminimum(struct HirBuilder *ctx, struct HirValue vec);
+
+struct HirValue hir_emit_reduce_fadd(struct HirBuilder *ctx, struct HirValue start, struct HirValue vec);
+
+struct HirValue hir_emit_reduce_fadd_reassoc(struct HirBuilder *ctx, struct HirValue start, struct HirValue vec);
 
 struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value);
 
@@ -481,6 +505,8 @@ struct HirValue hir_emit_rint(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_nearbyint(struct HirBuilder *ctx, struct HirValue value);
 
+struct HirValue hir_emit_canonicalize(struct HirBuilder *ctx, struct HirValue value);
+
 struct HirValue hir_emit_frexp(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp);
 
 struct HirValue hir_emit_modf(struct HirBuilder *ctx, struct HirValue value, struct HirValue iptr);
@@ -520,6 +546,10 @@ struct HirValue hir_emit_max(struct HirBuilder *ctx, struct HirValue lhs, struct
 struct HirValue hir_emit_fminnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
 struct HirValue hir_emit_fmaxnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_fminimum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+struct HirValue hir_emit_fmaximum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
 struct HirValue hir_emit_fminimumnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 

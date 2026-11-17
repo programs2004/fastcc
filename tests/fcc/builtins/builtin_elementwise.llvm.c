@@ -321,6 +321,10 @@ typedef double double2 __attribute__((vector_size(16)));
 typedef int ext_int3 __attribute__((ext_vector_type(3)));
 typedef int ext_int4 __attribute__((ext_vector_type(4)));
 typedef float ext_float3 __attribute__((ext_vector_type(3)));
+typedef float ext_float4 __attribute__((ext_vector_type(4)));
+typedef short short2 __attribute__((vector_size(4)));
+typedef short short8 __attribute__((vector_size(16)));
+typedef float float8 __attribute__((vector_size(32)));
 typedef bool ext_bool8 __attribute__((ext_vector_type(8)));
 
 constexpr int4 int4_value = {-1, 2, -2147483647 - 1, 2147483647};
@@ -523,4 +527,844 @@ ext_bool8 elementwise_popcount_ext_bool8(ext_bool8 value)
 int4 elementwise_max_int4_ext_int4(int4 lhs, ext_int4 rhs)
 {
     return __builtin_elementwise_max(lhs, rhs);
+}
+
+float elementwise_acos_f32(float value)
+{
+    return __builtin_elementwise_acos(value);
+}
+
+double elementwise_acos_f64(double value)
+{
+    return __builtin_elementwise_acos(value);
+}
+
+_Float16 elementwise_acos_f16(_Float16 value)
+{
+    return __builtin_elementwise_acos(value);
+}
+
+float4 elementwise_acos_float4(float4 value)
+{
+    return __builtin_elementwise_acos(value);
+}
+
+ext_float3 elementwise_acos_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_acos(value);
+}
+
+float elementwise_asin_f32(float value)
+{
+    return __builtin_elementwise_asin(value);
+}
+
+double elementwise_asin_f64(double value)
+{
+    return __builtin_elementwise_asin(value);
+}
+
+_Float16 elementwise_asin_f16(_Float16 value)
+{
+    return __builtin_elementwise_asin(value);
+}
+
+float4 elementwise_asin_float4(float4 value)
+{
+    return __builtin_elementwise_asin(value);
+}
+
+ext_float3 elementwise_asin_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_asin(value);
+}
+
+float elementwise_atan_f32(float value)
+{
+    return __builtin_elementwise_atan(value);
+}
+
+double elementwise_atan_f64(double value)
+{
+    return __builtin_elementwise_atan(value);
+}
+
+_Float16 elementwise_atan_f16(_Float16 value)
+{
+    return __builtin_elementwise_atan(value);
+}
+
+float4 elementwise_atan_float4(float4 value)
+{
+    return __builtin_elementwise_atan(value);
+}
+
+ext_float3 elementwise_atan_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_atan(value);
+}
+
+float elementwise_canonicalize_f32(float value)
+{
+    return __builtin_elementwise_canonicalize(value);
+}
+
+double elementwise_canonicalize_f64(double value)
+{
+    return __builtin_elementwise_canonicalize(value);
+}
+
+_Float16 elementwise_canonicalize_f16(_Float16 value)
+{
+    return __builtin_elementwise_canonicalize(value);
+}
+
+float4 elementwise_canonicalize_float4(float4 value)
+{
+    return __builtin_elementwise_canonicalize(value);
+}
+
+ext_float3 elementwise_canonicalize_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_canonicalize(value);
+}
+
+float elementwise_ceil_f32(float value)
+{
+    return __builtin_elementwise_ceil(value);
+}
+
+double elementwise_ceil_f64(double value)
+{
+    return __builtin_elementwise_ceil(value);
+}
+
+_Float16 elementwise_ceil_f16(_Float16 value)
+{
+    return __builtin_elementwise_ceil(value);
+}
+
+float4 elementwise_ceil_float4(float4 value)
+{
+    return __builtin_elementwise_ceil(value);
+}
+
+ext_float3 elementwise_ceil_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_ceil(value);
+}
+
+float elementwise_cos_f32(float value)
+{
+    return __builtin_elementwise_cos(value);
+}
+
+double elementwise_cos_f64(double value)
+{
+    return __builtin_elementwise_cos(value);
+}
+
+_Float16 elementwise_cos_f16(_Float16 value)
+{
+    return __builtin_elementwise_cos(value);
+}
+
+float4 elementwise_cos_float4(float4 value)
+{
+    return __builtin_elementwise_cos(value);
+}
+
+ext_float3 elementwise_cos_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_cos(value);
+}
+
+float elementwise_cosh_f32(float value)
+{
+    return __builtin_elementwise_cosh(value);
+}
+
+double elementwise_cosh_f64(double value)
+{
+    return __builtin_elementwise_cosh(value);
+}
+
+_Float16 elementwise_cosh_f16(_Float16 value)
+{
+    return __builtin_elementwise_cosh(value);
+}
+
+float4 elementwise_cosh_float4(float4 value)
+{
+    return __builtin_elementwise_cosh(value);
+}
+
+ext_float3 elementwise_cosh_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_cosh(value);
+}
+
+float elementwise_exp_f32(float value)
+{
+    return __builtin_elementwise_exp(value);
+}
+
+double elementwise_exp_f64(double value)
+{
+    return __builtin_elementwise_exp(value);
+}
+
+_Float16 elementwise_exp_f16(_Float16 value)
+{
+    return __builtin_elementwise_exp(value);
+}
+
+float4 elementwise_exp_float4(float4 value)
+{
+    return __builtin_elementwise_exp(value);
+}
+
+ext_float3 elementwise_exp_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_exp(value);
+}
+
+float elementwise_exp10_f32(float value)
+{
+    return __builtin_elementwise_exp10(value);
+}
+
+double elementwise_exp10_f64(double value)
+{
+    return __builtin_elementwise_exp10(value);
+}
+
+_Float16 elementwise_exp10_f16(_Float16 value)
+{
+    return __builtin_elementwise_exp10(value);
+}
+
+float4 elementwise_exp10_float4(float4 value)
+{
+    return __builtin_elementwise_exp10(value);
+}
+
+ext_float3 elementwise_exp10_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_exp10(value);
+}
+
+float elementwise_exp2_f32(float value)
+{
+    return __builtin_elementwise_exp2(value);
+}
+
+double elementwise_exp2_f64(double value)
+{
+    return __builtin_elementwise_exp2(value);
+}
+
+_Float16 elementwise_exp2_f16(_Float16 value)
+{
+    return __builtin_elementwise_exp2(value);
+}
+
+float4 elementwise_exp2_float4(float4 value)
+{
+    return __builtin_elementwise_exp2(value);
+}
+
+ext_float3 elementwise_exp2_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_exp2(value);
+}
+
+float elementwise_floor_f32(float value)
+{
+    return __builtin_elementwise_floor(value);
+}
+
+double elementwise_floor_f64(double value)
+{
+    return __builtin_elementwise_floor(value);
+}
+
+_Float16 elementwise_floor_f16(_Float16 value)
+{
+    return __builtin_elementwise_floor(value);
+}
+
+float4 elementwise_floor_float4(float4 value)
+{
+    return __builtin_elementwise_floor(value);
+}
+
+ext_float3 elementwise_floor_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_floor(value);
+}
+
+float elementwise_log_f32(float value)
+{
+    return __builtin_elementwise_log(value);
+}
+
+double elementwise_log_f64(double value)
+{
+    return __builtin_elementwise_log(value);
+}
+
+_Float16 elementwise_log_f16(_Float16 value)
+{
+    return __builtin_elementwise_log(value);
+}
+
+float4 elementwise_log_float4(float4 value)
+{
+    return __builtin_elementwise_log(value);
+}
+
+ext_float3 elementwise_log_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_log(value);
+}
+
+float elementwise_log10_f32(float value)
+{
+    return __builtin_elementwise_log10(value);
+}
+
+double elementwise_log10_f64(double value)
+{
+    return __builtin_elementwise_log10(value);
+}
+
+_Float16 elementwise_log10_f16(_Float16 value)
+{
+    return __builtin_elementwise_log10(value);
+}
+
+float4 elementwise_log10_float4(float4 value)
+{
+    return __builtin_elementwise_log10(value);
+}
+
+ext_float3 elementwise_log10_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_log10(value);
+}
+
+float elementwise_log2_f32(float value)
+{
+    return __builtin_elementwise_log2(value);
+}
+
+double elementwise_log2_f64(double value)
+{
+    return __builtin_elementwise_log2(value);
+}
+
+_Float16 elementwise_log2_f16(_Float16 value)
+{
+    return __builtin_elementwise_log2(value);
+}
+
+float4 elementwise_log2_float4(float4 value)
+{
+    return __builtin_elementwise_log2(value);
+}
+
+ext_float3 elementwise_log2_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_log2(value);
+}
+
+float elementwise_nearbyint_f32(float value)
+{
+    return __builtin_elementwise_nearbyint(value);
+}
+
+double elementwise_nearbyint_f64(double value)
+{
+    return __builtin_elementwise_nearbyint(value);
+}
+
+_Float16 elementwise_nearbyint_f16(_Float16 value)
+{
+    return __builtin_elementwise_nearbyint(value);
+}
+
+float4 elementwise_nearbyint_float4(float4 value)
+{
+    return __builtin_elementwise_nearbyint(value);
+}
+
+ext_float3 elementwise_nearbyint_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_nearbyint(value);
+}
+
+float elementwise_rint_f32(float value)
+{
+    return __builtin_elementwise_rint(value);
+}
+
+double elementwise_rint_f64(double value)
+{
+    return __builtin_elementwise_rint(value);
+}
+
+_Float16 elementwise_rint_f16(_Float16 value)
+{
+    return __builtin_elementwise_rint(value);
+}
+
+float4 elementwise_rint_float4(float4 value)
+{
+    return __builtin_elementwise_rint(value);
+}
+
+ext_float3 elementwise_rint_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_rint(value);
+}
+
+float elementwise_round_f32(float value)
+{
+    return __builtin_elementwise_round(value);
+}
+
+double elementwise_round_f64(double value)
+{
+    return __builtin_elementwise_round(value);
+}
+
+_Float16 elementwise_round_f16(_Float16 value)
+{
+    return __builtin_elementwise_round(value);
+}
+
+float4 elementwise_round_float4(float4 value)
+{
+    return __builtin_elementwise_round(value);
+}
+
+ext_float3 elementwise_round_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_round(value);
+}
+
+float elementwise_roundeven_f32(float value)
+{
+    return __builtin_elementwise_roundeven(value);
+}
+
+double elementwise_roundeven_f64(double value)
+{
+    return __builtin_elementwise_roundeven(value);
+}
+
+_Float16 elementwise_roundeven_f16(_Float16 value)
+{
+    return __builtin_elementwise_roundeven(value);
+}
+
+float4 elementwise_roundeven_float4(float4 value)
+{
+    return __builtin_elementwise_roundeven(value);
+}
+
+ext_float3 elementwise_roundeven_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_roundeven(value);
+}
+
+float elementwise_sin_f32(float value)
+{
+    return __builtin_elementwise_sin(value);
+}
+
+double elementwise_sin_f64(double value)
+{
+    return __builtin_elementwise_sin(value);
+}
+
+_Float16 elementwise_sin_f16(_Float16 value)
+{
+    return __builtin_elementwise_sin(value);
+}
+
+float4 elementwise_sin_float4(float4 value)
+{
+    return __builtin_elementwise_sin(value);
+}
+
+ext_float3 elementwise_sin_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_sin(value);
+}
+
+float elementwise_sinh_f32(float value)
+{
+    return __builtin_elementwise_sinh(value);
+}
+
+double elementwise_sinh_f64(double value)
+{
+    return __builtin_elementwise_sinh(value);
+}
+
+_Float16 elementwise_sinh_f16(_Float16 value)
+{
+    return __builtin_elementwise_sinh(value);
+}
+
+float4 elementwise_sinh_float4(float4 value)
+{
+    return __builtin_elementwise_sinh(value);
+}
+
+ext_float3 elementwise_sinh_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_sinh(value);
+}
+
+float elementwise_sqrt_f32(float value)
+{
+    return __builtin_elementwise_sqrt(value);
+}
+
+double elementwise_sqrt_f64(double value)
+{
+    return __builtin_elementwise_sqrt(value);
+}
+
+_Float16 elementwise_sqrt_f16(_Float16 value)
+{
+    return __builtin_elementwise_sqrt(value);
+}
+
+float4 elementwise_sqrt_float4(float4 value)
+{
+    return __builtin_elementwise_sqrt(value);
+}
+
+ext_float3 elementwise_sqrt_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_sqrt(value);
+}
+
+float elementwise_tan_f32(float value)
+{
+    return __builtin_elementwise_tan(value);
+}
+
+double elementwise_tan_f64(double value)
+{
+    return __builtin_elementwise_tan(value);
+}
+
+_Float16 elementwise_tan_f16(_Float16 value)
+{
+    return __builtin_elementwise_tan(value);
+}
+
+float4 elementwise_tan_float4(float4 value)
+{
+    return __builtin_elementwise_tan(value);
+}
+
+ext_float3 elementwise_tan_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_tan(value);
+}
+
+float elementwise_tanh_f32(float value)
+{
+    return __builtin_elementwise_tanh(value);
+}
+
+double elementwise_tanh_f64(double value)
+{
+    return __builtin_elementwise_tanh(value);
+}
+
+_Float16 elementwise_tanh_f16(_Float16 value)
+{
+    return __builtin_elementwise_tanh(value);
+}
+
+float4 elementwise_tanh_float4(float4 value)
+{
+    return __builtin_elementwise_tanh(value);
+}
+
+ext_float3 elementwise_tanh_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_tanh(value);
+}
+
+float elementwise_trunc_f32(float value)
+{
+    return __builtin_elementwise_trunc(value);
+}
+
+double elementwise_trunc_f64(double value)
+{
+    return __builtin_elementwise_trunc(value);
+}
+
+_Float16 elementwise_trunc_f16(_Float16 value)
+{
+    return __builtin_elementwise_trunc(value);
+}
+
+float4 elementwise_trunc_float4(float4 value)
+{
+    return __builtin_elementwise_trunc(value);
+}
+
+ext_float3 elementwise_trunc_ext_float3(ext_float3 value)
+{
+    return __builtin_elementwise_trunc(value);
+}
+
+float elementwise_atan2_f32(float lhs, float rhs)
+{
+    return __builtin_elementwise_atan2(lhs, rhs);
+}
+
+long double elementwise_atan2_f80(long double lhs, long double rhs)
+{
+    return __builtin_elementwise_atan2(lhs, rhs);
+}
+
+_Float16 elementwise_atan2_f16(_Float16 lhs, _Float16 rhs)
+{
+    return __builtin_elementwise_atan2(lhs, rhs);
+}
+
+double2 elementwise_atan2_double2(double2 lhs, double2 rhs)
+{
+    return __builtin_elementwise_atan2(lhs, rhs);
+}
+
+float elementwise_copysign_f32(float lhs, float rhs)
+{
+    return __builtin_elementwise_copysign(lhs, rhs);
+}
+
+long double elementwise_copysign_f80(long double lhs, long double rhs)
+{
+    return __builtin_elementwise_copysign(lhs, rhs);
+}
+
+_Float16 elementwise_copysign_f16(_Float16 lhs, _Float16 rhs)
+{
+    return __builtin_elementwise_copysign(lhs, rhs);
+}
+
+double2 elementwise_copysign_double2(double2 lhs, double2 rhs)
+{
+    return __builtin_elementwise_copysign(lhs, rhs);
+}
+
+float elementwise_fmod_f32(float lhs, float rhs)
+{
+    return __builtin_elementwise_fmod(lhs, rhs);
+}
+
+long double elementwise_fmod_f80(long double lhs, long double rhs)
+{
+    return __builtin_elementwise_fmod(lhs, rhs);
+}
+
+_Float16 elementwise_fmod_f16(_Float16 lhs, _Float16 rhs)
+{
+    return __builtin_elementwise_fmod(lhs, rhs);
+}
+
+double2 elementwise_fmod_double2(double2 lhs, double2 rhs)
+{
+    return __builtin_elementwise_fmod(lhs, rhs);
+}
+
+float elementwise_maximum_f32(float lhs, float rhs)
+{
+    return __builtin_elementwise_maximum(lhs, rhs);
+}
+
+long double elementwise_maximum_f80(long double lhs, long double rhs)
+{
+    return __builtin_elementwise_maximum(lhs, rhs);
+}
+
+_Float16 elementwise_maximum_f16(_Float16 lhs, _Float16 rhs)
+{
+    return __builtin_elementwise_maximum(lhs, rhs);
+}
+
+double2 elementwise_maximum_double2(double2 lhs, double2 rhs)
+{
+    return __builtin_elementwise_maximum(lhs, rhs);
+}
+
+float elementwise_maximumnum_f32(float lhs, float rhs)
+{
+    return __builtin_elementwise_maximumnum(lhs, rhs);
+}
+
+long double elementwise_maximumnum_f80(long double lhs, long double rhs)
+{
+    return __builtin_elementwise_maximumnum(lhs, rhs);
+}
+
+_Float16 elementwise_maximumnum_f16(_Float16 lhs, _Float16 rhs)
+{
+    return __builtin_elementwise_maximumnum(lhs, rhs);
+}
+
+double2 elementwise_maximumnum_double2(double2 lhs, double2 rhs)
+{
+    return __builtin_elementwise_maximumnum(lhs, rhs);
+}
+
+float elementwise_maxnum_f32(float lhs, float rhs)
+{
+    return __builtin_elementwise_maxnum(lhs, rhs);
+}
+
+long double elementwise_maxnum_f80(long double lhs, long double rhs)
+{
+    return __builtin_elementwise_maxnum(lhs, rhs);
+}
+
+_Float16 elementwise_maxnum_f16(_Float16 lhs, _Float16 rhs)
+{
+    return __builtin_elementwise_maxnum(lhs, rhs);
+}
+
+double2 elementwise_maxnum_double2(double2 lhs, double2 rhs)
+{
+    return __builtin_elementwise_maxnum(lhs, rhs);
+}
+
+float elementwise_minimum_f32(float lhs, float rhs)
+{
+    return __builtin_elementwise_minimum(lhs, rhs);
+}
+
+long double elementwise_minimum_f80(long double lhs, long double rhs)
+{
+    return __builtin_elementwise_minimum(lhs, rhs);
+}
+
+_Float16 elementwise_minimum_f16(_Float16 lhs, _Float16 rhs)
+{
+    return __builtin_elementwise_minimum(lhs, rhs);
+}
+
+double2 elementwise_minimum_double2(double2 lhs, double2 rhs)
+{
+    return __builtin_elementwise_minimum(lhs, rhs);
+}
+
+float elementwise_minimumnum_f32(float lhs, float rhs)
+{
+    return __builtin_elementwise_minimumnum(lhs, rhs);
+}
+
+long double elementwise_minimumnum_f80(long double lhs, long double rhs)
+{
+    return __builtin_elementwise_minimumnum(lhs, rhs);
+}
+
+_Float16 elementwise_minimumnum_f16(_Float16 lhs, _Float16 rhs)
+{
+    return __builtin_elementwise_minimumnum(lhs, rhs);
+}
+
+double2 elementwise_minimumnum_double2(double2 lhs, double2 rhs)
+{
+    return __builtin_elementwise_minimumnum(lhs, rhs);
+}
+
+float elementwise_minnum_f32(float lhs, float rhs)
+{
+    return __builtin_elementwise_minnum(lhs, rhs);
+}
+
+long double elementwise_minnum_f80(long double lhs, long double rhs)
+{
+    return __builtin_elementwise_minnum(lhs, rhs);
+}
+
+_Float16 elementwise_minnum_f16(_Float16 lhs, _Float16 rhs)
+{
+    return __builtin_elementwise_minnum(lhs, rhs);
+}
+
+double2 elementwise_minnum_double2(double2 lhs, double2 rhs)
+{
+    return __builtin_elementwise_minnum(lhs, rhs);
+}
+
+float elementwise_pow_f32(float lhs, float rhs)
+{
+    return __builtin_elementwise_pow(lhs, rhs);
+}
+
+long double elementwise_pow_f80(long double lhs, long double rhs)
+{
+    return __builtin_elementwise_pow(lhs, rhs);
+}
+
+_Float16 elementwise_pow_f16(_Float16 lhs, _Float16 rhs)
+{
+    return __builtin_elementwise_pow(lhs, rhs);
+}
+
+double2 elementwise_pow_double2(double2 lhs, double2 rhs)
+{
+    return __builtin_elementwise_pow(lhs, rhs);
+}
+
+float4 elementwise_maximum_float4_ext_float4(float4 lhs, ext_float4 rhs)
+{
+    return __builtin_elementwise_maximum(lhs, rhs);
+}
+
+float elementwise_ldexp_f32(float value, int exp)
+{
+    return __builtin_elementwise_ldexp(value, exp);
+}
+
+double elementwise_ldexp_f64_long(double value, long exp)
+{
+    return __builtin_elementwise_ldexp(value, exp);
+}
+
+float elementwise_ldexp_f32_char(float value, signed char exp)
+{
+    return __builtin_elementwise_ldexp(value, exp);
+}
+
+_Float16 elementwise_ldexp_f16(_Float16 value, int exp)
+{
+    return __builtin_elementwise_ldexp(value, exp);
+}
+
+float4 elementwise_ldexp_float4(float4 value, int4 exp)
+{
+    return __builtin_elementwise_ldexp(value, exp);
+}
+
+double2 elementwise_ldexp_double2_short2(double2 value, short2 exp)
+{
+    return __builtin_elementwise_ldexp(value, exp);
+}
+
+float8 elementwise_ldexp_float8_short8(float8 value, short8 exp)
+{
+    return __builtin_elementwise_ldexp(value, exp);
 }

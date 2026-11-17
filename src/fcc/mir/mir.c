@@ -789,11 +789,15 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
     case MIR_INST_FMINIMUMNUM:
     case MIR_INST_FMAXNUM:
     case MIR_INST_FMINNUM:
+    case MIR_INST_FMAXIMUM:
+    case MIR_INST_FMINIMUM:
     case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
     case MIR_INST_FREM:
     case MIR_INST_POW:
     case MIR_INST_LDEXP:
+    case MIR_INST_REDUCE_FADD:
+    case MIR_INST_REDUCE_FADD_REASSOC:
     case MIR_INST_IADD:
     case MIR_INST_IADD_NSW:
     case MIR_INST_ISUB:
@@ -902,6 +906,20 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
     case MIR_INST_POPCNT:
     case MIR_INST_BSWAP:
     case MIR_INST_BITREV:
+    case MIR_INST_CANONICALIZE:
+    case MIR_INST_REDUCE_ADD:
+    case MIR_INST_REDUCE_MUL:
+    case MIR_INST_REDUCE_AND:
+    case MIR_INST_REDUCE_OR:
+    case MIR_INST_REDUCE_XOR:
+    case MIR_INST_REDUCE_SMAX:
+    case MIR_INST_REDUCE_SMIN:
+    case MIR_INST_REDUCE_UMAX:
+    case MIR_INST_REDUCE_UMIN:
+    case MIR_INST_REDUCE_FMAX:
+    case MIR_INST_REDUCE_FMIN:
+    case MIR_INST_REDUCE_FMAXIMUM:
+    case MIR_INST_REDUCE_FMINIMUM:
     case MIR_INST_IS_CONSTANT: {
         auto derived = container_of(inst, struct UnaryInst, inst);
         mir_emit_unuse(derived->value);
@@ -1263,11 +1281,15 @@ static struct MirValue **mir_inst_operand(struct MirInst *inst, size_t index)
     case MIR_INST_FMINIMUMNUM:
     case MIR_INST_FMAXNUM:
     case MIR_INST_FMINNUM:
+    case MIR_INST_FMAXIMUM:
+    case MIR_INST_FMINIMUM:
     case MIR_INST_FCOPYSIGN:
     case MIR_INST_ATAN2:
     case MIR_INST_FREM:
     case MIR_INST_POW:
     case MIR_INST_LDEXP:
+    case MIR_INST_REDUCE_FADD:
+    case MIR_INST_REDUCE_FADD_REASSOC:
     case MIR_INST_IADD:
     case MIR_INST_IADD_NSW:
     case MIR_INST_ISUB:
@@ -1369,6 +1391,20 @@ static struct MirValue **mir_inst_operand(struct MirInst *inst, size_t index)
     case MIR_INST_POPCNT:
     case MIR_INST_BSWAP:
     case MIR_INST_BITREV:
+    case MIR_INST_CANONICALIZE:
+    case MIR_INST_REDUCE_ADD:
+    case MIR_INST_REDUCE_MUL:
+    case MIR_INST_REDUCE_AND:
+    case MIR_INST_REDUCE_OR:
+    case MIR_INST_REDUCE_XOR:
+    case MIR_INST_REDUCE_SMAX:
+    case MIR_INST_REDUCE_SMIN:
+    case MIR_INST_REDUCE_UMAX:
+    case MIR_INST_REDUCE_UMIN:
+    case MIR_INST_REDUCE_FMAX:
+    case MIR_INST_REDUCE_FMIN:
+    case MIR_INST_REDUCE_FMAXIMUM:
+    case MIR_INST_REDUCE_FMINIMUM:
     case MIR_INST_IS_CONSTANT:
         assert(index == 0);
         return &container_of(inst, struct UnaryInst, inst)->value;
@@ -1991,6 +2027,14 @@ struct MirValue *mir_emit_ceil(struct MirBuilder *ctx, struct MirValue *value)
     return mir_unary_type(ctx, MIR_INST_CEIL, value->type, value);
 }
 
+struct MirValue *mir_emit_canonicalize(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_unary_type(ctx, MIR_INST_CANONICALIZE, value->type, value);
+}
+
 struct MirValue *mir_emit_sin(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
@@ -2278,6 +2322,116 @@ struct MirValue *mir_emit_is_fp_class(struct MirBuilder *ctx, struct MirValue *v
     new->mask = mask;
     mir_emit_use(&new->value, value);
     return mir_emit_new(ctx->module, &new->inst, mir_compare_type(ctx, value->type));
+}
+
+static struct MirValue *mir_reduce(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *value)
+{
+    struct MirType *type = container_of(value->type, struct MirVectorType, type)->elem;
+    return mir_unary_type(ctx, kind, type, value);
+}
+
+struct MirValue *mir_emit_reduce_add(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_reduce(ctx, MIR_INST_REDUCE_ADD, value);
+}
+
+struct MirValue *mir_emit_reduce_mul(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_reduce(ctx, MIR_INST_REDUCE_MUL, value);
+}
+
+struct MirValue *mir_emit_reduce_and(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_reduce(ctx, MIR_INST_REDUCE_AND, value);
+}
+
+struct MirValue *mir_emit_reduce_or(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_reduce(ctx, MIR_INST_REDUCE_OR, value);
+}
+
+struct MirValue *mir_emit_reduce_xor(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_reduce(ctx, MIR_INST_REDUCE_XOR, value);
+}
+
+struct MirValue *mir_emit_reduce_smax(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_reduce(ctx, MIR_INST_REDUCE_SMAX, value);
+}
+
+struct MirValue *mir_emit_reduce_smin(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_reduce(ctx, MIR_INST_REDUCE_SMIN, value);
+}
+
+struct MirValue *mir_emit_reduce_umax(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_reduce(ctx, MIR_INST_REDUCE_UMAX, value);
+}
+
+struct MirValue *mir_emit_reduce_umin(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_reduce(ctx, MIR_INST_REDUCE_UMIN, value);
+}
+
+struct MirValue *mir_emit_reduce_fmax(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_reduce(ctx, MIR_INST_REDUCE_FMAX, value);
+}
+
+struct MirValue *mir_emit_reduce_fmin(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_reduce(ctx, MIR_INST_REDUCE_FMIN, value);
+}
+
+struct MirValue *mir_emit_reduce_fmaximum(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_reduce(ctx, MIR_INST_REDUCE_FMAXIMUM, value);
+}
+
+struct MirValue *mir_emit_reduce_fminimum(struct MirBuilder *ctx, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_reduce(ctx, MIR_INST_REDUCE_FMINIMUM, value);
 }
 
 static struct MirValue *mir_binary(struct MirBuilder *ctx, enum MirInstKind kind, struct MirType *type,
@@ -2769,6 +2923,22 @@ struct MirValue *mir_emit_fmaximumnum(struct MirBuilder *ctx, struct MirValue *l
     return mir_binary(ctx, MIR_INST_FMAXIMUMNUM, lhs->type, lhs, rhs);
 }
 
+struct MirValue *mir_emit_fminimum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_binary(ctx, MIR_INST_FMINIMUM, lhs->type, lhs, rhs);
+}
+
+struct MirValue *mir_emit_fmaximum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_binary(ctx, MIR_INST_FMAXIMUM, lhs->type, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fcopysign(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     if (block_terminated(ctx))
@@ -2943,6 +3113,22 @@ struct MirValue *mir_emit_pdep(struct MirBuilder *ctx, struct MirValue *lhs, str
         return mir_emit_integer(ctx->module, lhs->type, mpi_pdep(a, b));
 
     return mir_binary(ctx, MIR_INST_PDEP, lhs->type, lhs, rhs);
+}
+
+struct MirValue *mir_emit_reduce_fadd(struct MirBuilder *ctx, struct MirValue *start, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_binary(ctx, MIR_INST_REDUCE_FADD, start->type, start, value);
+}
+
+struct MirValue *mir_emit_reduce_fadd_reassoc(struct MirBuilder *ctx, struct MirValue *start, struct MirValue *value)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_binary(ctx, MIR_INST_REDUCE_FADD_REASSOC, start->type, start, value);
 }
 
 struct MirValue *mir_emit_icmp_eq(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)

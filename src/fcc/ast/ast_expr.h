@@ -20,6 +20,7 @@ struct Expr {
         CompoundLiteralExpr,
         ConditionalExpr,
         ConstantExpr,
+        ConvertVectorExpr,
         CStyleCastExpr,
         DeclRefExpr,
         DesignatedInitExpr,
@@ -36,6 +37,7 @@ struct Expr {
         ParenExpr,
         PredefinedExpr,
         RecoveryExpr,
+        ShuffleVectorExpr,
         StmtExpr,
         StringLiteral,
         UnaryExpr,
@@ -508,6 +510,34 @@ struct VaArgExpr {
 };
 
 struct Expr *CreateVaArgExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *sub, struct QualType *ResultTy);
+
+struct ConvertVectorExpr {
+    union {
+        struct Expr;
+        struct Expr expr;
+    };
+
+    struct Expr *sub;
+};
+
+struct Expr *CreateConvertVectorExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *expr,
+                                     struct QualType *type);
+
+struct ShuffleVectorExpr {
+    union {
+        struct Expr;
+        struct Expr expr;
+    };
+
+    struct Expr *LHS;
+    struct Expr *RHS;
+
+    u32 count;
+    s32 indices[];
+};
+
+struct Expr *CreateShuffleVectorExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS, struct Expr *RHS,
+                                     struct list_head *indices);
 
 struct CastExpr {
     union {

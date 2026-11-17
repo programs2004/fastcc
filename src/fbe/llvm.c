@@ -928,6 +928,11 @@ static LLVMValueRef llvm_emit_nearbyint(struct LLVMBuilder *ctx, struct UnaryIns
     return llvm_emit_fmath(ctx, inst, "llvm.nearbyint");
 }
 
+static LLVMValueRef llvm_emit_canonicalize(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.canonicalize");
+}
+
 static LLVMValueRef llvm_emit_modf(struct LLVMBuilder *ctx, struct UnaryInst *inst)
 {
     return llvm_emit_fmath(ctx, inst, "llvm.modf");
@@ -1063,6 +1068,12 @@ static LLVMValueRef llvm_emit_minmax(struct LLVMBuilder *ctx, struct BinaryInst 
     case MIR_INST_FMINIMUMNUM:
         name = "llvm.minimumnum";
         break;
+    case MIR_INST_FMAXIMUM:
+        name = "llvm.maximum";
+        break;
+    case MIR_INST_FMINIMUM:
+        name = "llvm.minimum";
+        break;
     default:
         unreachable();
     }
@@ -1097,6 +1108,31 @@ static LLVMValueRef llvm_emit_is_fp_class(struct LLVMBuilder *ctx, struct IsFPCl
 
     LLVMTypeRef type = LLVMTypeOf(value);
     return llvm_build_intrinsic(ctx, "llvm.is.fpclass", &type, 1, args, 2);
+}
+
+static LLVMValueRef llvm_emit_vector_reduce(struct LLVMBuilder *ctx, struct UnaryInst *inst, const char *name)
+{
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMTypeRef type = LLVMTypeOf(value);
+    return llvm_build_intrinsic(ctx, name, &type, 1, &value, 1);
+}
+
+static LLVMValueRef llvm_emit_reduce_fadd(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+{
+    LLVMValueRef args[2] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->rhs),
+    };
+
+    LLVMTypeRef type = LLVMTypeOf(args[1]);
+    return llvm_build_intrinsic(ctx, "llvm.vector.reduce.fadd", &type, 1, args, 2);
+}
+
+static LLVMValueRef llvm_emit_reduce_fadd_reassoc(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+{
+    LLVMValueRef result = llvm_emit_reduce_fadd(ctx, inst);
+    LLVMSetFastMathFlags(result, LLVMFastMathAllowReassoc);
+    return result;
 }
 
 static LLVMValueRef llvm_emit_is_constant(struct LLVMBuilder *ctx, struct UnaryInst *inst)
@@ -1214,8 +1250,10 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return LLVMBuildBinOp(ctx->builder, LLVMFMul, lhs, rhs, "");
     case MIR_INST_FDIV:
         return LLVMBuildBinOp(ctx->builder, LLVMFDiv, lhs, rhs, "");
+    case MIR_INST_FMAXIMUM:
     case MIR_INST_FMAXIMUMNUM:
     case MIR_INST_FMAXNUM:
+    case MIR_INST_FMINIMUM:
     case MIR_INST_FMINIMUMNUM:
     case MIR_INST_FMINNUM:
     case MIR_INST_SMAX:
@@ -1674,7 +1712,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_FSUB:
     case MIR_INST_FMUL:
     case MIR_INST_FDIV:
+    case MIR_INST_FMAXIMUM:
     case MIR_INST_FMAXIMUMNUM:
+    case MIR_INST_FMINIMUM:
     case MIR_INST_FMINIMUMNUM:
     case MIR_INST_FMAXNUM:
     case MIR_INST_FMINNUM:
@@ -1743,6 +1783,81 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_IS_FP_CLASS: {
         auto derived = container_of(inst, struct IsFPClassInst, inst);
         return llvm_emit_is_fp_class(ctx, derived);
+    }
+
+    case MIR_INST_REDUCE_ADD: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_vector_reduce(ctx, derived, "llvm.vector.reduce.add");
+    }
+
+    case MIR_INST_REDUCE_AND: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_vector_reduce(ctx, derived, "llvm.vector.reduce.and");
+    }
+
+    case MIR_INST_REDUCE_FMAX: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_vector_reduce(ctx, derived, "llvm.vector.reduce.fmax");
+    }
+
+    case MIR_INST_REDUCE_FMAXIMUM: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_vector_reduce(ctx, derived, "llvm.vector.reduce.fmaximum");
+    }
+
+    case MIR_INST_REDUCE_FMIN: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_vector_reduce(ctx, derived, "llvm.vector.reduce.fmin");
+    }
+
+    case MIR_INST_REDUCE_FMINIMUM: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_vector_reduce(ctx, derived, "llvm.vector.reduce.fminimum");
+    }
+
+    case MIR_INST_REDUCE_MUL: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_vector_reduce(ctx, derived, "llvm.vector.reduce.mul");
+    }
+
+    case MIR_INST_REDUCE_OR: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_vector_reduce(ctx, derived, "llvm.vector.reduce.or");
+    }
+
+    case MIR_INST_REDUCE_SMAX: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_vector_reduce(ctx, derived, "llvm.vector.reduce.smax");
+    }
+
+    case MIR_INST_REDUCE_SMIN: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_vector_reduce(ctx, derived, "llvm.vector.reduce.smin");
+    }
+
+    case MIR_INST_REDUCE_UMAX: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_vector_reduce(ctx, derived, "llvm.vector.reduce.umax");
+    }
+
+    case MIR_INST_REDUCE_UMIN: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_vector_reduce(ctx, derived, "llvm.vector.reduce.umin");
+    }
+
+    case MIR_INST_REDUCE_XOR: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_vector_reduce(ctx, derived, "llvm.vector.reduce.xor");
+    }
+
+    case MIR_INST_REDUCE_FADD: {
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        return llvm_emit_reduce_fadd(ctx, derived);
+    }
+
+    case MIR_INST_REDUCE_FADD_REASSOC: {
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        return llvm_emit_reduce_fadd_reassoc(ctx, derived);
     }
 
     case MIR_INST_IS_CONSTANT: {
@@ -1901,6 +2016,11 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_NEARBYINT: {
         auto derived = container_of(inst, struct UnaryInst, inst);
         return llvm_emit_nearbyint(ctx, derived);
+    }
+
+    case MIR_INST_CANONICALIZE: {
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        return llvm_emit_canonicalize(ctx, derived);
     }
 
     case MIR_INST_MODF: {

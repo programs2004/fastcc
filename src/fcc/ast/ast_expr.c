@@ -3,6 +3,7 @@
 #include "ast_type.h"
 
 #include "linux/minmax.h"
+#include "linux/overflow.h"
 
 #include <assert.h>
 #include <ctype.h>
@@ -396,6 +397,24 @@ static void expr_put(FFILE *ctx, struct Expr *expr)
         break;
     }
 
+    case ConvertVectorExpr: {
+        auto derived = container_of(expr, struct ConvertVectorExpr, expr);
+        fcc_putf(ctx, "__builtin_convertvector(%E, %T)", derived->sub, derived->type);
+        break;
+    }
+
+    case ShuffleVectorExpr: {
+        auto derived = container_of(expr, struct ShuffleVectorExpr, expr);
+        fcc_putf(ctx, "__builtin_shufflevector(%E, %E", derived->LHS, derived->RHS);
+
+        for (u32 i = 0; i < derived->count; i++) {
+            fcc_putf(ctx, ", %d", derived->indices[i]);
+        }
+
+        fcc_putc(ctx, ')');
+        break;
+    }
+
     case UnaryExprOrTypeTraitExpr: {
         auto derived = container_of(expr, struct UnaryExprOrTypeTraitExpr, expr);
         if (derived->SubExpr) {
@@ -525,6 +544,8 @@ static size_t expr_sizeof(struct Expr *expr)
         return sizeof(struct ConditionalExpr);
     case ConstantExpr:
         return sizeof(struct ConstantExpr);
+    case ConvertVectorExpr:
+        return sizeof(struct ConvertVectorExpr);
     case CStyleCastExpr:
     case ImplicitCastExpr:
         return sizeof(struct CastExpr);
@@ -556,6 +577,10 @@ static size_t expr_sizeof(struct Expr *expr)
         return sizeof(struct PredefinedExpr);
     case RecoveryExpr:
         return sizeof(struct RecoveryExpr);
+    case ShuffleVectorExpr: {
+        auto derived = container_of(expr, struct ShuffleVectorExpr, expr);
+        return struct_size(derived, indices, derived->count);
+    }
     case StmtExpr:
         return sizeof(struct StmtExpr);
     case StringLiteral:
@@ -671,6 +696,16 @@ bool expr_has_side_effects(struct ASTContext *ctx, struct Expr *expr)
             return true;
 
         return expr_has_side_effects(ctx, derived->sub);
+    }
+
+    case ConvertVectorExpr: {
+        auto derived = container_of(expr, struct ConvertVectorExpr, expr);
+        return expr_has_side_effects(ctx, derived->sub);
+    }
+
+    case ShuffleVectorExpr: {
+        auto derived = container_of(expr, struct ShuffleVectorExpr, expr);
+        return expr_has_side_effects(ctx, derived->LHS) || expr_has_side_effects(ctx, derived->RHS);
     }
 
     case DesignatedInitExpr: {
@@ -3714,6 +3749,108 @@ struct Expr *CreateVaArgExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct E
     return &new->expr;
 }
 
+struct Expr *CreateConvertVectorExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *expr,
+                                     struct QualType *type)
+{
+    if (IsErrorType(expr->type->base))
+        return CreateRecoveryExpr(ctx, Loc);
+
+    FunctionArrayLValueConversion(ctx, &expr);
+
+    struct Type *src = type_canonical(expr->type->base);
+    if (!IsVectorType(src)) {
+        report_error(ctx->report, Loc, "first argument to __builtin_convertvector must be a vector");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct Type *dst = type_canonical(type->base);
+    if (!IsVectorType(dst)) {
+        report_error(ctx->report, Loc, "second argument to __builtin_convertvector must be of vector type");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto LT = container_of(src, struct VectorType, type);
+    auto RT = container_of(dst, struct VectorType, type);
+
+    if (LT->count != RT->count) {
+        report_error(ctx->report, Loc,
+                     "first two arguments to __builtin_convertvector must have the same number of elements");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct ConvertVectorExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, Loc, type, ConvertVectorExpr, false, false, false, false, false);
+    new->sub = expr;
+    return &new->expr;
+}
+
+struct Expr *CreateShuffleVectorExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS, struct Expr *RHS,
+                                     struct list_head *indices)
+{
+    FunctionArrayLValueConversion(ctx, &LHS);
+    FunctionArrayLValueConversion(ctx, &RHS);
+
+    struct Type *LT = type_canonical(LHS->type->base);
+    struct Type *RT = type_canonical(RHS->type->base);
+
+    if (!IsVectorType(LT) || !IsVectorType(RT)) {
+        report_error(ctx->report, Loc, "first two arguments to '__builtin_shufflevector' must be vectors");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    auto VLT = container_of(LT, struct VectorType, type);
+    auto VRT = container_of(RT, struct VectorType, type);
+
+    u32 count = list_count_nodes(indices);
+    bool compatible =
+        count == 0 ? IsIntegralType(VRT->elem->base) && VRT->count == VLT->count : type_unqual_equals(ctx, LT, RT);
+
+    if (!compatible) {
+        report_error(ctx->report, Loc, "first two arguments to '__builtin_shufflevector' must have the same type");
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct QualType *type;
+    if (count == 0 || count == VLT->count) {
+        type = LHS->type;
+    } else if (IsExtVectorType(LT)) {
+        type = CreateExtVectorType(ctx, VLT->elem->base, count);
+    } else {
+        type = CreateGNUVectorType(ctx, VLT->elem->base, count);
+    }
+
+    struct ShuffleVectorExpr *new = arena_bump(&ctx->arena, struct_size(new, indices, count));
+    expr_init(&new->expr, Loc, type, ShuffleVectorExpr, false, false, false, false, false);
+
+    new->LHS = LHS;
+    new->RHS = RHS;
+    new->count = count;
+
+    u32 i = 0;
+    struct Expr *it;
+
+    list_for_each_entry (it, indices, node) {
+        struct Type *canon = type_canonical(it->type->base);
+        struct ExprConstant *constant = expr_evaluate(ctx, it);
+
+        if (!IsIntegralType(canon) || !IsIntegerConstant(constant)) {
+            report_error(ctx->report, Loc, "index for __builtin_shufflevector must be a constant integer");
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        struct mps index = container_of(constant, struct IntegerConstant, constant)->value;
+        if (mps_sign(index) < 0 ? !mps_eq_imm_s(index, -1) : mps_ge_imm_u(index, VLT->count * 2)) {
+            report_error(ctx->report, Loc,
+                         "index for __builtin_shufflevector must be less than the total number of vector elements");
+            return CreateRecoveryExpr(ctx, Loc);
+        }
+
+        new->indices[i++] = mps_to_s64(index);
+    }
+
+    return &new->expr;
+}
+
 static void report_incompatible_argument(struct ASTContext *ctx, struct Expr *expr, struct QualType *type)
 {
     struct Expr *decayed = expr;
@@ -5005,6 +5142,259 @@ static bool CheckBuiltinElementwisePopcount(struct ASTContext *ctx, struct CallE
     return true;
 }
 
+static bool CheckBuiltinElementwiseFloatingUnary(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    FunctionArrayLValueConversion(ctx, &arg);
+
+    struct Type *canon = GetScalarType(arg->type->base);
+    if (!IsFloatingType(canon)) {
+        report_error(ctx->report, arg->Loc,
+                     "1st argument must be a scalar or vector of floating-point types (was '%T')", arg->type);
+        return false;
+    }
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg->node, &expr->args);
+
+    expr->type = arg->type;
+    return true;
+}
+
+static bool CheckBuiltinElementwiseFloatingBinary(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    FunctionArrayLValueConversion(ctx, &arg1);
+    FunctionArrayLValueConversion(ctx, &arg2);
+
+    struct Type *canon = GetScalarType(arg1->type->base);
+    if (!IsFloatingType(canon)) {
+        report_error(ctx->report, arg1->Loc,
+                     "1st argument must be a scalar or vector of floating-point types (was '%T')", arg1->type);
+        return false;
+    }
+
+    if (!IsSameElementwiseType(ctx, arg1->type->base, arg2->type->base)) {
+        report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg2->type);
+        return false;
+    }
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg1->node, &expr->args);
+    list_add_tail(&arg2->node, &expr->args);
+
+    expr->type = arg1->type;
+    return true;
+}
+
+static bool CheckBuiltinElementwiseLdexp(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    FunctionArrayLValueConversion(ctx, &arg1);
+    E_UsualUnaryConversions(ctx, &arg2);
+
+    struct Type *canon1 = type_canonical(arg1->type->base);
+    struct Type *canon2 = type_canonical(arg2->type->base);
+
+    struct Type *elem1 = GetScalarType(canon1);
+    if (!IsFloatingType(elem1)) {
+        report_error(ctx->report, arg1->Loc,
+                     "1st argument must be a scalar or vector of floating-point types (was '%T')", arg1->type);
+        return false;
+    }
+
+    struct Type *elem2 = GetScalarType(canon2);
+    if (!IsIntegralType(elem2)) {
+        report_error(ctx->report, arg2->Loc, "2nd argument must be a scalar or vector of integer types (was '%T')",
+                     arg2->type);
+        return false;
+    }
+
+    auto vector1 = container_of(canon1, struct VectorType, type);
+    auto vector2 = container_of(canon2, struct VectorType, type);
+
+    size_t count1 = IsVectorType(canon1) ? vector1->count : 0;
+    size_t count2 = IsVectorType(canon2) ? vector2->count : 0;
+
+    if (count1 != count2) {
+        report_error(ctx->report, arg2->Loc, "vector operands do not have the same number of elements ('%T' and '%T')",
+                     arg1->type, arg2->type);
+        return false;
+    }
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg1->node, &expr->args);
+    list_add_tail(&arg2->node, &expr->args);
+
+    expr->type = arg1->type;
+    return true;
+}
+
+static bool CheckBuiltinReduceIntegral(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    FunctionArrayLValueConversion(ctx, &arg);
+
+    struct Type *canon = type_canonical(arg->type->base);
+    struct Type *elem = GetScalarType(canon);
+
+    if (!IsVectorType(canon) || !IsIntegralType(elem)) {
+        report_error(ctx->report, arg->Loc, "1st argument must be a vector of integer types (was '%T')", arg->type);
+        return false;
+    }
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg->node, &expr->args);
+
+    auto vector = container_of(canon, struct VectorType, type);
+    expr->type = vector->elem;
+    return true;
+}
+
+static bool CheckBuiltinReduceMinMax(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    FunctionArrayLValueConversion(ctx, &arg);
+
+    struct Type *canon = type_canonical(arg->type->base);
+    if (!IsVectorType(canon)) {
+        report_error(ctx->report, arg->Loc, "1st argument must be a vector type (was '%T')", arg->type);
+        return false;
+    }
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg->node, &expr->args);
+
+    auto vector = container_of(canon, struct VectorType, type);
+    expr->type = vector->elem;
+    return true;
+}
+
+static bool CheckBuiltinReduceFloating(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 1))
+        return false;
+
+    auto arg = list_first_entry(&expr->args, struct Expr, node);
+    FunctionArrayLValueConversion(ctx, &arg);
+
+    struct Type *canon = type_canonical(arg->type->base);
+    struct Type *elem = GetScalarType(canon);
+
+    if (!IsVectorType(canon) || !IsFloatingType(elem)) {
+        report_error(ctx->report, arg->Loc, "1st argument must be a vector of floating-point types (was '%T')",
+                     arg->type);
+        return false;
+    }
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg->node, &expr->args);
+
+    auto vector = container_of(canon, struct VectorType, type);
+    expr->type = vector->elem;
+    return true;
+}
+
+static bool CheckBuiltinReduceAssocFadd(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    size_t num_args = list_count_nodes(&expr->args);
+    if (!CheckArgCountRange(ctx, expr, 1, 2))
+        return false;
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    FunctionArrayLValueConversion(ctx, &arg1);
+
+    struct Type *canon = type_canonical(arg1->type->base);
+    struct Type *elem = GetScalarType(canon);
+
+    if (!IsVectorType(canon) || !IsFloatingType(elem)) {
+        report_error(ctx->report, arg1->Loc, "1st argument must be a vector of floating-point types (was '%T')",
+                     arg1->type);
+        return false;
+    }
+
+    auto vector = container_of(canon, struct VectorType, type);
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg1->node, &expr->args);
+
+    if (num_args == 2) {
+        FunctionArrayLValueConversion(ctx, &arg2);
+
+        struct Type *canon = type_canonical(arg2->type->base);
+        if (!IsFloatingType(canon)) {
+            report_error(ctx->report, arg2->Loc, "2nd argument must be a scalar floating-point type (was '%T')",
+                         arg2->type);
+            return false;
+        }
+
+        TryImplicitConversion(ctx, &arg2, vector->elem);
+        list_add_tail(&arg2->node, &expr->args);
+    }
+
+    expr->type = vector->elem;
+    return true;
+}
+
+static bool CheckBuiltinReduceInOrderFadd(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    FunctionArrayLValueConversion(ctx, &arg1);
+    FunctionArrayLValueConversion(ctx, &arg2);
+
+    struct Type *canon1 = type_canonical(arg1->type->base);
+    struct Type *elem = GetScalarType(canon1);
+
+    if (!IsVectorType(canon1) || !IsFloatingType(elem)) {
+        report_error(ctx->report, arg1->Loc, "1st argument must be a vector of floating-point types (was '%T')",
+                     arg1->type);
+        return false;
+    }
+
+    struct Type *canon2 = type_canonical(arg2->type->base);
+    if (!IsFloatingType(canon2)) {
+        report_error(ctx->report, arg2->Loc, "2nd argument must be a scalar floating-point type (was '%T')",
+                     arg2->type);
+        return false;
+    }
+
+    auto vector = container_of(canon1, struct VectorType, type);
+    TryImplicitConversion(ctx, &arg2, vector->elem);
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg1->node, &expr->args);
+    list_add_tail(&arg2->node, &expr->args);
+
+    expr->type = vector->elem;
+    return true;
+}
+
 static bool CheckBuiltinFpclassify(struct ASTContext *ctx, struct CallExpr *expr)
 {
     if (!CheckArgCount(ctx, expr, 6))
@@ -5626,30 +6016,80 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
         return CheckBuiltinEhReturnDataRegno(ctx, expr);
     case BI__builtin_elementwise_abs:
         return CheckBuiltinElementwiseAbs(ctx, expr);
+    case BI__builtin_elementwise_acos:
+        return CheckBuiltinElementwiseFloatingUnary(ctx, expr);
     case BI__builtin_elementwise_add_sat:
     case BI__builtin_elementwise_sub_sat:
         return CheckBuiltinElementwiseSaturate(ctx, expr);
+    case BI__builtin_elementwise_asin:
+    case BI__builtin_elementwise_atan:
+        return CheckBuiltinElementwiseFloatingUnary(ctx, expr);
+    case BI__builtin_elementwise_atan2:
+        return CheckBuiltinElementwiseFloatingBinary(ctx, expr);
     case BI__builtin_elementwise_bitreverse:
         return CheckBuiltinElementwiseBitreverse(ctx, expr);
+    case BI__builtin_elementwise_canonicalize:
+    case BI__builtin_elementwise_ceil:
+        return CheckBuiltinElementwiseFloatingUnary(ctx, expr);
     case BI__builtin_elementwise_clmul:
         return CheckBuiltinElementwiseClmul(ctx, expr);
     case BI__builtin_elementwise_clzg:
     case BI__builtin_elementwise_ctzg:
         return CheckBuiltinElementwiseCountZero(ctx, expr);
+    case BI__builtin_elementwise_copysign:
+        return CheckBuiltinElementwiseFloatingBinary(ctx, expr);
+    case BI__builtin_elementwise_cos:
+    case BI__builtin_elementwise_cosh:
+    case BI__builtin_elementwise_exp:
+    case BI__builtin_elementwise_exp10:
+    case BI__builtin_elementwise_exp2:
+    case BI__builtin_elementwise_floor:
+        return CheckBuiltinElementwiseFloatingUnary(ctx, expr);
     case BI__builtin_elementwise_fma:
         return CheckBuiltinElementwiseFma(ctx, expr);
+    case BI__builtin_elementwise_fmod:
+        return CheckBuiltinElementwiseFloatingBinary(ctx, expr);
     case BI__builtin_elementwise_fshl:
     case BI__builtin_elementwise_fshr:
         return CheckBuiltinElementwiseFunnelShift(ctx, expr);
+    case BI__builtin_elementwise_ldexp:
+        return CheckBuiltinElementwiseLdexp(ctx, expr);
+    case BI__builtin_elementwise_log:
+    case BI__builtin_elementwise_log10:
+    case BI__builtin_elementwise_log2:
+        return CheckBuiltinElementwiseFloatingUnary(ctx, expr);
     case BI__builtin_elementwise_max:
+        return CheckBuiltinElementwiseMinMax(ctx, expr);
+    case BI__builtin_elementwise_maximum:
+    case BI__builtin_elementwise_maximumnum:
+    case BI__builtin_elementwise_maxnum:
+        return CheckBuiltinElementwiseFloatingBinary(ctx, expr);
     case BI__builtin_elementwise_min:
         return CheckBuiltinElementwiseMinMax(ctx, expr);
+    case BI__builtin_elementwise_minimum:
+    case BI__builtin_elementwise_minimumnum:
+    case BI__builtin_elementwise_minnum:
+        return CheckBuiltinElementwiseFloatingBinary(ctx, expr);
+    case BI__builtin_elementwise_nearbyint:
+        return CheckBuiltinElementwiseFloatingUnary(ctx, expr);
     case BI__builtin_elementwise_pdep:
         return CheckBuiltinElementwisePdep(ctx, expr);
     case BI__builtin_elementwise_pext:
         return CheckBuiltinElementwisePext(ctx, expr);
     case BI__builtin_elementwise_popcount:
         return CheckBuiltinElementwisePopcount(ctx, expr);
+    case BI__builtin_elementwise_pow:
+        return CheckBuiltinElementwiseFloatingBinary(ctx, expr);
+    case BI__builtin_elementwise_rint:
+    case BI__builtin_elementwise_round:
+    case BI__builtin_elementwise_roundeven:
+    case BI__builtin_elementwise_sin:
+    case BI__builtin_elementwise_sinh:
+    case BI__builtin_elementwise_sqrt:
+    case BI__builtin_elementwise_tan:
+    case BI__builtin_elementwise_tanh:
+    case BI__builtin_elementwise_trunc:
+        return CheckBuiltinElementwiseFloatingUnary(ctx, expr);
     case BI__builtin_fpclassify:
         return CheckBuiltinFpclassify(ctx, expr);
     case BI__builtin_is_aligned:
@@ -5689,6 +6129,25 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
         return false;
     case BI__builtin_popcountg:
         return CheckBuiltinPopcountg(ctx, expr);
+    case BI__builtin_reduce_add:
+    case BI__builtin_reduce_and:
+        return CheckBuiltinReduceIntegral(ctx, expr);
+    case BI__builtin_reduce_assoc_fadd:
+        return CheckBuiltinReduceAssocFadd(ctx, expr);
+    case BI__builtin_reduce_in_order_fadd:
+        return CheckBuiltinReduceInOrderFadd(ctx, expr);
+    case BI__builtin_reduce_max:
+        return CheckBuiltinReduceMinMax(ctx, expr);
+    case BI__builtin_reduce_maximum:
+        return CheckBuiltinReduceFloating(ctx, expr);
+    case BI__builtin_reduce_min:
+        return CheckBuiltinReduceMinMax(ctx, expr);
+    case BI__builtin_reduce_minimum:
+        return CheckBuiltinReduceFloating(ctx, expr);
+    case BI__builtin_reduce_mul:
+    case BI__builtin_reduce_or:
+    case BI__builtin_reduce_xor:
+        return CheckBuiltinReduceIntegral(ctx, expr);
     case BI__builtin_signbit:
         return CheckBuiltinFloatClassification(ctx, expr);
     case BI__builtin_stdc_bit_ceil:
