@@ -42,6 +42,8 @@ struct ExprConstant *expr_evaluate(struct ASTContext *ctx, struct Expr *expr);
 
 bool expr_evaluate_bool(struct ASTContext *ctx, struct Expr *expr, bool *result);
 
+bool expr_evaluate_strlen(struct ASTContext *ctx, struct Expr *expr, u64 *result);
+
 static inline bool IsInvalidConstant(struct ExprConstant *constant)
 {
     return constant->kind == InvalidConstant;

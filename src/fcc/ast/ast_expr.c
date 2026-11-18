@@ -7,6 +7,7 @@
 
 #include <assert.h>
 #include <ctype.h>
+#include <string.h>
 
 static int octval(int c)
 {
@@ -5983,6 +5984,120 @@ static bool CheckCallArguments(struct ASTContext *ctx, struct CallExpr *expr)
     return true;
 }
 
+static bool CheckBuiltinMemcpyInline(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 3))
+        return false;
+
+    auto len = list_last_entry(&expr->args, struct Expr, node);
+    struct Type *canon = type_canonical(len->type->base);
+
+    if (!CheckCallArguments(ctx, expr))
+        return false;
+
+    len = list_last_entry(&expr->args, struct Expr, node);
+    struct ExprConstant *constant = expr_evaluate(ctx, len);
+
+    if (!IsIntegralType(canon) || !IsIntegerConstant(constant)) {
+        report_error(ctx->report, expr->Loc, "argument to '__builtin_memcpy_inline' must be a constant integer");
+        return false;
+    }
+
+    return true;
+}
+
+static bool CheckBuiltinMemsetInline(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 3))
+        return false;
+
+    auto len = list_last_entry(&expr->args, struct Expr, node);
+    struct Type *canon = type_canonical(len->type->base);
+
+    if (!CheckCallArguments(ctx, expr))
+        return false;
+
+    len = list_last_entry(&expr->args, struct Expr, node);
+    struct ExprConstant *constant = expr_evaluate(ctx, len);
+
+    if (!IsIntegralType(canon) || !IsIntegerConstant(constant)) {
+        report_error(ctx->report, expr->Loc, "argument to '__builtin_memset_inline' must be a constant integer");
+        return false;
+    }
+
+    return true;
+}
+
+static bool CheckBuiltinTriviallyRelocate(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 3))
+        return false;
+
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct QualType *dst = type_desugar(ctx, arg1->type);
+    struct Type *canon = type_canonical(dst->base);
+
+    if (!IsPointerType(canon) || (dst->quals & (TQ_CONST | TQ_VOLATILE | TQ_RESTRICT))) {
+        report_error(ctx->report, arg1->Loc, "first argument to '__builtin_trivially_relocate' must be a pointer");
+        return false;
+    }
+
+    struct QualType *pointee = GetPointeeType(dst->base);
+    if (!IsCompleteType(ctx, pointee->base)) {
+        report_error(ctx->report, expr->Loc, "incomplete type '%T' where a complete type is required", pointee);
+        return false;
+    }
+
+    struct QualType *object = type_desugar(ctx, pointee);
+    if (object->quals & TQ_CONST) {
+        report_error(ctx->report, arg1->Loc, "first argument to '__builtin_trivially_relocate' must be non-const");
+        return false;
+    }
+
+    if (!IsTriviallyRelocatableType(ctx, object->base)) {
+        report_error(ctx->report, arg1->Loc, "first argument to '__builtin_trivially_relocate' must be relocatable");
+        return false;
+    }
+
+    if (!type_equals(ctx, arg1->type, arg2->type)) {
+        report_error(ctx->report, arg2->Loc,
+                     "first and second arguments to '__builtin_trivially_relocate' must be of the same type");
+        return false;
+    }
+
+    struct QualType *size = GetSizeType(ctx);
+    if (!IsAssignmentCompatible(ctx, arg3, size->base)) {
+        struct Expr *decayed = arg3;
+        struct QualType *decay = FunctionArrayConversion(ctx, &decayed);
+
+        struct Type *src = type_canonical(decay->base);
+        if (IsPointerType(src)) {
+            report_error(ctx->report, arg3->Loc, "incompatible pointer to integer conversion casting '%T' to type '%T'",
+                         arg3->type, size);
+            return false;
+        }
+
+        report_error(ctx->report, arg3->Loc, "casting '%T' to incompatible type '%T'", arg3->type, size);
+        return false;
+    }
+
+    FunctionArrayLValueConversion(ctx, &arg1);
+    FunctionArrayLValueConversion(ctx, &arg2);
+    FunctionArrayLValueConversion(ctx, &arg3);
+    TryImplicitConversion(ctx, &arg3, size);
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&arg1->node, &expr->args);
+    list_add_tail(&arg2->node, &expr->args);
+    list_add_tail(&arg3->node, &expr->args);
+
+    expr->type = arg1->type;
+    return true;
+}
+
 static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr)
 {
     enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
@@ -6119,6 +6234,10 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
         return CheckBuiltinFloatClassification(ctx, expr);
     case BI__builtin_launder:
         return CheckBuiltinLaunder(ctx, expr);
+    case BI__builtin_memcpy_inline:
+        return CheckBuiltinMemcpyInline(ctx, expr);
+    case BI__builtin_memset_inline:
+        return CheckBuiltinMemsetInline(ctx, expr);
     case BI__builtin_mul_overflow:
         return CheckBuiltinOverflow(ctx, expr);
     case BI__builtin_operator_delete:
@@ -6173,6 +6292,8 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
         return CheckBuiltinStdcRotate(ctx, expr);
     case BI__builtin_sub_overflow:
         return CheckBuiltinOverflow(ctx, expr);
+    case BI__builtin_trivially_relocate:
+        return CheckBuiltinTriviallyRelocate(ctx, expr);
     default:
         return CheckCallArguments(ctx, expr);
     }
@@ -6189,6 +6310,256 @@ static bool CheckBuiltinConstantArguments(struct ASTContext *ctx, struct CallExp
         return CheckBuiltinObjectSize(ctx, expr);
     default:
         return true;
+    }
+}
+
+static bool fortified_object_size(struct ASTContext *ctx, struct Expr *dst, struct mps *result)
+{
+    size_t size = expr_object_size(ctx, dst);
+    if (!size)
+        return false;
+
+    *result = u64_to_mps(size);
+    return true;
+}
+
+static bool fortified_explicit_size(struct ASTContext *ctx, struct Expr *size, struct mps *result)
+{
+    struct ExprConstant *constant = expr_evaluate(ctx, size);
+    if (!IsIntegerConstant(constant))
+        return false;
+
+    auto integral = container_of(constant, struct IntegerConstant, constant);
+    *result = integral->value;
+    return true;
+}
+
+static struct sv fortified_function_name(struct CallExpr *expr)
+{
+    auto ref = container_of(expr->callee, struct DeclRefExpr, expr);
+    struct sv symbol = ref->decl->symbol;
+
+    struct sv chk_prefix = sv("__builtin___");
+    if (!sv_strncmp(symbol.data, chk_prefix)) {
+        size_t suffix = strlen("_chk");
+        return sv_slice(symbol, chk_prefix.size, symbol.size - suffix);
+    }
+
+    struct sv prefix = sv("__builtin_");
+    if (!sv_strncmp(symbol.data, prefix))
+        return sv_slice(symbol, prefix.size, symbol.size);
+
+    return symbol;
+}
+
+static void CheckFortifiedSizeOverflow(struct ASTContext *ctx, struct CallExpr *expr, struct Expr *len,
+                                       struct mps bound)
+{
+    struct mps access;
+    if (!fortified_explicit_size(ctx, len, &access) || mps_cmp(access, bound) <= 0)
+        return;
+
+    struct sv name = fortified_function_name(expr);
+    report_warning(ctx->report, expr->Loc,
+                   "'%S' will always overflow; destination buffer has size %I, but size argument is %I", name, bound,
+                   access);
+}
+
+static void CheckFortifiedSizeMismatch(struct ASTContext *ctx, struct CallExpr *expr, struct Expr *len,
+                                       struct mps bound)
+{
+    struct mps access;
+    if (!fortified_explicit_size(ctx, len, &access) || mps_cmp(access, bound) <= 0)
+        return;
+
+    struct sv name = fortified_function_name(expr);
+    report_warning(ctx->report, expr->Loc,
+                   "'%S' size argument is too large; destination buffer has size %I, but size argument is %I", name,
+                   bound, access);
+}
+
+static void CheckFortifiedStrlenOverflow(struct ASTContext *ctx, struct CallExpr *expr, struct Expr *src,
+                                         struct mps bound)
+{
+    u64 length;
+    if (!expr_evaluate_strlen(ctx, src, &length))
+        return;
+
+    struct mps access = u64_to_mps(length + 1);
+    if (mps_cmp(access, bound) <= 0)
+        return;
+
+    struct sv name = fortified_function_name(expr);
+    report_warning(
+        ctx->report, expr->Loc,
+        "'%S' will always overflow; destination buffer has size %I, but the source string has length %I (including NUL byte)",
+        name, bound, access);
+}
+
+static void CheckFortifiedBuiltinMemoryFunction(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
+    switch (builtin) {
+    case BI__builtin___memccpy_chk: {
+        auto dst = list_first_entry(&expr->args, struct Expr, node);
+        auto src = list_next_entry(dst, node);
+        auto value = list_next_entry(src, node);
+        auto len = list_next_entry(value, node);
+        auto size = list_next_entry(len, node);
+
+        struct mps bound;
+        if (fortified_explicit_size(ctx, size, &bound)) {
+            CheckFortifiedSizeOverflow(ctx, expr, len, bound);
+        }
+
+        return;
+    }
+
+    case BI__builtin___memcpy_chk:
+    case BI__builtin___memmove_chk:
+    case BI__builtin___mempcpy_chk:
+    case BI__builtin___memset_chk:
+    case BI__builtin___stpncpy_chk:
+    case BI__builtin___strlcat_chk:
+    case BI__builtin___strlcpy_chk:
+    case BI__builtin___strncat_chk:
+    case BI__builtin___strncpy_chk: {
+        auto dst = list_first_entry(&expr->args, struct Expr, node);
+        auto src = list_next_entry(dst, node);
+        auto len = list_next_entry(src, node);
+        auto size = list_next_entry(len, node);
+
+        struct mps bound;
+        if (fortified_explicit_size(ctx, size, &bound)) {
+            CheckFortifiedSizeOverflow(ctx, expr, len, bound);
+        }
+
+        return;
+    }
+
+    case BI__builtin___snprintf_chk:
+    case BI__builtin___vsnprintf_chk: {
+        auto dst = list_first_entry(&expr->args, struct Expr, node);
+        auto len = list_next_entry(dst, node);
+        auto flag = list_next_entry(len, node);
+        auto size = list_next_entry(flag, node);
+
+        struct mps bound;
+        if (fortified_explicit_size(ctx, size, &bound)) {
+            CheckFortifiedSizeOverflow(ctx, expr, len, bound);
+        }
+
+        return;
+    }
+
+    case BI__builtin___stpcpy_chk:
+    case BI__builtin___strcat_chk:
+    case BI__builtin___strcpy_chk: {
+        auto dst = list_first_entry(&expr->args, struct Expr, node);
+        auto src = list_next_entry(dst, node);
+        auto size = list_next_entry(src, node);
+
+        struct mps bound;
+        if (fortified_explicit_size(ctx, size, &bound))
+            CheckFortifiedStrlenOverflow(ctx, expr, src, bound);
+
+        return;
+    }
+
+    case BI__builtin_bcopy: {
+        auto src = list_first_entry(&expr->args, struct Expr, node);
+        auto dst = list_next_entry(src, node);
+        auto len = list_next_entry(dst, node);
+
+        struct mps bound;
+        if (fortified_object_size(ctx, dst, &bound)) {
+            CheckFortifiedSizeOverflow(ctx, expr, len, bound);
+        }
+
+        return;
+    }
+
+    case BI__builtin_bzero: {
+        auto dst = list_first_entry(&expr->args, struct Expr, node);
+        auto len = list_next_entry(dst, node);
+
+        struct mps bound;
+        if (fortified_object_size(ctx, dst, &bound)) {
+            CheckFortifiedSizeOverflow(ctx, expr, len, bound);
+        }
+
+        return;
+    }
+
+    case BI__builtin_memcpy:
+    case BImemcpy:
+    case BI__builtin_memmove:
+    case BImemmove:
+    case BI__builtin_mempcpy:
+    case BI__builtin_memset:
+    case BImemset: {
+        auto dst = list_first_entry(&expr->args, struct Expr, node);
+        auto src = list_next_entry(dst, node);
+        auto len = list_next_entry(src, node);
+
+        struct mps bound;
+        if (fortified_object_size(ctx, dst, &bound)) {
+            CheckFortifiedSizeOverflow(ctx, expr, len, bound);
+        }
+
+        return;
+    }
+
+    case BI__builtin_snprintf:
+    case BIsnprintf:
+    case BI__builtin_vsnprintf:
+    case BIvsnprintf: {
+        auto dst = list_first_entry(&expr->args, struct Expr, node);
+        auto len = list_next_entry(dst, node);
+
+        struct mps bound;
+        if (fortified_object_size(ctx, dst, &bound)) {
+            CheckFortifiedSizeMismatch(ctx, expr, len, bound);
+        }
+
+        return;
+    }
+
+    case BI__builtin_stpcpy:
+    case BI__builtin_strcat:
+    case BIstrcat:
+    case BI__builtin_strcpy:
+    case BIstrcpy: {
+        auto dst = list_first_entry(&expr->args, struct Expr, node);
+        auto src = list_next_entry(dst, node);
+
+        struct mps bound;
+        if (fortified_object_size(ctx, dst, &bound)) {
+            CheckFortifiedStrlenOverflow(ctx, expr, src, bound);
+        }
+
+        return;
+    }
+
+    case BI__builtin_stpncpy:
+    case BI__builtin_strncat:
+    case BIstrncat:
+    case BI__builtin_strncpy:
+    case BIstrncpy: {
+        auto dst = list_first_entry(&expr->args, struct Expr, node);
+        auto src = list_next_entry(dst, node);
+        auto len = list_next_entry(src, node);
+
+        struct mps bound;
+        if (fortified_object_size(ctx, dst, &bound)) {
+            CheckFortifiedSizeMismatch(ctx, expr, len, bound);
+        }
+
+        return;
+    }
+
+    default:
+        return;
     }
 }
 
@@ -6224,6 +6595,7 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
     if (!CheckBuiltinConstantArguments(ctx, new))
         return CreateRecoveryExpr(ctx, Loc);
 
+    CheckFortifiedBuiltinMemoryFunction(ctx, new);
     return &new->expr;
 }
 

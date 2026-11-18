@@ -216,6 +216,7 @@ void lir_builder_switch(struct LirBuilder *ctx, struct LirBlock *block);
 
 struct LirInst {
     enum LirInstKind {
+        LIR_INST_ALLOCA_DYNAMIC,
         LIR_INST_ALLOCA,
         LIR_INST_BAND,
         LIR_INST_BITCAST,
@@ -417,6 +418,18 @@ struct LirAllocaInst {
 };
 
 struct LirValue *lir_emit_alloca(struct LirBuilder *ctx, u64 size, u64 alignment);
+
+struct LirAllocaDynamicInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    u64 alignment;
+    struct LirValue *size;
+};
+
+struct LirValue *lir_emit_alloca_dynamic(struct LirBuilder *ctx, struct LirValue *size, u64 alignment);
 
 struct LirLoadInst {
     union {

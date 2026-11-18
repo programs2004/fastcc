@@ -56,12 +56,21 @@ struct Stmt *CreateDeclStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct De
     return &new->stmt;
 }
 
+static void CheckBooleanCondition(struct ASTContext *ctx, struct Expr **cond)
+{
+    if (IsErrorType((*cond)->type->base))
+        return;
+
+    struct QualType *type = FunctionArrayLValueConversion(ctx, cond);
+    struct Type *canon = type_canonical(type->base);
+
+    if (!IsScalarType(canon))
+        report_error(ctx->report, (*cond)->Loc, "statement requires expression of scalar type ('%T' invalid)", type);
+}
+
 struct Stmt *CreateDoStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Stmt *body)
 {
-    struct Type *canon = type_canonical(cond->type->base);
-    if (!IsErrorType(cond->type->base) && !IsScalarType(canon)) {
-        report_error(ctx->report, cond->Loc, "statement requires expression of scalar type ('%T' invalid)", cond->type);
-    }
+    CheckBooleanCondition(ctx, &cond);
 
     struct DoStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, DoStmt);
@@ -84,13 +93,8 @@ struct Stmt *CreateExprStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
 struct Stmt *CreateForStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Stmt *Init, struct Expr *Cond,
                            struct Expr *Iter, struct Stmt *body)
 {
-    if (Cond) {
-        struct Type *canon = type_canonical(Cond->type->base);
-        if (!IsErrorType(Cond->type->base) && !IsScalarType(canon)) {
-            report_error(ctx->report, Cond->Loc, "statement requires expression of scalar type ('%T' invalid)",
-                         Cond->type);
-        }
-    }
+    if (Cond)
+        CheckBooleanCondition(ctx, &Cond);
 
     if (Iter)
         IgnoredValueConversions(ctx, &Iter);
@@ -116,10 +120,7 @@ struct Stmt *CreateGotoStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct La
 struct Stmt *CreateIfStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Stmt *Then,
                           struct Stmt *Else)
 {
-    struct Type *canon = type_canonical(cond->type->base);
-    if (!IsErrorType(cond->type->base) && !IsScalarType(canon)) {
-        report_error(ctx->report, cond->Loc, "statement requires expression of scalar type ('%T' invalid)", cond->type);
-    }
+    CheckBooleanCondition(ctx, &cond);
 
     struct IfStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, IfStmt);
@@ -334,10 +335,7 @@ struct Stmt *CreateDefaultStmt(struct ASTContext *ctx, struct SwitchContext *sco
 
 struct Stmt *CreateWhileStmt(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Stmt *body)
 {
-    struct Type *canon = type_canonical(cond->type->base);
-    if (!IsErrorType(cond->type->base) && !IsScalarType(canon)) {
-        report_error(ctx->report, cond->Loc, "statement requires expression of scalar type ('%T' invalid)", cond->type);
-    }
+    CheckBooleanCondition(ctx, &cond);
 
     struct WhileStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, WhileStmt);

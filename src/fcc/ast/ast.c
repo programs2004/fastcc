@@ -2979,20 +2979,12 @@ static struct ExprConstant *eval_builtin_strcmp(struct ASTContext *ctx, struct C
 static struct ExprConstant *eval_builtin_strlen(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct QualType *elem = GetPointeeType(arg->type->base);
 
-    struct ExprConstant *constant = expr_evaluate(ctx, arg);
-    struct ArrayConstant *string = eval_pointee_array(ctx, constant, type_sizeof(ctx, elem->base));
-
-    if (!string)
+    u64 length;
+    if (!expr_evaluate_strlen(ctx, arg, &length))
         return CreateInvalidConstant(ctx);
 
-    for (size_t i = 0; i < string->count; i++) {
-        if (!mps_sign(array_element(string, i)))
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(i));
-    }
-
-    return CreateInvalidConstant(ctx);
+    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(length));
 }
 
 static struct ExprConstant *eval_builtin_strncmp(struct ASTContext *ctx, struct CallExpr *expr)
@@ -4367,4 +4359,23 @@ bool expr_evaluate_bool(struct ASTContext *ctx, struct Expr *expr, bool *result)
 
     *result = !IsZeroConstant(constant);
     return true;
+}
+
+bool expr_evaluate_strlen(struct ASTContext *ctx, struct Expr *expr, u64 *result)
+{
+    struct QualType *elem = GetPointeeType(expr->type->base);
+    struct ExprConstant *constant = expr_evaluate(ctx, expr);
+    struct ArrayConstant *string = eval_pointee_array(ctx, constant, type_sizeof(ctx, elem->base));
+
+    if (!string)
+        return false;
+
+    for (size_t i = 0; i < string->count; i++) {
+        if (!mps_sign(array_element(string, i))) {
+            *result = i;
+            return true;
+        }
+    }
+
+    return false;
 }

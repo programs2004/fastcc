@@ -11,6 +11,10 @@
 // RUN: clang -std=c23 -target x86_64-apple-darwin -S -emit-llvm -o %t.x86_64-darwin.clang.ll %s
 // RUN: llvm-diff %t.x86_64-darwin.fcc.ll %t.x86_64-darwin.clang.ll
 
+int abs(int);
+long labs(long);
+long long llabs(long long);
+
 static_assert(__has_builtin(__builtin_abs));
 static_assert(__has_builtin(__builtin_labs));
 static_assert(__has_builtin(__builtin_llabs));
@@ -78,4 +82,19 @@ static_assert(!__builtin_constant_p(*(const volatile int *)abs_values));
 int abs_volatile_element(void)
 {
     return __builtin_abs(*(const volatile int *)abs_values);
+}
+
+int abs_implicit(int value)
+{
+    return abs(value);
+}
+
+long labs_implicit(long value)
+{
+    return labs(value);
+}
+
+long long llabs_implicit(long long value)
+{
+    return llabs(value);
 }

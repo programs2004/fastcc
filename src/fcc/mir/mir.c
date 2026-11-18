@@ -681,7 +681,14 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
         break;
     }
 
+    case MIR_INST_ALLOCA_DYNAMIC: {
+        auto derived = container_of(inst, struct AllocaDynamicInst, inst);
+        mir_emit_unuse(derived->count);
+        break;
+    }
+
     case MIR_INST_MEMCPY:
+    case MIR_INST_MEMCPY_INLINE:
     case MIR_INST_MEMMOVE: {
         auto derived = container_of(inst, struct MemCpyInst, inst);
         mir_emit_unuse(derived->dst);
@@ -690,7 +697,8 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
         break;
     }
 
-    case MIR_INST_MEMSET: {
+    case MIR_INST_MEMSET:
+    case MIR_INST_MEMSET_INLINE: {
         auto derived = container_of(inst, struct MemSetInst, inst);
         mir_emit_unuse(derived->dst);
         mir_emit_unuse(derived->val);
@@ -1151,14 +1159,20 @@ static struct MirValue **mir_inst_operand(struct MirInst *inst, size_t index)
         return index == 0 ? &derived->addr1 : &derived->addr2;
     }
 
+    case MIR_INST_ALLOCA_DYNAMIC:
+        assert(index == 0);
+        return &container_of(inst, struct AllocaDynamicInst, inst)->count;
+
     case MIR_INST_MEMCPY:
+    case MIR_INST_MEMCPY_INLINE:
     case MIR_INST_MEMMOVE: {
         assert(index < 3);
         auto derived = container_of(inst, struct MemCpyInst, inst);
         return index == 0 ? &derived->dst : index == 1 ? &derived->src : &derived->len;
     }
 
-    case MIR_INST_MEMSET: {
+    case MIR_INST_MEMSET:
+    case MIR_INST_MEMSET_INLINE: {
         assert(index < 3);
         auto derived = container_of(inst, struct MemSetInst, inst);
         return index == 0 ? &derived->dst : index == 1 ? &derived->val : &derived->len;
@@ -1504,6 +1518,20 @@ struct MirValue *mir_emit_alloca(struct MirBuilder *ctx, struct MirType *type, u
     return mir_emit_new(ctx->module, &new->inst, mir_type_ptr());
 }
 
+struct MirValue *mir_emit_alloca_dynamic(struct MirBuilder *ctx, struct MirType *type, struct MirValue *count,
+                                         u64 alignment)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    struct AllocaDynamicInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(ctx, &new->inst, MIR_INST_ALLOCA_DYNAMIC);
+    new->type = type;
+    new->alignment = alignment;
+    mir_emit_use(&new->count, count);
+    return mir_emit_new(ctx->module, &new->inst, mir_type_ptr());
+}
+
 static struct MirValue *mir_emit_load_impl(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,
                                            u64 align, enum MirInstKind kind)
 {
@@ -1605,14 +1633,12 @@ struct MirInst *mir_emit_store_seq_cst(struct MirBuilder *ctx, struct MirValue *
     return mir_emit_store_impl(ctx, dst, src, alignment, MIR_INST_STORE_SEQ_CST);
 }
 
-struct MirInst *mir_emit_memcpy(struct MirBuilder *ctx, struct MirValue *dst, u64 dst_alignment, struct MirValue *src,
-                                u64 src_alignment, struct MirValue *len)
+static struct MirInst *mir_emit_memcpy_impl(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *dst,
+                                            u64 dst_alignment, struct MirValue *src, u64 src_alignment,
+                                            struct MirValue *len)
 {
-    if (block_terminated(ctx))
-        return nullptr;
-
     struct MemCpyInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    mir_inst_init(ctx, &new->inst, MIR_INST_MEMCPY);
+    mir_inst_init(ctx, &new->inst, kind);
     new->src_alignment = src_alignment;
     new->dst_alignment = dst_alignment;
     mir_emit_use(&new->src, src);
@@ -1621,18 +1647,41 @@ struct MirInst *mir_emit_memcpy(struct MirBuilder *ctx, struct MirValue *dst, u6
     return &new->inst;
 }
 
+struct MirInst *mir_emit_memcpy(struct MirBuilder *ctx, struct MirValue *dst, u64 dst_alignment, struct MirValue *src,
+                                u64 src_alignment, struct MirValue *len)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_emit_memcpy_impl(ctx, MIR_INST_MEMCPY, dst, dst_alignment, src, src_alignment, len);
+}
+
+struct MirInst *mir_emit_memcpy_inline(struct MirBuilder *ctx, struct MirValue *dst, u64 dst_alignment,
+                                       struct MirValue *src, u64 src_alignment, struct MirValue *len)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_emit_memcpy_impl(ctx, MIR_INST_MEMCPY_INLINE, dst, dst_alignment, src, src_alignment, len);
+}
+
 struct MirInst *mir_emit_memmove(struct MirBuilder *ctx, struct MirValue *dst, u64 dst_alignment, struct MirValue *src,
                                  u64 src_alignment, struct MirValue *len)
 {
     if (block_terminated(ctx))
         return nullptr;
 
-    struct MemCpyInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    mir_inst_init(ctx, &new->inst, MIR_INST_MEMMOVE);
-    new->src_alignment = src_alignment;
-    new->dst_alignment = dst_alignment;
-    mir_emit_use(&new->src, src);
+    return mir_emit_memcpy_impl(ctx, MIR_INST_MEMMOVE, dst, dst_alignment, src, src_alignment, len);
+}
+
+static struct MirInst *mir_emit_memset_impl(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *dst,
+                                            struct MirValue *val, struct MirValue *len, u64 alignment)
+{
+    struct MemSetInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(ctx, &new->inst, kind);
+    new->alignment = alignment;
     mir_emit_use(&new->dst, dst);
+    mir_emit_use(&new->val, val);
     mir_emit_use(&new->len, len);
     return &new->inst;
 }
@@ -1643,13 +1692,16 @@ struct MirInst *mir_emit_memset(struct MirBuilder *ctx, struct MirValue *dst, st
     if (block_terminated(ctx))
         return nullptr;
 
-    struct MemSetInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    mir_inst_init(ctx, &new->inst, MIR_INST_MEMSET);
-    new->alignment = alignment;
-    mir_emit_use(&new->dst, dst);
-    mir_emit_use(&new->val, val);
-    mir_emit_use(&new->len, len);
-    return &new->inst;
+    return mir_emit_memset_impl(ctx, MIR_INST_MEMSET, dst, val, len, alignment);
+}
+
+struct MirInst *mir_emit_memset_inline(struct MirBuilder *ctx, struct MirValue *dst, struct MirValue *val,
+                                       struct MirValue *len, u64 alignment)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_emit_memset_impl(ctx, MIR_INST_MEMSET_INLINE, dst, val, len, alignment);
 }
 
 static void mir_values_use(struct MirValue *dest[], struct MirValue *values[], size_t num_values)

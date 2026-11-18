@@ -1585,6 +1585,9 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
+    case LIR_INST_ALLOCA_DYNAMIC:
+        report_fatal_error(ctx->module->report, "cranelift backend does not support dynamic stack allocation");
+
     case LIR_INST_ALLOCA: {
         auto derived = container_of(inst, struct LirAllocaInst, inst);
         CraneliftValue value = cl_emit_alloca(ctx, derived);

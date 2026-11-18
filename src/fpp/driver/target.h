@@ -19,6 +19,7 @@ struct target {
     size_t num_gpregs;
     size_t num_fpregs;
     size_t size_valist;
+    size_t max_alignment;
     size_t bits_long_double;
     size_t size_long_double;
 

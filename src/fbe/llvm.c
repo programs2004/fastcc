@@ -431,6 +431,14 @@ static LLVMValueRef llvm_build_alloca(struct LLVMBuilder *ctx, struct MirType *t
     return value;
 }
 
+static LLVMValueRef llvm_emit_alloca_dynamic(struct LLVMBuilder *ctx, struct AllocaDynamicInst *inst)
+{
+    LLVMValueRef count = llvm_value(ctx->module, inst->count);
+    LLVMValueRef value = LLVMBuildArrayAlloca(ctx->builder, llvm_type(ctx->module, inst->type), count, "");
+    LLVMSetAlignment(value, inst->alignment);
+    return value;
+}
+
 static LLVMAttributeRef llvm_enum_attr(LLVMContextRef ctx, const char *name, uint64_t value)
 {
     unsigned kind = LLVMGetEnumAttributeKindForName(name, strlen(name));
@@ -555,6 +563,26 @@ static LLVMValueRef llvm_emit_memcpy(struct LLVMBuilder *ctx, struct MemCpyInst 
     return LLVMBuildMemCpy(ctx->builder, dst, inst->dst_alignment, src, inst->src_alignment, len);
 }
 
+static LLVMValueRef llvm_emit_memcpy_inline(struct LLVMBuilder *ctx, struct MemCpyInst *inst)
+{
+    LLVMContextRef context = ctx->module->context;
+    LLVMTypeRef type_i1 = LLVMInt1TypeInContext(context);
+
+    LLVMValueRef dst = llvm_value(ctx->module, inst->dst);
+    LLVMValueRef src = llvm_value(ctx->module, inst->src);
+    LLVMValueRef len = llvm_value(ctx->module, inst->len);
+    LLVMValueRef is_volatile = LLVMConstInt(type_i1, 0, false);
+
+    LLVMTypeRef types[] = {LLVMTypeOf(dst), LLVMTypeOf(src), LLVMTypeOf(len)};
+    LLVMValueRef args[] = {dst, src, len, is_volatile};
+
+    LLVMValueRef call = llvm_build_intrinsic(ctx, "llvm.memcpy.inline", types, 3, args, 4);
+    LLVMAddCallSiteAttribute(call, 1, llvm_enum_attr(context, "align", inst->dst_alignment));
+    LLVMAddCallSiteAttribute(call, 2, llvm_enum_attr(context, "align", inst->src_alignment));
+
+    return call;
+}
+
 static LLVMValueRef llvm_emit_memmove(struct LLVMBuilder *ctx, struct MemCpyInst *inst)
 {
     LLVMValueRef dst = llvm_value(ctx->module, inst->dst);
@@ -569,6 +597,25 @@ static LLVMValueRef llvm_emit_memset(struct LLVMBuilder *ctx, struct MemSetInst 
     LLVMValueRef val = llvm_value(ctx->module, inst->val);
     LLVMValueRef len = llvm_value(ctx->module, inst->len);
     return LLVMBuildMemSet(ctx->builder, dst, val, len, inst->alignment);
+}
+
+static LLVMValueRef llvm_emit_memset_inline(struct LLVMBuilder *ctx, struct MemSetInst *inst)
+{
+    LLVMContextRef context = ctx->module->context;
+    LLVMTypeRef type_i1 = LLVMInt1TypeInContext(context);
+
+    LLVMValueRef dst = llvm_value(ctx->module, inst->dst);
+    LLVMValueRef val = llvm_value(ctx->module, inst->val);
+    LLVMValueRef len = llvm_value(ctx->module, inst->len);
+    LLVMValueRef is_volatile = LLVMConstInt(type_i1, 0, false);
+
+    LLVMTypeRef types[] = {LLVMTypeOf(dst), LLVMTypeOf(len)};
+    LLVMValueRef args[] = {dst, val, len, is_volatile};
+
+    LLVMValueRef call = llvm_build_intrinsic(ctx, "llvm.memset.inline", types, 2, args, 4);
+    LLVMAddCallSiteAttribute(call, 1, llvm_enum_attr(context, "align", inst->alignment));
+
+    return call;
 }
 
 static LLVMValueRef llvm_emit_assume(struct LLVMBuilder *ctx, struct AssumeInst *inst)
@@ -1568,6 +1615,11 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
         return llvm_build_alloca(ctx, derived->type, derived->alignment);
     }
 
+    case MIR_INST_ALLOCA_DYNAMIC: {
+        auto derived = container_of(inst, struct AllocaDynamicInst, inst);
+        return llvm_emit_alloca_dynamic(ctx, derived);
+    }
+
     case MIR_INST_LOAD:
     case MIR_INST_LOAD_RELAXED:
     case MIR_INST_LOAD_CONSUME:
@@ -1636,6 +1688,11 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
         return llvm_emit_memcpy(ctx, derived);
     }
 
+    case MIR_INST_MEMCPY_INLINE: {
+        auto derived = container_of(inst, struct MemCpyInst, inst);
+        return llvm_emit_memcpy_inline(ctx, derived);
+    }
+
     case MIR_INST_MEMMOVE: {
         auto derived = container_of(inst, struct MemCpyInst, inst);
         return llvm_emit_memmove(ctx, derived);
@@ -1644,6 +1701,11 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_MEMSET: {
         auto derived = container_of(inst, struct MemSetInst, inst);
         return llvm_emit_memset(ctx, derived);
+    }
+
+    case MIR_INST_MEMSET_INLINE: {
+        auto derived = container_of(inst, struct MemSetInst, inst);
+        return llvm_emit_memset_inline(ctx, derived);
     }
 
     case MIR_INST_VA_START:

@@ -393,6 +393,7 @@ void mir_builder_switch(struct MirBuilder *ctx, struct MirBlock *block);
 struct MirInst {
     enum MirInstKind {
         MIR_INST_ACOS,
+        MIR_INST_ALLOCA_DYNAMIC,
         MIR_INST_ALLOCA,
         MIR_INST_ASIN,
         MIR_INST_ASSUME_ALIGNED,
@@ -505,8 +506,10 @@ struct MirInst {
         MIR_INST_LOG2,
         MIR_INST_LRINT,
         MIR_INST_LROUND,
+        MIR_INST_MEMCPY_INLINE,
         MIR_INST_MEMCPY,
         MIR_INST_MEMMOVE,
+        MIR_INST_MEMSET_INLINE,
         MIR_INST_MEMSET,
         MIR_INST_MODF,
         MIR_INST_NEARBYINT,
@@ -606,6 +609,20 @@ struct AllocaInst {
 
 struct MirValue *mir_emit_alloca(struct MirBuilder *ctx, struct MirType *type, u64 alignment);
 
+struct AllocaDynamicInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    u64 alignment;
+    struct MirType *type;
+    struct MirValue *count;
+};
+
+struct MirValue *mir_emit_alloca_dynamic(struct MirBuilder *ctx, struct MirType *type, struct MirValue *count,
+                                         u64 alignment);
+
 struct LoadInst {
     union {
         struct MirInst;
@@ -669,6 +686,9 @@ struct MemCpyInst {
 struct MirInst *mir_emit_memcpy(struct MirBuilder *ctx, struct MirValue *dst, u64 dst_alignment, struct MirValue *src,
                                 u64 src_alignment, struct MirValue *len);
 
+struct MirInst *mir_emit_memcpy_inline(struct MirBuilder *ctx, struct MirValue *dst, u64 dst_alignment,
+                                       struct MirValue *src, u64 src_alignment, struct MirValue *len);
+
 struct MirInst *mir_emit_memmove(struct MirBuilder *ctx, struct MirValue *dst, u64 dst_alignment, struct MirValue *src,
                                  u64 src_alignment, struct MirValue *len);
 
@@ -686,6 +706,9 @@ struct MemSetInst {
 
 struct MirInst *mir_emit_memset(struct MirBuilder *ctx, struct MirValue *dst, struct MirValue *val,
                                 struct MirValue *len, u64 alignment);
+
+struct MirInst *mir_emit_memset_inline(struct MirBuilder *ctx, struct MirValue *dst, struct MirValue *val,
+                                       struct MirValue *len, u64 alignment);
 
 struct GetElementPtrInst {
     union {

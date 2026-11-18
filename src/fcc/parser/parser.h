@@ -53,6 +53,8 @@ struct parser {
 
 void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer, struct ASTContext *ast);
 
+void parser_declare_file_builtins(struct parser *ctx, struct QualType *File);
+
 void parser_pop(struct parser *ctx);
 
 void parser_push(struct parser *ctx);
