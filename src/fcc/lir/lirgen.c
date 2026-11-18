@@ -1311,26 +1311,25 @@ static void lirgen_store_values(struct Lirgen *ctx, struct MirType *type, struct
     }
 }
 
+static void lirgen_emit_memcpy_chunk(struct Lirgen *ctx, struct LirValue *dst, u64 dst_align, struct LirValue *src,
+                                     u64 src_align, u64 offset, u64 size)
+{
+    struct LirType *type = &lir_type_vector(ctx->module, lir_type_i8(), size)->type;
+
+    struct LirValue *src_address = lirgen_address(ctx, src, offset);
+    struct LirValue *value = lir_emit_load(&ctx->builder, type, src_address, lirgen_alignment(src_align, offset));
+
+    struct LirValue *dst_address = lirgen_address(ctx, dst, offset);
+    lir_emit_store(&ctx->builder, dst_address, value, lirgen_alignment(dst_align, offset));
+}
+
 static void lirgen_emit_memcpy_inline(struct Lirgen *ctx, struct LirValue *dst, u64 dst_align, struct LirValue *src,
                                       u64 src_align, u64 size)
 {
-    u64 lo = min(rounddown_pow_of_two(size), zu(16));
-    struct LirType *type = &lir_type_vector(ctx->module, lir_type_i8(), lo)->type;
-    struct LirValue *first = lir_emit_load(&ctx->builder, type, src, src_align);
-    lir_emit_store(&ctx->builder, dst, first, dst_align);
-
-    if (size > lo) {
-        u64 hi = roundup_pow_of_two(size - lo);
-        u64 offset = size - hi;
-        struct LirType *type = &lir_type_vector(ctx->module, lir_type_i8(), hi)->type;
-
-        u64 tail_src_align = lirgen_alignment(src_align, offset);
-        struct LirValue *src_address = lirgen_address(ctx, src, offset);
-        struct LirValue *last = lir_emit_load(&ctx->builder, type, src_address, tail_src_align);
-
-        u64 tail_dst_align = lirgen_alignment(dst_align, offset);
-        struct LirValue *dst_address = lirgen_address(ctx, dst, offset);
-        lir_emit_store(&ctx->builder, dst_address, last, tail_dst_align);
+    u64 width = min(rounddown_pow_of_two(size), zu(16));
+    for (u64 i = 0; i < size; i += width) {
+        u64 offset = min(i, size - width);
+        lirgen_emit_memcpy_chunk(ctx, dst, dst_align, src, src_align, offset, width);
     }
 }
 
@@ -1388,13 +1387,10 @@ static void lirgen_emit_memset_inline(struct Lirgen *ctx, struct LirValue *dst, 
         }
     }
 
-    lir_emit_store(&ctx->builder, dst, val, align);
-
-    u64 offset = size - width;
-    if (offset) {
-        u64 alignment = lirgen_alignment(align, offset);
+    for (u64 i = 0; i < size; i += width) {
+        u64 offset = min(i, size - width);
         struct LirValue *address = lirgen_address(ctx, dst, offset);
-        lir_emit_store(&ctx->builder, address, val, alignment);
+        lir_emit_store(&ctx->builder, address, val, lirgen_alignment(align, offset));
     }
 }
 
@@ -2273,7 +2269,7 @@ static void lirgen_emit_memcpy(struct Lirgen *ctx, struct MemCpyInst *inst)
     if (inst->len->kind == MIR_VALUE_INTEGER) {
         auto value = container_of(inst->len, struct MirIntegerValue, value);
         u64 size = mpi_to_u64(value->number);
-        if (size <= 32) {
+        if (size <= 32 || inst->kind == MIR_INST_MEMCPY_INLINE) {
             lirgen_emit_memcpy_inline(ctx, dst, inst->dst_alignment, src, inst->src_alignment, size);
             return;
         }
@@ -2317,7 +2313,7 @@ static void lirgen_emit_memset(struct Lirgen *ctx, struct MemSetInst *inst)
     if (inst->len->kind == MIR_VALUE_INTEGER) {
         auto derived = container_of(inst->len, struct MirIntegerValue, value);
         u64 size = mpi_to_u64(derived->number);
-        if (size <= 32) {
+        if (size <= 32 || inst->kind == MIR_INST_MEMSET_INLINE) {
             lirgen_emit_memset_inline(ctx, dst, val, inst->alignment, size);
             return;
         }
@@ -2329,6 +2325,19 @@ static void lirgen_emit_memset(struct Lirgen *ctx, struct MemSetInst *inst)
 
     struct LirValue *result;
     lirgen_emit_libcall(ctx, "memset", lir_type_i64(), 1, args, 3, &result);
+}
+
+static struct LirValue *lirgen_emit_alloca_dynamic(struct Lirgen *ctx, struct AllocaDynamicInst *inst)
+{
+    struct LirValue *size = lirgen_value(ctx, inst->count);
+
+    u64 scale = mir_type_sizeof(inst->type);
+    if (scale != 1) {
+        struct LirValue *stride = lir_emit_iconst(&ctx->builder, lir_type_i64(), u64_to_mpi(scale));
+        size = lir_emit_imul(&ctx->builder, size, stride);
+    }
+
+    return lir_emit_alloca_dynamic(&ctx->builder, size, inst->alignment);
 }
 
 static struct LirValue *lirgen_emit_object_size(struct Lirgen *ctx, struct ObjectSizeInst *inst)
@@ -3127,6 +3136,11 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         auto derived = container_of(inst, struct UnaryInst, inst);
         return lirgen_emit_math_unary(ctx, "acos", derived);
     }
+    case MIR_INST_ALLOCA_DYNAMIC: {
+        auto derived = container_of(inst, struct AllocaDynamicInst, inst);
+        struct LirValue *result = lirgen_emit_alloca_dynamic(ctx, derived);
+        return lirgen_single(ctx, result);
+    }
     case MIR_INST_ALLOCA: {
         auto derived = container_of(inst, struct AllocaInst, inst);
         struct LirValue *result = lir_emit_alloca(&ctx->builder, mir_type_sizeof(derived->type), derived->alignment);
@@ -3908,6 +3922,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         struct LirValue *result = lirgen_emit_math_to_int(ctx, "lround", derived);
         return lirgen_single(ctx, result);
     }
+    case MIR_INST_MEMCPY_INLINE:
     case MIR_INST_MEMCPY: {
         auto derived = container_of(inst, struct MemCpyInst, inst);
         lirgen_emit_memcpy(ctx, derived);
@@ -3918,6 +3933,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         lirgen_emit_memmove(ctx, derived);
         return nullptr;
     }
+    case MIR_INST_MEMSET_INLINE:
     case MIR_INST_MEMSET: {
         auto derived = container_of(inst, struct MemSetInst, inst);
         lirgen_emit_memset(ctx, derived);

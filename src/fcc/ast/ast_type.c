@@ -24,7 +24,7 @@ struct QualType *CreateQualType(struct ASTContext *ctx, struct Type *type, enum 
 
 bool IsScalarType(struct Type *type)
 {
-    return IsArithmeticType(type) || IsPointerType(type) || IsNullptrType(type) || IsFunctionProtoType(type);
+    return IsArithmeticType(type) || IsPointerType(type) || IsNullptrType(type);
 }
 
 bool IsIntegerType(struct Type *type)
@@ -185,6 +185,20 @@ bool IsCompleteType(struct ASTContext *ctx, struct Type *type)
     default:
         return true;
     }
+}
+
+bool IsTriviallyRelocatableType(struct ASTContext *ctx, struct Type *type)
+{
+    struct Type *elem = type_canonical(type);
+    while (IsConstantArrayType(elem)) {
+        auto array = container_of(elem, struct IncompleteArrayType, type);
+        elem = type_canonical(array->elem->base);
+    }
+
+    if (!IsCompleteType(ctx, elem))
+        return false;
+
+    return IsScalarType(elem) || IsVectorType(elem);
 }
 
 bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type)

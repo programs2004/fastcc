@@ -37,6 +37,11 @@ static inline int sv_strcmp(struct sv a, struct sv b)
     return memcmp(a.data, b.data, a.size);
 }
 
+static inline int sv_strncmp(const char *str, struct sv s)
+{
+    return strncmp(str, s.data, s.size);
+}
+
 static inline char *sv_strcpy(char *restrict a, struct sv b)
 {
     memcpy(a, b.data, b.size);

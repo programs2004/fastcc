@@ -1874,6 +1874,15 @@ struct HirValue hir_emit_alloca(struct HirBuilder *ctx, struct HirType *type)
     return hir_value(inst, hir_type_pointer(module, type));
 }
 
+struct HirValue hir_emit_alloca_dynamic(struct HirBuilder *ctx, struct HirType *type, struct HirValue count,
+                                        u64 alignment)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct MirType *memory = hir_memory_type(module, type);
+    struct MirValue *inst = mir_emit_alloca_dynamic(&ctx->builder, memory, count.real, alignment);
+    return hir_value(inst, hir_type_pointer(module, type));
+}
+
 struct HirValue hir_emit_get_bitfield(struct HirBuilder *ctx, struct HirValue addr, struct BitFieldInfo *field)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
@@ -2110,6 +2119,17 @@ struct MirInst *hir_emit_memcpy(struct HirBuilder *ctx, struct HirValue dst, str
                            len.real);
 }
 
+struct MirInst *hir_emit_memcpy_inline(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, u64 len)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    auto to = container_of(dst.type, struct HirPointerType, type);
+    auto from = container_of(src.type, struct HirPointerType, type);
+
+    struct MirValue *size = mir_emit_integer(&module->module, mir_type_i64(), u64_to_mpi(len));
+    return mir_emit_memcpy_inline(&ctx->builder, dst.real, to->pointee->alignment, src.real, from->pointee->alignment,
+                                  size);
+}
+
 struct MirInst *hir_emit_memmove(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, struct HirValue len)
 {
     auto to = container_of(dst.type, struct HirPointerType, type);
@@ -2122,6 +2142,15 @@ struct MirInst *hir_emit_memset(struct HirBuilder *ctx, struct HirValue dst, str
 {
     auto to = container_of(dst.type, struct HirPointerType, type);
     return mir_emit_memset(&ctx->builder, dst.real, val.real, len.real, to->pointee->alignment);
+}
+
+struct MirInst *hir_emit_memset_inline(struct HirBuilder *ctx, struct HirValue dst, struct HirValue val, u64 len)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    auto to = container_of(dst.type, struct HirPointerType, type);
+
+    struct MirValue *size = mir_emit_integer(&module->module, mir_type_i64(), u64_to_mpi(len));
+    return mir_emit_memset_inline(&ctx->builder, dst.real, val.real, size, to->pointee->alignment);
 }
 
 static bool eval_integer_constant(struct MirValue *value, s64 *result)

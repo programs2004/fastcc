@@ -213,7 +213,15 @@ static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallE
 
 struct HirValue codegen_call(struct codegen *ctx, struct CallExpr *expr)
 {
-    struct HirValue callee = codegen_expr(ctx, expr->callee);
+    struct Type *canon = type_canonical(expr->callee->type->base);
+
+    struct HirValue callee;
+    if (IsFunctionProtoType(canon)) {
+        callee = codegen_lvalue(ctx, expr->callee).addr;
+    } else {
+        callee = codegen_expr(ctx, expr->callee);
+    }
+
     struct FunctionDecl *fn_decl = call_function_definition(expr);
 
     bool *hasLV;

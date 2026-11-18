@@ -115,6 +115,20 @@ void *memcpy_implicit(void *dst, const void *src, size_t size)
     return memcpy(dst, src, size);
 }
 
+void memcpy_inline_builtin(void *dst, const void *src)
+{
+    __builtin_memcpy_inline(dst, src, 0);
+    __builtin_memcpy_inline(dst, src, 3);
+    __builtin_memcpy_inline(dst, src, sizeof(long));
+    __builtin_memcpy_inline(dst, src, 100);
+}
+
+void memcpy_inline_typed(int *dst, const long *src)
+{
+    constexpr size_t size = 2 * sizeof(int);
+    __builtin_memcpy_inline(dst, src, size);
+}
+
 void *memmove_builtin(void *dst, const void *src, size_t size)
 {
     return __builtin_memmove(dst, src, size);
@@ -129,3 +143,59 @@ void *memset_builtin(void *dst, int value, size_t size)
 {
     return __builtin_memset(dst, value, size);
 }
+
+void memset_inline_builtin(void *dst, int value)
+{
+    __builtin_memset_inline(dst, value, 0);
+    __builtin_memset_inline(dst, value, 3);
+    __builtin_memset_inline(dst, 0x5c, 32);
+    __builtin_memset_inline(dst, value, 100);
+}
+
+void memset_inline_typed(long long *dst, char value)
+{
+    __builtin_memset_inline(dst, value, sizeof(long long));
+}
+
+void bcopy_builtin(const void *src, void *dst, size_t size)
+{
+    __builtin_bcopy(src, dst, size);
+}
+
+void bzero_builtin(void *dst, size_t size)
+{
+    __builtin_bzero(dst, size);
+}
+
+void *mempcpy_builtin(void *dst, const void *src, size_t size)
+{
+    return __builtin_mempcpy(dst, src, size);
+}
+
+int *mempcpy_typed(int *dst, const long *src, size_t size)
+{
+    return __builtin_mempcpy(dst, src, size);
+}
+
+int *trivially_relocate_builtin(int *dst, int *src, size_t count)
+{
+    return __builtin_trivially_relocate(dst, src, count);
+}
+
+typedef unsigned long trivially_relocate_count __attribute__((vector_size(8)));
+
+int *trivially_relocate_vector_count(int *dst, int *src, trivially_relocate_count count)
+{
+    return __builtin_trivially_relocate(dst, src, count);
+}
+
+int *trivially_relocate_bool_count(int *dst, int *src, bool count)
+{
+    return __builtin_trivially_relocate(dst, src, count);
+}
+
+double (*trivially_relocate_array(double (*dst)[3], double (*src)[3]))[3]
+{
+    return __builtin_trivially_relocate(dst, src, 2);
+}
+

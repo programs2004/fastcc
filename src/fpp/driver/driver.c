@@ -168,11 +168,6 @@ static void driver_add_define(struct driver *ctx, struct sv name, struct sv valu
     list_add_tail(&new->node, &ctx->defines);
 }
 
-static int sv_strncmp(const char *str, struct sv s)
-{
-    return strncmp(str, s.data, s.size);
-}
-
 bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
 {
     char **argp = argv + 1;

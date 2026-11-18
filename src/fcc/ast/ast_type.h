@@ -61,6 +61,8 @@ bool IsObjectType(struct ASTContext *ctx, struct Type *type);
 
 bool IsCompleteType(struct ASTContext *ctx, struct Type *type);
 
+bool IsTriviallyRelocatableType(struct ASTContext *ctx, struct Type *type);
+
 bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type);
 
 int GetIntegerTypeOrder(struct ASTContext *ctx, struct Type *a, struct Type *b);

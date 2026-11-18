@@ -324,6 +324,9 @@ struct MirInst *hir_emit_unreachable(struct HirBuilder *ctx);
 
 struct HirValue hir_emit_alloca(struct HirBuilder *ctx, struct HirType *type);
 
+struct HirValue hir_emit_alloca_dynamic(struct HirBuilder *ctx, struct HirType *type, struct HirValue count,
+                                        u64 alignment);
+
 struct HirValue hir_emit_get_bitfield(struct HirBuilder *ctx, struct HirValue addr, struct BitFieldInfo *field);
 
 struct HirValue hir_emit_load(struct HirBuilder *ctx, struct HirValue addr);
@@ -349,9 +352,13 @@ struct HirValue hir_emit_set_bitfield(struct HirBuilder *ctx, struct HirValue ad
 
 struct MirInst *hir_emit_memcpy(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, struct HirValue len);
 
+struct MirInst *hir_emit_memcpy_inline(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, u64 len);
+
 struct MirInst *hir_emit_memmove(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, struct HirValue len);
 
 struct MirInst *hir_emit_memset(struct HirBuilder *ctx, struct HirValue dst, struct HirValue val, struct HirValue len);
+
+struct MirInst *hir_emit_memset_inline(struct HirBuilder *ctx, struct HirValue dst, struct HirValue val, u64 len);
 
 struct HirValue hir_emit_ptr_stride(struct HirBuilder *ctx, struct HirValue addr, struct HirValue index);
 

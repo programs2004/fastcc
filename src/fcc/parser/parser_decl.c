@@ -72,6 +72,12 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
         struct Decl *new = CreateTypedefDecl(ctx->ast, decl->Loc, decl->symbol, type, &attrs);
         parser_put(ctx, decl->symbol, new, NS_IDENT);
 
+        if (!ctx->fn_scope.fn_decl && !sv_strcmp(decl->symbol, sv("FILE"))) {
+            auto typedef_decl = container_of(new, struct TypedefDecl, decl);
+            struct QualType *File = CreateTypedefType(ctx->ast, typedef_decl);
+            parser_declare_file_builtins(ctx, File);
+        }
+
         return new;
     }
 

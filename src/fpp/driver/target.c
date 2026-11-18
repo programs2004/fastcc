@@ -120,6 +120,8 @@ static void target_layout(struct target *ctx)
         ctx->num_fpregs = 8;
     }
 
+    ctx->max_alignment = target_apple_aarch64(ctx) ? 8 : 16;
+
     if (target_x86_64(ctx)) {
         ctx->size_valist = 24;
         ctx->bits_long_double = 80;

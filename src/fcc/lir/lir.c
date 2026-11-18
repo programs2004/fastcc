@@ -413,6 +413,15 @@ struct LirValue *lir_emit_alloca(struct LirBuilder *ctx, u64 size, u64 alignment
     return lir_value_new(ctx->module, &new->inst, lir_type_i64(), 0);
 }
 
+struct LirValue *lir_emit_alloca_dynamic(struct LirBuilder *ctx, struct LirValue *size, u64 alignment)
+{
+    struct LirAllocaDynamicInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    lir_inst_init(ctx, &new->inst, LIR_INST_ALLOCA_DYNAMIC);
+    new->size = size;
+    new->alignment = alignment;
+    return lir_value_new(ctx->module, &new->inst, lir_type_i64(), 0);
+}
+
 static struct LirValue *lir_emit_load_impl(struct LirBuilder *ctx, enum LirInstKind kind, struct LirType *type,
                                            struct LirValue *ptr, u64 alignment)
 {
