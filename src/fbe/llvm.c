@@ -1014,6 +1014,17 @@ static LLVMValueRef llvm_emit_pow(struct LLVMBuilder *ctx, struct BinaryInst *in
     return llvm_build_intrinsic(ctx, "llvm.pow", &type, 1, args, 2);
 }
 
+static LLVMValueRef llvm_emit_powi(struct LLVMBuilder *ctx, struct BinaryInst *inst)
+{
+    LLVMValueRef args[2] = {
+        llvm_value(ctx->module, inst->lhs),
+        llvm_value(ctx->module, inst->rhs),
+    };
+
+    LLVMTypeRef types[2] = {LLVMTypeOf(args[0]), LLVMTypeOf(args[1])};
+    return llvm_build_intrinsic(ctx, "llvm.powi", types, 2, args, 2);
+}
+
 static LLVMValueRef llvm_emit_ldexp(struct LLVMBuilder *ctx, struct BinaryInst *inst)
 {
     LLVMValueRef args[2] = {
@@ -1316,6 +1327,8 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return LLVMBuildBinOp(ctx->builder, LLVMFRem, lhs, rhs, "");
     case MIR_INST_POW:
         return llvm_emit_pow(ctx, inst);
+    case MIR_INST_POWI:
+        return llvm_emit_powi(ctx, inst);
     case MIR_INST_LDEXP:
         return llvm_emit_ldexp(ctx, inst);
     case MIR_INST_IADD:
@@ -1784,6 +1797,7 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_ATAN2:
     case MIR_INST_FREM:
     case MIR_INST_POW:
+    case MIR_INST_POWI:
     case MIR_INST_LDEXP:
     case MIR_INST_IADD:
     case MIR_INST_IADD_NSW:

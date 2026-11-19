@@ -803,6 +803,7 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
     case MIR_INST_ATAN2:
     case MIR_INST_FREM:
     case MIR_INST_POW:
+    case MIR_INST_POWI:
     case MIR_INST_LDEXP:
     case MIR_INST_REDUCE_FADD:
     case MIR_INST_REDUCE_FADD_REASSOC:
@@ -1301,6 +1302,7 @@ static struct MirValue **mir_inst_operand(struct MirInst *inst, size_t index)
     case MIR_INST_ATAN2:
     case MIR_INST_FREM:
     case MIR_INST_POW:
+    case MIR_INST_POWI:
     case MIR_INST_LDEXP:
     case MIR_INST_REDUCE_FADD:
     case MIR_INST_REDUCE_FADD_REASSOC:
@@ -3025,6 +3027,14 @@ struct MirValue *mir_emit_pow(struct MirBuilder *ctx, struct MirValue *lhs, stru
         return nullptr;
 
     return mir_binary(ctx, MIR_INST_POW, lhs->type, lhs, rhs);
+}
+
+struct MirValue *mir_emit_powi(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    return mir_binary(ctx, MIR_INST_POWI, lhs->type, lhs, rhs);
 }
 
 struct MirValue *mir_emit_ldexp(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)

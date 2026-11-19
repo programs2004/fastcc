@@ -570,6 +570,8 @@ struct HirValue hir_emit_fmod(struct HirBuilder *ctx, struct HirValue lhs, struc
 
 struct HirValue hir_emit_pow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+struct HirValue hir_emit_powi(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp);
+
 struct HirValue hir_emit_ldexp(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp);
 
 struct HirValue hir_emit_and(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);

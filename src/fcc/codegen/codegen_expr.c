@@ -1701,6 +1701,20 @@ static struct HirValue codegen_builtin_alloca(struct codegen *ctx, struct CallEx
     return hir_emit_bitcast(&ctx->builder, addr, codegen_type(ctx, expr->type->base));
 }
 
+static struct HirValue codegen_builtin_alloca_with_align(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct ExprConstant *constant = expr_evaluate(ctx->ast, arg2);
+    auto alignment = container_of(constant, struct IntegerConstant, constant);
+
+    u64 bytes = mps_to_u64(alignment->value) / 8;
+    struct HirValue size = codegen_expr(ctx, arg1);
+    struct HirValue addr = hir_emit_alloca_dynamic(&ctx->builder, hir_type_u8(), size, bytes);
+    return hir_emit_bitcast(&ctx->builder, addr, codegen_type(ctx, expr->type->base));
+}
+
 static struct HirValue codegen_builtin_asin(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
@@ -3101,7 +3115,13 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
 
     case BI__builtin_alloca:
+    case BI__builtin_alloca_uninitialized:
         *result = codegen_builtin_alloca(ctx, expr);
+        return true;
+
+    case BI__builtin_alloca_with_align:
+    case BI__builtin_alloca_with_align_uninitialized:
+        *result = codegen_builtin_alloca_with_align(ctx, expr);
         return true;
 
     case BI__arithmetic_fence:
@@ -3218,7 +3238,9 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_c11_atomic_is_lock_free(ctx, expr);
         return true;
 
-    case BI__builtin_c23_va_start: {
+    case BI__builtin_c23_va_start:
+    case BI__builtin_stdarg_start:
+    case BI__builtin_va_start: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
         struct HirValue ptr = codegen_lvalue(ctx, arg).addr;
         hir_emit_va_start(&ctx->builder, ptr);
@@ -3233,6 +3255,16 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIcabs:
     case BIcabsl:
         return false;
+
+    case BI__builtin_canonicalizef:
+    case BI__builtin_canonicalize:
+    case BI__builtin_canonicalizel:
+    case BI__builtin_canonicalizef16: {
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+        struct HirValue value = codegen_expr(ctx, arg);
+        *result = hir_emit_canonicalize(&ctx->builder, value);
+        return true;
+    }
 
     case BI__builtin_cacosf:
     case BI__builtin_cacos:
@@ -4506,6 +4538,17 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIpowl:
         *result = codegen_builtin_pow(ctx, expr);
         return true;
+
+    case BI__builtin_powif:
+    case BI__builtin_powi:
+    case BI__builtin_powil: {
+        auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+        auto arg2 = list_next_entry(arg1, node);
+        struct HirValue num = codegen_expr(ctx, arg1);
+        struct HirValue exp = codegen_expr(ctx, arg2);
+        *result = hir_emit_powi(&ctx->builder, num, exp);
+        return true;
+    }
 
     case BI__builtin_reduce_add: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);

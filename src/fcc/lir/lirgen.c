@@ -1412,6 +1412,36 @@ static struct LirgenValues *lirgen_emit_math_binary(struct Lirgen *ctx, const ch
     return lirgen_from_lanes(ctx, lhs_shape, lhs, count);
 }
 
+static struct LirValue *lirgen_emit_powi(struct Lirgen *ctx, struct BinaryInst *inst)
+{
+    struct LirValue *lhs = lirgen_value(ctx, inst->lhs);
+    struct LirValue *rhs = lirgen_value(ctx, inst->rhs);
+
+    const char *symbol;
+    switch (lhs->type->kind) {
+    case LIR_TYPE_F32:
+        symbol = "__powisf2";
+        break;
+    case LIR_TYPE_F64:
+        symbol = "__powidf2";
+        break;
+    case LIR_TYPE_F80:
+        symbol = "__powixf2";
+        break;
+    case LIR_TYPE_F128:
+        symbol = "__powitf2";
+        break;
+    default:
+        unreachable();
+    }
+
+    struct LirValue *result;
+    struct LirValue *args[] = {lhs, rhs};
+    lirgen_emit_libcall(ctx, symbol, lhs->type, 1, args, 2, &result);
+
+    return result;
+}
+
 static struct LirgenValues *lirgen_emit_ldexp(struct Lirgen *ctx, struct BinaryInst *inst)
 {
     u32 count = mir_type_lanes(inst->lhs->type);
@@ -3987,6 +4017,11 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     case MIR_INST_POW: {
         auto derived = container_of(inst, struct BinaryInst, inst);
         return lirgen_emit_math_binary(ctx, "pow", derived);
+    }
+    case MIR_INST_POWI: {
+        auto derived = container_of(inst, struct BinaryInst, inst);
+        struct LirValue *result = lirgen_emit_powi(ctx, derived);
+        return lirgen_single(ctx, result);
     }
     case MIR_INST_PTRMASK: {
         auto derived = container_of(inst, struct PtrMaskInst, inst);

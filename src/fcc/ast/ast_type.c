@@ -1109,50 +1109,51 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
     if (a->quals != b->quals)
         return false;
 
+    if (type_equals(ctx, a, b))
+        return true;
+
+    if (IsEnumType(a->base) != IsEnumType(b->base)) {
+        struct QualType *enumeration = IsEnumType(a->base) ? a : b;
+        struct QualType *other = IsEnumType(a->base) ? b : a;
+
+        auto type = type_container_of(enumeration, struct EnumType);
+        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
+
+        auto decl = container_of(redecl, struct EnumDecl, redecl);
+        return type_unqual_equals(ctx, decl->compatible->base, other->base);
+    }
+
     if (IsVectorType(a->base) && IsVectorType(b->base)) {
         auto ta = type_container_of(a, struct VectorType);
         auto tb = type_container_of(b, struct VectorType);
         return ta->count == tb->count && type_unqual_equals(ctx, ta->elem->base, tb->elem->base);
     }
 
-    if (type_kind(a->base) != type_kind(b->base))
-        return false;
-
-    if (type_equals(ctx, a, b))
-        return true;
-
-    switch (type_kind(a->base)) {
-    case PointerType: {
+    if (IsPointerType(a->base) && IsPointerType(b->base)) {
         auto ta = type_container_of(a, struct PointerType);
         auto tb = type_container_of(b, struct PointerType);
         return type_compatible(ctx, ta->pointee, tb->pointee);
     }
 
-    case ConstantArray: {
-        auto ta = type_container_of(a, struct ConstantArrayType);
-        auto tb = type_container_of(b, struct ConstantArrayType);
-
-        if (ta->size != tb->size)
-            return false;
-
-        if (ta->quals != tb->quals)
-            return false;
-
-        return type_compatible(ctx, ta->elem, tb->elem);
-    }
-
-    case VariableArray:
-    case IncompleteArray: {
+    if (IsArrayType(a->base) && IsArrayType(b->base)) {
         auto ta = type_container_of(a, struct IncompleteArrayType);
         auto tb = type_container_of(b, struct IncompleteArrayType);
 
         if (ta->quals != tb->quals)
             return false;
 
+        if (IsConstantArrayType(a->base) && IsConstantArrayType(b->base)) {
+            auto ca = type_container_of(a, struct ConstantArrayType);
+            auto cb = type_container_of(b, struct ConstantArrayType);
+
+            if (ca->size != cb->size)
+                return false;
+        }
+
         return type_compatible(ctx, ta->elem, tb->elem);
     }
 
-    case FunctionProto: {
+    if (IsFunctionProtoType(a->base) && IsFunctionProtoType(b->base)) {
         auto ta = type_container_of(a, struct FunctionProtoType);
         auto tb = type_container_of(b, struct FunctionProtoType);
 
@@ -1172,16 +1173,20 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
             pa = proto_next(ctx, pa, ta);
             pb = proto_next(ctx, pb, tb);
 
-            if (!type_unqual_equals(ctx, pa->base, pb->base))
+            struct QualType *ua = type_desugar(ctx, pa);
+            struct QualType *ub = type_desugar(ctx, pb);
+
+            ua = type_unqual(ctx, ua);
+            ub = type_unqual(ctx, ub);
+
+            if (!type_compatible(ctx, ua, ub))
                 return false;
         }
 
         return true;
     }
 
-    default:
-        return false;
-    }
+    return false;
 }
 
 bool type_representable(struct ASTContext *ctx, struct Type *type, struct mps value)
