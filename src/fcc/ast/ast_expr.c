@@ -6647,15 +6647,17 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         canon = type_canonical(GetPointeeType(callee->type->base)->base);
     }
 
-    auto function = container_of(canon, struct FunctionProtoType, type);
-    if (function->kind != FunctionProto) {
+    if (!IsFunctionProtoType(canon)) {
         report_error(ctx->report, callee->Loc, "called object type '%T' is not a function or function pointer",
                      callee->type);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
+    auto function = container_of(canon, struct FunctionProtoType, type);
+
     struct CallExpr *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, function->return_ty, CallExpr, false, false, false, false, false);
+
     new->callee = callee;
     list_cut_before(&new->args, args, args);
 

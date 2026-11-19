@@ -275,12 +275,12 @@ static void type_space(FFILE *ctx, bool empty)
 
 static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
 {
-    if (type_kind(type->base) == PointerType) {
+    if (IsPointerType(type->base)) {
         auto derived = type_container_of(type, struct PointerType);
         type_prefix(ctx, derived->pointee, false);
 
         struct Type *canon = type_canonical(derived->pointee->base);
-        if (canon->kind == FunctionProto) {
+        if (IsFunctionProtoType(canon) || IsArrayType(derived->pointee->base)) {
             fcc_putc(ctx, '(');
         }
 
@@ -493,7 +493,7 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
         auto derived = type_container_of(type, struct ParenType);
         type_prefix(ctx, derived->sub, empty);
         struct Type *canon = type_canonical(derived->sub->base);
-        if (!empty && canon->kind != FunctionProto) {
+        if (!empty && !IsFunctionProtoType(canon)) {
             fcc_putc(ctx, '(');
         }
         return;
@@ -535,9 +535,10 @@ static void type_suffix(FFILE *ctx, struct QualType *type, bool empty)
         auto derived = type_container_of(type, struct PointerType);
 
         struct Type *canon = type_canonical(derived->pointee->base);
-        if (canon->kind == FunctionProto) {
+        if (IsFunctionProtoType(canon) || IsArrayType(derived->pointee->base)) {
             fcc_putc(ctx, ')');
         }
+
         type_suffix(ctx, derived->pointee, false);
         return;
     }
@@ -545,7 +546,7 @@ static void type_suffix(FFILE *ctx, struct QualType *type, bool empty)
     case ParenType: {
         auto derived = type_container_of(type, struct ParenType);
         struct Type *canon = type_canonical(derived->sub->base);
-        if (!empty && canon->kind != FunctionProto) {
+        if (!empty && !IsFunctionProtoType(canon)) {
             fcc_putc(ctx, ')');
         }
         type_suffix(ctx, derived->sub, empty);
