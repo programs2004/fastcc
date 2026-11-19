@@ -31,3 +31,39 @@ int va_copy_builtin(int count, ...)
     __builtin_va_end(ap);
     return count + value;
 }
+
+int va_start_builtin(int count, ...)
+{
+    __builtin_va_list ap;
+    __builtin_va_start(ap, count);
+    int value = __builtin_va_arg(ap, int);
+    __builtin_va_end(ap);
+    return count + value;
+}
+
+int va_start_zero(int count, ...)
+{
+    __builtin_va_list ap;
+    __builtin_va_start(ap, 0);
+    int value = __builtin_va_arg(ap, int);
+    __builtin_va_end(ap);
+    return count + value;
+}
+
+int stdarg_start_builtin(int count, ...)
+{
+    __builtin_va_list ap;
+    __builtin_stdarg_start(ap, count);
+    int value = __builtin_va_arg(ap, int);
+    __builtin_va_end(ap);
+    return count + value;
+}
+
+int c23_va_start_named(int count, ...)
+{
+    __builtin_va_list ap;
+    __builtin_c23_va_start(ap, count);
+    int value = __builtin_va_arg(ap, int);
+    __builtin_va_end(ap);
+    return count + value;
+}

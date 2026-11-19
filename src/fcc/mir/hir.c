@@ -3515,6 +3515,11 @@ struct HirValue hir_emit_pow(struct HirBuilder *ctx, struct HirValue lhs, struct
     return hir_value(mir_emit_pow(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
+struct HirValue hir_emit_powi(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp)
+{
+    return hir_value(mir_emit_powi(&ctx->builder, value.real, exp.real), value.type);
+}
+
 struct HirValue hir_emit_ldexp(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp)
 {
     return hir_value(mir_emit_ldexp(&ctx->builder, value.real, exp.real), value.type);

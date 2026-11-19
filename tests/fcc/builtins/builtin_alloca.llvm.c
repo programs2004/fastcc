@@ -39,3 +39,16 @@ void alloca_loop(int count)
         use(buffer);
     }
 }
+
+void alloca_uninitialized(int size)
+{
+    use(__builtin_alloca_uninitialized(size));
+}
+
+void alloca_with_align(size_t size)
+{
+    use(__builtin_alloca_with_align(size, 64));
+    use(__builtin_alloca_with_align(size, 8));
+    use(__builtin_alloca_with_align(16, 256));
+    use(__builtin_alloca_with_align_uninitialized(size, 128));
+}

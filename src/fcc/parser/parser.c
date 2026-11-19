@@ -439,6 +439,9 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_addressof"), VoidPtr, true, 0);
     builtin_fn_proto(ctx, sv("__builtin_align_down"), VoidPtr, false, 2, ConstVoidPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_align_up"), VoidPtr, false, 2, ConstVoidPtr, Size);
+    builtin_fn_proto(ctx, sv("__builtin_alloca_uninitialized"), VoidPtr, false, 1, Size);
+    builtin_fn_proto(ctx, sv("__builtin_alloca_with_align_uninitialized"), VoidPtr, false, 2, Size, Size);
+    builtin_fn_proto(ctx, sv("__builtin_alloca_with_align"), VoidPtr, false, 2, Size, Size);
     builtin_fn_proto(ctx, sv("__builtin_alloca"), VoidPtr, false, 1, Size);
     builtin_fn_proto(ctx, sv("__builtin_asin"), Double, false, 1, Double);
     builtin_fn_proto(ctx, sv("__builtin_asinf"), Float, false, 1, Float);
@@ -490,6 +493,10 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_cacoshl"), LongDoubleComplex, false, 1, LongDoubleComplex);
     builtin_fn_proto(ctx, sv("__builtin_cacosl"), LongDoubleComplex, false, 1, LongDoubleComplex);
     builtin_fn_proto(ctx, sv("__builtin_calloc"), VoidPtr, false, 2, Size, Size);
+    builtin_fn_proto(ctx, sv("__builtin_canonicalize"), Double, false, 1, Double);
+    builtin_fn_proto(ctx, sv("__builtin_canonicalizef"), Float, false, 1, Float);
+    builtin_fn_proto(ctx, sv("__builtin_canonicalizef16"), Float16, false, 1, Float16);
+    builtin_fn_proto(ctx, sv("__builtin_canonicalizel"), LongDouble, false, 1, LongDouble);
     builtin_fn_proto(ctx, sv("__builtin_carg"), Double, false, 1, DoubleComplex);
     builtin_fn_proto(ctx, sv("__builtin_cargf"), Float, false, 1, FloatComplex);
     builtin_fn_proto(ctx, sv("__builtin_cargl"), LongDouble, false, 1, LongDoubleComplex);
@@ -860,6 +867,9 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_powf"), Float, false, 2, Float, Float);
     builtin_fn_proto(ctx, sv("__builtin_powf128"), Float128, false, 2, Float128, Float128);
     builtin_fn_proto(ctx, sv("__builtin_powf16"), Float16, false, 2, Float16, Float16);
+    builtin_fn_proto(ctx, sv("__builtin_powi"), Double, false, 2, Double, Int);
+    builtin_fn_proto(ctx, sv("__builtin_powif"), Float, false, 2, Float, Int);
+    builtin_fn_proto(ctx, sv("__builtin_powil"), LongDouble, false, 2, LongDouble, Int);
     builtin_fn_proto(ctx, sv("__builtin_powl"), LongDouble, false, 2, LongDouble, LongDouble);
     builtin_fn_proto(ctx, sv("__builtin_printf"), Int, true, 1, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_realloc"), VoidPtr, false, 2, VoidPtr, Size);
@@ -959,6 +969,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
                      CreatePointerType(ctx->ast, Long));
     builtin_fn_proto(ctx, sv("__builtin_ssubll_overflow"), Bool, false, 3, LongLong, LongLong,
                      CreatePointerType(ctx->ast, LongLong));
+    builtin_fn_proto(ctx, sv("__builtin_stdarg_start"), Void, true, 1, VaList);
     builtin_fn_proto(ctx, sv("__builtin_stpcpy"), CharPtr, false, 2, CharPtr, ConstCharPtr);
     builtin_fn_proto(ctx, sv("__builtin_stpncpy"), CharPtr, false, 3, CharPtr, ConstCharPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_strcasecmp"), Int, false, 2, ConstCharPtr, ConstCharPtr);
@@ -1026,6 +1037,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_va_arg"), Void, true, 1, VaList);
     builtin_fn_proto(ctx, sv("__builtin_va_copy"), Void, false, 2, VaList, VaList);
     builtin_fn_proto(ctx, sv("__builtin_va_end"), Void, false, 1, VaList);
+    builtin_fn_proto(ctx, sv("__builtin_va_start"), Void, true, 1, VaList);
     builtin_fn_proto(ctx, sv("__builtin_vprintf"), Int, false, 2, ConstCharPtr, VaList);
     builtin_fn_proto(ctx, sv("__builtin_vscanf"), Int, false, 2, ConstCharPtr, VaList);
     builtin_fn_proto(ctx, sv("__builtin_vsnprintf"), Int, false, 4, CharPtr, Size, ConstCharPtr, VaList);

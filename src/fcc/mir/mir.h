@@ -519,6 +519,7 @@ struct MirInst {
         MIR_INST_PHI,
         MIR_INST_POPCNT,
         MIR_INST_POW,
+        MIR_INST_POWI,
         MIR_INST_PTRMASK,
         MIR_INST_PTRTOINT,
         MIR_INST_REDUCE_ADD,
@@ -1099,6 +1100,8 @@ struct MirValue *mir_emit_atan2(struct MirBuilder *ctx, struct MirValue *lhs, st
 struct MirValue *mir_emit_frem(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_pow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+struct MirValue *mir_emit_powi(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_ldexp(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 

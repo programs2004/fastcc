@@ -799,8 +799,11 @@ static bool IsCompatiblePointerTypes(struct ASTContext *ctx, struct Type *a, str
     if (!IsPointerType(canonA) || !IsPointerType(canonB))
         return false;
 
-    canonA = type_canonical(GetPointeeType(a)->base);
-    canonB = type_canonical(GetPointeeType(b)->base);
+    struct QualType *pointeeA = GetPointeeType(a);
+    struct QualType *pointeeB = GetPointeeType(b);
+
+    canonA = type_canonical(pointeeA->base);
+    canonB = type_canonical(pointeeB->base);
 
     if (IsVoidType(canonA) && IsVoidType(canonB))
         return true;
@@ -811,7 +814,12 @@ static bool IsCompatiblePointerTypes(struct ASTContext *ctx, struct Type *a, str
     if (IsVoidType(canonB))
         return IsObjectType(ctx, canonA);
 
-    return type_unqual_equals(ctx, canonA, canonB);
+    pointeeA = type_desugar(ctx, pointeeA);
+    pointeeB = type_desugar(ctx, pointeeB);
+
+    pointeeA = type_unqual(ctx, pointeeA);
+    pointeeB = type_unqual(ctx, pointeeB);
+    return type_compatible(ctx, pointeeA, pointeeB);
 }
 
 static bool IsLaxVectorConversion(struct ASTContext *ctx, struct Type *VT, struct Type *OT)
@@ -6006,6 +6014,63 @@ static bool CheckBuiltinMemcpyInline(struct ASTContext *ctx, struct CallExpr *ex
     return true;
 }
 
+static bool CheckBuiltinAllocaWithAlign(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
+
+    auto alignment = list_last_entry(&expr->args, struct Expr, node);
+    struct Type *canon = type_canonical(alignment->type->base);
+
+    if (!CheckCallArguments(ctx, expr))
+        return false;
+
+    alignment = list_last_entry(&expr->args, struct Expr, node);
+    struct ExprConstant *constant = expr_evaluate(ctx, alignment);
+
+    if (!IsIntegralType(canon) || !IsIntegerConstant(constant)) {
+        auto ref = container_of(expr->callee, struct DeclRefExpr, expr);
+        report_error(ctx->report, expr->Loc, "argument to '%S' must be a constant integer", ref->decl->symbol);
+        return false;
+    }
+
+    auto integral = container_of(constant, struct IntegerConstant, constant);
+    struct mps value = integral->value;
+
+    if (mps_sign(value) <= 0 || mps_sign(mps_and(value, mps_sub_imm_u(value, 1)))) {
+        report_error(ctx->report, expr->Loc, "requested alignment is not a power of 2");
+        return false;
+    }
+
+    if (mps_log2(value) < 3) {
+        report_error(ctx->report, expr->Loc, "requested alignment must be 8 or greater");
+        return false;
+    }
+
+    if (mps_log2(value) > 30) {
+        report_error(ctx->report, expr->Loc, "requested alignment must be 2147483647 or smaller");
+        return false;
+    }
+
+    return true;
+}
+
+static bool CheckBuiltinC23VAStart(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCountRange(ctx, expr, 1, 2))
+        return false;
+
+    return CheckCallArguments(ctx, expr);
+}
+
+static bool CheckBuiltinVAStart(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
+
+    return CheckCallArguments(ctx, expr);
+}
+
 static bool CheckBuiltinMemsetInline(struct ASTContext *ctx, struct CallExpr *expr)
 {
     if (!CheckArgCount(ctx, expr, 3))
@@ -6110,6 +6175,9 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
         return CheckBuiltinAlignDown(ctx, expr);
     case BI__builtin_align_up:
         return CheckBuiltinAlignUp(ctx, expr);
+    case BI__builtin_alloca_with_align:
+    case BI__builtin_alloca_with_align_uninitialized:
+        return CheckBuiltinAllocaWithAlign(ctx, expr);
     case BI__arithmetic_fence:
         return CheckBuiltinArithmeticFence(ctx, expr);
     case BI__builtin_assume_aligned:
@@ -6118,6 +6186,8 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
         return CheckBuiltinBitreverseg(ctx, expr);
     case BI__builtin_bswapg:
         return CheckBuiltinBswapg(ctx, expr);
+    case BI__builtin_c23_va_start:
+        return CheckBuiltinC23VAStart(ctx, expr);
     case BI__builtin_classify_type:
         return CheckBuiltinClassifyType(ctx, expr);
     case BI__builtin_clzg:
@@ -6269,6 +6339,8 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
         return CheckBuiltinReduceIntegral(ctx, expr);
     case BI__builtin_signbit:
         return CheckBuiltinFloatClassification(ctx, expr);
+    case BI__builtin_stdarg_start:
+        return CheckBuiltinVAStart(ctx, expr);
     case BI__builtin_stdc_bit_ceil:
     case BI__builtin_stdc_bit_floor:
         return CheckBuiltinStdcBitFloorCeil(ctx, expr);
@@ -6294,6 +6366,8 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
         return CheckBuiltinOverflow(ctx, expr);
     case BI__builtin_trivially_relocate:
         return CheckBuiltinTriviallyRelocate(ctx, expr);
+    case BI__builtin_va_start:
+        return CheckBuiltinVAStart(ctx, expr);
     default:
         return CheckCallArguments(ctx, expr);
     }
