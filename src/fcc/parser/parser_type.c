@@ -563,10 +563,10 @@ struct QualType *parse_type_name(struct parser *ctx)
 
 bool is_storage_specifier(struct parser *ctx)
 {
-    struct token tt = ctx->lexer->current;
-    return (tt.kind == AutoToken) || (tt.kind == ConstexprToken) || (tt.kind == ExternToken) ||
-           (tt.kind == RegisterToken) || (tt.kind == StaticToken) || (tt.kind == ThreadLocalToken) ||
-           (tt.kind == TypedefToken);
+    return lexer_is(ctx->lexer, AutoToken) || lexer_is(ctx->lexer, ConstexprToken) ||
+           lexer_is(ctx->lexer, ExternToken) || lexer_is(ctx->lexer, RegisterToken) ||
+           lexer_is(ctx->lexer, StaticToken) || lexer_is(ctx->lexer, ThreadLocalToken) ||
+           lexer_is(ctx->lexer, TypedefToken);
 }
 
 static bool is_function_specifier(struct parser *ctx)

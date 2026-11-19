@@ -120,7 +120,7 @@ static struct LirType *lirgen_scalar_type(struct MirType *type)
 
 static u32 mir_type_lanes(struct MirType *type)
 {
-    if (type->kind != MIR_TYPE_VECTOR)
+    if (!mir_type_is_vector(type))
         return 1;
 
     return container_of(type, struct MirVectorType, type)->count;
@@ -128,7 +128,7 @@ static u32 mir_type_lanes(struct MirType *type)
 
 static struct MirType *mir_type_lane(struct MirType *type)
 {
-    if (type->kind != MIR_TYPE_VECTOR)
+    if (!mir_type_is_vector(type))
         return type;
 
     return container_of(type, struct MirVectorType, type)->elem;
@@ -192,7 +192,7 @@ static struct LirgenShape lirgen_vector_shape(struct Lirgen *ctx, struct MirType
 
 static struct LirgenShape lirgen_shape(struct Lirgen *ctx, struct MirType *type)
 {
-    if (type->kind != MIR_TYPE_VECTOR)
+    if (!mir_type_is_vector(type))
         return (struct LirgenShape){.parts = 1, .lanes = 1, .elem = lirgen_scalar_type(type)};
 
     auto derived = container_of(type, struct MirVectorType, type);
@@ -221,7 +221,7 @@ static struct LirType *lirgen_type(struct Lirgen *ctx, struct MirType *type)
 static struct LirType *lirgen_abi_type(struct Lirgen *ctx, struct MirType *type)
 {
     struct LirType *native = lirgen_type(ctx, type);
-    if (type->kind != MIR_TYPE_VECTOR || native != lir_type_i64() || !target_aarch64(ctx->module->target))
+    if (!mir_type_is_vector(type) || native != lir_type_i64() || !target_aarch64(ctx->module->target))
         return native;
 
     auto vector = container_of(type, struct MirVectorType, type);
@@ -968,7 +968,7 @@ static struct LirgenValues *lirgen_sext_resize(struct Lirgen *ctx, struct Lirgen
 
 static struct LirgenValues *lirgen_compare_mask(struct Lirgen *ctx, struct MirType *type, struct LirgenValues *masks)
 {
-    if (type->kind != MIR_TYPE_VECTOR)
+    if (!mir_type_is_vector(type))
         return masks;
 
     struct LirgenShape src = lirgen_shape(ctx, type);
@@ -1088,7 +1088,7 @@ static struct LirValue *lirgen_emit_scalar_load(struct Lirgen *ctx, struct MirTy
                                                 u64 alignment, enum MirInstKind kind)
 {
     struct LirType *native = lirgen_type(ctx, type);
-    if (kind != MIR_INST_LOAD || type->kind != MIR_TYPE_INTEGER)
+    if (kind != MIR_INST_LOAD || !mir_type_is_integer(type))
         return lirgen_emit_native_load(ctx, native, addr, alignment, kind);
 
     auto integer = container_of(type, struct MirIntegerType, type);
@@ -1163,7 +1163,7 @@ static struct LirgenValues *lirgen_load_values(struct Lirgen *ctx, struct MirTyp
         u64 field_align = lirgen_alignment(alignment, field->offset);
         struct LirValue *address = lirgen_address(ctx, addr, field->offset);
 
-        if (field->type->kind == MIR_TYPE_VECTOR) {
+        if (mir_type_is_vector(field->type)) {
             values->values[i] = lirgen_emit_vector_load(ctx, field, address, field_align, kind);
         } else {
             values->values[i] = lirgen_emit_scalar_load(ctx, field->type, address, field_align, kind);
@@ -1226,7 +1226,7 @@ static void lirgen_emit_integer_store(struct Lirgen *ctx, struct LirValue *addr,
 static void lirgen_emit_scalar_store(struct Lirgen *ctx, struct MirType *type, struct LirValue *addr,
                                      struct LirValue *value, u64 alignment, enum MirInstKind kind)
 {
-    if (kind != MIR_INST_STORE || type->kind != MIR_TYPE_INTEGER) {
+    if (kind != MIR_INST_STORE || !mir_type_is_integer(type)) {
         lirgen_emit_native_store(ctx, addr, value, alignment, kind);
         return;
     }
@@ -1304,7 +1304,7 @@ static void lirgen_store_values(struct Lirgen *ctx, struct MirType *type, struct
         u64 field_align = lirgen_alignment(alignment, field->offset);
         struct LirValue *address = lirgen_address(ctx, addr, field->offset);
 
-        if (field->type->kind == MIR_TYPE_VECTOR)
+        if (mir_type_is_vector(field->type))
             lirgen_emit_vector_store(ctx, field, address, values->values[i], field_align, kind);
         else
             lirgen_emit_scalar_store(ctx, field->type, address, values->values[i], field_align, kind);
@@ -1485,7 +1485,7 @@ static bool lirgen_is_exact(struct Lirgen *ctx, struct MirType *type)
     if (bits != lir_type_sizeof(shape.elem) * 8)
         return false;
 
-    if (type->kind != MIR_TYPE_VECTOR)
+    if (!mir_type_is_vector(type))
         return true;
 
     u32 count = shape.parts * shape.lanes;
@@ -1971,7 +1971,7 @@ static struct LirValue *lirgen_emit_gep(struct Lirgen *ctx, struct GetElementPtr
 
     for (size_t i = 0; i < inst->count; i++) {
         struct MirValue *index = inst->indices[i];
-        if (i > 0 && type->kind == MIR_TYPE_STRUCT) {
+        if (i > 0 && mir_type_is_struct(type)) {
             auto record = container_of(type, struct MirStructType, type);
             auto value = container_of(index, struct MirIntegerValue, value);
 
@@ -1983,7 +1983,7 @@ static struct LirValue *lirgen_emit_gep(struct Lirgen *ctx, struct GetElementPtr
             continue;
         }
 
-        if (i > 0 && type->kind == MIR_TYPE_ARRAY) {
+        if (i > 0 && mir_type_is_array(type)) {
             auto array = container_of(type, struct MirArrayType, type);
             type = array->elem;
         }
@@ -2198,7 +2198,7 @@ static struct LirValue *lirgen_is_fp_class(struct Lirgen *ctx, struct LirValue *
 static struct LirgenValues *lirgen_emit_is_fp_class(struct Lirgen *ctx, struct IsFPClassInst *inst)
 {
     struct MirType *type = inst->value->type;
-    if (type->kind != MIR_TYPE_VECTOR) {
+    if (!mir_type_is_vector(type)) {
         struct LirValue *value = lirgen_value(ctx, inst->value);
         return lirgen_single(ctx, lirgen_is_fp_class(ctx, value, inst->mask));
     }
@@ -2576,7 +2576,7 @@ static struct LirgenValues *lirgen_emit_select(struct Lirgen *ctx, struct Select
     struct LirgenValues *else_value = lirgen_values(ctx, inst->else_value);
 
     struct LirgenValues *values = lirgen_values_new(ctx, then_value->count);
-    if (inst->cond->type->kind != MIR_TYPE_VECTOR) {
+    if (!mir_type_is_vector(inst->cond->type)) {
         struct LirValue *flag = lirgen_zext(ctx, inst->cond->type, cond->values[0]);
         for (size_t i = 0; i < values->count; i++) {
             values->values[i] = lir_emit_select(&ctx->builder, flag, then_value->values[i], else_value->values[i]);
