@@ -1,4 +1,4 @@
-// RUN: %cc -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=DIAG --allow-empty
+// RUN: %cc -fsyntax-only %s 2>&1 | FileCheck %s --allow-empty --implicit-check-not="error:" --implicit-check-not="warning:"
 
 constexpr _Complex int ia = {3, 4};
 constexpr _Complex int ib = {1, -2};
@@ -179,8 +179,6 @@ static_assert((_BitInt(3))-1 + (_BitInt(5))2 == 1);
 static_assert(1UL << (unsigned _BitInt(3))2 == 4UL);
 static_assert((unsigned _BitInt(3))4 >> 1UL == 2);
 
-// DIAG-NOT: error:
-// DIAG-NOT: warning:
 
 static_assert(__builtin_signbit((double)negative_zero));
 static_assert(!__builtin_signbit((double)zero_added));

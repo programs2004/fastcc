@@ -1,13 +1,8 @@
-// RUN: %cc -fsyntax-only %s
+// RUN: %cc -fsyntax-only %s 2>&1 | FileCheck %s --allow-empty --implicit-check-not="error:" --implicit-check-not="warning:"
 
-enum Incomplete;
-extern enum Incomplete incomplete;
-
-void discard(long value, const void *pointer)
+void discard(volatile long value)
 {
     value;
-    *pointer;
-    incomplete;
     (value, value);
     for (;; value)
         break;

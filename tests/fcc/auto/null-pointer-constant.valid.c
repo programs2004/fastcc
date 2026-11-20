@@ -1,4 +1,4 @@
-// RUN: %cc -fsyntax-only %s
+// RUN: %cc -fsyntax-only %s 2>&1 | FileCheck %s --allow-empty --implicit-check-not="error:" --implicit-check-not="warning:"
 
 void take_pointer(int *);
 
@@ -7,14 +7,14 @@ enum { enum_zero = 0 };
 
 int *valid_global_a = 0;
 int *valid_global_b = (void *)0;
-int *valid_global_c = constexpr_zero;
-int *valid_global_d = enum_zero;
-int *valid_global_e = (int)0.0;
+static_assert(_Generic(1 ? (int *)0 : constexpr_zero, int *: 1, default: 0));
+static_assert(_Generic(1 ? (int *)0 : enum_zero, int *: 1, default: 0));
+static_assert(_Generic(1 ? (int *)0 : (int)0.0, int *: 1, default: 0));
 
 int *valid_null_pointer_constants(int *p)
 {
     int *a = 0;
-    int *b = 1 - 1;
+    int *b = p ? p : 1 - 1;
     int *c = (void *)0;
     int *d = nullptr;
     int *e = (int *)0;

@@ -1,4 +1,4 @@
-// RUN: %cc -fsyntax-only %s
+// RUN: %cc -fsyntax-only %s 2>&1 | FileCheck %s --allow-empty --implicit-check-not="error:" --implicit-check-not="warning:"
 
 int main(void)
 {
@@ -11,5 +11,5 @@ int main(void)
     int (*d)(void) = &*g;
 
     register struct { int x; } *p;
-    &p->x;
+    int *e = &p->x;
 }

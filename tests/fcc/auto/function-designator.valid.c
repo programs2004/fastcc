@@ -1,6 +1,7 @@
-// RUN: %cc -fsyntax-only %s
+// RUN: %cc -fsyntax-only %s 2>&1 | FileCheck %s --allow-empty --implicit-check-not="error:" --implicit-check-not="warning:"
 
-void function(void);
+// A weak function may be null, so tests on its address are not always true.
+[[gnu::weak]] void function(void);
 
 static_assert(_Generic(function, void (*)(void): 1, default: 0));
 static_assert(_Generic(&function, void (*)(void): 1, default: 0));

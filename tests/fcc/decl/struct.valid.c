@@ -1,10 +1,10 @@
-// RUN: %cc -fsyntax-only %s
+// RUN: %cc -fsyntax-only %s 2>&1 | FileCheck %s --allow-empty --implicit-check-not="error:" --implicit-check-not="warning:"
 
 struct A { int a, b[]; };
 struct A a;
 
 struct [[deprecated]] B;
-struct [[deprecated]] B { int a, b; } b;
+struct [[deprecated]] B { int a, b; };
 
 struct T {
     struct {
