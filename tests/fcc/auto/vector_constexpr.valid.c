@@ -1,4 +1,4 @@
-// RUN: %cc -fsyntax-only %s
+// RUN: %cc -fsyntax-only %s 2>&1 | FileCheck %s --allow-empty --implicit-check-not="error:" --implicit-check-not="warning:"
 
 typedef int int4 __attribute__((vector_size(16)));
 typedef unsigned uint4 __attribute__((__vector_size__(16)));

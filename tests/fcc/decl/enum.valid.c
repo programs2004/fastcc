@@ -1,4 +1,4 @@
-// RUN: %cc -fsyntax-only %s
+// RUN: %cc -fsyntax-only %s 2>&1 | FileCheck %s --allow-empty --implicit-check-not="error:" --implicit-check-not="warning:"
 
 enum A : unsigned { A, B = 3, C } a = A;
 enum A : unsigned { A, B = 3, C } b = B;

@@ -21,3 +21,11 @@ void discard_incomplete(void)
     for (;; incomplete)
         break;
 }
+
+// CHECK: warning: ISO C forbids forward references to 'enum' types
+enum IncompleteEnum;
+extern enum IncompleteEnum incomplete_enum;
+void discard_incomplete_enum(void)
+{
+    incomplete_enum;
+}

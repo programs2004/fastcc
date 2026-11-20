@@ -1,4 +1,4 @@
-// RUN: %cc -fsyntax-only %s
+// RUN: %cc -fsyntax-only %s 2>&1 | FileCheck %s --allow-empty --implicit-check-not="error:" --implicit-check-not="warning:"
 
 constexpr unsigned _BitInt(128) a = 314159265358979323846264338327uwb;
 constexpr unsigned _BitInt(128) b = 27182818284590452353uwb;
