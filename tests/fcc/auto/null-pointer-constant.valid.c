@@ -23,6 +23,7 @@ int *valid_null_pointer_constants(int *p)
     typeof(nullptr) n1 = nullptr;
     typeof(nullptr) n2 = (void *)0;
     typeof(nullptr) n3 = (typeof(nullptr))0;
+    typeof(nullptr) n4 = (void *)(char)0;
 
     if (p == 0)
         p = nullptr;

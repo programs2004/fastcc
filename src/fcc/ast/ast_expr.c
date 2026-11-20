@@ -781,8 +781,15 @@ bool IsNullPointerConstant(struct ASTContext *ctx, struct Expr *expr)
         if (!IsPointerType(canon))
             return false;
 
+        // 6.3.2.3p3: an integer constant expression with the value 0 cast to type void *.
         struct QualType *pointee = GetPointeeType(expr->type->base);
-        if (!IsVoidType(pointee->base))
+        pointee = type_desugar(ctx, pointee);
+
+        if (!IsVoidType(pointee->base) || pointee->quals)
+            return false;
+
+        struct Type *sub = type_canonical(cast->sub->type->base);
+        if (!IsIntegralType(sub))
             return false;
 
         return IsNullPointerConstant(ctx, cast->sub);
@@ -793,26 +800,8 @@ bool IsNullPointerConstant(struct ASTContext *ctx, struct Expr *expr)
 
 static bool IsCompatiblePointerTypes(struct ASTContext *ctx, struct Type *a, struct Type *b)
 {
-    struct Type *canonA = type_canonical(a);
-    struct Type *canonB = type_canonical(b);
-
-    if (!IsPointerType(canonA) || !IsPointerType(canonB))
-        return false;
-
     struct QualType *pointeeA = GetPointeeType(a);
     struct QualType *pointeeB = GetPointeeType(b);
-
-    canonA = type_canonical(pointeeA->base);
-    canonB = type_canonical(pointeeB->base);
-
-    if (IsVoidType(canonA) && IsVoidType(canonB))
-        return true;
-
-    if (IsVoidType(canonA))
-        return IsObjectType(ctx, canonB);
-
-    if (IsVoidType(canonB))
-        return IsObjectType(ctx, canonA);
 
     pointeeA = type_desugar(ctx, pointeeA);
     pointeeB = type_desugar(ctx, pointeeB);
@@ -2083,8 +2072,8 @@ static struct QualType *CheckSubExpr(struct ASTContext *ctx, struct SrcLoc Loc, 
     }
 
     if (IsPointerType(canonLT) && IsPointerType(canonRT)) {
-        if (!type_unqual_equals(ctx, ConvLT->base, ConvRT->base)) {
-            report_error(ctx->report, Loc, "'%T' and '%T' are not pointers to compatible types", LT, RT);
+        if (!IsCompatiblePointerTypes(ctx, canonLT, canonRT)) {
+            report_error(ctx->report, Loc, "'%T' and '%T' are not pointers to compatible types", ConvLT, ConvRT);
             return nullptr;
         }
 
@@ -2212,11 +2201,22 @@ static struct QualType *CheckRelExpr(struct ASTContext *ctx, struct SrcLoc Loc, 
     canonRT = type_canonical(ConvRT->base);
 
     if (IsPointerType(canonLT) && IsPointerType(canonRT)) {
-        if (type_unqual_equals(ctx, canonLT, canonRT))
-            return GetIntType(ctx);
+        struct QualType *pLT = GetPointeeType(canonLT);
+        struct QualType *pRT = GetPointeeType(canonRT);
 
-        report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
-        return nullptr;
+        struct Type *canonPLT = type_canonical(pLT->base);
+        struct Type *canonPRT = type_canonical(pRT->base);
+
+        if (IsFunctionProtoType(canonPLT) && IsFunctionProtoType(canonPRT)) {
+            report_warning(ctx->report, Loc, "ordered comparison of function pointers ('%T' and '%T')", ConvLT, ConvRT);
+        }
+
+        if (!IsCompatiblePointerTypes(ctx, canonLT, canonRT)) {
+            report_warning(ctx->report, Loc, "comparison of distinct pointer types ('%T' and '%T')", ConvLT, ConvRT);
+        }
+
+        TryImplicitConversion(ctx, RHS, ConvLT);
+        return GetIntType(ctx);
     }
 
     if (IsComplexType(canonLT) || IsComplexType(canonRT)) {
@@ -2261,9 +2261,12 @@ static struct QualType *CheckEqExpr(struct ASTContext *ctx, struct SrcLoc Loc, s
     }
 
     if (IsPointerType(canonLT) && IsPointerType(canonRT)) {
-        if (!IsCompatiblePointerTypes(ctx, ConvLT->base, ConvRT->base)) {
-            report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LT, RT);
-            return nullptr;
+        struct QualType *pLT = GetPointeeType(canonLT);
+        struct QualType *pRT = GetPointeeType(canonRT);
+
+        bool IsVoid = IsVoidType(pLT->base) || IsVoidType(pRT->base);
+        if (!IsVoid && !IsCompatiblePointerTypes(ctx, canonLT, canonRT)) {
+            report_warning(ctx->report, Loc, "comparison of distinct pointer types ('%T' and '%T')", ConvLT, ConvRT);
         }
 
         TryImplicitConversion(ctx, RHS, ConvLT);
@@ -2640,28 +2643,6 @@ static struct QualType *CheckConditionalOperands(struct ASTContext *ctx, struct 
     if (IsVoidType(canonLT) && IsVoidType(canonRT))
         return GetVoidType(ctx);
 
-    if (IsPointerType(canonLT) && IsPointerType(canonRT)) {
-        struct QualType *pLT = GetPointeeType(ConvLT->base);
-        struct QualType *pRT = GetPointeeType(ConvRT->base);
-
-        if (!IsCompatiblePointerTypes(ctx, ConvLT->base, ConvRT->base)) {
-            report_error(ctx->report, Loc, "pointer type mismatch ('%T' and '%T')", LT, RT);
-            return nullptr;
-        }
-
-        if (IsVoidType(pLT->base)) {
-            TryImplicitConversion(ctx, RHS, ConvLT);
-            return ConvLT;
-        }
-
-        if (IsVoidType(pRT->base)) {
-            TryImplicitConversion(ctx, LHS, ConvRT);
-            return ConvRT;
-        }
-
-        return ConvLT;
-    }
-
     if (IsNullptrType(canonLT) && IsNullptrType(canonRT))
         return GetNullptrType(ctx);
 
@@ -2673,6 +2654,42 @@ static struct QualType *CheckConditionalOperands(struct ASTContext *ctx, struct 
     if (IsPointerType(canonRT) && (IsNullptrType(canonLT) || IsNullPointerConstant(ctx, *LHS))) {
         TryImplicitConversion(ctx, LHS, ConvRT);
         return ConvRT;
+    }
+
+    if (IsPointerType(canonLT) && IsPointerType(canonRT)) {
+        if (type_equals(ctx, ConvLT, ConvRT))
+            return ConvLT;
+
+        struct QualType *pLT = GetPointeeType(canonLT);
+        struct QualType *pRT = GetPointeeType(canonRT);
+
+        pLT = type_desugar(ctx, pLT);
+        pRT = type_desugar(ctx, pRT);
+
+        struct QualType *uLT = type_unqual(ctx, pLT);
+        struct QualType *uRT = type_unqual(ctx, pRT);
+
+        // 6.5.15p6: the result points to the composite type with the qualifiers of both pointees.
+        enum typequal quals = pLT->quals | pRT->quals;
+
+        struct QualType *pointee = nullptr;
+        if (IsVoidType(pLT->base) && !IsFunctionProtoType(pRT->base)) {
+            pointee = CreateQualType(ctx, pLT->base, quals);
+        } else if (IsVoidType(pRT->base) && !IsFunctionProtoType(pLT->base)) {
+            pointee = CreateQualType(ctx, pRT->base, quals);
+        } else if (type_compatible(ctx, uLT, uRT)) {
+            struct QualType *composite = type_composite(ctx, uLT, uRT);
+            pointee = CreateQualType(ctx, composite->base, quals);
+        } else {
+            report_warning(ctx->report, Loc, "pointer type mismatch ('%T' and '%T')", ConvLT, ConvRT);
+            pointee = GetVoidType(ctx);
+        }
+
+        struct QualType *ResultTy = CreatePointerType(ctx, pointee);
+        TryImplicitConversion(ctx, LHS, ResultTy);
+        TryImplicitConversion(ctx, RHS, ResultTy);
+
+        return ResultTy;
     }
 
     if (IsNullptrType(canonLT) && !IsPointerType(canonRT)) {

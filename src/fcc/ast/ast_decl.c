@@ -243,7 +243,7 @@ bool decl_equal(struct ASTContext *ctx, struct Decl *da, struct Decl *db)
     case VarDecl: {
         auto a = container_of(da, struct VarDecl, decl);
         auto b = container_of(db, struct VarDecl, decl);
-        return type_equals(ctx, a->type, b->type);
+        return type_compatible(ctx, a->type, b->type);
     }
 
     case TypedefDecl: {

@@ -1,17 +1,5 @@
 // RUN: not %cc -fsyntax-only %s 2>&1 | FileCheck %s --implicit-check-not="error:" --implicit-check-not="warning:"
 
-#include <stddef.h>
-
-typedef int int2 __attribute__((vector_size(8)));
-
-struct record {
-    int value;
-};
-
-int array[2];
-
-void function(void);
-
 // CHECK: error: too few arguments to function call, expected 3, have 2
 void trivially_relocate_too_few(int *dst, int *src)
 {
@@ -33,6 +21,7 @@ void trivially_relocate_not_pointer(int dst, int *src)
 // CHECK: error: first argument to '__builtin_trivially_relocate' must be a pointer
 void trivially_relocate_array(int *src)
 {
+    int array[2];
     __builtin_trivially_relocate(array, src, 1);
 }
 
@@ -61,14 +50,20 @@ void trivially_relocate_const(const int *dst, const int *src)
 }
 
 // CHECK: error: first argument to '__builtin_trivially_relocate' must be relocatable
-void trivially_relocate_record(struct record *dst, struct record *src)
+void trivially_relocate_record(void)
 {
+    struct record {
+        int value;
+    } *dst = nullptr, *src = nullptr;
     __builtin_trivially_relocate(dst, src, 1);
 }
 
 // CHECK: error: first argument to '__builtin_trivially_relocate' must be relocatable
-void trivially_relocate_record_array(struct record (*dst)[2], struct record (*src)[2])
+void trivially_relocate_record_array(void)
 {
+    struct record {
+        int value;
+    } (*dst)[2] = nullptr, (*src)[2] = nullptr;
     __builtin_trivially_relocate(dst, src, 1);
 }
 
@@ -97,20 +92,25 @@ void trivially_relocate_pointer_count(int *dst, int *src, int *count)
 }
 
 // CHECK: error: casting 'struct record' to incompatible type '__size_t'
-void trivially_relocate_record_count(int *dst, int *src, struct record count)
+void trivially_relocate_record_count(int *dst, int *src)
 {
+    struct record {
+        int value;
+    } count = {};
     __builtin_trivially_relocate(dst, src, count);
 }
 
 // CHECK: error: incompatible pointer to integer conversion casting 'int[2]' to type '__size_t'
 void trivially_relocate_array_count(int *dst, int *src)
 {
+    int array[2];
     __builtin_trivially_relocate(dst, src, array);
 }
 
 // CHECK: error: incompatible pointer to integer conversion casting 'void (void)' to type '__size_t'
 void trivially_relocate_function_count(int *dst, int *src)
 {
+    void function(void);
     __builtin_trivially_relocate(dst, src, function);
 }
 
@@ -121,7 +121,9 @@ void trivially_relocate_nullptr_count(int *dst, int *src)
 }
 
 // CHECK: error: casting 'int2' to incompatible type '__size_t'
-void trivially_relocate_vector_count(int *dst, int *src, int2 count)
+void trivially_relocate_vector_count(int *dst, int *src)
 {
+    typedef int int2 __attribute__((vector_size(8)));
+    int2 count = {};
     __builtin_trivially_relocate(dst, src, count);
 }

@@ -117,6 +117,8 @@ bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
 
 bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType *b);
 
+struct QualType *type_composite(struct ASTContext *ctx, struct QualType *a, struct QualType *b);
+
 struct QualType *type_dup(struct ASTContext *ctx, struct QualType *type);
 
 struct QualType *type_decay(struct ASTContext *ctx, struct QualType *type);
