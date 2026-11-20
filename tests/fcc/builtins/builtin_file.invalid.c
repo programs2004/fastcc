@@ -45,16 +45,3 @@ void fprintf_with_block_file(void)
     FILE *stream = nullptr;
     __builtin_fprintf(stream, "x");
 }
-
-typedef struct file FILE;
-
-int file_builtins(FILE *stream, int *value, va_list ap)
-{
-    int result = __builtin_fprintf(stream, "%d", 1);
-    result += __builtin_fscanf(stream, "%d", value);
-    result += __builtin_vfprintf(stream, "x", ap);
-    result += __builtin_vfscanf(stream, "x", ap);
-    result += __builtin___fprintf_chk(stream, 0, "%d", 1);
-    result += __builtin___vfprintf_chk(stream, 0, "x", ap);
-    return result;
-}

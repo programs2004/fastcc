@@ -299,7 +299,11 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
 
         if (type->quals & TQ_VOLATILE) {
             fcc_puts(ctx, first ? "volatile" : " volatile");
+            first = false;
         }
+
+        if (!first)
+            type_space(ctx, empty);
 
         return;
     }
@@ -1188,6 +1192,108 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
     }
 
     return false;
+}
+
+struct QualType *type_composite(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
+{
+    if (type_equals(ctx, a, b))
+        return a;
+
+    struct QualType *t1 = type_desugar(ctx, a);
+    struct QualType *t2 = type_desugar(ctx, b);
+
+    if (IsEnumType(t1->base) != IsEnumType(t2->base))
+        return IsEnumType(t1->base) ? b : a;
+
+    if (IsVectorType(t1->base))
+        return a;
+
+    if (IsPointerType(t1->base)) {
+        auto p1 = type_container_of(t1, struct PointerType);
+        auto p2 = type_container_of(t2, struct PointerType);
+
+        struct QualType *pointee = type_composite(ctx, p1->pointee, p2->pointee);
+        if (pointee == p1->pointee)
+            return a;
+
+        if (pointee == p2->pointee)
+            return b;
+
+        struct QualType *pointer = CreatePointerType(ctx, pointee);
+        return CreateQualType(ctx, pointer->base, t1->quals);
+    }
+
+    if (IsArrayType(t1->base)) {
+        auto a1 = type_container_of(t1, struct IncompleteArrayType);
+        auto a2 = type_container_of(t2, struct IncompleteArrayType);
+
+        // 6.2.7p3: the size comes from a constant size, then a variable length, then an unknown size array.
+        struct QualType *array = t1;
+        if (IsConstantArrayType(t2->base) || IsIncompleteArrayType(t1->base)) {
+            array = t2;
+        }
+
+        struct QualType *elem = type_composite(ctx, a1->elem, a2->elem);
+        if (type_kind(t1->base) == type_kind(array->base) && elem == a1->elem)
+            return a;
+
+        if (type_kind(t2->base) == type_kind(array->base) && elem == a2->elem)
+            return b;
+
+        struct QualType *type;
+        if (IsConstantArrayType(array->base)) {
+            size_t size = type_container_of(array, struct ConstantArrayType)->size;
+            type = CreateConstantArrayType(ctx, elem, size, a1->quals);
+        } else if (IsVariableArrayType(array->base)) {
+            struct Expr *size = type_container_of(array, struct VariableArrayType)->size;
+            type = CreateVariableArrayType(ctx, elem, size, a1->quals);
+        } else {
+            type = CreateIncompleteArrayType(ctx, elem, a1->quals);
+        }
+
+        return CreateQualType(ctx, type->base, t1->quals);
+    }
+
+    if (IsFunctionProtoType(t1->base)) {
+        auto f1 = type_container_of(t1, struct FunctionProtoType);
+        auto f2 = type_container_of(t2, struct FunctionProtoType);
+
+        struct QualType *result = type_composite(ctx, f1->return_ty, f2->return_ty);
+        bool is_a = result == f1->return_ty;
+        bool is_b = result == f2->return_ty;
+
+        struct QualType *p1 = nullptr;
+        struct QualType *p2 = nullptr;
+
+        LIST_HEAD(params);
+        for (size_t i = 0; i < f1->num_params; i++) {
+            p1 = proto_next(ctx, p1, f1);
+            p2 = proto_next(ctx, p2, f2);
+
+            struct QualType *u1 = type_desugar(ctx, p1);
+            struct QualType *u2 = type_desugar(ctx, p2);
+
+            u1 = type_unqual(ctx, u1);
+            u2 = type_unqual(ctx, u2);
+
+            struct QualType *param = type_composite(ctx, u1, u2);
+            is_a &= param == u1;
+            is_b &= param == u2;
+
+            struct QualType *new = type_dup(ctx, param);
+            list_add_tail(&new->node, &params);
+        }
+
+        if (is_a)
+            return a;
+
+        if (is_b)
+            return b;
+
+        return CreateFunctionProtoType(ctx, result, &params, f1->is_vararg);
+    }
+
+    unreachable();
 }
 
 bool type_representable(struct ASTContext *ctx, struct Type *type, struct mps value)

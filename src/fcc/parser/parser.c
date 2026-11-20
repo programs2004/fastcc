@@ -46,11 +46,14 @@ static void diagnose_redefinition(struct parser *ctx, struct Decl *new, struct D
         auto new_decl = container_of(new, struct VarDecl, decl);
         auto old_decl = container_of(old, struct VarDecl, decl);
 
-        if (type_equals(ctx->ast, new_decl->type, old_decl->type)) {
+        if (type_compatible(ctx->ast, new_decl->type, old_decl->type)) {
             report_error(ctx->report, new->Loc, "redefinition of '%S'", new->symbol);
-        } else {
+        } else if (new_decl->is_definition) {
             report_error(ctx->report, new->Loc, "redefinition of '%S' with a different type: '%T' vs '%T'", new->symbol,
                          new_decl->type, old_decl->type);
+        } else {
+            report_error(ctx->report, new->Loc, "redeclaration of '%S' with a different type: '%T' vs '%T'",
+                         new->symbol, new_decl->type, old_decl->type);
         }
         return;
     }
@@ -105,10 +108,13 @@ static bool scope_put_root(struct parser *ctx, struct rb_root *root, struct Decl
                     }
                 }
 
+                new->type = type_composite(ctx->ast, new->type, old->type);
                 redecl_merge(&new->redecl, &old->redecl);
             } else if (node->kind == FunctionDecl) {
                 auto new = container_of(node, struct FunctionDecl, decl);
                 auto old = container_of(data, struct FunctionDecl, decl);
+
+                new->type = type_composite(ctx->ast, new->type, old->type);
                 redecl_merge(&new->redecl, &old->redecl);
             } else if (node->kind == EnumDecl) {
                 auto new = container_of(node, struct EnumDecl, decl);

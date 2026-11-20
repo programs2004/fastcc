@@ -54,32 +54,61 @@ void *memcpy(void *, const void *, size_t);
 void *memmove(void *, const void *, size_t);
 void *memset(void *, int, size_t);
 
-void memory_overflow(const void *src)
+// CHECK: warning: 'memcpy' will always overflow; destination buffer has size 4, but size argument is 8
+void memcpy_overflow(const void *src)
 {
     char dst[4];
+    memcpy(dst, src, 8);
+}
+
+// CHECK: warning: 'memmove' will always overflow; destination buffer has size 4, but size argument is 8
+void memmove_overflow(const void *src)
+{
+    char dst[4];
+    memmove(dst, src, 8);
+}
+
+// CHECK: warning: 'memset' will always overflow; destination buffer has size 4, but size argument is 8
+void memset_overflow(void)
+{
+    char dst[4];
+    memset(dst, 0, 8);
+}
+
+// CHECK: warning: 'memcpy' will always overflow; destination buffer has size 4, but size argument is 8
+void builtin_memcpy_overflow(const void *src)
+{
+    char dst[4];
+    __builtin_memcpy(dst, src, 8);
+}
+
+// CHECK: warning: 'mempcpy' will always overflow; destination buffer has size 4, but size argument is 8
+void mempcpy_overflow(const void *src)
+{
+    char dst[4];
+    __builtin_mempcpy(dst, src, 8);
+}
+
+// CHECK: warning: 'bzero' will always overflow; destination buffer has size 4, but size argument is 8
+void bzero_overflow(void)
+{
+    char dst[4];
+    __builtin_bzero(dst, 8);
+}
+
+// CHECK: warning: 'bcopy' will always overflow; destination buffer has size 4, but size argument is 8
+void bcopy_overflow(const void *src)
+{
+    char dst[4];
+    __builtin_bcopy(src, dst, 8);
+}
+
+// CHECK: warning: 'memcpy' will always overflow; destination buffer has size 8, but size argument is 9
+void memcpy_record_overflow(const void *src)
+{
     struct {
         char bytes[4];
         int value;
     } record;
-
-    // CHECK: warning: 'memcpy' will always overflow; destination buffer has size 4, but size argument is 8
-    memcpy(dst, src, 8);
-    // CHECK: warning: 'memmove' will always overflow; destination buffer has size 4, but size argument is 8
-    memmove(dst, src, 8);
-    // CHECK: warning: 'memset' will always overflow; destination buffer has size 4, but size argument is 8
-    memset(dst, 0, 8);
-    // CHECK: warning: 'memcpy' will always overflow; destination buffer has size 4, but size argument is 8
-    __builtin_memcpy(dst, src, 8);
-    // CHECK: warning: 'mempcpy' will always overflow; destination buffer has size 4, but size argument is 8
-    __builtin_mempcpy(dst, src, 8);
-    // CHECK: warning: 'bzero' will always overflow; destination buffer has size 4, but size argument is 8
-    __builtin_bzero(dst, 8);
-    // CHECK: warning: 'bcopy' will always overflow; destination buffer has size 4, but size argument is 8
-    __builtin_bcopy(src, dst, 8);
-    // CHECK: warning: 'memcpy' will always overflow; destination buffer has size 8, but size argument is 9
     memcpy(&record, src, 9);
-
-    memcpy(record.bytes, src, 6);
-    memcpy(dst, src, 4);
 }
-

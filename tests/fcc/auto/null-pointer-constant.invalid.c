@@ -13,6 +13,12 @@ int bad_global_pointer_to_integer = (int *)0;
 // CHECK: error: incompatible integer to pointer conversion initializing 'int *' with an expression of type 'const int'
 int *bad_const_global = not_a_named_constant;
 
+// CHECK: error: initializing 'typeof (nullptr)' with an expression of incompatible type 'const void *'
+typeof(nullptr) qualified_void_null = (const void *)0;
+
+// CHECK: error: initializing 'typeof (nullptr)' with an expression of incompatible type 'void *'
+typeof(nullptr) nested_void_null = (void *)(void *)0;
+
 // CHECK: error: static assertion failed due to requirement 'nullptr'
 static_assert(nullptr);
 
