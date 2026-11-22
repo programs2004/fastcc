@@ -184,6 +184,31 @@ CraneliftValue cranelift_load(struct CraneliftBuilder *ctx, CraneliftType type, 
 
 CraneliftValue cranelift_atomic_load(struct CraneliftBuilder *ctx, CraneliftType type, CraneliftValue addr, u8 align);
 
+CraneliftValue cranelift_atomic_xchg(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, u8 align);
+
+CraneliftValue cranelift_atomic_add(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, u8 align);
+
+CraneliftValue cranelift_atomic_sub(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, u8 align);
+
+CraneliftValue cranelift_atomic_and(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, u8 align);
+
+CraneliftValue cranelift_atomic_nand(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, u8 align);
+
+CraneliftValue cranelift_atomic_or(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, u8 align);
+
+CraneliftValue cranelift_atomic_xor(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, u8 align);
+
+CraneliftValue cranelift_atomic_smax(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, u8 align);
+
+CraneliftValue cranelift_atomic_smin(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, u8 align);
+
+CraneliftValue cranelift_atomic_umax(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, u8 align);
+
+CraneliftValue cranelift_atomic_umin(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue value, u8 align);
+
+CraneliftValue cranelift_atomic_cas(struct CraneliftBuilder *ctx, CraneliftValue addr, CraneliftValue expected,
+                                    CraneliftValue desired, u8 align);
+
 void cranelift_br(struct CraneliftBuilder *ctx, CraneliftBlock block, CraneliftValue values[], size_t num_values);
 
 void cranelift_brif(struct CraneliftBuilder *ctx, CraneliftValue cond, CraneliftBlock block_true,

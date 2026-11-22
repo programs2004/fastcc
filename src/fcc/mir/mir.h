@@ -401,6 +401,27 @@ struct MirInst {
         MIR_INST_ASSUME,
         MIR_INST_ATAN,
         MIR_INST_ATAN2,
+        MIR_INST_ATOMIC_ADD,
+        MIR_INST_ATOMIC_AND,
+        MIR_INST_ATOMIC_FADD,
+        MIR_INST_ATOMIC_FMAX,
+        MIR_INST_ATOMIC_FMAXIMUM,
+        MIR_INST_ATOMIC_FMAXIMUMNUM,
+        MIR_INST_ATOMIC_FMIN,
+        MIR_INST_ATOMIC_FMINIMUM,
+        MIR_INST_ATOMIC_FMINIMUMNUM,
+        MIR_INST_ATOMIC_FSUB,
+        MIR_INST_ATOMIC_NAND,
+        MIR_INST_ATOMIC_OR,
+        MIR_INST_ATOMIC_SMAX,
+        MIR_INST_ATOMIC_SMIN,
+        MIR_INST_ATOMIC_SUB,
+        MIR_INST_ATOMIC_UDEC_WRAP,
+        MIR_INST_ATOMIC_UINC_WRAP,
+        MIR_INST_ATOMIC_UMAX,
+        MIR_INST_ATOMIC_UMIN,
+        MIR_INST_ATOMIC_XCHG,
+        MIR_INST_ATOMIC_XOR,
         MIR_INST_BAND,
         MIR_INST_BITCAST,
         MIR_INST_BITREV,
@@ -415,6 +436,8 @@ struct MirInst {
         MIR_INST_CEIL,
         MIR_INST_CLMUL,
         MIR_INST_CLZ,
+        MIR_INST_CMPXCHG_WEAK,
+        MIR_INST_CMPXCHG,
         MIR_INST_COS,
         MIR_INST_COSH,
         MIR_INST_CTZ,
@@ -446,6 +469,7 @@ struct MirInst {
         MIR_INST_FCVT_TO_UINT,
         MIR_INST_FDEMOTE,
         MIR_INST_FDIV,
+        MIR_INST_FENCE_SINGLETHREAD,
         MIR_INST_FENCE,
         MIR_INST_FLOOR,
         MIR_INST_FMA,
@@ -496,10 +520,6 @@ struct MirInst {
         MIR_INST_LDEXP,
         MIR_INST_LLRINT,
         MIR_INST_LLROUND,
-        MIR_INST_LOAD_ACQUIRE,
-        MIR_INST_LOAD_CONSUME,
-        MIR_INST_LOAD_RELAXED,
-        MIR_INST_LOAD_SEQ_CST,
         MIR_INST_LOAD,
         MIR_INST_LOG,
         MIR_INST_LOG10,
@@ -562,9 +582,6 @@ struct MirInst {
         MIR_INST_SSHR,
         MIR_INST_SSUB_OVERFLOW,
         MIR_INST_SSUB_SAT,
-        MIR_INST_STORE_RELAXED,
-        MIR_INST_STORE_RELEASE,
-        MIR_INST_STORE_SEQ_CST,
         MIR_INST_STORE,
         MIR_INST_SWITCH,
         MIR_INST_TAN,
@@ -586,7 +603,17 @@ struct MirInst {
         MIR_INST_VA_COPY,
         MIR_INST_VA_END,
         MIR_INST_VA_START,
-    } kind;
+    } kind : 8;
+
+    enum MirAtomicOrdering {
+        MIR_ATOMIC_NONE,
+        MIR_ATOMIC_RELAXED,
+        MIR_ATOMIC_ACQUIRE,
+        MIR_ATOMIC_RELEASE,
+        MIR_ATOMIC_ACQ_REL,
+        MIR_ATOMIC_SEQ_CST,
+    } ordering : 3;
+
     struct list_head node;
 };
 
@@ -594,7 +621,11 @@ struct MirValue *mir_get_operand(struct MirInst *inst, size_t index);
 
 void mir_set_operand(struct MirInst *inst, size_t index, struct MirValue *value);
 
-struct MirInst *mir_emit_fence(struct MirBuilder *ctx);
+void mir_set_ordering(struct MirInst *inst, enum MirAtomicOrdering ordering);
+
+struct MirInst *mir_emit_fence(struct MirBuilder *ctx, enum MirAtomicOrdering ordering);
+
+struct MirInst *mir_emit_fence_singlethread(struct MirBuilder *ctx, enum MirAtomicOrdering ordering);
 
 struct MirInst *mir_emit_unreachable(struct MirBuilder *ctx);
 
@@ -637,18 +668,6 @@ struct LoadInst {
 
 struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr, u64 alignment);
 
-struct MirValue *mir_emit_load_relaxed(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,
-                                       u64 alignment);
-
-struct MirValue *mir_emit_load_consume(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,
-                                       u64 alignment);
-
-struct MirValue *mir_emit_load_acquire(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,
-                                       u64 alignment);
-
-struct MirValue *mir_emit_load_seq_cst(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,
-                                       u64 alignment);
-
 struct StoreInst {
     union {
         struct MirInst;
@@ -662,14 +681,100 @@ struct StoreInst {
 
 struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *dst, struct MirValue *src, u64 alignment);
 
-struct MirInst *mir_emit_store_relaxed(struct MirBuilder *ctx, struct MirValue *dst, struct MirValue *src,
-                                       u64 alignment);
+struct AtomicRMWInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
 
-struct MirInst *mir_emit_store_release(struct MirBuilder *ctx, struct MirValue *dst, struct MirValue *src,
-                                       u64 alignment);
+    u64 alignment;
+    struct MirValue *addr;
+    struct MirValue *value;
+};
 
-struct MirInst *mir_emit_store_seq_cst(struct MirBuilder *ctx, struct MirValue *dst, struct MirValue *src,
-                                       u64 alignment);
+struct MirValue *mir_emit_atomic_xchg(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                      u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_add(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                     u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_sub(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                     u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_and(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                     u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_nand(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                      u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_or(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                    u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_xor(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                     u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_smax(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                      u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_smin(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                      u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_umax(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                      u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_umin(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                      u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_fadd(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                      u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_fsub(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                      u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_fmax(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                      u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_fmin(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                      u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_fmaximum(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                          u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_fminimum(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                          u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_fmaximumnum(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                             u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_fminimumnum(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                             u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_uinc_wrap(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                           u64 alignment, enum MirAtomicOrdering ordering);
+
+struct MirValue *mir_emit_atomic_udec_wrap(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *value,
+                                           u64 alignment, enum MirAtomicOrdering ordering);
+
+struct CmpXchgInst {
+    union {
+        struct MirInst;
+        struct MirInst inst;
+    };
+
+    u64 alignment;
+    struct MirValue *addr;
+    struct MirValue *expected;
+    struct MirValue *desired;
+    enum MirAtomicOrdering failure;
+};
+
+struct MirValue *mir_emit_cmpxchg(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *expected,
+                                  struct MirValue *desired, u64 alignment, enum MirAtomicOrdering success,
+                                  enum MirAtomicOrdering failure);
+
+struct MirValue *mir_emit_cmpxchg_weak(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *expected,
+                                       struct MirValue *desired, u64 alignment, enum MirAtomicOrdering success,
+                                       enum MirAtomicOrdering failure);
 
 struct MemCpyInst {
     union {
