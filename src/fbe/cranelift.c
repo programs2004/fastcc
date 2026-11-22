@@ -885,7 +885,7 @@ static CraneliftValue cl_address(struct CLBuilder *ctx, struct LirValue *value, 
 static void cl_emit_store(struct CLBuilder *ctx, struct LirStoreInst *inst)
 {
     CraneliftValue src = cl_value(ctx, inst->src);
-    if (inst->kind != LIR_INST_STORE) {
+    if (inst->ordering != LIR_ATOMIC_NONE) {
         CraneliftValue dst = cl_value(ctx, inst->dst);
         cranelift_atomic_store(ctx->builder, dst, src, inst->alignment);
         return;
@@ -1091,7 +1091,7 @@ static CraneliftValue cl_emit_alloca(struct CLBuilder *ctx, struct LirAllocaInst
 static CraneliftValue cl_emit_load(struct CLBuilder *ctx, struct LirLoadInst *inst)
 {
     CraneliftType type = cl_builtin_type(ctx->module, inst->type);
-    if (inst->kind != LIR_INST_LOAD) {
+    if (inst->ordering != LIR_ATOMIC_NONE) {
         CraneliftValue src = cl_value(ctx, inst->addr);
         return cranelift_atomic_load(ctx->builder, type, src, inst->alignment);
     }
@@ -1099,6 +1099,14 @@ static CraneliftValue cl_emit_load(struct CLBuilder *ctx, struct LirLoadInst *in
     s32 offset;
     CraneliftValue src = cl_address(ctx, inst->addr, &offset);
     return cranelift_load(ctx->builder, type, src, offset, inst->alignment);
+}
+
+static CraneliftValue cl_emit_cmpxchg(struct CLBuilder *ctx, struct LirCmpXchgInst *inst)
+{
+    CraneliftValue addr = cl_value(ctx, inst->addr);
+    CraneliftValue expected = cl_value(ctx, inst->expected);
+    CraneliftValue desired = cl_value(ctx, inst->desired);
+    return cranelift_atomic_cas(ctx->builder, addr, expected, desired, inst->alignment);
 }
 
 static CraneliftValue cl_emit_unary(struct CLBuilder *ctx, struct LirUnaryInst *inst)
@@ -1595,13 +1603,104 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_LOAD:
-    case LIR_INST_LOAD_RELAXED:
-    case LIR_INST_LOAD_CONSUME:
-    case LIR_INST_LOAD_ACQUIRE:
-    case LIR_INST_LOAD_SEQ_CST: {
+    case LIR_INST_LOAD: {
         auto derived = container_of(inst, struct LirLoadInst, inst);
         CraneliftValue value = cl_emit_load(ctx, derived);
+        cl_result_put(ctx, inst, 0, value);
+        break;
+    }
+
+    case LIR_INST_ATOMIC_XCHG: {
+        auto derived = container_of(inst, struct LirAtomicRMWInst, inst);
+        CraneliftValue addr = cl_value(ctx, derived->addr);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        cl_result_put(ctx, inst, 0, cranelift_atomic_xchg(ctx->builder, addr, value, derived->alignment));
+        break;
+    }
+
+    case LIR_INST_ATOMIC_ADD: {
+        auto derived = container_of(inst, struct LirAtomicRMWInst, inst);
+        CraneliftValue addr = cl_value(ctx, derived->addr);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        cl_result_put(ctx, inst, 0, cranelift_atomic_add(ctx->builder, addr, value, derived->alignment));
+        break;
+    }
+
+    case LIR_INST_ATOMIC_SUB: {
+        auto derived = container_of(inst, struct LirAtomicRMWInst, inst);
+        CraneliftValue addr = cl_value(ctx, derived->addr);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        cl_result_put(ctx, inst, 0, cranelift_atomic_sub(ctx->builder, addr, value, derived->alignment));
+        break;
+    }
+
+    case LIR_INST_ATOMIC_AND: {
+        auto derived = container_of(inst, struct LirAtomicRMWInst, inst);
+        CraneliftValue addr = cl_value(ctx, derived->addr);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        cl_result_put(ctx, inst, 0, cranelift_atomic_and(ctx->builder, addr, value, derived->alignment));
+        break;
+    }
+
+    case LIR_INST_ATOMIC_NAND: {
+        auto derived = container_of(inst, struct LirAtomicRMWInst, inst);
+        CraneliftValue addr = cl_value(ctx, derived->addr);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        cl_result_put(ctx, inst, 0, cranelift_atomic_nand(ctx->builder, addr, value, derived->alignment));
+        break;
+    }
+
+    case LIR_INST_ATOMIC_OR: {
+        auto derived = container_of(inst, struct LirAtomicRMWInst, inst);
+        CraneliftValue addr = cl_value(ctx, derived->addr);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        cl_result_put(ctx, inst, 0, cranelift_atomic_or(ctx->builder, addr, value, derived->alignment));
+        break;
+    }
+
+    case LIR_INST_ATOMIC_XOR: {
+        auto derived = container_of(inst, struct LirAtomicRMWInst, inst);
+        CraneliftValue addr = cl_value(ctx, derived->addr);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        cl_result_put(ctx, inst, 0, cranelift_atomic_xor(ctx->builder, addr, value, derived->alignment));
+        break;
+    }
+
+    case LIR_INST_ATOMIC_SMAX: {
+        auto derived = container_of(inst, struct LirAtomicRMWInst, inst);
+        CraneliftValue addr = cl_value(ctx, derived->addr);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        cl_result_put(ctx, inst, 0, cranelift_atomic_smax(ctx->builder, addr, value, derived->alignment));
+        break;
+    }
+
+    case LIR_INST_ATOMIC_SMIN: {
+        auto derived = container_of(inst, struct LirAtomicRMWInst, inst);
+        CraneliftValue addr = cl_value(ctx, derived->addr);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        cl_result_put(ctx, inst, 0, cranelift_atomic_smin(ctx->builder, addr, value, derived->alignment));
+        break;
+    }
+
+    case LIR_INST_ATOMIC_UMAX: {
+        auto derived = container_of(inst, struct LirAtomicRMWInst, inst);
+        CraneliftValue addr = cl_value(ctx, derived->addr);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        cl_result_put(ctx, inst, 0, cranelift_atomic_umax(ctx->builder, addr, value, derived->alignment));
+        break;
+    }
+
+    case LIR_INST_ATOMIC_UMIN: {
+        auto derived = container_of(inst, struct LirAtomicRMWInst, inst);
+        CraneliftValue addr = cl_value(ctx, derived->addr);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        cl_result_put(ctx, inst, 0, cranelift_atomic_umin(ctx->builder, addr, value, derived->alignment));
+        break;
+    }
+
+    case LIR_INST_CMPXCHG: {
+        auto derived = container_of(inst, struct LirCmpXchgInst, inst);
+        CraneliftValue value = cl_emit_cmpxchg(ctx, derived);
         cl_result_put(ctx, inst, 0, value);
         break;
     }
@@ -1761,10 +1860,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_STORE:
-    case LIR_INST_STORE_RELAXED:
-    case LIR_INST_STORE_RELEASE:
-    case LIR_INST_STORE_SEQ_CST: {
+    case LIR_INST_STORE: {
         auto derived = container_of(inst, struct LirStoreInst, inst);
         cl_emit_store(ctx, derived);
         break;
@@ -1798,6 +1894,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
     }
 
     case LIR_INST_FENCE:
+    case LIR_INST_FENCE_SINGLETHREAD:
         cranelift_fence(ctx->builder);
         break;
 

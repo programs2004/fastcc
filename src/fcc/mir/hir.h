@@ -318,7 +318,13 @@ struct MirBlock *hir_block_new(struct HirBuilder *ctx);
 
 void hir_builder_append(struct HirBuilder *ctx, struct MirBlock *block);
 
-struct MirInst *hir_emit_fence(struct HirBuilder *ctx);
+struct MirInst *hir_value_inst(struct HirValue value);
+
+void hir_set_ordering(struct MirInst *inst, enum MirAtomicOrdering ordering);
+
+struct MirInst *hir_emit_fence(struct HirBuilder *ctx, enum MirAtomicOrdering ordering);
+
+struct MirInst *hir_emit_fence_singlethread(struct HirBuilder *ctx, enum MirAtomicOrdering ordering);
 
 struct MirInst *hir_emit_unreachable(struct HirBuilder *ctx);
 
@@ -331,21 +337,89 @@ struct HirValue hir_emit_get_bitfield(struct HirBuilder *ctx, struct HirValue ad
 
 struct HirValue hir_emit_load(struct HirBuilder *ctx, struct HirValue addr);
 
-struct HirValue hir_emit_load_relaxed(struct HirBuilder *ctx, struct HirValue addr);
-
-struct HirValue hir_emit_load_consume(struct HirBuilder *ctx, struct HirValue addr);
-
-struct HirValue hir_emit_load_acquire(struct HirBuilder *ctx, struct HirValue addr);
-
-struct HirValue hir_emit_load_seq_cst(struct HirBuilder *ctx, struct HirValue addr);
-
 struct MirInst *hir_emit_store(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src);
 
-struct MirInst *hir_emit_store_relaxed(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src);
+struct HirValue hir_emit_atomic_xchg(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                     enum MirAtomicOrdering ordering);
 
-struct MirInst *hir_emit_store_release(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src);
+struct HirValue hir_emit_atomic_fetch_add(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering);
 
-struct MirInst *hir_emit_store_seq_cst(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src);
+struct HirValue hir_emit_atomic_fetch_sub(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_fetch_and(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_fetch_nand(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                           enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_fetch_or(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                         enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_fetch_xor(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_fetch_max(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_fetch_min(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_fetch_fminimum(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                               enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_fetch_fmaximum(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                               enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_fetch_fminimum_num(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                                   enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_fetch_fmaximum_num(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                                   enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_fetch_uinc(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                           enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_fetch_udec(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                           enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_add_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_sub_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_and_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_nand_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                           enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_or_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                         enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_xor_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_max_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_min_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering);
+
+struct HirValue hir_emit_atomic_cmpxchg(struct HirBuilder *ctx, struct HirValue addr, struct HirValue expected,
+                                        struct HirValue desired, enum MirAtomicOrdering success_ordering,
+                                        enum MirAtomicOrdering failure_ordering, struct HirValue *success);
+
+struct HirValue hir_emit_atomic_cmpxchg_weak(struct HirBuilder *ctx, struct HirValue addr, struct HirValue expected,
+                                             struct HirValue desired, enum MirAtomicOrdering success_ordering,
+                                             enum MirAtomicOrdering failure_ordering, struct HirValue *success);
+
+struct HirValue hir_emit_atomic_test_and_set(struct HirBuilder *ctx, struct HirValue addr,
+                                             enum MirAtomicOrdering ordering);
+
+struct MirInst *hir_emit_atomic_clear(struct HirBuilder *ctx, struct HirValue addr, enum MirAtomicOrdering ordering);
 
 struct HirValue hir_emit_set_bitfield(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                       struct BitFieldInfo *field);

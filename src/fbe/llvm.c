@@ -523,22 +523,20 @@ static LLVMValueRef llvm_emit_phi(struct LLVMBuilder *ctx, struct PhiInst *inst)
     return LLVMBuildPhi(ctx->builder, llvm_type(ctx->module, inst->type), "");
 }
 
-static LLVMAtomicOrdering llvm_atomic_order(enum MirInstKind kind)
+static LLVMAtomicOrdering llvm_atomic_ordering(enum MirAtomicOrdering ordering)
 {
-    switch (kind) {
-    case MIR_INST_LOAD:
-    case MIR_INST_STORE:
+    switch (ordering) {
+    case MIR_ATOMIC_NONE:
         return LLVMAtomicOrderingNotAtomic;
-    case MIR_INST_LOAD_RELAXED:
-    case MIR_INST_STORE_RELAXED:
+    case MIR_ATOMIC_RELAXED:
         return LLVMAtomicOrderingMonotonic;
-    case MIR_INST_LOAD_CONSUME:
-    case MIR_INST_LOAD_ACQUIRE:
+    case MIR_ATOMIC_ACQUIRE:
         return LLVMAtomicOrderingAcquire;
-    case MIR_INST_STORE_RELEASE:
+    case MIR_ATOMIC_RELEASE:
         return LLVMAtomicOrderingRelease;
-    case MIR_INST_LOAD_SEQ_CST:
-    case MIR_INST_STORE_SEQ_CST:
+    case MIR_ATOMIC_ACQ_REL:
+        return LLVMAtomicOrderingAcquireRelease;
+    case MIR_ATOMIC_SEQ_CST:
         return LLVMAtomicOrderingSequentiallyConsistent;
     default:
         unreachable();
@@ -550,9 +548,38 @@ static LLVMValueRef llvm_emit_store(struct LLVMBuilder *ctx, struct StoreInst *i
     LLVMValueRef src = llvm_value(ctx->module, inst->src);
     LLVMValueRef dst = llvm_value(ctx->module, inst->dst);
     LLVMValueRef value = LLVMBuildStore(ctx->builder, src, dst);
-    LLVMSetOrdering(value, llvm_atomic_order(inst->kind));
+    LLVMSetOrdering(value, llvm_atomic_ordering(inst->ordering));
     LLVMSetAlignment(value, inst->alignment);
     return value;
+}
+
+static LLVMValueRef llvm_emit_atomic_rmw(struct LLVMBuilder *ctx, struct AtomicRMWInst *inst, LLVMAtomicRMWBinOp op)
+{
+    LLVMValueRef addr = llvm_value(ctx->module, inst->addr);
+    LLVMValueRef value = llvm_value(ctx->module, inst->value);
+    LLVMAtomicOrdering ordering = llvm_atomic_ordering(inst->ordering);
+    LLVMValueRef result = LLVMBuildAtomicRMW(ctx->builder, op, addr, value, ordering, false);
+    LLVMSetAlignment(result, inst->alignment);
+    return result;
+}
+
+static LLVMValueRef llvm_emit_cmpxchg(struct LLVMBuilder *ctx, struct CmpXchgInst *inst)
+{
+    LLVMValueRef addr = llvm_value(ctx->module, inst->addr);
+    LLVMValueRef desired = llvm_value(ctx->module, inst->desired);
+    LLVMValueRef expected = llvm_value(ctx->module, inst->expected);
+    LLVMAtomicOrdering failure = llvm_atomic_ordering(inst->failure);
+    LLVMAtomicOrdering success = llvm_atomic_ordering(inst->ordering);
+    LLVMValueRef result = LLVMBuildAtomicCmpXchg(ctx->builder, addr, expected, desired, success, failure, false);
+    LLVMSetAlignment(result, inst->alignment);
+    return result;
+}
+
+static LLVMValueRef llvm_emit_cmpxchg_weak(struct LLVMBuilder *ctx, struct CmpXchgInst *inst)
+{
+    LLVMValueRef result = llvm_emit_cmpxchg(ctx, inst);
+    LLVMSetWeak(result, true);
+    return result;
 }
 
 static LLVMValueRef llvm_emit_memcpy(struct LLVMBuilder *ctx, struct MemCpyInst *inst)
@@ -676,9 +703,14 @@ static LLVMValueRef llvm_emit_assume_separate_storage(struct LLVMBuilder *ctx, s
     return result;
 }
 
-static LLVMValueRef llvm_emit_fence(struct LLVMBuilder *ctx)
+static LLVMValueRef llvm_emit_fence(struct LLVMBuilder *ctx, struct MirInst *inst)
 {
-    return LLVMBuildFence(ctx->builder, LLVMAtomicOrderingSequentiallyConsistent, false, "");
+    return LLVMBuildFence(ctx->builder, llvm_atomic_ordering(inst->ordering), false, "");
+}
+
+static LLVMValueRef llvm_emit_fence_singlethread(struct LLVMBuilder *ctx, struct MirInst *inst)
+{
+    return LLVMBuildFence(ctx->builder, llvm_atomic_ordering(inst->ordering), true, "");
 }
 
 static LLVMValueRef llvm_emit_return(struct LLVMBuilder *ctx, struct ReturnInst *inst)
@@ -720,7 +752,7 @@ static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *ins
     LLVMTypeRef type = llvm_type(ctx->module, inst->type);
     LLVMValueRef addr = llvm_value(ctx->module, inst->addr);
     LLVMValueRef value = LLVMBuildLoad2(ctx->builder, type, addr, "");
-    LLVMSetOrdering(value, llvm_atomic_order(inst->kind));
+    LLVMSetOrdering(value, llvm_atomic_ordering(inst->ordering));
     LLVMSetAlignment(value, inst->alignment);
     return value;
 }
@@ -1633,21 +1665,129 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
         return llvm_emit_alloca_dynamic(ctx, derived);
     }
 
-    case MIR_INST_LOAD:
-    case MIR_INST_LOAD_RELAXED:
-    case MIR_INST_LOAD_CONSUME:
-    case MIR_INST_LOAD_ACQUIRE:
-    case MIR_INST_LOAD_SEQ_CST: {
+    case MIR_INST_LOAD: {
         auto derived = container_of(inst, struct LoadInst, inst);
         return llvm_emit_load(ctx, derived);
     }
 
-    case MIR_INST_STORE:
-    case MIR_INST_STORE_RELAXED:
-    case MIR_INST_STORE_RELEASE:
-    case MIR_INST_STORE_SEQ_CST: {
+    case MIR_INST_STORE: {
         auto derived = container_of(inst, struct StoreInst, inst);
         return llvm_emit_store(ctx, derived);
+    }
+
+    case MIR_INST_ATOMIC_XCHG: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpXchg);
+    }
+
+    case MIR_INST_ATOMIC_ADD: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpAdd);
+    }
+
+    case MIR_INST_ATOMIC_SUB: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpSub);
+    }
+
+    case MIR_INST_ATOMIC_AND: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpAnd);
+    }
+
+    case MIR_INST_ATOMIC_NAND: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpNand);
+    }
+
+    case MIR_INST_ATOMIC_OR: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpOr);
+    }
+
+    case MIR_INST_ATOMIC_XOR: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpXor);
+    }
+
+    case MIR_INST_ATOMIC_SMAX: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpMax);
+    }
+
+    case MIR_INST_ATOMIC_SMIN: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpMin);
+    }
+
+    case MIR_INST_ATOMIC_UMAX: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpUMax);
+    }
+
+    case MIR_INST_ATOMIC_UMIN: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpUMin);
+    }
+
+    case MIR_INST_ATOMIC_FADD: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpFAdd);
+    }
+
+    case MIR_INST_ATOMIC_FSUB: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpFSub);
+    }
+
+    case MIR_INST_ATOMIC_FMAX: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpFMax);
+    }
+
+    case MIR_INST_ATOMIC_FMIN: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpFMin);
+    }
+
+    case MIR_INST_ATOMIC_FMAXIMUM: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpFMaximum);
+    }
+
+    case MIR_INST_ATOMIC_FMINIMUM: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpFMinimum);
+    }
+
+    case MIR_INST_ATOMIC_FMAXIMUMNUM: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpFMaximumNum);
+    }
+
+    case MIR_INST_ATOMIC_FMINIMUMNUM: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpFMinimumNum);
+    }
+
+    case MIR_INST_ATOMIC_UINC_WRAP: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpUIncWrap);
+    }
+
+    case MIR_INST_ATOMIC_UDEC_WRAP: {
+        auto derived = container_of(inst, struct AtomicRMWInst, inst);
+        return llvm_emit_atomic_rmw(ctx, derived, LLVMAtomicRMWBinOpUDecWrap);
+    }
+
+    case MIR_INST_CMPXCHG: {
+        auto derived = container_of(inst, struct CmpXchgInst, inst);
+        return llvm_emit_cmpxchg(ctx, derived);
+    }
+
+    case MIR_INST_CMPXCHG_WEAK: {
+        auto derived = container_of(inst, struct CmpXchgInst, inst);
+        return llvm_emit_cmpxchg_weak(ctx, derived);
     }
 
     case MIR_INST_BR: {
@@ -1676,7 +1816,10 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     }
 
     case MIR_INST_FENCE:
-        return llvm_emit_fence(ctx);
+        return llvm_emit_fence(ctx, inst);
+
+    case MIR_INST_FENCE_SINGLETHREAD:
+        return llvm_emit_fence_singlethread(ctx, inst);
 
     case MIR_INST_UNREACHABLE:
         return LLVMBuildUnreachable(ctx->builder);

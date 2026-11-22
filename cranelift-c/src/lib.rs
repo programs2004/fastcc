@@ -2,9 +2,9 @@ use cranelift::prelude::*;
 use cranelift_codegen::Context;
 use cranelift_codegen::binemit::Reloc;
 use cranelift_codegen::ir::{
-    AbiParam, ArgumentExtension, ArgumentPurpose, Block, BlockArg, Endianness, InstBuilder,
-    MemFlagsData, Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Type, UserFuncName,
-    Value,
+    AbiParam, ArgumentExtension, ArgumentPurpose, AtomicRmwOp, Block, BlockArg, Endianness,
+    InstBuilder, MemFlagsData, Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Type,
+    UserFuncName, Value,
 };
 use cranelift_codegen::isa;
 use cranelift_codegen::settings;
@@ -732,6 +732,168 @@ pub extern "C" fn cranelift_atomic_store(
             Value::from_u32(value),
             Value::from_u32(addr),
         );
+    }
+}
+
+unsafe fn emit_atomic_rmw(
+    builder: *mut CraneliftBuilder,
+    op: AtomicRmwOp,
+    addr: CraneliftValue,
+    value: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe {
+        let ty = builder_ref(builder)
+            .func
+            .dfg
+            .value_type(Value::from_u32(value));
+
+        builder_mut(builder)
+            .ins()
+            .atomic_rmw(
+                ty,
+                mem_flags_for_align(align, ty.bytes() as u8),
+                op,
+                Value::from_u32(addr),
+                Value::from_u32(value),
+            )
+            .as_u32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_xchg(
+    builder: *mut CraneliftBuilder,
+    addr: CraneliftValue,
+    value: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Xchg, addr, value, align) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_add(
+    builder: *mut CraneliftBuilder,
+    addr: CraneliftValue,
+    value: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Add, addr, value, align) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_sub(
+    builder: *mut CraneliftBuilder,
+    addr: CraneliftValue,
+    value: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Sub, addr, value, align) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_and(
+    builder: *mut CraneliftBuilder,
+    addr: CraneliftValue,
+    value: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::And, addr, value, align) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_nand(
+    builder: *mut CraneliftBuilder,
+    addr: CraneliftValue,
+    value: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Nand, addr, value, align) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_or(
+    builder: *mut CraneliftBuilder,
+    addr: CraneliftValue,
+    value: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Or, addr, value, align) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_xor(
+    builder: *mut CraneliftBuilder,
+    addr: CraneliftValue,
+    value: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Xor, addr, value, align) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_smax(
+    builder: *mut CraneliftBuilder,
+    addr: CraneliftValue,
+    value: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Smax, addr, value, align) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_smin(
+    builder: *mut CraneliftBuilder,
+    addr: CraneliftValue,
+    value: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Smin, addr, value, align) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_umax(
+    builder: *mut CraneliftBuilder,
+    addr: CraneliftValue,
+    value: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Umax, addr, value, align) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_umin(
+    builder: *mut CraneliftBuilder,
+    addr: CraneliftValue,
+    value: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Umin, addr, value, align) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cranelift_atomic_cas(
+    builder: *mut CraneliftBuilder,
+    addr: CraneliftValue,
+    expected: CraneliftValue,
+    desired: CraneliftValue,
+    align: u8,
+) -> CraneliftValue {
+    unsafe {
+        let ty = builder_ref(builder)
+            .func
+            .dfg
+            .value_type(Value::from_u32(expected));
+
+        builder_mut(builder)
+            .ins()
+            .atomic_cas(
+                mem_flags_for_align(align, ty.bytes() as u8),
+                Value::from_u32(addr),
+                Value::from_u32(expected),
+                Value::from_u32(desired),
+            )
+            .as_u32()
     }
 }
 

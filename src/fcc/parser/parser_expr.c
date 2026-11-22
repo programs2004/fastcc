@@ -613,29 +613,6 @@ struct Expr *parse_builtin_offsetof(struct parser *ctx)
     return CreateOffsetOfExpr(ctx->ast, tt.Loc, type, &builder.nodes);
 }
 
-static struct Expr *parse_atomic_expr(struct parser *ctx, struct SrcLoc Loc, enum AtomicOpcode opcode)
-{
-    if (!lexer_match(ctx->lexer, LeftParenToken)) {
-        lexer_error(ctx->lexer, "expected '('");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
-
-    LIST_HEAD(args);
-    if (!lexer_is(ctx->lexer, RightParenToken) && !parse_argument_exprs(ctx, &args)) {
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
-
-    if (!lexer_match(ctx->lexer, RightParenToken)) {
-        lexer_error(ctx->lexer, "expected ')'");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
-
-    return CreateAtomicExpr(ctx->ast, Loc, opcode, &args);
-}
-
 static struct Expr *parse_va_arg_expr(struct parser *ctx, struct SrcLoc Loc)
 {
     if (!lexer_match(ctx->lexer, LeftParenToken)) {
@@ -787,12 +764,6 @@ struct Expr *parse_primary_expr(struct parser *ctx)
 
     case IdentToken: {
         lexer_advance(ctx->lexer);
-
-        if (!sv_strcmp(tt.lexeme, sv("__atomic_load_n")))
-            return parse_atomic_expr(ctx, tt.Loc, AtomicLoad);
-
-        if (!sv_strcmp(tt.lexeme, sv("__atomic_store_n")))
-            return parse_atomic_expr(ctx, tt.Loc, AtomicStore);
 
         if (!sv_strcmp(tt.lexeme, sv("__builtin_va_arg")))
             return parse_va_arg_expr(ctx, tt.Loc);

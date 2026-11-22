@@ -212,12 +212,25 @@ struct LirBlock *lir_block_new(struct LirBuilder *ctx);
 
 void lir_builder_append(struct LirBuilder *ctx, struct LirBlock *block);
 
+void lir_builder_insert(struct LirBuilder *ctx, struct LirBlock *block);
+
 void lir_builder_switch(struct LirBuilder *ctx, struct LirBlock *block);
 
 struct LirInst {
     enum LirInstKind {
         LIR_INST_ALLOCA_DYNAMIC,
         LIR_INST_ALLOCA,
+        LIR_INST_ATOMIC_ADD,
+        LIR_INST_ATOMIC_AND,
+        LIR_INST_ATOMIC_NAND,
+        LIR_INST_ATOMIC_OR,
+        LIR_INST_ATOMIC_SMAX,
+        LIR_INST_ATOMIC_SMIN,
+        LIR_INST_ATOMIC_SUB,
+        LIR_INST_ATOMIC_UMAX,
+        LIR_INST_ATOMIC_UMIN,
+        LIR_INST_ATOMIC_XCHG,
+        LIR_INST_ATOMIC_XOR,
         LIR_INST_BAND,
         LIR_INST_BITCAST,
         LIR_INST_BITREV,
@@ -230,6 +243,7 @@ struct LirInst {
         LIR_INST_CALL,
         LIR_INST_CEIL,
         LIR_INST_CLZ,
+        LIR_INST_CMPXCHG,
         LIR_INST_CTZ,
         LIR_INST_EXTRACTLANE,
         LIR_INST_FABS,
@@ -256,6 +270,7 @@ struct LirInst {
         LIR_INST_FCVT_TO_UINT,
         LIR_INST_FDEMOTE,
         LIR_INST_FDIV,
+        LIR_INST_FENCE_SINGLETHREAD,
         LIR_INST_FENCE,
         LIR_INST_FLOOR,
         LIR_INST_FMA,
@@ -286,10 +301,6 @@ struct LirInst {
         LIR_INST_IREDUCE,
         LIR_INST_ISHL,
         LIR_INST_ISUB,
-        LIR_INST_LOAD_ACQUIRE,
-        LIR_INST_LOAD_CONSUME,
-        LIR_INST_LOAD_RELAXED,
-        LIR_INST_LOAD_SEQ_CST,
         LIR_INST_LOAD,
         LIR_INST_NEARBYINT,
         LIR_INST_PARAM,
@@ -312,9 +323,6 @@ struct LirInst {
         LIR_INST_SREM,
         LIR_INST_SSHR,
         LIR_INST_SSUB_OVERFLOW,
-        LIR_INST_STORE_RELAXED,
-        LIR_INST_STORE_RELEASE,
-        LIR_INST_STORE_SEQ_CST,
         LIR_INST_STORE,
         LIR_INST_SWITCH,
         LIR_INST_TRUNC,
@@ -330,11 +338,25 @@ struct LirInst {
         LIR_INST_USUB_OVERFLOW,
         LIR_INST_VA_START,
         LIR_INST_VCONST,
-    } kind;
+    } kind : 8;
+
+    enum LirAtomicOrdering {
+        LIR_ATOMIC_NONE,
+        LIR_ATOMIC_RELAXED,
+        LIR_ATOMIC_ACQUIRE,
+        LIR_ATOMIC_RELEASE,
+        LIR_ATOMIC_ACQ_REL,
+        LIR_ATOMIC_SEQ_CST,
+    } ordering : 3;
+
     struct list_head node;
 };
 
-struct LirInst *lir_emit_fence(struct LirBuilder *ctx);
+void lir_set_ordering(struct LirInst *inst, enum LirAtomicOrdering ordering);
+
+struct LirInst *lir_emit_fence(struct LirBuilder *ctx, enum LirAtomicOrdering ordering);
+
+struct LirInst *lir_emit_fence_singlethread(struct LirBuilder *ctx, enum LirAtomicOrdering ordering);
 
 struct LirInst *lir_emit_unreachable(struct LirBuilder *ctx);
 
@@ -444,18 +466,6 @@ struct LirLoadInst {
 
 struct LirValue *lir_emit_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *addr, u64 alignment);
 
-struct LirValue *lir_emit_load_relaxed(struct LirBuilder *ctx, struct LirType *type, struct LirValue *addr,
-                                       u64 alignment);
-
-struct LirValue *lir_emit_load_consume(struct LirBuilder *ctx, struct LirType *type, struct LirValue *addr,
-                                       u64 alignment);
-
-struct LirValue *lir_emit_load_acquire(struct LirBuilder *ctx, struct LirType *type, struct LirValue *addr,
-                                       u64 alignment);
-
-struct LirValue *lir_emit_load_seq_cst(struct LirBuilder *ctx, struct LirType *type, struct LirValue *addr,
-                                       u64 alignment);
-
 struct LirStoreInst {
     union {
         struct LirInst;
@@ -469,14 +479,66 @@ struct LirStoreInst {
 
 struct LirInst *lir_emit_store(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src, u64 alignment);
 
-struct LirInst *lir_emit_store_relaxed(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src,
-                                       u64 alignment);
+struct LirAtomicRMWInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
 
-struct LirInst *lir_emit_store_release(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src,
-                                       u64 alignment);
+    u64 alignment;
+    struct LirValue *addr;
+    struct LirValue *value;
+};
 
-struct LirInst *lir_emit_store_seq_cst(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src,
-                                       u64 alignment);
+struct LirValue *lir_emit_atomic_xchg(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                      u64 alignment, enum LirAtomicOrdering ordering);
+
+struct LirValue *lir_emit_atomic_add(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                     u64 alignment, enum LirAtomicOrdering ordering);
+
+struct LirValue *lir_emit_atomic_sub(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                     u64 alignment, enum LirAtomicOrdering ordering);
+
+struct LirValue *lir_emit_atomic_and(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                     u64 alignment, enum LirAtomicOrdering ordering);
+
+struct LirValue *lir_emit_atomic_nand(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                      u64 alignment, enum LirAtomicOrdering ordering);
+
+struct LirValue *lir_emit_atomic_or(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                    u64 alignment, enum LirAtomicOrdering ordering);
+
+struct LirValue *lir_emit_atomic_xor(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                     u64 alignment, enum LirAtomicOrdering ordering);
+
+struct LirValue *lir_emit_atomic_smax(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                      u64 alignment, enum LirAtomicOrdering ordering);
+
+struct LirValue *lir_emit_atomic_smin(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                      u64 alignment, enum LirAtomicOrdering ordering);
+
+struct LirValue *lir_emit_atomic_umax(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                      u64 alignment, enum LirAtomicOrdering ordering);
+
+struct LirValue *lir_emit_atomic_umin(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                      u64 alignment, enum LirAtomicOrdering ordering);
+
+struct LirCmpXchgInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    u64 alignment;
+    struct LirValue *addr;
+    struct LirValue *expected;
+    struct LirValue *desired;
+    enum LirAtomicOrdering failure;
+};
+
+struct LirValue *lir_emit_cmpxchg(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *expected,
+                                  struct LirValue *desired, u64 alignment, enum LirAtomicOrdering success,
+                                  enum LirAtomicOrdering failure);
 
 struct LirVAInst {
     union {

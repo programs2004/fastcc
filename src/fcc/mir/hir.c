@@ -1419,43 +1419,21 @@ static struct MirValue *bool_vector_to_memory(struct HirBuilder *ctx, struct Mir
     return mir_emit_bitcast(&ctx->builder, value, hir_memory_type(module, &type->type));
 }
 
-static struct HirValue emit_load_impl(struct HirBuilder *ctx, enum MirInstKind kind, struct HirValue addr,
-                                      struct HirType *type)
+static struct HirValue emit_load(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto pointer = container_of(addr.type, struct HirPointerType, type);
 
-    u64 alignment = pointer->pointee->alignment;
-
     struct MirType *mir_type;
-    if (hir_type_is_bool(type))
+    if (hir_type_is_bool(type)) {
         mir_type = mir_type_i8();
-    else if (hir_type_is_vector(type))
+    } else if (hir_type_is_vector(type)) {
         mir_type = hir_memory_type(module, type);
-    else
+    } else {
         mir_type = hir_type_convert(module, type);
-
-    struct MirValue *value;
-    switch (kind) {
-    case MIR_INST_LOAD:
-        value = mir_emit_load(&ctx->builder, mir_type, addr.real, alignment);
-        break;
-    case MIR_INST_LOAD_RELAXED:
-        value = mir_emit_load_relaxed(&ctx->builder, mir_type, addr.real, alignment);
-        break;
-    case MIR_INST_LOAD_CONSUME:
-        value = mir_emit_load_consume(&ctx->builder, mir_type, addr.real, alignment);
-        break;
-    case MIR_INST_LOAD_ACQUIRE:
-        value = mir_emit_load_acquire(&ctx->builder, mir_type, addr.real, alignment);
-        break;
-    case MIR_INST_LOAD_SEQ_CST:
-        value = mir_emit_load_seq_cst(&ctx->builder, mir_type, addr.real, alignment);
-        break;
-    default:
-        unreachable();
     }
 
+    struct MirValue *value = mir_emit_load(&ctx->builder, mir_type, addr.real, pointer->pointee->alignment);
     if (hir_type_is_bool(type))
         return hir_emit_int_to_bool(ctx, hir_value(value, hir_type_i8()));
 
@@ -1466,11 +1444,6 @@ static struct HirValue emit_load_impl(struct HirBuilder *ctx, enum MirInstKind k
     }
 
     return hir_value(value, type);
-}
-
-static struct HirValue emit_load(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type)
-{
-    return emit_load_impl(ctx, MIR_INST_LOAD, addr, type);
 }
 
 static struct MirInst *emit_complex_store(struct HirBuilder *ctx, struct HirValue dst, struct HirValue value)
@@ -1605,40 +1578,20 @@ void hir_builder_dispose(struct HirBuilder *ctx)
     ctx->function = nullptr;
 }
 
-static struct MirInst *emit_store_impl(struct HirBuilder *ctx, enum MirInstKind kind, struct HirValue addr,
-                                       struct HirValue value)
+static struct MirInst *emit_store(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value)
 {
     auto type = container_of(addr.type, struct HirPointerType, type);
-    if (hir_type_is_bool(type->pointee)) {
+    if (hir_type_is_bool(type->pointee))
         value = hir_emit_bool_to_int(ctx, value, hir_type_i8());
-    }
 
-    u64 alignment = type->pointee->alignment;
     struct MirValue *src = hir_value_convert(ctx, value);
-
     if (hir_type_is_vector(value.type)) {
         auto vector = container_of(value.type, struct HirVectorType, type);
         if (hir_type_is_bool(vector->elem))
             src = bool_vector_to_memory(ctx, src, vector);
     }
 
-    switch (kind) {
-    case MIR_INST_STORE:
-        return mir_emit_store(&ctx->builder, addr.real, src, alignment);
-    case MIR_INST_STORE_RELAXED:
-        return mir_emit_store_relaxed(&ctx->builder, addr.real, src, alignment);
-    case MIR_INST_STORE_RELEASE:
-        return mir_emit_store_release(&ctx->builder, addr.real, src, alignment);
-    case MIR_INST_STORE_SEQ_CST:
-        return mir_emit_store_seq_cst(&ctx->builder, addr.real, src, alignment);
-    default:
-        unreachable();
-    }
-}
-
-static struct MirInst *emit_store(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value)
-{
-    return emit_store_impl(ctx, MIR_INST_STORE, addr, value);
+    return mir_emit_store(&ctx->builder, addr.real, src, type->pointee->alignment);
 }
 
 static void emit_coerced_store(struct HirBuilder *ctx, struct HirValue dst, struct HirValue value,
@@ -1857,9 +1810,24 @@ void hir_builder_append(struct HirBuilder *ctx, struct MirBlock *block)
         mir_builder_append(&ctx->builder, block);
 }
 
-struct MirInst *hir_emit_fence(struct HirBuilder *ctx)
+struct MirInst *hir_value_inst(struct HirValue value)
 {
-    return mir_emit_fence(&ctx->builder);
+    return mir_emit_inst(value.real);
+}
+
+void hir_set_ordering(struct MirInst *inst, enum MirAtomicOrdering ordering)
+{
+    mir_set_ordering(inst, ordering);
+}
+
+struct MirInst *hir_emit_fence(struct HirBuilder *ctx, enum MirAtomicOrdering ordering)
+{
+    return mir_emit_fence(&ctx->builder, ordering);
+}
+
+struct MirInst *hir_emit_fence_singlethread(struct HirBuilder *ctx, enum MirAtomicOrdering ordering)
+{
+    return mir_emit_fence_singlethread(&ctx->builder, ordering);
 }
 
 struct MirInst *hir_emit_unreachable(struct HirBuilder *ctx)
@@ -1931,30 +1899,6 @@ struct HirValue hir_emit_load(struct HirBuilder *ctx, struct HirValue addr)
     }
 
     return emit_load(ctx, addr, type->pointee);
-}
-
-struct HirValue hir_emit_load_relaxed(struct HirBuilder *ctx, struct HirValue addr)
-{
-    auto type = container_of(addr.type, struct HirPointerType, type);
-    return emit_load_impl(ctx, MIR_INST_LOAD_RELAXED, addr, type->pointee);
-}
-
-struct HirValue hir_emit_load_consume(struct HirBuilder *ctx, struct HirValue addr)
-{
-    auto type = container_of(addr.type, struct HirPointerType, type);
-    return emit_load_impl(ctx, MIR_INST_LOAD_CONSUME, addr, type->pointee);
-}
-
-struct HirValue hir_emit_load_acquire(struct HirBuilder *ctx, struct HirValue addr)
-{
-    auto type = container_of(addr.type, struct HirPointerType, type);
-    return emit_load_impl(ctx, MIR_INST_LOAD_ACQUIRE, addr, type->pointee);
-}
-
-struct HirValue hir_emit_load_seq_cst(struct HirBuilder *ctx, struct HirValue addr)
-{
-    auto type = container_of(addr.type, struct HirPointerType, type);
-    return emit_load_impl(ctx, MIR_INST_LOAD_SEQ_CST, addr, type->pointee);
 }
 
 static void call_store_aggregate_coercion(struct HirBuilder *ctx, struct HirValue result, struct HirValue value,
@@ -2046,19 +1990,311 @@ struct MirInst *hir_emit_store(struct HirBuilder *ctx, struct HirValue dst, stru
     return emit_store(ctx, dst, src);
 }
 
-struct MirInst *hir_emit_store_relaxed(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src)
+struct HirValue hir_emit_atomic_xchg(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                     enum MirAtomicOrdering ordering)
 {
-    return emit_store_impl(ctx, MIR_INST_STORE_RELAXED, dst, src);
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+    return hir_value(mir_emit_atomic_xchg(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
 }
 
-struct MirInst *hir_emit_store_release(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src)
+struct HirValue hir_emit_atomic_fetch_and(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering)
 {
-    return emit_store_impl(ctx, MIR_INST_STORE_RELEASE, dst, src);
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+    return hir_value(mir_emit_atomic_and(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
 }
 
-struct MirInst *hir_emit_store_seq_cst(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src)
+struct HirValue hir_emit_atomic_fetch_nand(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                           enum MirAtomicOrdering ordering)
 {
-    return emit_store_impl(ctx, MIR_INST_STORE_SEQ_CST, dst, src);
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+    return hir_value(mir_emit_atomic_nand(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
+}
+
+struct HirValue hir_emit_atomic_fetch_or(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                         enum MirAtomicOrdering ordering)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+    return hir_value(mir_emit_atomic_or(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
+}
+
+struct HirValue hir_emit_atomic_fetch_xor(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+    return hir_value(mir_emit_atomic_xor(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
+}
+
+struct HirValue hir_emit_atomic_fetch_fminimum(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                               enum MirAtomicOrdering ordering)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+    return hir_value(mir_emit_atomic_fminimum(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
+}
+
+struct HirValue hir_emit_atomic_fetch_fmaximum(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                               enum MirAtomicOrdering ordering)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+    return hir_value(mir_emit_atomic_fmaximum(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
+}
+
+struct HirValue hir_emit_atomic_fetch_fminimum_num(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                                   enum MirAtomicOrdering ordering)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+    return hir_value(mir_emit_atomic_fminimumnum(&ctx->builder, addr.real, value.real, alignment, ordering),
+                     value.type);
+}
+
+struct HirValue hir_emit_atomic_fetch_fmaximum_num(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                                   enum MirAtomicOrdering ordering)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+    return hir_value(mir_emit_atomic_fmaximumnum(&ctx->builder, addr.real, value.real, alignment, ordering),
+                     value.type);
+}
+
+struct HirValue hir_emit_atomic_fetch_uinc(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                           enum MirAtomicOrdering ordering)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+    return hir_value(mir_emit_atomic_uinc_wrap(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
+}
+
+struct HirValue hir_emit_atomic_fetch_udec(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                           enum MirAtomicOrdering ordering)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+    return hir_value(mir_emit_atomic_udec_wrap(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
+}
+
+struct HirValue hir_emit_atomic_fetch_add(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+
+    struct MirValue *result;
+    if (hir_type_is_floating(value.type)) {
+        result = mir_emit_atomic_fadd(&ctx->builder, addr.real, value.real, alignment, ordering);
+    } else {
+        result = mir_emit_atomic_add(&ctx->builder, addr.real, value.real, alignment, ordering);
+    }
+
+    return hir_value(result, value.type);
+}
+
+struct HirValue hir_emit_atomic_fetch_sub(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+
+    struct MirValue *result;
+    if (hir_type_is_floating(value.type)) {
+        result = mir_emit_atomic_fsub(&ctx->builder, addr.real, value.real, alignment, ordering);
+    } else {
+        result = mir_emit_atomic_sub(&ctx->builder, addr.real, value.real, alignment, ordering);
+    }
+
+    return hir_value(result, value.type);
+}
+
+struct HirValue hir_emit_atomic_fetch_max(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+
+    struct MirValue *result;
+    if (hir_type_is_floating(value.type)) {
+        result = mir_emit_atomic_fmax(&ctx->builder, addr.real, value.real, alignment, ordering);
+    } else if (hir_type_is_signed(value.type)) {
+        result = mir_emit_atomic_smax(&ctx->builder, addr.real, value.real, alignment, ordering);
+    } else {
+        result = mir_emit_atomic_umax(&ctx->builder, addr.real, value.real, alignment, ordering);
+    }
+
+    return hir_value(result, value.type);
+}
+
+struct HirValue hir_emit_atomic_fetch_min(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+
+    struct MirValue *result;
+    if (hir_type_is_floating(value.type)) {
+        result = mir_emit_atomic_fmin(&ctx->builder, addr.real, value.real, alignment, ordering);
+    } else if (hir_type_is_signed(value.type)) {
+        result = mir_emit_atomic_smin(&ctx->builder, addr.real, value.real, alignment, ordering);
+    } else {
+        result = mir_emit_atomic_umin(&ctx->builder, addr.real, value.real, alignment, ordering);
+    }
+
+    return hir_value(result, value.type);
+}
+
+struct HirValue hir_emit_atomic_add_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering)
+{
+    struct HirValue old = hir_emit_atomic_fetch_add(ctx, addr, value, ordering);
+
+    struct MirValue *result;
+    if (hir_type_is_floating(value.type)) {
+        result = mir_emit_fadd(&ctx->builder, old.real, value.real);
+    } else {
+        result = mir_emit_iadd(&ctx->builder, old.real, value.real);
+    }
+
+    return hir_value(result, value.type);
+}
+
+struct HirValue hir_emit_atomic_sub_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering)
+{
+    struct HirValue old = hir_emit_atomic_fetch_sub(ctx, addr, value, ordering);
+
+    struct MirValue *result;
+    if (hir_type_is_floating(value.type)) {
+        result = mir_emit_fsub(&ctx->builder, old.real, value.real);
+    } else {
+        result = mir_emit_isub(&ctx->builder, old.real, value.real);
+    }
+
+    return hir_value(result, value.type);
+}
+
+struct HirValue hir_emit_atomic_and_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering)
+{
+    struct HirValue old = hir_emit_atomic_fetch_and(ctx, addr, value, ordering);
+    return hir_value(mir_emit_band(&ctx->builder, old.real, value.real), value.type);
+}
+
+struct HirValue hir_emit_atomic_or_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                         enum MirAtomicOrdering ordering)
+{
+    struct HirValue old = hir_emit_atomic_fetch_or(ctx, addr, value, ordering);
+    return hir_value(mir_emit_bor(&ctx->builder, old.real, value.real), value.type);
+}
+
+struct HirValue hir_emit_atomic_xor_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering)
+{
+    struct HirValue old = hir_emit_atomic_fetch_xor(ctx, addr, value, ordering);
+    return hir_value(mir_emit_bxor(&ctx->builder, old.real, value.real), value.type);
+}
+
+struct HirValue hir_emit_atomic_nand_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                           enum MirAtomicOrdering ordering)
+{
+    struct HirValue old = hir_emit_atomic_fetch_nand(ctx, addr, value, ordering);
+    struct MirValue *result = mir_emit_band(&ctx->builder, old.real, value.real);
+    return hir_value(mir_emit_bnot(&ctx->builder, result), value.type);
+}
+
+struct HirValue hir_emit_atomic_max_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering)
+{
+    struct HirValue old = hir_emit_atomic_fetch_max(ctx, addr, value, ordering);
+
+    if (hir_type_is_floating(value.type))
+        return hir_value(mir_emit_fmaxnum(&ctx->builder, old.real, value.real), value.type);
+
+    struct MirValue *cond;
+    if (hir_type_is_signed(value.type)) {
+        cond = mir_emit_icmp_sgt(&ctx->builder, old.real, value.real);
+    } else {
+        cond = mir_emit_icmp_ugt(&ctx->builder, old.real, value.real);
+    }
+
+    return hir_value(mir_emit_select(&ctx->builder, cond, old.real, value.real), value.type);
+}
+
+struct HirValue hir_emit_atomic_min_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
+                                          enum MirAtomicOrdering ordering)
+{
+    struct HirValue old = hir_emit_atomic_fetch_min(ctx, addr, value, ordering);
+
+    if (hir_type_is_floating(value.type))
+        return hir_value(mir_emit_fminnum(&ctx->builder, old.real, value.real), value.type);
+
+    struct MirValue *cond;
+    if (hir_type_is_signed(value.type)) {
+        cond = mir_emit_icmp_slt(&ctx->builder, old.real, value.real);
+    } else {
+        cond = mir_emit_icmp_ult(&ctx->builder, old.real, value.real);
+    }
+
+    return hir_value(mir_emit_select(&ctx->builder, cond, old.real, value.real), value.type);
+}
+
+static struct HirValue emit_cmpxchg_result(struct HirBuilder *ctx, struct MirValue *pair, struct HirType *type,
+                                           struct HirValue *success)
+{
+    struct HirValue old = hir_value(mir_emit_extract_member(&ctx->builder, pair, 0), type);
+    *success = hir_value(mir_emit_extract_member(&ctx->builder, pair, 1), hir_type_bool());
+    return old;
+}
+
+struct HirValue hir_emit_atomic_cmpxchg(struct HirBuilder *ctx, struct HirValue addr, struct HirValue expected,
+                                        struct HirValue desired, enum MirAtomicOrdering success_ordering,
+                                        enum MirAtomicOrdering failure_ordering, struct HirValue *success)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+    struct MirValue *pair = mir_emit_cmpxchg(&ctx->builder, addr.real, expected.real, desired.real, alignment,
+                                             success_ordering, failure_ordering);
+    return emit_cmpxchg_result(ctx, pair, expected.type, success);
+}
+
+struct HirValue hir_emit_atomic_cmpxchg_weak(struct HirBuilder *ctx, struct HirValue addr, struct HirValue expected,
+                                             struct HirValue desired, enum MirAtomicOrdering success_ordering,
+                                             enum MirAtomicOrdering failure_ordering, struct HirValue *success)
+{
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+    struct MirValue *pair = mir_emit_cmpxchg_weak(&ctx->builder, addr.real, expected.real, desired.real, alignment,
+                                                  success_ordering, failure_ordering);
+    return emit_cmpxchg_result(ctx, pair, expected.type, success);
+}
+
+struct HirValue hir_emit_atomic_test_and_set(struct HirBuilder *ctx, struct HirValue addr,
+                                             enum MirAtomicOrdering ordering)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+
+    struct HirValue one = hir_emit_integer(module, hir_type_i8(), u64_to_mpi(1));
+    struct MirValue *old = mir_emit_atomic_xchg(&ctx->builder, addr.real, one.real, alignment, ordering);
+    return hir_emit_int_to_bool(ctx, hir_value(old, hir_type_i8()));
+}
+
+struct MirInst *hir_emit_atomic_clear(struct HirBuilder *ctx, struct HirValue addr, enum MirAtomicOrdering ordering)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    u64 alignment = pointer->pointee->alignment;
+
+    struct HirValue zero = hir_emit_integer(module, hir_type_i8(), u64_to_mpi(0));
+    struct MirInst *inst = mir_emit_store(&ctx->builder, addr.real, zero.real, alignment);
+    mir_set_ordering(inst, ordering);
+    return inst;
 }
 
 struct HirValue hir_emit_set_bitfield(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
