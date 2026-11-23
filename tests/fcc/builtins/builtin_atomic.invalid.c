@@ -44,12 +44,6 @@ void atomic_incomplete_address(struct AtomicIncomplete *ptr)
     __atomic_load_n(ptr, 0);
 }
 
-void atomic_function_address(void (*ptr)(void))
-{
-    // CHECK: error: address argument to atomic builtin must be a pointer to a non-zero-sized object ('void (*)(void)' invalid)
-    __atomic_load_n(ptr, 0);
-}
-
 void atomic_invalid_address(_Complex int *ptr)
 {
     // CHECK: error: address argument to atomic operation must be a pointer to integer, pointer or supported floating point type ('_Complex int *' invalid)

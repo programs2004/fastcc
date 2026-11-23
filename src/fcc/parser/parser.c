@@ -1091,7 +1091,24 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__builtin_wmemcpy"), WCharPtr, false, 3, WCharPtr, ConstWCharPtr, Size);
     builtin_fn_proto(ctx, sv("__builtin_wmemmove"), WCharPtr, false, 3, WCharPtr, ConstWCharPtr, Size);
 
+    builtin_fn_proto(ctx, sv("__c11_atomic_compare_exchange_strong"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__c11_atomic_compare_exchange_weak"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__c11_atomic_exchange"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__c11_atomic_fetch_add"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__c11_atomic_fetch_and"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__c11_atomic_fetch_max"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__c11_atomic_fetch_min"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__c11_atomic_fetch_nand"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__c11_atomic_fetch_or"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__c11_atomic_fetch_sub"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__c11_atomic_fetch_xor"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__c11_atomic_init"), Void, true, 0);
     builtin_fn_proto(ctx, sv("__c11_atomic_is_lock_free"), Bool, false, 1, Size);
+    builtin_fn_proto(ctx, sv("__c11_atomic_load"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__c11_atomic_signal_fence"), Void, false, 1, Int);
+    builtin_fn_proto(ctx, sv("__c11_atomic_store"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__c11_atomic_thread_fence"), Void, false, 1, Int);
+
     builtin_fn_proto(ctx, sv("__sync_synchronize"), Void, false, 0);
 
     builtin_fn_proto(ctx, sv("__builtin_stdc_memreverse8"), Void, false, 2, Size, UCharPtr);

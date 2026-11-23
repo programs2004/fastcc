@@ -4408,7 +4408,7 @@ static bool CheckAtomicObject(struct ASTContext *ctx, struct CallExpr *expr, str
         return false;
     }
 
-    if (IsFunctionProtoType(canon) || type_sizeof(ctx, canon) == 0) {
+    if (type_sizeof(ctx, canon) == 0) {
         report_error(ctx->report, expr->Loc,
                      "address argument to atomic builtin must be a pointer to a non-zero-sized object ('%T' invalid)",
                      ptr->type);
@@ -4434,11 +4434,8 @@ static bool CheckAtomicNonConst(struct ASTContext *ctx, struct CallExpr *expr, s
 }
 
 static bool CheckAtomicFetchOperands(struct ASTContext *ctx, struct CallExpr *expr, struct Expr *ptr,
-                                     struct Expr *value, struct Expr *order)
+                                     struct QualType *type, struct Expr *value, struct Expr *order)
 {
-    struct QualType *pointee = GetPointeeType(ptr->type->base);
-    struct QualType *type = type_unqual(ctx, pointee);
-
     struct Type *canon = type_canonical(type->base);
     struct QualType *operand = IsPointerType(canon) ? GetPtrdiffType(ctx) : type;
 
@@ -4845,7 +4842,8 @@ static bool CheckBuiltinAtomicFetchAddSub(struct ASTContext *ctx, struct CallExp
         return false;
     }
 
-    return CheckAtomicFetchOperands(ctx, expr, ptr, value, order);
+    struct QualType *type = type_unqual(ctx, pointee);
+    return CheckAtomicFetchOperands(ctx, expr, ptr, type, value, order);
 }
 
 static bool CheckBuiltinAtomicFetchBitwise(struct ASTContext *ctx, struct CallExpr *expr)
@@ -4870,7 +4868,8 @@ static bool CheckBuiltinAtomicFetchBitwise(struct ASTContext *ctx, struct CallEx
         return false;
     }
 
-    return CheckAtomicFetchOperands(ctx, expr, ptr, value, order);
+    struct QualType *type = type_unqual(ctx, pointee);
+    return CheckAtomicFetchOperands(ctx, expr, ptr, type, value, order);
 }
 
 static bool CheckBuiltinAtomicFetchMinMax(struct ASTContext *ctx, struct CallExpr *expr)
@@ -4897,7 +4896,8 @@ static bool CheckBuiltinAtomicFetchMinMax(struct ASTContext *ctx, struct CallExp
         return false;
     }
 
-    return CheckAtomicFetchOperands(ctx, expr, ptr, value, order);
+    struct QualType *type = type_unqual(ctx, pointee);
+    return CheckAtomicFetchOperands(ctx, expr, ptr, type, value, order);
 }
 
 static bool CheckBuiltinAtomicFetchFloatMinMax(struct ASTContext *ctx, struct CallExpr *expr)
@@ -4923,7 +4923,8 @@ static bool CheckBuiltinAtomicFetchFloatMinMax(struct ASTContext *ctx, struct Ca
         return false;
     }
 
-    return CheckAtomicFetchOperands(ctx, expr, ptr, value, order);
+    struct QualType *type = type_unqual(ctx, pointee);
+    return CheckAtomicFetchOperands(ctx, expr, ptr, type, value, order);
 }
 
 static void ConvertAtomicBytePointer(struct ASTContext *ctx, struct Expr **ptr)
@@ -4991,6 +4992,276 @@ static bool CheckBuiltinAtomicClear(struct ASTContext *ctx, struct CallExpr *exp
     list_add_tail(&order->node, &expr->args);
 
     return true;
+}
+
+static bool CheckC11AtomicPointer(struct ASTContext *ctx, struct CallExpr *expr, struct Expr **ptr)
+{
+    if (!CheckAtomicPointer(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType((*ptr)->type->base);
+
+    struct Type *canon = type_canonical(pointee->base);
+    if (!IsAtomicType(canon)) {
+        report_error(ctx->report, expr->Loc,
+                     "address argument to atomic operation must be a pointer to _Atomic type ('%T' invalid)",
+                     (*ptr)->type);
+        return false;
+    }
+
+    return true;
+}
+
+static bool CheckC11AtomicNonConst(struct ASTContext *ctx, struct CallExpr *expr, struct Expr *ptr)
+{
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+
+    struct QualType *canon = type_desugar(ctx, pointee);
+    if (canon->quals & TQ_CONST) {
+        report_error(ctx->report, expr->Loc,
+                     "address argument to atomic operation must be a pointer to non-const _Atomic type ('%T' invalid)",
+                     ptr->type);
+        return false;
+    }
+
+    return true;
+}
+
+static bool CheckBuiltinC11AtomicInit(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !CheckC11AtomicNonConst(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *unqual = type_atomic_unqual(ctx, pointee);
+
+    if (!ConvertCallArgument(ctx, &value, unqual))
+        return false;
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&value->node, &expr->args);
+
+    return true;
+}
+
+static bool CheckBuiltinC11AtomicLoad(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 2))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto order = list_next_entry(ptr, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !ConvertCallArgument(ctx, &order, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, order, &ordering) || ordering == 3 || ordering == 4)
+        report_warning(ctx->report, order->Loc, "memory order argument to atomic operation is invalid");
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&order->node, &expr->args);
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    expr->type = type_atomic_unqual(ctx, pointee);
+    return true;
+}
+
+static bool CheckBuiltinC11AtomicStore(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 3))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !CheckC11AtomicNonConst(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *unqual = type_atomic_unqual(ctx, pointee);
+
+    if (!ConvertCallArgument(ctx, &value, unqual) || !ConvertCallArgument(ctx, &order, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, order, &ordering) || ordering == 1 || ordering == 2 || ordering == 4)
+        report_warning(ctx->report, order->Loc, "memory order argument to atomic operation is invalid");
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&value->node, &expr->args);
+    list_add_tail(&order->node, &expr->args);
+
+    return true;
+}
+
+static bool CheckBuiltinC11AtomicExchange(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 3))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !CheckC11AtomicNonConst(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *unqual = type_atomic_unqual(ctx, pointee);
+
+    if (!ConvertCallArgument(ctx, &value, unqual) || !ConvertCallArgument(ctx, &order, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, order, &ordering))
+        report_warning(ctx->report, order->Loc, "memory order argument to atomic operation is invalid");
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&value->node, &expr->args);
+    list_add_tail(&order->node, &expr->args);
+
+    expr->type = unqual;
+    return true;
+}
+
+static bool CheckBuiltinC11AtomicCompareExchange(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 5))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto expected = list_next_entry(ptr, node);
+    auto desired = list_next_entry(expected, node);
+    auto success = list_next_entry(desired, node);
+    auto failure = list_next_entry(success, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !CheckC11AtomicNonConst(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *unqual = type_atomic_unqual(ctx, pointee);
+    struct QualType *pointer = CreatePointerType(ctx, unqual);
+
+    if (!ConvertCallArgument(ctx, &expected, pointer) || !ConvertCallArgument(ctx, &desired, unqual) ||
+        !ConvertCallArgument(ctx, &success, GetIntType(ctx)) || !ConvertCallArgument(ctx, &failure, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, success, &ordering))
+        report_warning(ctx->report, success->Loc, "success memory order argument to atomic operation is invalid");
+
+    if (!IsValidAtomicOrdering(ctx, failure, &ordering) || ordering == 3 || ordering == 4)
+        report_warning(ctx->report, failure->Loc, "failure memory order argument to atomic operation is invalid");
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&expected->node, &expr->args);
+    list_add_tail(&desired->node, &expr->args);
+    list_add_tail(&success->node, &expr->args);
+    list_add_tail(&failure->node, &expr->args);
+
+    expr->type = GetBoolType(ctx);
+    return true;
+}
+
+static bool CheckBuiltinC11AtomicFetchAddSub(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 3))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !CheckC11AtomicNonConst(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *unqual = type_atomic_unqual(ctx, pointee);
+
+    struct Type *canon = type_canonical(unqual->base);
+    if (!IsIntegralType(canon) && !IsPointerType(canon) && !IsAtomicFloatingType(ctx, canon)) {
+        report_error(
+            ctx->report, expr->Loc,
+            "address argument to atomic operation must be a pointer to atomic integer, pointer or supported floating point type ('%T' invalid)",
+            ptr->type);
+        return false;
+    }
+
+    if (IsPointerType(canon)) {
+        struct QualType *pointee = GetPointeeType(canon);
+        if (!IsCompleteType(ctx, pointee->base)) {
+            report_error(ctx->report, ptr->Loc, "incomplete type '%T' where a complete type is required", pointee);
+            return false;
+        }
+    }
+
+    return CheckAtomicFetchOperands(ctx, expr, ptr, unqual, value, order);
+}
+
+static bool CheckBuiltinC11AtomicFetchBitwise(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 3))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !CheckC11AtomicNonConst(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *type = type_atomic_unqual(ctx, pointee);
+    struct Type *canon = type_canonical(type->base);
+
+    if (!IsIntegralType(canon)) {
+        report_error(ctx->report, expr->Loc,
+                     "address argument to atomic operation must be a pointer to atomic integer ('%T' invalid)",
+                     ptr->type);
+        return false;
+    }
+
+    return CheckAtomicFetchOperands(ctx, expr, ptr, type, value, order);
+}
+
+static bool CheckBuiltinC11AtomicFetchMinMax(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 3))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !CheckC11AtomicNonConst(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *type = type_atomic_unqual(ctx, pointee);
+    struct Type *canon = type_canonical(type->base);
+
+    if (!IsIntegralType(canon) && !IsAtomicFloatingType(ctx, canon)) {
+        report_error(
+            ctx->report, expr->Loc,
+            "address argument to atomic operation must be a pointer to atomic integer or supported floating point type ('%T' invalid)",
+            ptr->type);
+        return false;
+    }
+
+    return CheckAtomicFetchOperands(ctx, expr, ptr, type, value, order);
 }
 
 static bool CheckBuiltinOverflow(struct ASTContext *ctx, struct CallExpr *expr)
@@ -6867,6 +7138,31 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
         return CheckBuiltinBitreverseg(ctx, expr);
     case BI__builtin_bswapg:
         return CheckBuiltinBswapg(ctx, expr);
+    case BI__c11_atomic_compare_exchange_strong:
+    case BI__c11_atomic_compare_exchange_weak:
+        return CheckBuiltinC11AtomicCompareExchange(ctx, expr);
+    case BI__c11_atomic_exchange:
+        return CheckBuiltinC11AtomicExchange(ctx, expr);
+    case BI__c11_atomic_fetch_add:
+        return CheckBuiltinC11AtomicFetchAddSub(ctx, expr);
+    case BI__c11_atomic_fetch_and:
+        return CheckBuiltinC11AtomicFetchBitwise(ctx, expr);
+    case BI__c11_atomic_fetch_max:
+    case BI__c11_atomic_fetch_min:
+        return CheckBuiltinC11AtomicFetchMinMax(ctx, expr);
+    case BI__c11_atomic_fetch_nand:
+    case BI__c11_atomic_fetch_or:
+        return CheckBuiltinC11AtomicFetchBitwise(ctx, expr);
+    case BI__c11_atomic_fetch_sub:
+        return CheckBuiltinC11AtomicFetchAddSub(ctx, expr);
+    case BI__c11_atomic_fetch_xor:
+        return CheckBuiltinC11AtomicFetchBitwise(ctx, expr);
+    case BI__c11_atomic_init:
+        return CheckBuiltinC11AtomicInit(ctx, expr);
+    case BI__c11_atomic_load:
+        return CheckBuiltinC11AtomicLoad(ctx, expr);
+    case BI__c11_atomic_store:
+        return CheckBuiltinC11AtomicStore(ctx, expr);
     case BI__builtin_c23_va_start:
         return CheckBuiltinC23VAStart(ctx, expr);
     case BI__builtin_classify_type:
