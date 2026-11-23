@@ -1,7 +1,11 @@
-AllowShortBlocksOnASingleLine: Never
 AllowShortFunctionsOnASingleLine: None
 BreakBeforeBraces: Custom
 BreakStringLiterals: false
+ReflowComments: Never
+
+TabWidth: 4
+IndentWidth: 4
+ColumnLimit: 120
 
 BraceWrapping:
   AfterFunction: true
@@ -32,7 +36,3 @@ ForEachMacros:
   - 'list_for_each_prev'
   - 'list_for_each_safe'
   - 'list_for_each'
-
-TabWidth: 4
-IndentWidth: 4
-ColumnLimit: 120
