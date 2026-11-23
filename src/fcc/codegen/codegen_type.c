@@ -135,6 +135,18 @@ struct HirType *codegen_type(struct codegen *ctx, struct Type *type)
 {
     struct Type *canon = type_canonical(type);
     switch (canon->kind) {
+    case AtomicType: {
+        auto derived = container_of(canon, struct AtomicType, type);
+
+        struct Type *value = type_canonical(derived->value->base);
+        if (IsComplexType(value) || IsRecordType(value) || IsVectorType(value)) {
+            report_fatal_error(ctx->ast->report, "atomic type with non-scalar value type '%T' is not supported",
+                               derived->value);
+        }
+
+        return codegen_type(ctx, value);
+    }
+
     case BuiltinType: {
         auto derived = container_of(canon, struct BuiltinType, type);
         return codegen_builtin_type(ctx, derived);

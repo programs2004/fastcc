@@ -862,10 +862,18 @@ bool IsAssignmentCompatible(struct ASTContext *ctx, struct Expr *expr, struct Ty
 {
     FunctionArrayLValueConversion(ctx, &expr);
 
+    struct Type *dst = type_canonical(type);
+    if (IsAtomicType(dst)) {
+        if (type_unqual_equals(ctx, dst, expr->type->base))
+            return true;
+
+        auto atomic = container_of(dst, struct AtomicType, type);
+        return IsAssignmentCompatible(ctx, expr, atomic->value->base);
+    }
+
     if (IsAssignmentCompatibleTypes(ctx, type, expr->type->base))
         return true;
 
-    struct Type *dst = type_canonical(type);
     return (IsPointerType(dst) || IsNullptrType(dst)) && IsNullPointerConstant(ctx, expr);
 }
 
@@ -873,6 +881,11 @@ bool IsExprDiscardsQualifiers(struct ASTContext *ctx, struct Type *dst, struct T
 {
     struct Type *canonDst = type_canonical(dst);
     struct Type *canonSrc = type_canonical(src);
+
+    if (IsAtomicType(canonDst)) {
+        auto atomic = container_of(canonDst, struct AtomicType, type);
+        return IsExprDiscardsQualifiers(ctx, atomic->value->base, src);
+    }
 
     if (!IsPointerType(canonDst) || !IsPointerType(canonSrc))
         return false;
@@ -929,6 +942,12 @@ struct QualType *LValueConversion(struct ASTContext *ctx, struct Expr **expr)
     if (IsGLValueExpr(*expr)) {
         struct QualType *unqual = type_unqual(ctx, (*expr)->type);
         ImpCastExprToType(ctx, expr, unqual, CE_LValueToRValue);
+
+        // 6.3.2.1p2: the value of an atomic lvalue has the non-atomic version of its type.
+        if (IsAtomicType(canon)) {
+            auto atomic = container_of(canon, struct AtomicType, type);
+            ImpCastExprToType(ctx, expr, atomic->value, CE_AtomicToNonAtomic);
+        }
     }
 
     return (*expr)->type;
@@ -987,6 +1006,13 @@ void TryImplicitConversion(struct ASTContext *ctx, struct Expr **expr, struct Qu
 
     if (type_unqual_equals(ctx, src, dst))
         return;
+
+    if (IsAtomicType(dst)) {
+        auto atomic = container_of(dst, struct AtomicType, type);
+        TryImplicitConversion(ctx, expr, atomic->value);
+        ImpCastExprToType(ctx, expr, type, CE_NonAtomicToAtomic);
+        return;
+    }
 
     if (IsVoidType(dst)) {
         ImpCastExprToType(ctx, expr, type, CE_ToVoid);
@@ -1670,6 +1696,11 @@ static struct QualType *CheckIncExpr(struct ASTContext *ctx, struct SrcLoc Loc, 
     struct QualType *T = (*sub)->type;
 
     struct Type *canon = type_canonical(T->base);
+    if (IsAtomicType(canon)) {
+        T = container_of(canon, struct AtomicType, type)->value;
+        canon = type_canonical(T->base);
+    }
+
     if (!IsArithmeticType(canon) && !IsPointerType(canon)) {
         report_error(ctx->report, Loc, "cannot increment value of type '%T'", T);
         return nullptr;
@@ -1684,7 +1715,7 @@ static struct QualType *CheckIncExpr(struct ASTContext *ctx, struct SrcLoc Loc, 
     if (!CheckAssignable(ctx, Loc, *sub))
         return nullptr;
 
-    return T;
+    return type_atomic_unqual(ctx, T);
 }
 
 static struct QualType *CheckDecExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
@@ -1692,6 +1723,11 @@ static struct QualType *CheckDecExpr(struct ASTContext *ctx, struct SrcLoc Loc, 
     struct QualType *T = (*sub)->type;
 
     struct Type *canon = type_canonical(T->base);
+    if (IsAtomicType(canon)) {
+        T = container_of(canon, struct AtomicType, type)->value;
+        canon = type_canonical(T->base);
+    }
+
     if (!IsArithmeticType(canon) && !IsPointerType(canon)) {
         report_error(ctx->report, Loc, "cannot decrement value of type '%T'", T);
         return nullptr;
@@ -1706,7 +1742,7 @@ static struct QualType *CheckDecExpr(struct ASTContext *ctx, struct SrcLoc Loc, 
     if (!CheckAssignable(ctx, Loc, *sub))
         return nullptr;
 
-    return T;
+    return type_atomic_unqual(ctx, T);
 }
 
 static struct QualType *CheckAddrOfExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr **sub)
@@ -2348,7 +2384,8 @@ static struct QualType *CheckCommaExpr(struct ASTContext *ctx, struct Expr **LHS
 static void report_incompatible_assignment(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *LT,
                                            struct QualType *RT)
 {
-    struct Type *canonLT = type_canonical(LT->base);
+    struct QualType *unqual = type_atomic_unqual(ctx, LT);
+    struct Type *canonLT = type_canonical(unqual->base);
     struct Type *canonRT = type_canonical(RT->base);
 
     if (IsPointerType(canonRT) && IsIntegralType(canonLT)) {
@@ -2382,7 +2419,7 @@ static struct QualType *CheckAssignExpr(struct ASTContext *ctx, struct SrcLoc Lo
     }
 
     TryImplicitConversion(ctx, RHS, LHS->type);
-    return LHS->type;
+    return type_atomic_unqual(ctx, LHS->type);
 }
 
 static struct QualType *CheckBinaryExpr(struct ASTContext *ctx, enum BinaryClass opcode, struct SrcLoc Loc,
@@ -2483,13 +2520,28 @@ struct Expr *CreateCompoundAssignExpr(struct ASTContext *ctx, struct SrcLoc Loc,
     if (!ResultTy)
         return CreateRecoveryExpr(ctx, Loc);
 
-    if (!IsAssignmentCompatibleTypes(ctx, LValue->type->base, ResultTy->base)) {
+    // todo: 6.5.17.3p1 allows an atomic pointer as the left operand of += and -=.
+    // Clang looks through an atomic left operand only for arithmetic operands and rejects pointer arithmetic,
+    // so this temporarily follows Clang to keep the diagnostics identical.
+
+    struct Type *canon = type_canonical(LValue->type->base);
+    struct Type *canonLT = type_canonical(LHS->type->base);
+    struct Type *canonRT = type_canonical(RHS->type->base);
+
+    if (IsAtomicType(canon) && (IsPointerType(canonLT) || IsPointerType(canonRT))) {
+        report_error(ctx->report, Loc, "invalid operands to binary expression ('%T' and '%T')", LValue->type,
+                     RHS->type);
+        return CreateRecoveryExpr(ctx, Loc);
+    }
+
+    struct QualType *LT = type_atomic_unqual(ctx, LValue->type);
+    if (!IsAssignmentCompatibleTypes(ctx, LT->base, ResultTy->base)) {
         report_incompatible_assignment(ctx, Loc, LValue->type, ResultTy);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
     struct CompoundAssignExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, LValue->type, CompoundAssignExpr, false, false, false, false, false);
+    expr_init(&new->expr, Loc, LT, CompoundAssignExpr, false, false, false, false, false);
     new->opcode = opcode;
     new->LHS = LValue;
     new->RHS = RHS;
@@ -3097,7 +3149,8 @@ static struct Expr *CompleteInitListSingle(struct ASTContext *ctx, struct Expr *
     struct QualType *ConvTy = FunctionArrayLValueConversion(ctx, &conv);
 
     if (!IsAssignmentCompatible(ctx, conv, type->base)) {
-        struct Type *dst = type_canonical(type->base);
+        struct QualType *unqual = type_atomic_unqual(ctx, type);
+        struct Type *dst = type_canonical(unqual->base);
         struct Type *src = type_canonical(ConvTy->base);
 
         if (IsPointerType(src) && IsIntegralType(dst)) {
@@ -3606,6 +3659,15 @@ static void CheckListElementTypes(struct ASTContext *ctx, struct InitReader *src
         CheckArrayType(ctx, src, dst, top);
     } else if (IsRecordType(canon)) {
         CheckRecordType(ctx, src, dst, top);
+    } else if (top && IsAtomicType(canon)) {
+        // todo: 6.7.11p12 allows a braced or empty initializer for an atomic scalar.
+        // Clang rejects any braced initializer for an atomic type,
+        // so this temporarily follows Clang to keep the diagnostics identical.
+
+        report_error(ctx->report, dst->init->Loc, "illegal initializer type '%T'", dst->init->type);
+        while (!reader_empty(src)) {
+            reader_next(src);
+        }
     } else {
         CheckScalarType(ctx, src, dst);
     }
@@ -3694,7 +3756,11 @@ struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool Is
     if (IsErrorType(base->type->base))
         return CreateRecoveryExpr(ctx, Loc);
 
-    FunctionArrayConversion(ctx, &base);
+    if (IsArrow) {
+        FunctionArrayLValueConversion(ctx, &base);
+    } else {
+        FunctionArrayConversion(ctx, &base);
+    }
 
     struct Type *canon = type_canonical(base->type->base);
     if (IsArrow) {
@@ -3705,6 +3771,11 @@ struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool Is
 
         struct QualType *pointee = GetPointeeType(base->type->base);
         canon = type_canonical(pointee->base);
+    }
+
+    if (IsAtomicType(canon)) {
+        report_error(ctx->report, Loc, "accessing a member of an atomic structure or union is undefined behavior");
+        return CreateRecoveryExpr(ctx, Loc);
     }
 
     if (!IsRecordType(canon)) {
@@ -3867,9 +3938,10 @@ struct Expr *CreateShuffleVectorExpr(struct ASTContext *ctx, struct SrcLoc Loc, 
 static void report_incompatible_argument(struct ASTContext *ctx, struct Expr *expr, struct QualType *type)
 {
     struct Expr *decayed = expr;
-    struct QualType *decay = FunctionArrayConversion(ctx, &decayed);
+    struct QualType *decay = FunctionArrayLValueConversion(ctx, &decayed);
 
-    struct Type *dst = type_canonical(type->base);
+    struct QualType *unqual = type_atomic_unqual(ctx, type);
+    struct Type *dst = type_canonical(unqual->base);
     struct Type *src = type_canonical(decay->base);
 
     if (IsPointerType(src) && IsIntegralType(dst)) {
@@ -3892,7 +3964,7 @@ static void report_incompatible_argument(struct ASTContext *ctx, struct Expr *ex
 static bool ConvertCallArgument(struct ASTContext *ctx, struct Expr **expr, struct QualType *type)
 {
     struct Expr *decayed = *expr;
-    FunctionArrayConversion(ctx, &decayed);
+    FunctionArrayLValueConversion(ctx, &decayed);
 
     if (IsExprDiscardsQualifiers(ctx, type->base, decayed->type->base)) {
         report_warning(ctx->report, decayed->Loc, "passing '%T' to parameter of type '%T' discards qualifiers",
@@ -3940,6 +4012,8 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
     if (IsErrorType(expr->type->base))
         return CreateRecoveryExpr(ctx, Loc);
 
+    // 6.5.5p6: a cast converts to the unqualified, non-atomic version of the named type.
+    type = type_atomic_unqual(ctx, type);
     struct Type *dst = type_canonical(type->base);
 
     if (IsVoidType(dst)) {
@@ -6509,10 +6583,24 @@ static bool CheckCallArguments(struct ASTContext *ctx, struct CallExpr *expr)
         struct Expr *arg = it;
 
         if (i++ >= num_params) {
-            FunctionArrayConversion(ctx, &arg);
+            // todo: 6.5.3.3p6 promotes _Atomic(float) to double, since lvalue conversion yields float.
+            // Clang decides the float promotion by the type before lvalue conversion and passes an atomic float as float,
+            // so this temporarily follows Clang to keep the LLVM IR identical.
+
+            struct Type *original = type_canonical(arg->type->base);
+            FunctionArrayLValueConversion(ctx, &arg);
+
+            struct Type *canon = type_canonical(arg->type->base);
+            if (!IsErrorType(canon) && IsCompleteType(ctx, canon) && !IsPODType(ctx, canon)) {
+                report_error(
+                    ctx->report, arg->Loc,
+                    "cannot pass object of non-POD type '%T' through variadic function; call will abort at runtime",
+                    arg->type);
+                return false;
+            }
 
             struct QualType *promoted = UsualUnaryConversions(ctx, arg->type);
-            if (IsBuiltinClass(promoted->base, Float)) {
+            if (IsBuiltinClass(original, Float)) {
                 promoted = GetDoubleType(ctx);
             }
 
@@ -7236,8 +7324,14 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
         return CreateRecoveryExpr(ctx, Loc);
 
     struct Type *canon = type_canonical(callee->type->base);
+    if (!IsFunctionProtoType(canon)) {
+        LValueConversion(ctx, &callee);
+        canon = type_canonical(callee->type->base);
+    }
+
     if (IsPointerType(canon)) {
-        canon = type_canonical(GetPointeeType(callee->type->base)->base);
+        struct QualType *pointee = GetPointeeType(callee->type->base);
+        canon = type_canonical(pointee->base);
     }
 
     if (!IsFunctionProtoType(canon)) {

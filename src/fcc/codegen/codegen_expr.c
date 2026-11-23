@@ -74,7 +74,19 @@ static struct HirValue codegen_gep_imm(struct codegen *ctx, struct HirValue ptr,
     return hir_emit_ptr_stride(&ctx->builder, ptr, idx);
 }
 
-static void codegen_array_tail(struct codegen *ctx, struct AggValueSlot *dst, u64 lo)
+static void codegen_atomic_init(struct codegen *ctx, struct Type *type, struct HirValue addr, struct HirValue value)
+{
+    u64 size = type_sizeof(ctx->ast, type);
+    if (DIV_ROUND_UP(value.type->size, 8) != size) {
+        struct HirValue zero = hir_emit_integer(ctx->module, hir_type_i8(), u64_to_mpi(0));
+        struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
+        hir_emit_memset(&ctx->builder, addr, zero, len);
+    }
+
+    hir_emit_store(&ctx->builder, addr, value);
+}
+
+static void codegen_array_tail(struct codegen *ctx, struct AggValueSlot *dst, struct Type *elem, u64 lo)
 {
     auto ptr_ty = container_of(dst->addr.type, struct HirPointerType, type);
     auto array_ty = container_of(ptr_ty->pointee, struct HirArrayType, type);
@@ -94,7 +106,14 @@ static void codegen_array_tail(struct codegen *ctx, struct AggValueSlot *dst, u6
 
     hir_builder_append(&ctx->builder, bb_body);
     struct HirValue result = hir_emit_phi(&ctx->builder, begin.type);
-    codegen_zero_init(ctx, lvalue_new(result, nullptr));
+
+    struct Type *canon = type_canonical(elem);
+    if (IsAtomicType(canon)) {
+        struct HirValue zero = codegen_zero(ctx, canon);
+        codegen_atomic_init(ctx, canon, result, zero);
+    } else {
+        codegen_zero_init(ctx, lvalue_new(result, nullptr));
+    }
 
     struct HirValue next = codegen_gep_imm(ctx, result, 1);
     struct HirValue cond = hir_emit_eq(&ctx->builder, next, end);
@@ -314,12 +333,18 @@ static void codegen_init_store_expr(struct codegen *ctx, struct Expr *expr, stru
     if (zeroed && expr_zero(ctx->ast, expr))
         return;
 
+    struct Type *canon = type_canonical(expr->type->base);
+    if (IsAtomicType(canon)) {
+        struct HirValue value = codegen_expr(ctx, expr);
+        codegen_atomic_init(ctx, canon, dst.addr, value);
+        return;
+    }
+
     if (expr->kind == ImplicitValueInitExpr) {
         codegen_zero_init(ctx, dst);
         return;
     }
 
-    struct Type *canon = type_canonical(expr->type->base);
     if (IsScalarType(canon) || IsVectorType(canon)) {
         struct HirValue value = codegen_expr(ctx, expr);
         lvalue_store(ctx, dst, value);
@@ -346,8 +371,10 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
             codegen_init_store_expr(ctx, it, elem, dst->zeroed);
         }
 
-        if (IsConstantArrayType(canon))
-            codegen_array_tail(ctx, dst, i);
+        if (IsConstantArrayType(canon)) {
+            auto array = container_of(canon, struct IncompleteArrayType, type);
+            codegen_array_tail(ctx, dst, array->elem->base, i);
+        }
 
         return;
     }
@@ -583,6 +610,12 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
 void codegen_store_expr(struct codegen *ctx, struct Expr *expr, struct HirValue dst)
 {
     struct Type *canon = type_canonical(expr->type->base);
+    if (IsAtomicType(canon)) {
+        struct HirValue value = codegen_expr(ctx, expr);
+        codegen_atomic_init(ctx, canon, dst, value);
+        return;
+    }
+
     if (IsScalarType(canon) || IsVectorType(canon)) {
         struct HirValue value = codegen_expr(ctx, expr);
         lvalue_store(ctx, lvalue_new(dst, nullptr), value);
@@ -1115,6 +1148,302 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct MirBlock
     hir_emit_brif(&ctx->builder, value, bb_true, bb_false);
 }
 
+static struct HirType *codegen_atomic_type(struct codegen *ctx, struct Type *type)
+{
+    struct HirType *conv = codegen_type(ctx, type);
+    if (hir_type_is_bool(conv))
+        return hir_type_u8();
+
+    if (hir_type_is_integer(conv) || hir_type_is_pointer(conv))
+        return conv;
+
+    if (hir_type_is_floating(conv) && conv != hir_type_f80())
+        return conv;
+
+    return hir_type_integer(ctx->module, type_sizeof(ctx->ast, type) * 8, conv->alignment, false, false);
+}
+
+static struct HirValue codegen_atomic_libcall(struct codegen *ctx, const char *name, struct HirType *result,
+                                              struct HirValue args[], size_t count)
+{
+    struct HirType *pointer = hir_type_pointer(ctx->module, hir_type_void());
+
+    struct HirType *params[6];
+    for (size_t i = 0; i < count; i++) {
+        if (hir_type_is_pointer(args[i].type)) {
+            args[i] = hir_emit_bitcast(&ctx->builder, args[i], pointer);
+        }
+
+        params[i] = args[i].type;
+    }
+
+    struct HirFunction *function = codegen_get_function(ctx, name);
+    if (!function) {
+        struct HirType *type = hir_type_function(ctx->module, result, params, count, false);
+        auto prototype = container_of(type, struct HirFunctionType, type);
+        function = hir_module_function(ctx->module, prototype, name, MIR_LINKAGE_IMPORT, false, false);
+        codegen_put_function(ctx, name, function);
+    }
+
+    bool lvalue[6] = {};
+    struct HirValue callee = hir_emit_function(ctx->module, function);
+    return hir_emit_call(&ctx->builder, callee, args, lvalue, count);
+}
+
+static struct HirValue codegen_atomic_cast(struct codegen *ctx, struct HirValue value, struct Type *type)
+{
+    // todo: 6.5.17.3p4 computes E1 += E2 as E1 = E1 + (E2), so a floating E2 must be added before conversion.
+    // Clang converts a floating operand to an atomic integer type first, as if the type were unsigned,
+    // so this temporarily follows Clang to keep the LLVM IR identical.
+
+    struct HirType *conv = codegen_type(ctx, type);
+    if (!hir_type_is_integer(conv) || !hir_type_is_floating(value.type))
+        return codegen_cast(ctx, value, type);
+
+    struct HirType *integer = hir_type_integer(ctx->module, conv->size, conv->alignment, false, false);
+    value = hir_emit_float_to_int(&ctx->builder, value, integer);
+    return hir_emit_integral(&ctx->builder, value, conv);
+}
+
+static struct HirValue codegen_atomic_to_memory(struct codegen *ctx, struct HirValue value)
+{
+    if (hir_type_is_bool(value.type))
+        return hir_emit_bool_to_int(&ctx->builder, value, hir_type_u8());
+
+    return value;
+}
+
+static struct HirValue codegen_atomic_temporary(struct codegen *ctx, struct Type *type, struct HirValue value)
+{
+    struct HirValue alloca = hir_emit_alloca(&ctx->builder, codegen_type(ctx, type));
+    codegen_atomic_init(ctx, type, alloca, value);
+    return alloca;
+}
+
+static struct HirValue codegen_atomic_to_int(struct codegen *ctx, struct Type *type, struct HirValue value,
+                                             bool cmpxchg)
+{
+    if (hir_type_is_bool(value.type) || hir_type_is_integer(value.type) || hir_type_is_pointer(value.type))
+        return codegen_atomic_to_memory(ctx, value);
+
+    if (hir_type_is_floating(value.type) && value.type != hir_type_f80()) {
+        if (!cmpxchg)
+            return value;
+
+        struct HirType *integer = hir_type_integer(ctx->module, value.type->size, value.type->alignment, false, false);
+        return hir_emit_bitcast(&ctx->builder, value, integer);
+    }
+
+    struct HirValue alloca = codegen_atomic_temporary(ctx, type, value);
+    struct HirType *pointer = hir_type_pointer(ctx->module, codegen_atomic_type(ctx, type));
+    struct HirValue addr = hir_emit_bitcast(&ctx->builder, alloca, pointer);
+    return hir_emit_load(&ctx->builder, addr);
+}
+
+static struct HirValue codegen_atomic_from_int(struct codegen *ctx, struct Type *type, struct HirValue value)
+{
+    struct HirType *conv = codegen_type(ctx, type);
+    if (value.type == conv || hir_type_is_integer(conv) || hir_type_is_pointer(conv))
+        return value;
+
+    if (hir_type_is_bool(conv))
+        return hir_emit_int_to_bool(&ctx->builder, value);
+
+    if (hir_type_is_floating(conv) && conv->size == value.type->size)
+        return hir_emit_bitcast(&ctx->builder, value, conv);
+
+    struct HirValue alloca = hir_emit_alloca(&ctx->builder, conv);
+    struct HirValue addr = hir_emit_bitcast(&ctx->builder, alloca, hir_type_pointer(ctx->module, value.type));
+    hir_emit_store(&ctx->builder, addr, value);
+    return hir_emit_load(&ctx->builder, alloca);
+}
+
+static bool codegen_atomic_use_libcall(struct codegen *ctx, struct Type *type)
+{
+    u64 bits = type_sizeof(ctx->ast, type) * 8;
+    u64 alignment = type_alignof(ctx->ast, type) * 8;
+
+    if (bits > alignment || bits > target_max_atomic_inline_width(ctx->target))
+        return true;
+
+    return bits > 8 && !is_power_of_2(bits / 8);
+}
+
+static struct HirValue codegen_atomic_lvalue_load(struct codegen *ctx, struct Type *type, struct HirValue addr)
+{
+    if (codegen_atomic_use_libcall(ctx, type)) {
+        u64 bytes = type_sizeof(ctx->ast, type);
+        struct HirValue alloca = hir_emit_alloca(&ctx->builder, codegen_type(ctx, type));
+        struct HirValue size = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(bytes));
+        struct HirValue order = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(5));
+
+        struct HirValue args[] = {size, addr, alloca, order};
+        codegen_atomic_libcall(ctx, "__atomic_load", hir_type_void(), args, 4);
+        return hir_emit_load(&ctx->builder, alloca);
+    }
+
+    struct HirType *pointer = hir_type_pointer(ctx->module, codegen_atomic_type(ctx, type));
+    struct HirValue ptr = hir_emit_bitcast(&ctx->builder, addr, pointer);
+
+    struct HirValue value = hir_emit_load(&ctx->builder, ptr);
+    hir_set_ordering(hir_value_inst(value), MIR_ATOMIC_SEQ_CST);
+    return codegen_atomic_from_int(ctx, type, value);
+}
+
+static void codegen_atomic_lvalue_store(struct codegen *ctx, struct Type *type, struct HirValue addr,
+                                        struct HirValue value)
+{
+    if (codegen_atomic_use_libcall(ctx, type)) {
+        u64 bytes = type_sizeof(ctx->ast, type);
+        struct HirValue src = codegen_atomic_temporary(ctx, type, value);
+        struct HirValue size = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(bytes));
+        struct HirValue order = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(5));
+
+        struct HirValue args[] = {size, addr, src, order};
+        codegen_atomic_libcall(ctx, "__atomic_store", hir_type_void(), args, 4);
+        return;
+    }
+
+    value = codegen_atomic_to_int(ctx, type, value, false);
+    struct HirValue ptr = hir_emit_bitcast(&ctx->builder, addr, hir_type_pointer(ctx->module, value.type));
+
+    struct MirInst *inst = hir_emit_store(&ctx->builder, ptr, value);
+    hir_set_ordering(inst, MIR_ATOMIC_SEQ_CST);
+}
+
+static struct HirValue codegen_atomic_lvalue_cmpxchg(struct codegen *ctx, struct Type *type, struct HirValue addr,
+                                                     struct HirValue expected, struct HirValue desired,
+                                                     struct HirValue *success)
+{
+    if (codegen_atomic_use_libcall(ctx, type)) {
+        u64 bytes = type_sizeof(ctx->ast, type);
+        struct HirValue expected_addr = codegen_atomic_temporary(ctx, type, expected);
+        struct HirValue desired_addr = codegen_atomic_temporary(ctx, type, desired);
+        struct HirValue size = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(bytes));
+        struct HirValue order = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(5));
+
+        struct HirValue args[] = {size, addr, expected_addr, desired_addr, order, order};
+        *success = codegen_atomic_libcall(ctx, "__atomic_compare_exchange", hir_type_bool(), args, 6);
+        return hir_emit_load(&ctx->builder, expected_addr);
+    }
+
+    expected = codegen_atomic_to_int(ctx, type, expected, true);
+    desired = codegen_atomic_to_int(ctx, type, desired, true);
+
+    struct HirValue ptr = hir_emit_bitcast(&ctx->builder, addr, hir_type_pointer(ctx->module, expected.type));
+    struct HirValue old =
+        hir_emit_atomic_cmpxchg(&ctx->builder, ptr, expected, desired, MIR_ATOMIC_SEQ_CST, MIR_ATOMIC_SEQ_CST, success);
+    return codegen_atomic_from_int(ctx, type, old);
+}
+
+static struct HirValue codegen_atomic_loop_begin(struct codegen *ctx, struct HirValue value, struct MirBlock *loop)
+{
+    struct MirBlock *begin = ctx->builder.builder.current;
+    hir_emit_br(&ctx->builder, loop);
+    hir_builder_append(&ctx->builder, loop);
+
+    struct HirValue phi = hir_emit_phi(&ctx->builder, value.type);
+    hir_phi_add_incoming(&ctx->builder, phi, begin, value);
+    return phi;
+}
+
+static void codegen_atomic_loop_end(struct codegen *ctx, struct Type *type, struct HirValue addr, struct HirValue phi,
+                                    struct HirValue value, struct MirBlock *loop)
+{
+    struct HirValue success;
+    struct HirValue old = codegen_atomic_lvalue_cmpxchg(ctx, type, addr, phi, value, &success);
+    old = codegen_atomic_to_memory(ctx, old);
+
+    struct MirBlock *cont = hir_block_new(&ctx->builder);
+    struct MirBlock *current = ctx->builder.builder.current;
+    hir_emit_brif(&ctx->builder, success, cont, loop);
+
+    hir_builder_append(&ctx->builder, cont);
+    hir_phi_add_incoming(&ctx->builder, phi, current, old);
+}
+
+static struct HirValue codegen_atomic_inc_dec(struct codegen *ctx, struct Expr *sub, bool is_inc, bool is_pre)
+{
+    struct Type *type = type_canonical(sub->type->base);
+    auto atomic = container_of(type, struct AtomicType, type);
+
+    struct Type *canon = type_canonical(atomic->value->base);
+    struct HirType *conv = codegen_type(ctx, type);
+    struct HirValue addr = codegen_lvalue(ctx, sub).addr;
+
+    if (is_inc && IsBoolType(canon)) {
+        struct HirValue one = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(1));
+        struct HirValue ptr = hir_emit_bitcast(&ctx->builder, addr, hir_type_pointer(ctx->module, hir_type_u8()));
+
+        if (is_pre) {
+            struct MirInst *inst = hir_emit_store(&ctx->builder, ptr, one);
+            hir_set_ordering(inst, MIR_ATOMIC_SEQ_CST);
+            return hir_emit_bool(ctx->module, true);
+        }
+
+        struct HirValue old = hir_emit_atomic_xchg(&ctx->builder, ptr, one, MIR_ATOMIC_SEQ_CST);
+        return hir_emit_int_to_bool(&ctx->builder, old);
+    }
+
+    struct HirValue one = {};
+    if (IsIntegralType(canon) && !IsBoolType(canon)) {
+        one = hir_emit_integer(ctx->module, conv, u64_to_mpi(1));
+    } else if (IsFloatingType(canon) && is_power_of_2(conv->size)) {
+        struct mps number = s64_to_mps(1);
+        one = codegen_fconst(ctx, canon, mps_to_mpf(number, mpf_f64));
+    }
+
+    if (!hir_value_empty(one)) {
+        if (is_inc && is_pre)
+            return hir_emit_atomic_add_fetch(&ctx->builder, addr, one, MIR_ATOMIC_SEQ_CST);
+
+        if (is_inc)
+            return hir_emit_atomic_fetch_add(&ctx->builder, addr, one, MIR_ATOMIC_SEQ_CST);
+
+        if (is_pre)
+            return hir_emit_atomic_sub_fetch(&ctx->builder, addr, one, MIR_ATOMIC_SEQ_CST);
+
+        return hir_emit_atomic_fetch_sub(&ctx->builder, addr, one, MIR_ATOMIC_SEQ_CST);
+    }
+
+    struct HirValue input = codegen_atomic_lvalue_load(ctx, type, addr);
+    struct HirValue value = codegen_atomic_to_memory(ctx, input);
+
+    struct MirBlock *loop = hir_block_new(&ctx->builder);
+    struct HirValue phi = codegen_atomic_loop_begin(ctx, value, loop);
+
+    struct HirValue next;
+    if (IsFloatingType(canon)) {
+        struct mps number = s64_to_mps(is_inc ? 1 : -1);
+        struct HirValue step = codegen_fconst(ctx, canon, mps_to_mpf(number, mpf_f64));
+        next = hir_emit_add(&ctx->builder, phi, step);
+    } else if (IsIntegralType(canon)) {
+        // todo: decrementing a false atomic bool must store true (1).
+        // Clang adds -1 to the i8 memory representation of an atomic bool and stores 0xFF,
+        // so this temporarily follows Clang to keep the LLVM IR identical.
+
+        struct HirValue step = hir_emit_integer(ctx->module, phi.type, u64_to_mpi(is_inc ? 1 : -1));
+        next = hir_emit_add(&ctx->builder, phi, step);
+    } else {
+        struct HirValue index = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(is_inc ? 1 : -1));
+        next = hir_emit_ptr_stride(&ctx->builder, phi, index);
+    }
+
+    codegen_atomic_loop_end(ctx, type, addr, phi, next, loop);
+    return is_pre ? codegen_atomic_from_int(ctx, type, next) : input;
+}
+
+static struct HirValue codegen_expr_load(struct codegen *ctx, struct Expr *expr)
+{
+    struct LValue addr = codegen_lvalue(ctx, expr);
+    struct Type *canon = type_canonical(expr->type->base);
+
+    if (IsAtomicType(canon))
+        return codegen_atomic_lvalue_load(ctx, canon, addr.addr);
+
+    return lvalue_load(ctx, addr);
+}
+
 static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr)
 {
     switch (expr->opcode) {
@@ -1153,10 +1482,8 @@ static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
     case UE_AddrOf:
         return codegen_lvalue(ctx, expr->sub).addr;
 
-    case UE_Deref: {
-        struct HirValue addr = codegen_expr(ctx, expr->sub);
-        return lvalue_load(ctx, lvalue_new(addr, nullptr));
-    }
+    case UE_Deref:
+        return codegen_expr_load(ctx, &expr->expr);
 
     case UE_PreInc:
     case UE_PreDec:
@@ -1166,8 +1493,13 @@ static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
         bool is_pre = (expr->opcode == UE_PreInc || expr->opcode == UE_PreDec);
 
         struct Type *canon = type_canonical(expr->sub->type->base);
-        if (IsComplexType(canon))
-            canon = type_canonical(GetElementType(ctx->ast, expr->sub->type)->base);
+        if (IsAtomicType(canon))
+            return codegen_atomic_inc_dec(ctx, expr->sub, is_inc, is_pre);
+
+        if (IsComplexType(canon)) {
+            struct QualType *elem = GetElementType(ctx->ast, expr->sub->type);
+            canon = type_canonical(elem->base);
+        }
 
         struct LValue addr = codegen_lvalue(ctx, expr->sub);
         struct HirValue value = lvalue_load(ctx, addr);
@@ -1446,6 +1778,12 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
     case BE_Assign: {
         struct HirValue RHS = codegen_expr(ctx, expr->RHS);
         struct LValue LHS = codegen_lvalue(ctx, expr->LHS);
+
+        if (IsAtomicType(LT)) {
+            codegen_atomic_lvalue_store(ctx, LT, LHS.addr, RHS);
+            return RHS;
+        }
+
         return lvalue_store(ctx, LHS, RHS);
     }
 
@@ -1454,7 +1792,8 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
     }
 }
 
-static struct HirValue codegen_compound_assign(struct codegen *ctx, struct CompoundAssignExpr *expr)
+static struct HirValue codegen_compound_scalar(struct codegen *ctx, struct CompoundAssignExpr *expr,
+                                               struct HirValue LHS, struct HirValue RHS)
 {
     struct Type *LT = type_canonical(expr->LHS->type->base);
     struct Type *ResultTy = type_canonical(expr->ComputeResultTy->base);
@@ -1467,10 +1806,6 @@ static struct HirValue codegen_compound_assign(struct codegen *ctx, struct Compo
         ComputeLT = complex->elem->base;
     }
 
-    struct HirValue RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
-    struct LValue addr = codegen_lvalue(ctx, expr->LHS);
-
-    struct HirValue LHS = lvalue_load(ctx, addr);
     LHS = codegen_cast(ctx, LHS, ComputeLT);
 
     struct HirValue result;
@@ -1524,7 +1859,90 @@ static struct HirValue codegen_compound_assign(struct codegen *ctx, struct Compo
         unreachable();
     }
 
+    return result;
+}
+
+static struct HirValue codegen_compound_atomic(struct codegen *ctx, struct CompoundAssignExpr *expr)
+{
+    struct Type *LT = type_canonical(expr->LHS->type->base);
+    struct Type *promotion = type_promotion(ctx->ast, expr->ComputeResultTy->base);
+
+    struct HirValue RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
+    struct HirValue addr = codegen_lvalue(ctx, expr->LHS).addr;
+
+    auto atomic = container_of(LT, struct AtomicType, type);
+    struct Type *canon = type_canonical(atomic->value->base);
+
+    if (!IsBoolType(canon) && IsIntegralType(canon)) {
+        switch (expr->opcode) {
+        case BE_AddAssign: {
+            struct HirValue amount = codegen_atomic_cast(ctx, RHS, LT);
+            return hir_emit_atomic_add_fetch(&ctx->builder, addr, amount, MIR_ATOMIC_SEQ_CST);
+        }
+
+        case BE_SubAssign: {
+            struct HirValue amount = codegen_atomic_cast(ctx, RHS, LT);
+            return hir_emit_atomic_sub_fetch(&ctx->builder, addr, amount, MIR_ATOMIC_SEQ_CST);
+        }
+
+        case BE_AndAssign: {
+            struct HirValue amount = codegen_atomic_cast(ctx, RHS, LT);
+            return hir_emit_atomic_and_fetch(&ctx->builder, addr, amount, MIR_ATOMIC_SEQ_CST);
+        }
+
+        case BE_XorAssign: {
+            struct HirValue amount = codegen_atomic_cast(ctx, RHS, LT);
+            return hir_emit_atomic_xor_fetch(&ctx->builder, addr, amount, MIR_ATOMIC_SEQ_CST);
+        }
+
+        case BE_OrAssign: {
+            struct HirValue amount = codegen_atomic_cast(ctx, RHS, LT);
+            return hir_emit_atomic_or_fetch(&ctx->builder, addr, amount, MIR_ATOMIC_SEQ_CST);
+        }
+
+        default:
+            break;
+        }
+    }
+
+    struct HirValue value = codegen_atomic_lvalue_load(ctx, LT, addr);
+    value = codegen_atomic_to_memory(ctx, value);
+
+    struct MirBlock *loop = hir_block_new(&ctx->builder);
+    struct HirValue phi = codegen_atomic_loop_begin(ctx, value, loop);
+
+    struct HirValue LHS = phi;
+    if (hir_type_is_integer(phi.type)) {
+        // todo: a signed atomic integer must be converted to the computation type with its own signedness.
+        // Clang converts from an atomic integer type as if it were unsigned,
+        // so this temporarily follows Clang to keep the LLVM IR identical.
+
+        struct HirType *type = hir_type_integer(ctx->module, phi.type->size, phi.type->alignment, false, false);
+        LHS = hir_emit_integral(&ctx->builder, phi, type);
+    }
+
+    struct HirValue result = codegen_compound_scalar(ctx, expr, LHS, RHS);
+    result = codegen_atomic_cast(ctx, result, LT);
+
+    codegen_atomic_loop_end(ctx, LT, addr, phi, result, loop);
+    return result;
+}
+
+static struct HirValue codegen_compound_assign(struct codegen *ctx, struct CompoundAssignExpr *expr)
+{
+    struct Type *LT = type_canonical(expr->LHS->type->base);
+    if (IsAtomicType(LT))
+        return codegen_compound_atomic(ctx, expr);
+
+    struct Type *promotion = type_promotion(ctx->ast, expr->ComputeResultTy->base);
+    struct HirValue RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
+
+    struct LValue addr = codegen_lvalue(ctx, expr->LHS);
+    struct HirValue LHS = lvalue_load(ctx, addr);
+
+    struct HirValue result = codegen_compound_scalar(ctx, expr, LHS, RHS);
     result = codegen_cast(ctx, result, LT);
+
     return lvalue_store(ctx, addr, result);
 }
 
@@ -1883,48 +2301,6 @@ static struct HirValue codegen_atomic_alloca(struct codegen *ctx, struct Expr *e
     struct HirValue value = codegen_expr(ctx, expr);
     hir_emit_store(&ctx->builder, alloca, value);
     return alloca;
-}
-
-static struct HirType *codegen_atomic_type(struct codegen *ctx, struct Type *type)
-{
-    struct HirType *conv = codegen_type(ctx, type);
-    if (hir_type_is_bool(conv))
-        return hir_type_u8();
-
-    if (hir_type_is_integer(conv) || hir_type_is_pointer(conv))
-        return conv;
-
-    if (hir_type_is_floating(conv) && conv != hir_type_f80())
-        return conv;
-
-    return hir_type_integer(ctx->module, type_sizeof(ctx->ast, type) * 8, conv->alignment, false, false);
-}
-
-static struct HirValue codegen_atomic_libcall(struct codegen *ctx, const char *name, struct HirType *result,
-                                              struct HirValue args[], size_t count)
-{
-    struct HirType *pointer = hir_type_pointer(ctx->module, hir_type_void());
-
-    struct HirType *params[6];
-    for (size_t i = 0; i < count; i++) {
-        if (hir_type_is_pointer(args[i].type)) {
-            args[i] = hir_emit_bitcast(&ctx->builder, args[i], pointer);
-        }
-
-        params[i] = args[i].type;
-    }
-
-    struct HirFunction *function = codegen_get_function(ctx, name);
-    if (!function) {
-        struct HirType *type = hir_type_function(ctx->module, result, params, count, false);
-        auto prototype = container_of(type, struct HirFunctionType, type);
-        function = hir_module_function(ctx->module, prototype, name, MIR_LINKAGE_IMPORT, false, false);
-        codegen_put_function(ctx, name, function);
-    }
-
-    bool lvalue[6] = {};
-    struct HirValue callee = hir_emit_function(ctx->module, function);
-    return hir_emit_call(&ctx->builder, callee, args, lvalue, count);
 }
 
 static void codegen_atomic_load(struct codegen *ctx, struct Type *type, struct HirValue ptr, struct HirValue dst,
@@ -7336,12 +7712,6 @@ static struct HirValue codegen_vector_init(struct codegen *ctx, struct InitListE
     return result;
 }
 
-static struct HirValue codegen_expr_load(struct codegen *ctx, struct Expr *expr)
-{
-    struct LValue addr = codegen_lvalue(ctx, expr);
-    return lvalue_load(ctx, addr);
-}
-
 static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *expr)
 {
     struct Type *canon = type_canonical(expr->type->base);
@@ -7493,14 +7863,11 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
                     return codegen_constant_as(ctx, constant, var->type->base);
             }
 
-            struct HirValue addr = codegen_decl_addr(ctx, decl, 0);
-            return lvalue_load(ctx, lvalue_new(addr, nullptr));
+            return codegen_expr_load(ctx, expr);
         }
 
-        if (decl->kind == ParmVarDecl) {
-            struct HirValue addr = codegen_decl_addr(ctx, decl, 0);
-            return lvalue_load(ctx, lvalue_new(addr, nullptr));
-        }
+        if (decl->kind == ParmVarDecl)
+            return codegen_expr_load(ctx, expr);
 
         if (decl->kind == EnumConstantDecl) {
             auto derived = container_of(decl, struct EnumConstantDecl, decl);
@@ -7569,6 +7936,11 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
 struct HirValue codegen_expr(struct codegen *ctx, struct Expr *expr)
 {
     struct Type *canon = type_canonical(expr->type->base);
+    if (IsAtomicType(canon)) {
+        auto atomic = container_of(canon, struct AtomicType, type);
+        canon = type_canonical(atomic->value->base);
+    }
+
     if (IsComplexType(canon))
         return codegen_complex_expr(ctx, expr, false, false);
 
@@ -7595,6 +7967,11 @@ void codegen_ignored_expr(struct codegen *ctx, struct Expr *expr)
     }
 
     struct Type *canon = type_canonical(expr->type->base);
+    if (IsAtomicType(canon)) {
+        auto atomic = container_of(canon, struct AtomicType, type);
+        canon = type_canonical(atomic->value->base);
+    }
+
     if (IsComplexType(canon)) {
         codegen_complex_expr(ctx, expr, true, true);
         return;
@@ -7614,6 +7991,11 @@ void codegen_ignored_expr(struct codegen *ctx, struct Expr *expr)
 static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConstant *constant, struct Type *type)
 {
     struct Type *canon = type_canonical(type);
+    if (IsAtomicType(canon)) {
+        auto atomic = container_of(canon, struct AtomicType, type);
+        return codegen_constant_as(ctx, constant, atomic->value->base);
+    }
+
     switch (constant->kind) {
     case InvalidConstant:
         unreachable();

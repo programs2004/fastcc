@@ -886,6 +886,13 @@ static void cl_emit_store(struct CLBuilder *ctx, struct LirStoreInst *inst)
 {
     CraneliftValue src = cl_value(ctx, inst->src);
     if (inst->ordering != LIR_ATOMIC_NONE) {
+        // note: Cranelift atomic_store only takes integer types.
+        CraneliftType type = cranelift_typeof(ctx->builder, src);
+        if (!cranelift_type_is_integer(type)) {
+            CraneliftType integer = type == CRANELIFT_TYPE_F32 ? CRANELIFT_TYPE_I32 : CRANELIFT_TYPE_I64;
+            src = cranelift_bitcast(ctx->builder, src, integer);
+        }
+
         CraneliftValue dst = cl_value(ctx, inst->dst);
         cranelift_atomic_store(ctx->builder, dst, src, inst->alignment);
         return;
@@ -1093,7 +1100,13 @@ static CraneliftValue cl_emit_load(struct CLBuilder *ctx, struct LirLoadInst *in
     CraneliftType type = cl_builtin_type(ctx->module, inst->type);
     if (inst->ordering != LIR_ATOMIC_NONE) {
         CraneliftValue src = cl_value(ctx, inst->addr);
-        return cranelift_atomic_load(ctx->builder, type, src, inst->alignment);
+        if (cranelift_type_is_integer(type))
+            return cranelift_atomic_load(ctx->builder, type, src, inst->alignment);
+
+        // note: Cranelift atomic_load only takes integer types.
+        CraneliftType integer = type == CRANELIFT_TYPE_F32 ? CRANELIFT_TYPE_I32 : CRANELIFT_TYPE_I64;
+        CraneliftValue value = cranelift_atomic_load(ctx->builder, integer, src, inst->alignment);
+        return cranelift_bitcast(ctx->builder, value, type);
     }
 
     s32 offset;

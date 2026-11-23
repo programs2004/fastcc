@@ -684,7 +684,8 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
         struct QualType *ConvTy = FunctionArrayLValueConversion(ctx, &conv);
 
         if (!IsAssignmentCompatible(ctx, conv, type->base)) {
-            struct Type *dst = type_canonical(type->base);
+            struct QualType *unqual = type_atomic_unqual(ctx, type);
+            struct Type *dst = type_canonical(unqual->base);
             struct Type *src = type_canonical(ConvTy->base);
 
             if (IsPointerType(src) && IsIntegralType(dst)) {

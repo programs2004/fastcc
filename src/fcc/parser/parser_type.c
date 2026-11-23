@@ -243,6 +243,66 @@ static struct QualType *complete_ext_vector_type(struct parser *ctx, struct Qual
     return type_copyqual(ctx->ast, new->base, canon);
 }
 
+static struct QualType *build_atomic_type(struct parser *ctx, struct SrcLoc Loc, struct QualType *type)
+{
+    struct QualType *canon = type_desugar(ctx->ast, type);
+    if (IsErrorType(canon->base))
+        return type;
+
+    if (!IsCompleteType(ctx->ast, canon->base)) {
+        report_error(ctx->report, Loc, "_Atomic cannot be applied to incomplete type '%T' ", type);
+        return CreateErrorType(ctx->ast);
+    }
+
+    if (IsArrayType(canon->base)) {
+        report_error(ctx->report, Loc, "_Atomic cannot be applied to array type '%T' ", type);
+        return CreateErrorType(ctx->ast);
+    }
+
+    if (IsFunctionProtoType(canon->base)) {
+        report_error(ctx->report, Loc, "_Atomic cannot be applied to function type '%T' ", type);
+        return CreateErrorType(ctx->ast);
+    }
+
+    if (IsAtomicType(canon->base)) {
+        report_error(ctx->report, Loc, "_Atomic cannot be applied to atomic type '%T' ", type);
+        return CreateErrorType(ctx->ast);
+    }
+
+    if (canon->quals) {
+        report_error(ctx->report, Loc, "_Atomic cannot be applied to qualified type '%T' ", type);
+        return CreateErrorType(ctx->ast);
+    }
+
+    if (IsBitIntType(canon->base)) {
+        report_error(ctx->report, Loc, "_Atomic cannot be applied to integer type '%T' ", type);
+        return CreateErrorType(ctx->ast);
+    }
+
+    return CreateAtomicType(ctx->ast, type);
+}
+
+static struct QualType *build_qualified_type(struct parser *ctx, struct SrcLoc Loc, struct QualType *type,
+                                             enum typequal quals)
+{
+    // 6.7.4.1p6: other qualifiers along with _Atomic qualify the resulting atomic type.
+    struct QualType *canon = type_desugar(ctx->ast, type);
+    if ((quals & TQ_ATOMIC) && !IsAtomicType(canon->base)) {
+        struct QualType *unqual = type_atomic_unqual(ctx->ast, type);
+        type = build_atomic_type(ctx, Loc, unqual);
+        quals |= canon->quals;
+    }
+
+    struct Type *base = type_canonical(type->base);
+    if ((quals & TQ_RESTRICT) && !IsPointerType(base) && !IsErrorType(base)) {
+        report_error(ctx->report, Loc, "restrict requires a pointer or reference ('%T' is invalid)", type);
+        quals &= ~TQ_RESTRICT;
+    }
+
+    type->quals = quals & (TQ_CONST | TQ_RESTRICT | TQ_VOLATILE);
+    return type;
+}
+
 struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
 {
     enum typespec TS = spec->specs;
@@ -307,15 +367,7 @@ struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
     if (type_invalid(type))
         return nullptr;
 
-    if (spec->quals & TQ_RESTRICT) {
-        struct Type *canon = type_canonical(type->base);
-        if (!IsPointerType(canon)) {
-            report_error(ctx->report, spec->Loc, "restrict requires a pointer or reference ('%T' is invalid)", type);
-        }
-    }
-
-    enum typequal mask = TQ_CONST | TQ_RESTRICT | TQ_VOLATILE;
-    type->quals = spec->quals & mask;
+    type = build_qualified_type(ctx, spec->Loc, type, spec->quals);
 
     struct Attr *attr;
     list_for_each_entry (attr, &spec->attrs, node) {
@@ -352,9 +404,7 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
         case PointerTail: {
             auto ptr_decl = container_of(tail, struct pointer_tail, tail);
             type = CreatePointerType(ctx->ast, type);
-
-            enum typequal mask = TQ_CONST | TQ_RESTRICT | TQ_VOLATILE;
-            type->quals = ptr_decl->Quals & mask;
+            type = build_qualified_type(ctx, decl->Loc, type, ptr_decl->Quals);
             break;
         }
 
@@ -378,12 +428,14 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
                 break;
 
             struct Expr *size = arr_decl->size;
-            enum typequal qual = arr_decl->qual;
+            enum typequal qual = arr_decl->qual & (TQ_CONST | TQ_RESTRICT | TQ_VOLATILE);
 
             if (!size || arr_decl->is_star) {
                 type = CreateIncompleteArrayType(ctx->ast, type, qual);
                 break;
             }
+
+            LValueConversion(ctx->ast, &size);
 
             struct Type *size_ty = type_canonical(size->type->base);
             if (!IsIntegralType(size_ty)) {
@@ -751,19 +803,26 @@ void parse_spec_quals(struct parser *ctx, struct declspec *spec)
 
 static struct QualType *parse_atomic_specifier(struct parser *ctx)
 {
-    lexer_error(ctx->lexer, "atomic types are not supported");
+    /**
+     * atomic-type-specifier:
+     *     _Atomic ( type-name )
+     */
 
+    struct token tt = ctx->lexer->current;
     lexer_assert(ctx->lexer, AtomicToken);
     lexer_assert(ctx->lexer, LeftParenToken);
 
-    parse_type_name(ctx);
-
+    struct QualType *type = parse_type_name(ctx);
     if (!lexer_match(ctx->lexer, RightParenToken)) {
         lexer_error(ctx->lexer, "expected ')'");
         parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
     }
 
-    return nullptr;
+    if (type_invalid(type))
+        return nullptr;
+
+    return build_atomic_type(ctx, tt.Loc, type);
 }
 
 void parse_spec_qual(struct parser *ctx, struct declspec *spec)
@@ -909,7 +968,7 @@ void parse_type_qualifier(struct parser *ctx, enum typequal *TQ)
 
     case AtomicToken:
         lexer_advance(ctx->lexer);
-        report_error(ctx->report, tt.Loc, "atomic types are not supported");
+        *TQ |= TQ_ATOMIC;
         return;
 
     default:

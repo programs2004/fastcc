@@ -9,6 +9,7 @@
 struct Type {
     enum TypeClass {
         ErrorType,
+        AtomicType,
         AutoType,
         BitIntType,
         BuiltinType,
@@ -57,6 +58,8 @@ bool IsComplexFloatingType(struct Type *type);
 
 bool IsArithmeticType(struct Type *type);
 
+bool IsPODType(struct ASTContext *ctx, struct Type *type);
+
 bool IsObjectType(struct ASTContext *ctx, struct Type *type);
 
 bool IsCompleteType(struct ASTContext *ctx, struct Type *type);
@@ -103,6 +106,7 @@ struct QualType {
         TQ_TYPEDEF = 1 << 10,
         TQ_REGISTER = 1 << 11,
         TQ_CONSTEXPR = 1 << 12,
+        TQ_ATOMIC = 1 << 13,
     } quals;
 
     struct Type *base;
@@ -124,6 +128,8 @@ struct QualType *type_dup(struct ASTContext *ctx, struct QualType *type);
 struct QualType *type_decay(struct ASTContext *ctx, struct QualType *type);
 
 struct QualType *type_unqual(struct ASTContext *ctx, struct QualType *type);
+
+struct QualType *type_atomic_unqual(struct ASTContext *ctx, struct QualType *type);
 
 struct QualType *type_desugar(struct ASTContext *ctx, struct QualType *type);
 
@@ -165,6 +171,22 @@ struct QualType *CreateParenType(struct ASTContext *ctx, struct QualType *sub);
 static inline bool IsParenType(struct Type *type)
 {
     return type->kind == ParenType;
+}
+
+struct AtomicType {
+    union {
+        struct Type;
+        struct Type type;
+    };
+
+    struct QualType *value;
+};
+
+struct QualType *CreateAtomicType(struct ASTContext *ctx, struct QualType *value);
+
+static inline bool IsAtomicType(struct Type *type)
+{
+    return type->kind == AtomicType;
 }
 
 struct AutoType {

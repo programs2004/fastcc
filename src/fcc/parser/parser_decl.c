@@ -781,7 +781,7 @@ void parse_direct_declarator_tail(struct parser *ctx, struct declarator *decl)
                                  "'static' used in array declarator outside of function prototype");
                 }
 
-                if (quals & (TQ_CONST | TQ_RESTRICT | TQ_VOLATILE)) {
+                if (quals & (TQ_CONST | TQ_RESTRICT | TQ_VOLATILE | TQ_ATOMIC)) {
                     is_invalid = true;
                     report_error(ctx->report, tt.Loc,
                                  "type qualifier used in array declarator outside of function prototype");

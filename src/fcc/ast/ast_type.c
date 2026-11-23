@@ -187,6 +187,37 @@ bool IsCompleteType(struct ASTContext *ctx, struct Type *type)
     }
 }
 
+bool IsPODType(struct ASTContext *ctx, struct Type *type)
+{
+    struct Type *elem = type_canonical(type);
+    while (IsArrayType(elem)) {
+        auto array = container_of(elem, struct IncompleteArrayType, type);
+        elem = type_canonical(array->elem->base);
+    }
+
+    if (!IsCompleteType(ctx, elem))
+        return false;
+
+    switch (elem->kind) {
+    case BitIntType:
+    case BuiltinType:
+    case ComplexType:
+    case EnumType:
+    case ExtVectorType:
+    case GNUVectorType:
+    case PointerType:
+    case RecordType:
+        return true;
+
+    default:
+        // todo: an atomic scalar can be copied like its value type in C.
+        // Clang treats atomic types as non-POD, which rejects atomic variadic arguments and
+        // initializes local atomic arrays element by element, so this temporarily follows Clang
+        // to keep the diagnostics and the LLVM IR identical.
+        return false;
+    }
+}
+
 bool IsTriviallyRelocatableType(struct ASTContext *ctx, struct Type *type)
 {
     struct Type *elem = type_canonical(type);
@@ -248,13 +279,25 @@ struct Type *type_canonical(struct Type *type)
 
         case TypeOfType: {
             auto derived = container_of(type, struct TypeOfType, type);
-            type = derived->operand->base;
+            type = type_canonical(derived->operand->base);
+
+            if (derived->is_unqual && IsAtomicType(type)) {
+                auto atomic = container_of(type, struct AtomicType, type);
+                type = atomic->value->base;
+            }
+
             continue;
         }
 
         case TypeOfExprType: {
             auto derived = container_of(type, struct TypeOfExprType, type);
-            type = derived->expr->type->base;
+            type = type_canonical(derived->expr->type->base);
+
+            if (derived->is_unqual && IsAtomicType(type)) {
+                auto atomic = container_of(type, struct AtomicType, type);
+                type = atomic->value->base;
+            }
+
             continue;
         }
 
@@ -324,6 +367,13 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
     case ErrorType:
         fcc_puts(ctx, "<error type>");
         return;
+
+    case AtomicType: {
+        auto derived = type_container_of(type, struct AtomicType);
+        fcc_putf(ctx, "_Atomic(%T)", derived->value);
+        type_space(ctx, empty);
+        return;
+    }
 
     case AutoType: {
         auto derived = type_container_of(type, struct AutoType);
@@ -698,6 +748,19 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
     case ErrorType:
         return 0;
 
+    case AtomicType: {
+        auto derived = container_of(canon, struct AtomicType, type);
+        size_t size = type_sizeof(ctx, derived->value->base);
+
+        if (size == 0)
+            return 1;
+
+        if (size <= 16)
+            return roundup_pow_of_two(size);
+
+        return size;
+    }
+
     case BitIntType: {
         auto derived = container_of(canon, struct BitIntType, type);
         return ALIGN(derived->bit_width, 8) / 8;
@@ -810,6 +873,16 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
     case ErrorType:
         return 1;
 
+    case AtomicType: {
+        auto derived = container_of(type, struct AtomicType, type);
+        size_t size = type_sizeof(ctx, derived->value->base);
+
+        if (size == 0 || size > 16)
+            return type_alignof(ctx, derived->value->base);
+
+        return roundup_pow_of_two(size);
+    }
+
     case ComplexType: {
         auto derived = container_of(type, struct ComplexType, type);
         return type_alignof(ctx, derived->elem->base);
@@ -836,12 +909,24 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
 
     case TypeOfType: {
         auto derived = container_of(type, struct TypeOfType, type);
-        return type_alignof(ctx, derived->operand->base);
+
+        struct QualType *operand = derived->operand;
+        if (derived->is_unqual) {
+            operand = type_atomic_unqual(ctx, operand);
+        }
+
+        return type_alignof(ctx, operand->base);
     }
 
     case TypeOfExprType: {
         auto derived = container_of(type, struct TypeOfExprType, type);
-        return type_alignof(ctx, derived->expr->type->base);
+
+        struct QualType *operand = derived->expr->type;
+        if (derived->is_unqual) {
+            operand = type_atomic_unqual(ctx, operand);
+        }
+
+        return type_alignof(ctx, operand->base);
     }
 
     case BuiltinType:
@@ -937,6 +1022,7 @@ bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
     case ErrorType:
         return true;
 
+    case AtomicType:
     case BuiltinType:
     case BitIntType:
     case ComplexType:
@@ -1011,6 +1097,12 @@ bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b)
         return false;
 
     switch (a->kind) {
+    case AtomicType: {
+        auto ta = container_of(a, struct AtomicType, type);
+        auto tb = container_of(b, struct AtomicType, type);
+        return type_unqual_equals(ctx, ta->value->base, tb->value->base);
+    }
+
     case ComplexType: {
         auto ta = container_of(a, struct ComplexType, type);
         auto tb = container_of(b, struct ComplexType, type);
@@ -1134,6 +1226,12 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
         return ta->count == tb->count && type_unqual_equals(ctx, ta->elem->base, tb->elem->base);
     }
 
+    if (IsAtomicType(a->base) && IsAtomicType(b->base)) {
+        auto ta = type_container_of(a, struct AtomicType);
+        auto tb = type_container_of(b, struct AtomicType);
+        return type_compatible(ctx, ta->value, tb->value);
+    }
+
     if (IsPointerType(a->base) && IsPointerType(b->base)) {
         auto ta = type_container_of(a, struct PointerType);
         auto tb = type_container_of(b, struct PointerType);
@@ -1207,6 +1305,21 @@ struct QualType *type_composite(struct ASTContext *ctx, struct QualType *a, stru
 
     if (IsVectorType(t1->base))
         return a;
+
+    if (IsAtomicType(t1->base)) {
+        auto a1 = type_container_of(t1, struct AtomicType);
+        auto a2 = type_container_of(t2, struct AtomicType);
+
+        struct QualType *value = type_composite(ctx, a1->value, a2->value);
+        if (value == a1->value)
+            return a;
+
+        if (value == a2->value)
+            return b;
+
+        struct QualType *atomic = CreateAtomicType(ctx, value);
+        return CreateQualType(ctx, atomic->base, t1->quals);
+    }
 
     if (IsPointerType(t1->base)) {
         auto p1 = type_container_of(t1, struct PointerType);
@@ -1355,6 +1468,17 @@ struct QualType *type_unqual(struct ASTContext *ctx, struct QualType *type)
     return CreateQualType(ctx, type->base, TQ_NONE);
 }
 
+struct QualType *type_atomic_unqual(struct ASTContext *ctx, struct QualType *type)
+{
+    struct QualType *canon = type_desugar(ctx, type);
+    if (IsAtomicType(canon->base)) {
+        auto atomic = type_container_of(canon, struct AtomicType);
+        return atomic->value;
+    }
+
+    return type_unqual(ctx, canon->quals == type->quals ? type : canon);
+}
+
 struct QualType *type_desugar(struct ASTContext *ctx, struct QualType *type)
 {
     while (type != nullptr) {
@@ -1378,23 +1502,25 @@ struct QualType *type_desugar(struct ASTContext *ctx, struct QualType *type)
 
         if (IsTypeOfType(type->base)) {
             auto derived = type_container_of(type, struct TypeOfType);
+
             struct QualType *operand = derived->operand;
             if (derived->is_unqual) {
-                operand = type_desugar(ctx, operand);
-                operand = type_unqual(ctx, operand);
+                operand = type_atomic_unqual(ctx, operand);
             }
+
             type = type_mergequal(ctx, operand, type);
             continue;
         }
 
         if (IsTypeOfExprType(type->base)) {
             auto derived = type_container_of(type, struct TypeOfExprType);
-            struct QualType *expr_ty = derived->expr->type;
+
+            struct QualType *operand = derived->expr->type;
             if (derived->is_unqual) {
-                expr_ty = type_desugar(ctx, expr_ty);
-                expr_ty = type_unqual(ctx, expr_ty);
+                operand = type_atomic_unqual(ctx, operand);
             }
-            type = type_mergequal(ctx, expr_ty, type);
+
+            type = type_mergequal(ctx, operand, type);
             continue;
         }
 
@@ -1685,6 +1811,14 @@ struct QualType *CreateErrorType(struct ASTContext *ctx)
 {
     struct ErrorType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, ErrorType);
+    return CreateQualType(ctx, &new->type, TQ_NONE);
+}
+
+struct QualType *CreateAtomicType(struct ASTContext *ctx, struct QualType *value)
+{
+    struct AtomicType *new = arena_bump(&ctx->arena, sizeof *new);
+    type_init(&new->type, AtomicType);
+    new->value = value;
     return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 

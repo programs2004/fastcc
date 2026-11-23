@@ -190,7 +190,7 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
         return;
     }
 
-    if (IsAggregateType(canon)) {
+    if (IsPODType(ctx->ast, canon) && IsAggregateType(canon)) {
         u64 size = type_sizeof(ctx->ast, canon);
         struct ExprConstant *constant = expr_evaluate(ctx->ast, var->expr);
 
