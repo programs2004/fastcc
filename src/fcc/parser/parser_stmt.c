@@ -399,7 +399,7 @@ struct Stmt *parse_switch_stmt(struct parser *ctx)
         return nullptr;
 
     struct SwitchContext scope;
-    InitSwitchContext(&scope, ctx->ast, cond->type);
+    InitSwitchContext(&scope, ctx->ast, &cond);
 
     struct Stmt *body = parse_switch_body(ctx, &scope);
     if (stmt_invalid(body))

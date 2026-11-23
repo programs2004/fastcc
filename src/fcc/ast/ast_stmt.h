@@ -188,7 +188,7 @@ struct SwitchContext {
     struct list_head cases;
 };
 
-void InitSwitchContext(struct SwitchContext *ctx, struct ASTContext *ast, struct QualType *cond);
+void InitSwitchContext(struct SwitchContext *ctx, struct ASTContext *ast, struct Expr **cond);
 
 struct SwitchStmt {
     union {

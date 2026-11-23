@@ -3,6 +3,7 @@
 #include "ast_expr.h"
 #include "ast_type.h"
 
+#include "linux/ilog2.h"
 #include "linux/minmax.h"
 #include "linux/overflow.h"
 
@@ -270,6 +271,11 @@ bool IsCompileTimeConstant(struct ExprConstant *constant)
 static struct ExprConstant *CreateZeroConstant(struct ASTContext *ctx, struct Type *type)
 {
     struct Type *canon = type_canonical(type);
+
+    if (IsAtomicType(canon)) {
+        auto atomic = container_of(canon, struct AtomicType, type);
+        return CreateZeroConstant(ctx, atomic->value->base);
+    }
 
     if (IsVectorType(canon)) {
         auto vector = container_of(canon, struct VectorType, type);
@@ -1281,6 +1287,12 @@ static struct mpi eval_builtin_classify_type(struct ASTContext *ctx, struct Call
     auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct Type *canon = type_canonical(arg->type->base);
 
+    // note: __builtin_classify_type classifies _Atomic T the same as T.
+    if (IsAtomicType(canon)) {
+        auto atomic = container_of(canon, struct AtomicType, type);
+        canon = type_canonical(atomic->value->base);
+    }
+
     switch (canon->kind) {
     case EnumType:
         return u64_to_mpi(1);
@@ -1350,24 +1362,6 @@ static struct mpi eval_builtin_classify_type(struct ASTContext *ctx, struct Call
     }
 }
 
-static bool atomic_size_is_lock_free(struct ASTContext *ctx, size_t size)
-{
-    switch (size) {
-    case 0:
-    case 1:
-    case 2:
-    case 4:
-    case 8:
-        return true;
-
-    case 16:
-        return target_aarch64(ctx->target) || target_darwin(ctx->target);
-
-    default:
-        return false;
-    }
-}
-
 static struct ExprConstant *eval_builtin_atomic_always_lock_free(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
@@ -1382,9 +1376,12 @@ static struct ExprConstant *eval_builtin_atomic_always_lock_free(struct ASTConte
         return CreateInvalidConstant(ctx);
 
     size_t size = mps_to_u64(integral->value);
+    if (!(size == 0 || is_power_of_2(size)) || size > target_max_atomic_inline_width(ctx->target) / 8)
+        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
+
     struct ExprConstant *ptr = expr_evaluate(ctx, arg2);
     if (IsIntegerConstant(ptr) && IsZeroConstant(ptr))
-        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(atomic_size_is_lock_free(ctx, size)));
+        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(1));
 
     arg2 = expr_unsugar_cast(arg2);
 
@@ -1405,7 +1402,7 @@ static struct ExprConstant *eval_builtin_atomic_always_lock_free(struct ASTConte
     if (alignment < size)
         return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
-    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(atomic_size_is_lock_free(ctx, size)));
+    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(1));
 }
 
 static struct ExprConstant *eval_builtin_atomic_is_lock_free(struct ASTContext *ctx, struct CallExpr *expr)
@@ -1422,7 +1419,7 @@ static struct ExprConstant *eval_builtin_atomic_is_lock_free(struct ASTContext *
         return CreateInvalidConstant(ctx);
 
     size_t size = mps_to_u64(integral->value);
-    if (!atomic_size_is_lock_free(ctx, size))
+    if (!(size == 0 || is_power_of_2(size)) || size > target_max_atomic_inline_width(ctx->target) / 8)
         return CreateInvalidConstant(ctx);
 
     struct ExprConstant *ptr = expr_evaluate(ctx, arg2);
@@ -1462,7 +1459,7 @@ static struct ExprConstant *eval_builtin_c11_atomic_is_lock_free(struct ASTConte
         return CreateInvalidConstant(ctx);
 
     size_t size = mps_to_u64(integral->value);
-    if (!atomic_size_is_lock_free(ctx, size))
+    if (!(size == 0 || is_power_of_2(size)) || size > target_max_atomic_inline_width(ctx->target) / 8)
         return CreateInvalidConstant(ctx);
 
     return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(true));
@@ -3819,6 +3816,8 @@ static struct ExprConstant *eval_cast_expr(struct ASTContext *ctx, struct CastEx
     case CE_NoOp:
     case CE_FunctionToPointerDecay:
     case CE_LValueToRValue:
+    case CE_AtomicToNonAtomic:
+    case CE_NonAtomicToAtomic:
         return constant;
 
     case CE_ToVoid:

@@ -573,6 +573,8 @@ struct CastExpr {
         CE_PointerToIntegral,
         CE_VectorSplat,
         CE_BooleanToSignedIntegral,
+        CE_AtomicToNonAtomic,
+        CE_NonAtomicToAtomic,
     } opcode;
 
     struct Expr *sub;

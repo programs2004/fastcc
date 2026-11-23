@@ -60,4 +60,10 @@ static inline bool target_apple_aarch64(struct target *ctx)
     return target_darwin(ctx) && target_aarch64(ctx);
 }
 
+static inline size_t target_max_atomic_inline_width(struct target *ctx)
+{
+    // note: x86-64 inlines 16-byte atomics only with cx16, which the default darwin CPU has.
+    return target_aarch64(ctx) || target_darwin(ctx) ? 128 : 64;
+}
+
 #endif

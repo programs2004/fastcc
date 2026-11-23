@@ -180,6 +180,9 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *decl,
     new->result = result;
     new->nrvo = return_nrvo_candidate(ctx, result);
 
+    if (result && IsErrorType(result->type->base))
+        return &new->stmt;
+
     struct Type *function = type_canonical(decl->type->base);
     auto prototype = container_of(function, struct FunctionProtoType, type);
 
@@ -208,7 +211,10 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *decl,
         struct Type *result_ty = type_canonical(new->result->type->base);
 
         if (!IsAssignmentCompatible(ctx, new->result, return_ty->base)) {
-            if (IsPointerType(canon) && IsIntegralType(result_ty)) {
+            struct QualType *unqual = type_atomic_unqual(ctx, return_ty);
+            struct Type *dst = type_canonical(unqual->base);
+
+            if (IsPointerType(dst) && IsIntegralType(result_ty)) {
                 report_error(
                     ctx->report, Loc,
                     "incompatible integer to pointer conversion returning '%T' from a function with result type '%T'",
@@ -216,7 +222,7 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *decl,
                 return &new->stmt;
             }
 
-            if (IsIntegralType(canon) && IsPointerType(result_ty)) {
+            if (IsIntegralType(dst) && IsPointerType(result_ty)) {
                 report_error(
                     ctx->report, Loc,
                     "incompatible pointer to integer conversion returning '%T' from a function with result type '%T'",
@@ -239,9 +245,10 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *decl,
     return &new->stmt;
 }
 
-void InitSwitchContext(struct SwitchContext *ctx, struct ASTContext *ast, struct QualType *ty_cond)
+void InitSwitchContext(struct SwitchContext *ctx, struct ASTContext *ast, struct Expr **cond)
 {
-    ctx->cond = UsualUnaryConversions(ast, ty_cond);
+    struct QualType *type = FunctionArrayLValueConversion(ast, cond);
+    ctx->cond = UsualUnaryConversions(ast, type);
     ctx->has_default = false;
     INIT_LIST_HEAD(&ctx->cases);
 }
