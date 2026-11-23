@@ -2303,6 +2303,32 @@ static struct HirValue codegen_atomic_alloca(struct codegen *ctx, struct Expr *e
     return alloca;
 }
 
+static struct HirValue codegen_c11_atomic_offset(struct codegen *ctx, struct Expr *ptr, struct Expr *expr)
+{
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct Type *canon = type_canonical(pointee->base);
+
+    auto atomic = container_of(canon, struct AtomicType, type);
+    struct Type *value = type_canonical(atomic->value->base);
+
+    if (!IsPointerType(value))
+        return codegen_atomic_alloca(ctx, expr);
+
+    struct Type *type = GetSizeType(ctx->ast)->base;
+    struct HirValue offset = codegen_expr(ctx, expr);
+    offset = codegen_cast(ctx, offset, type);
+
+    struct QualType *object = GetPointeeType(value);
+    u64 size = type_sizeof(ctx->ast, object->base);
+
+    struct HirValue scale = codegen_iconst(ctx, type, u64_to_mpi(size));
+    offset = hir_emit_mul(&ctx->builder, offset, scale);
+
+    struct HirValue alloca = hir_emit_alloca(&ctx->builder, offset.type);
+    hir_emit_store(&ctx->builder, alloca, offset);
+    return alloca;
+}
+
 static void codegen_atomic_load(struct codegen *ctx, struct Type *type, struct HirValue ptr, struct HirValue dst,
                                 struct HirValue order)
 {
@@ -2823,7 +2849,7 @@ static struct HirValue codegen_builtin_atomic_and_fetch(struct codegen *ctx, str
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_add(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue codegen_builtin_atomic_fetch_add(struct codegen *ctx, struct CallExpr *expr, bool is_c11)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -2831,7 +2857,13 @@ static struct HirValue codegen_builtin_atomic_fetch_add(struct codegen *ctx, str
 
     struct HirValue ptr = codegen_expr(ctx, arg1);
     struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+
+    struct HirValue src;
+    if (is_c11) {
+        src = codegen_c11_atomic_offset(ctx, arg1, arg2);
+    } else {
+        src = codegen_atomic_alloca(ctx, arg2);
+    }
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
     struct HirValue result = hir_emit_alloca(&ctx->builder, type);
@@ -3383,7 +3415,7 @@ static struct HirValue codegen_builtin_atomic_fetch_or(struct codegen *ctx, stru
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_sub(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue codegen_builtin_atomic_fetch_sub(struct codegen *ctx, struct CallExpr *expr, bool is_c11)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -3391,7 +3423,13 @@ static struct HirValue codegen_builtin_atomic_fetch_sub(struct codegen *ctx, str
 
     struct HirValue ptr = codegen_expr(ctx, arg1);
     struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+
+    struct HirValue src;
+    if (is_c11) {
+        src = codegen_c11_atomic_offset(ctx, arg1, arg2);
+    } else {
+        src = codegen_atomic_alloca(ctx, arg2);
+    }
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
     struct HirValue result = hir_emit_alloca(&ctx->builder, type);
@@ -4014,7 +4052,7 @@ static struct HirValue codegen_builtin_atomic_clear(struct codegen *ctx, struct 
 static void codegen_atomic_fence(struct codegen *ctx, enum BuiltinFunctionClass builtin,
                                  enum MirAtomicOrdering ordering)
 {
-    if (builtin == BI__atomic_signal_fence) {
+    if (builtin == BI__atomic_signal_fence || builtin == BI__c11_atomic_signal_fence) {
         hir_emit_fence_singlethread(&ctx->builder, ordering);
     } else {
         hir_emit_fence(&ctx->builder, ordering);
@@ -5119,6 +5157,39 @@ static struct HirValue codegen_builtin_c11_atomic_is_lock_free(struct codegen *c
     return hir_emit_call(&ctx->builder, callee, args, lvalue, 2);
 }
 
+static struct HirValue codegen_builtin_c11_atomic_compare_exchange(struct codegen *ctx, struct CallExpr *expr,
+                                                                   bool is_weak)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+    auto arg4 = list_next_entry(arg3, node);
+    auto arg5 = list_next_entry(arg4, node);
+
+    struct HirValue ptr = codegen_expr(ctx, arg1);
+    struct HirValue order = codegen_expr(ctx, arg4);
+    struct HirValue expected = codegen_expr(ctx, arg2);
+    struct HirValue desired = codegen_atomic_alloca(ctx, arg3);
+    struct HirValue failure = codegen_expr(ctx, arg5);
+    struct HirValue weak = hir_emit_bool(ctx->module, is_weak);
+
+    struct QualType *pointee = GetPointeeType(arg1->type->base);
+    return codegen_atomic_compare_exchange(ctx, pointee->base, ptr, expected, desired, weak, order, failure);
+}
+
+static struct HirValue codegen_builtin_c11_atomic_init(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirValue ptr = codegen_expr(ctx, arg1);
+    struct HirValue value = codegen_expr(ctx, arg2);
+
+    struct QualType *pointee = GetPointeeType(arg1->type->base);
+    codegen_atomic_init(ctx, pointee->base, ptr, value);
+    return (struct HirValue){};
+}
+
 static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
 {
     enum BuiltinFunctionClass builtin = codegen_builtin_function(expr);
@@ -5331,14 +5402,16 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
 
     case BI__atomic_exchange_n:
+    case BI__c11_atomic_exchange:
         *result = codegen_builtin_atomic_exchange_n(ctx, expr);
         return true;
 
     case BI__atomic_fetch_add:
-        *result = codegen_builtin_atomic_fetch_add(ctx, expr);
+        *result = codegen_builtin_atomic_fetch_add(ctx, expr, false);
         return true;
 
     case BI__atomic_fetch_and:
+    case BI__c11_atomic_fetch_and:
         *result = codegen_builtin_atomic_fetch_and(ctx, expr);
         return true;
 
@@ -5359,23 +5432,27 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
 
     case BI__atomic_fetch_max:
+    case BI__c11_atomic_fetch_max:
         *result = codegen_builtin_atomic_fetch_max(ctx, expr);
         return true;
 
     case BI__atomic_fetch_min:
+    case BI__c11_atomic_fetch_min:
         *result = codegen_builtin_atomic_fetch_min(ctx, expr);
         return true;
 
     case BI__atomic_fetch_nand:
+    case BI__c11_atomic_fetch_nand:
         *result = codegen_builtin_atomic_fetch_nand(ctx, expr);
         return true;
 
     case BI__atomic_fetch_or:
+    case BI__c11_atomic_fetch_or:
         *result = codegen_builtin_atomic_fetch_or(ctx, expr);
         return true;
 
     case BI__atomic_fetch_sub:
-        *result = codegen_builtin_atomic_fetch_sub(ctx, expr);
+        *result = codegen_builtin_atomic_fetch_sub(ctx, expr, false);
         return true;
 
     case BI__atomic_fetch_udec:
@@ -5387,6 +5464,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
 
     case BI__atomic_fetch_xor:
+    case BI__c11_atomic_fetch_xor:
         *result = codegen_builtin_atomic_fetch_xor(ctx, expr);
         return true;
 
@@ -5395,6 +5473,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
 
     case BI__atomic_load_n:
+    case BI__c11_atomic_load:
         *result = codegen_builtin_atomic_load_n(ctx, expr);
         return true;
 
@@ -5419,6 +5498,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         return true;
 
     case BI__atomic_store_n:
+    case BI__c11_atomic_store:
         *result = codegen_builtin_atomic_store_n(ctx, expr);
         return true;
 
@@ -5436,6 +5516,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BI__atomic_signal_fence:
     case BI__atomic_thread_fence:
+    case BI__c11_atomic_signal_fence:
+    case BI__c11_atomic_thread_fence:
         *result = codegen_builtin_atomic_fence(ctx, expr);
         return true;
 
@@ -5467,6 +5549,26 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BI__builtin_bzero:
         *result = codegen_builtin_bzero(ctx, expr);
+        return true;
+
+    case BI__c11_atomic_compare_exchange_strong:
+        *result = codegen_builtin_c11_atomic_compare_exchange(ctx, expr, false);
+        return true;
+
+    case BI__c11_atomic_compare_exchange_weak:
+        *result = codegen_builtin_c11_atomic_compare_exchange(ctx, expr, true);
+        return true;
+
+    case BI__c11_atomic_fetch_add:
+        *result = codegen_builtin_atomic_fetch_add(ctx, expr, true);
+        return true;
+
+    case BI__c11_atomic_fetch_sub:
+        *result = codegen_builtin_atomic_fetch_sub(ctx, expr, true);
+        return true;
+
+    case BI__c11_atomic_init:
+        *result = codegen_builtin_c11_atomic_init(ctx, expr);
         return true;
 
     case BI__c11_atomic_is_lock_free:
