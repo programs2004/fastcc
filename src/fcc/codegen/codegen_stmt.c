@@ -184,13 +184,7 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
         return;
 
     struct Type *canon = type_canonical(var->type->base);
-    if (var->is_constexpr) {
-        struct HirValue init = codegen_constexpr(ctx, var->expr);
-        codegen_store_scalar(ctx, dst, init);
-        return;
-    }
-
-    if (IsPODType(ctx->ast, canon) && IsAggregateType(canon)) {
+    if ((var->is_constexpr || IsPODType(ctx->ast, canon)) && IsAggregateType(canon)) {
         u64 size = type_sizeof(ctx->ast, canon);
         struct ExprConstant *constant = expr_evaluate(ctx->ast, var->expr);
 
@@ -214,6 +208,10 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
             hir_emit_memcpy(&ctx->builder, dst, src, len);
             return;
         }
+    } else if (var->is_constexpr) {
+        struct HirValue init = codegen_constexpr(ctx, var->expr);
+        codegen_store_scalar(ctx, dst, init);
+        return;
     }
 
     codegen_store_expr(ctx, var->expr, dst);

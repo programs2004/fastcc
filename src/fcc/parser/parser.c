@@ -1109,6 +1109,38 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__c11_atomic_store"), Void, true, 0);
     builtin_fn_proto(ctx, sv("__c11_atomic_thread_fence"), Void, false, 1, Int);
 
+    builtin_fn_proto(ctx, sv("__scoped_atomic_add_fetch"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_and_fetch"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_compare_exchange_n"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_compare_exchange"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_exchange_n"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_exchange"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_add"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_and"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_fmaximum_num"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_fmaximum"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_fminimum_num"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_fminimum"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_max"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_min"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_nand"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_or"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_sub"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_udec"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_uinc"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_fetch_xor"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_load_n"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_load"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_max_fetch"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_min_fetch"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_nand_fetch"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_or_fetch"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_store_n"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_store"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_sub_fetch"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_thread_fence"), Void, false, 2, Int, Int);
+    builtin_fn_proto(ctx, sv("__scoped_atomic_xor_fetch"), Void, true, 0);
+
     builtin_fn_proto(ctx, sv("__sync_synchronize"), Void, false, 0);
 
     builtin_fn_proto(ctx, sv("__builtin_stdc_memreverse8"), Void, false, 2, Size, UCharPtr);
