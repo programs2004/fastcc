@@ -472,6 +472,12 @@ static void pp_parser_init_macro(struct pp_parser *ctx)
     predefine_macro(ctx, sv("__MEMORY_SCOPE_SINGLE"), sv("4"), true);
     predefine_macro(ctx, sv("__MEMORY_SCOPE_CLUSTR"), sv("5"), true);
 
+    predefine_macro(ctx, sv("__OPENCL_MEMORY_SCOPE_WORK_ITEM"), sv("0"), true);
+    predefine_macro(ctx, sv("__OPENCL_MEMORY_SCOPE_WORK_GROUP"), sv("1"), true);
+    predefine_macro(ctx, sv("__OPENCL_MEMORY_SCOPE_DEVICE"), sv("2"), true);
+    predefine_macro(ctx, sv("__OPENCL_MEMORY_SCOPE_ALL_SVM_DEVICES"), sv("3"), true);
+    predefine_macro(ctx, sv("__OPENCL_MEMORY_SCOPE_SUB_GROUP"), sv("4"), true);
+
     predefine_macro(ctx, sv("__clang__"), sv("1"), true);
     predefine_macro(ctx, sv("__clang_major__"), sv("23"), true);
     predefine_macro(ctx, sv("__clang_minor__"), sv("1"), true);

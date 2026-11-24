@@ -6120,6 +6120,283 @@ static bool CheckBuiltinHipAtomicFetchMinMax(struct ASTContext *ctx, struct Call
     return CheckHipAtomicFetchOperands(ctx, expr, ptr, type, value, order, scope);
 }
 
+static void CheckOpenCLAtomicScope(struct ASTContext *ctx, struct Expr *scope)
+{
+    struct ExprConstant *constant = expr_evaluate(ctx, scope);
+    if (!IsIntegerConstant(constant))
+        return;
+
+    auto integral = container_of(constant, struct IntegerConstant, constant);
+    if (mps_sign(integral->value) <= 0 || mps_log2(integral->value) >= 3 || mps_to_s64(integral->value) > 4) {
+        report_error(ctx->report, scope->Loc, "synchronization scope argument to atomic operation is invalid");
+    }
+}
+
+static bool CheckOpenCLAtomicFetchOperands(struct ASTContext *ctx, struct CallExpr *expr, struct Expr *ptr,
+                                           struct QualType *type, struct Expr *value, struct Expr *order,
+                                           struct Expr *scope)
+{
+    struct Type *canon = type_canonical(type->base);
+    struct QualType *operand = IsPointerType(canon) ? GetPtrdiffType(ctx) : type;
+
+    if (!ConvertCallArgument(ctx, &value, operand) || !ConvertCallArgument(ctx, &order, GetIntType(ctx)) ||
+        !ConvertCallArgument(ctx, &scope, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, order, &ordering))
+        report_warning(ctx->report, order->Loc, "memory order argument to atomic operation is invalid");
+
+    CheckOpenCLAtomicScope(ctx, scope);
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&value->node, &expr->args);
+    list_add_tail(&order->node, &expr->args);
+    list_add_tail(&scope->node, &expr->args);
+
+    expr->type = type;
+    return true;
+}
+
+static bool CheckBuiltinOpenCLAtomicLoad(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 3))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto order = list_next_entry(ptr, node);
+    auto scope = list_next_entry(order, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr))
+        return false;
+
+    if (!ConvertCallArgument(ctx, &order, GetIntType(ctx)) || !ConvertCallArgument(ctx, &scope, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, order, &ordering) || ordering == 3 || ordering == 4)
+        report_warning(ctx->report, order->Loc, "memory order argument to atomic operation is invalid");
+
+    CheckOpenCLAtomicScope(ctx, scope);
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&order->node, &expr->args);
+    list_add_tail(&scope->node, &expr->args);
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    expr->type = type_atomic_unqual(ctx, pointee);
+    return true;
+}
+
+static bool CheckBuiltinOpenCLAtomicStore(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 4))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+    auto scope = list_next_entry(order, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !CheckC11AtomicNonConst(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *unqual = type_atomic_unqual(ctx, pointee);
+
+    if (!ConvertCallArgument(ctx, &value, unqual) || !ConvertCallArgument(ctx, &order, GetIntType(ctx)) ||
+        !ConvertCallArgument(ctx, &scope, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, order, &ordering) || ordering == 1 || ordering == 2 || ordering == 4)
+        report_warning(ctx->report, order->Loc, "memory order argument to atomic operation is invalid");
+
+    CheckOpenCLAtomicScope(ctx, scope);
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&value->node, &expr->args);
+    list_add_tail(&order->node, &expr->args);
+    list_add_tail(&scope->node, &expr->args);
+
+    return true;
+}
+
+static bool CheckBuiltinOpenCLAtomicExchange(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 4))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+    auto scope = list_next_entry(order, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !CheckC11AtomicNonConst(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *unqual = type_atomic_unqual(ctx, pointee);
+
+    if (!ConvertCallArgument(ctx, &value, unqual) || !ConvertCallArgument(ctx, &order, GetIntType(ctx)) ||
+        !ConvertCallArgument(ctx, &scope, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, order, &ordering))
+        report_warning(ctx->report, order->Loc, "memory order argument to atomic operation is invalid");
+
+    CheckOpenCLAtomicScope(ctx, scope);
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&value->node, &expr->args);
+    list_add_tail(&order->node, &expr->args);
+    list_add_tail(&scope->node, &expr->args);
+
+    expr->type = unqual;
+    return true;
+}
+
+static bool CheckBuiltinOpenCLAtomicCompareExchange(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 6))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto expected = list_next_entry(ptr, node);
+    auto desired = list_next_entry(expected, node);
+    auto success = list_next_entry(desired, node);
+    auto failure = list_next_entry(success, node);
+    auto scope = list_next_entry(failure, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !CheckC11AtomicNonConst(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *unqual = type_atomic_unqual(ctx, pointee);
+    struct QualType *pointer = CreatePointerType(ctx, unqual);
+
+    if (!ConvertCallArgument(ctx, &expected, pointer) || !ConvertCallArgument(ctx, &desired, unqual) ||
+        !ConvertCallArgument(ctx, &success, GetIntType(ctx)) || !ConvertCallArgument(ctx, &failure, GetIntType(ctx)) ||
+        !ConvertCallArgument(ctx, &scope, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, success, &ordering))
+        report_warning(ctx->report, success->Loc, "success memory order argument to atomic operation is invalid");
+
+    if (!IsValidAtomicOrdering(ctx, failure, &ordering) || ordering == 3 || ordering == 4)
+        report_warning(ctx->report, failure->Loc, "failure memory order argument to atomic operation is invalid");
+
+    CheckOpenCLAtomicScope(ctx, scope);
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&expected->node, &expr->args);
+    list_add_tail(&desired->node, &expr->args);
+    list_add_tail(&success->node, &expr->args);
+    list_add_tail(&failure->node, &expr->args);
+    list_add_tail(&scope->node, &expr->args);
+
+    expr->type = GetBoolType(ctx);
+    return true;
+}
+
+static bool CheckBuiltinOpenCLAtomicFetchAddSub(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 4))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+    auto scope = list_next_entry(order, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !CheckC11AtomicNonConst(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *unqual = type_atomic_unqual(ctx, pointee);
+
+    struct Type *canon = type_canonical(unqual->base);
+    if (!IsIntegralType(canon) && !IsPointerType(canon) && !IsAtomicFloatingType(ctx, canon)) {
+        report_error(
+            ctx->report, expr->Loc,
+            "address argument to atomic operation must be a pointer to atomic integer, pointer or supported floating point type ('%T' invalid)",
+            ptr->type);
+        return false;
+    }
+
+    if (IsPointerType(canon)) {
+        struct QualType *pointee = GetPointeeType(canon);
+        if (!IsCompleteType(ctx, pointee->base)) {
+            report_error(ctx->report, ptr->Loc, "incomplete type '%T' where a complete type is required", pointee);
+            return false;
+        }
+    }
+
+    return CheckOpenCLAtomicFetchOperands(ctx, expr, ptr, unqual, value, order, scope);
+}
+
+static bool CheckBuiltinOpenCLAtomicFetchBitwise(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 4))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+    auto scope = list_next_entry(order, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !CheckC11AtomicNonConst(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *type = type_atomic_unqual(ctx, pointee);
+    struct Type *canon = type_canonical(type->base);
+
+    if (!IsIntegralType(canon)) {
+        report_error(ctx->report, expr->Loc,
+                     "address argument to atomic operation must be a pointer to atomic integer ('%T' invalid)",
+                     ptr->type);
+        return false;
+    }
+
+    return CheckOpenCLAtomicFetchOperands(ctx, expr, ptr, type, value, order, scope);
+}
+
+static bool CheckBuiltinOpenCLAtomicFetchMinMax(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 4))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+    auto scope = list_next_entry(order, node);
+
+    if (!CheckC11AtomicPointer(ctx, expr, &ptr) || !CheckC11AtomicNonConst(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *type = type_atomic_unqual(ctx, pointee);
+    struct Type *canon = type_canonical(type->base);
+
+    if (!IsIntegralType(canon) && !IsAtomicFloatingType(ctx, canon)) {
+        report_error(
+            ctx->report, expr->Loc,
+            "address argument to atomic operation must be a pointer to atomic integer or supported floating point type ('%T' invalid)",
+            ptr->type);
+        return false;
+    }
+
+    return CheckOpenCLAtomicFetchOperands(ctx, expr, ptr, type, value, order, scope);
+}
+
 static bool CheckBuiltinOverflow(struct ASTContext *ctx, struct CallExpr *expr)
 {
     if (!CheckArgCount(ctx, expr, 3))
@@ -8192,6 +8469,30 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
         return CheckBuiltinHipAtomicLoad(ctx, expr);
     case BI__hip_atomic_store:
         return CheckBuiltinHipAtomicStore(ctx, expr);
+    case BI__opencl_atomic_compare_exchange_strong:
+    case BI__opencl_atomic_compare_exchange_weak:
+        return CheckBuiltinOpenCLAtomicCompareExchange(ctx, expr);
+    case BI__opencl_atomic_exchange:
+        return CheckBuiltinOpenCLAtomicExchange(ctx, expr);
+    case BI__opencl_atomic_fetch_add:
+        return CheckBuiltinOpenCLAtomicFetchAddSub(ctx, expr);
+    case BI__opencl_atomic_fetch_and:
+        return CheckBuiltinOpenCLAtomicFetchBitwise(ctx, expr);
+    case BI__opencl_atomic_fetch_max:
+    case BI__opencl_atomic_fetch_min:
+        return CheckBuiltinOpenCLAtomicFetchMinMax(ctx, expr);
+    case BI__opencl_atomic_fetch_or:
+        return CheckBuiltinOpenCLAtomicFetchBitwise(ctx, expr);
+    case BI__opencl_atomic_fetch_sub:
+        return CheckBuiltinOpenCLAtomicFetchAddSub(ctx, expr);
+    case BI__opencl_atomic_fetch_xor:
+        return CheckBuiltinOpenCLAtomicFetchBitwise(ctx, expr);
+    case BI__opencl_atomic_init:
+        return CheckBuiltinC11AtomicInit(ctx, expr);
+    case BI__opencl_atomic_load:
+        return CheckBuiltinOpenCLAtomicLoad(ctx, expr);
+    case BI__opencl_atomic_store:
+        return CheckBuiltinOpenCLAtomicStore(ctx, expr);
     case BI__scoped_atomic_add_fetch:
         return CheckBuiltinScopedAtomicFetchAddSub(ctx, expr);
     case BI__scoped_atomic_and_fetch:
