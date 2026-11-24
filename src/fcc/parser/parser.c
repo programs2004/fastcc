@@ -1109,6 +1109,19 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     builtin_fn_proto(ctx, sv("__c11_atomic_store"), Void, true, 0);
     builtin_fn_proto(ctx, sv("__c11_atomic_thread_fence"), Void, false, 1, Int);
 
+    builtin_fn_proto(ctx, sv("__hip_atomic_compare_exchange_strong"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__hip_atomic_compare_exchange_weak"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__hip_atomic_exchange"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__hip_atomic_fetch_add"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__hip_atomic_fetch_and"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__hip_atomic_fetch_max"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__hip_atomic_fetch_min"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__hip_atomic_fetch_or"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__hip_atomic_fetch_sub"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__hip_atomic_fetch_xor"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__hip_atomic_load"), Void, true, 0);
+    builtin_fn_proto(ctx, sv("__hip_atomic_store"), Void, true, 0);
+
     builtin_fn_proto(ctx, sv("__scoped_atomic_add_fetch"), Void, true, 0);
     builtin_fn_proto(ctx, sv("__scoped_atomic_and_fetch"), Void, true, 0);
     builtin_fn_proto(ctx, sv("__scoped_atomic_compare_exchange_n"), Void, true, 0);

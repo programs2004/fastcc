@@ -5815,6 +5815,311 @@ static bool CheckBuiltinScopedAtomicFetchFloatMinMax(struct ASTContext *ctx, str
     return CheckScopedAtomicFetchOperands(ctx, expr, ptr, type, value, order, scope);
 }
 
+static void CheckHipAtomicScope(struct ASTContext *ctx, struct Expr *scope)
+{
+    struct ExprConstant *constant = expr_evaluate(ctx, scope);
+    if (!IsIntegerConstant(constant))
+        return;
+
+    auto integral = container_of(constant, struct IntegerConstant, constant);
+    if (mps_sign(integral->value) <= 0 || mps_log2(integral->value) >= 3 || mps_to_s64(integral->value) > 6) {
+        report_error(ctx->report, scope->Loc, "synchronization scope argument to atomic operation is invalid");
+    }
+}
+
+static bool CheckHipAtomicFetchOperands(struct ASTContext *ctx, struct CallExpr *expr, struct Expr *ptr,
+                                        struct QualType *type, struct Expr *value, struct Expr *order,
+                                        struct Expr *scope)
+{
+    struct Type *canon = type_canonical(type->base);
+    struct QualType *operand = IsPointerType(canon) ? GetPtrdiffType(ctx) : type;
+
+    if (!ConvertCallArgument(ctx, &value, operand) || !ConvertCallArgument(ctx, &order, GetIntType(ctx)) ||
+        !ConvertCallArgument(ctx, &scope, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, order, &ordering))
+        report_warning(ctx->report, order->Loc, "memory order argument to atomic operation is invalid");
+
+    CheckHipAtomicScope(ctx, scope);
+
+    if (IsBitIntType(canon)) {
+        report_error(ctx->report, ptr->Loc, "argument to atomic builtin of type '_BitInt' is not supported");
+        return false;
+    }
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&value->node, &expr->args);
+    list_add_tail(&order->node, &expr->args);
+    list_add_tail(&scope->node, &expr->args);
+
+    expr->type = type;
+    return true;
+}
+
+static bool CheckBuiltinHipAtomicLoad(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 3))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto order = list_next_entry(ptr, node);
+    auto scope = list_next_entry(order, node);
+
+    if (!CheckAtomicPointer(ctx, expr, &ptr) || !CheckAtomicObject(ctx, expr, ptr))
+        return false;
+
+    if (!ConvertCallArgument(ctx, &order, GetIntType(ctx)) || !ConvertCallArgument(ctx, &scope, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, order, &ordering) || ordering == 3 || ordering == 4)
+        report_warning(ctx->report, order->Loc, "memory order argument to atomic operation is invalid");
+
+    CheckHipAtomicScope(ctx, scope);
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct Type *canon = type_canonical(pointee->base);
+
+    if (IsBitIntType(canon)) {
+        report_error(ctx->report, ptr->Loc, "argument to atomic builtin of type '_BitInt' is not supported");
+        return false;
+    }
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&order->node, &expr->args);
+    list_add_tail(&scope->node, &expr->args);
+
+    expr->type = type_unqual(ctx, pointee);
+    return true;
+}
+
+static bool CheckBuiltinHipAtomicStore(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 4))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+    auto scope = list_next_entry(order, node);
+
+    if (!CheckAtomicPointer(ctx, expr, &ptr) || !CheckAtomicNonConst(ctx, expr, ptr) ||
+        !CheckAtomicObject(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct Type *canon = type_canonical(pointee->base);
+
+    struct QualType *type = type_unqual(ctx, pointee);
+    if (!ConvertCallArgument(ctx, &value, type) || !ConvertCallArgument(ctx, &order, GetIntType(ctx)) ||
+        !ConvertCallArgument(ctx, &scope, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, order, &ordering) || ordering == 1 || ordering == 2 || ordering == 4)
+        report_warning(ctx->report, order->Loc, "memory order argument to atomic operation is invalid");
+
+    CheckHipAtomicScope(ctx, scope);
+
+    if (IsBitIntType(canon)) {
+        report_error(ctx->report, ptr->Loc, "argument to atomic builtin of type '_BitInt' is not supported");
+        return false;
+    }
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&value->node, &expr->args);
+    list_add_tail(&order->node, &expr->args);
+    list_add_tail(&scope->node, &expr->args);
+
+    return true;
+}
+
+static bool CheckBuiltinHipAtomicExchange(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 4))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+    auto scope = list_next_entry(order, node);
+
+    if (!CheckAtomicPointer(ctx, expr, &ptr) || !CheckAtomicNonConst(ctx, expr, ptr) ||
+        !CheckAtomicObject(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct Type *canon = type_canonical(pointee->base);
+
+    struct QualType *type = type_unqual(ctx, pointee);
+    if (!ConvertCallArgument(ctx, &value, type) || !ConvertCallArgument(ctx, &order, GetIntType(ctx)) ||
+        !ConvertCallArgument(ctx, &scope, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, order, &ordering))
+        report_warning(ctx->report, order->Loc, "memory order argument to atomic operation is invalid");
+
+    CheckHipAtomicScope(ctx, scope);
+
+    if (IsBitIntType(canon)) {
+        report_error(ctx->report, ptr->Loc, "argument to atomic builtin of type '_BitInt' is not supported");
+        return false;
+    }
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&value->node, &expr->args);
+    list_add_tail(&order->node, &expr->args);
+    list_add_tail(&scope->node, &expr->args);
+
+    expr->type = type;
+    return true;
+}
+
+static bool CheckBuiltinHipAtomicCompareExchange(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 6))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto expected = list_next_entry(ptr, node);
+    auto desired = list_next_entry(expected, node);
+    auto success = list_next_entry(desired, node);
+    auto failure = list_next_entry(success, node);
+    auto scope = list_next_entry(failure, node);
+
+    if (!CheckAtomicPointer(ctx, expr, &ptr) || !CheckAtomicNonConst(ctx, expr, ptr) ||
+        !CheckAtomicObject(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct Type *canon = type_canonical(pointee->base);
+
+    struct QualType *type = type_unqual(ctx, pointee);
+    struct QualType *pointer = CreatePointerType(ctx, type);
+
+    if (!ConvertCallArgument(ctx, &expected, pointer) || !ConvertCallArgument(ctx, &desired, type) ||
+        !ConvertCallArgument(ctx, &success, GetIntType(ctx)) || !ConvertCallArgument(ctx, &failure, GetIntType(ctx)) ||
+        !ConvertCallArgument(ctx, &scope, GetIntType(ctx)))
+        return false;
+
+    s64 ordering;
+    if (!IsValidAtomicOrdering(ctx, success, &ordering))
+        report_warning(ctx->report, success->Loc, "success memory order argument to atomic operation is invalid");
+
+    if (!IsValidAtomicOrdering(ctx, failure, &ordering) || ordering == 3 || ordering == 4)
+        report_warning(ctx->report, failure->Loc, "failure memory order argument to atomic operation is invalid");
+
+    CheckHipAtomicScope(ctx, scope);
+
+    if (IsBitIntType(canon)) {
+        report_error(ctx->report, ptr->Loc, "argument to atomic builtin of type '_BitInt' is not supported");
+        return false;
+    }
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&expected->node, &expr->args);
+    list_add_tail(&desired->node, &expr->args);
+    list_add_tail(&success->node, &expr->args);
+    list_add_tail(&failure->node, &expr->args);
+    list_add_tail(&scope->node, &expr->args);
+
+    expr->type = GetBoolType(ctx);
+    return true;
+}
+
+static bool CheckBuiltinHipAtomicFetchAddSub(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 4))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+    auto scope = list_next_entry(order, node);
+
+    if (!CheckAtomicPointer(ctx, expr, &ptr) || !CheckAtomicNonConst(ctx, expr, ptr) ||
+        !CheckAtomicObject(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct Type *canon = type_canonical(pointee->base);
+
+    if (!IsIntegralType(canon) && !IsPointerType(canon) && !IsAtomicFloatingType(ctx, canon)) {
+        report_error(
+            ctx->report, expr->Loc,
+            "address argument to atomic operation must be a pointer to integer, pointer or supported floating point type ('%T' invalid)",
+            ptr->type);
+        return false;
+    }
+
+    struct QualType *type = type_unqual(ctx, pointee);
+    return CheckHipAtomicFetchOperands(ctx, expr, ptr, type, value, order, scope);
+}
+
+static bool CheckBuiltinHipAtomicFetchBitwise(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 4))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+    auto scope = list_next_entry(order, node);
+
+    if (!CheckAtomicPointer(ctx, expr, &ptr) || !CheckAtomicNonConst(ctx, expr, ptr) ||
+        !CheckAtomicObject(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct Type *canon = type_canonical(pointee->base);
+
+    if (!IsIntegralType(canon)) {
+        report_error(ctx->report, expr->Loc,
+                     "address argument to atomic operation must be a pointer to integer ('%T' invalid)", ptr->type);
+        return false;
+    }
+
+    struct QualType *type = type_unqual(ctx, pointee);
+    return CheckHipAtomicFetchOperands(ctx, expr, ptr, type, value, order, scope);
+}
+
+static bool CheckBuiltinHipAtomicFetchMinMax(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckArgCount(ctx, expr, 4))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+    auto order = list_next_entry(value, node);
+    auto scope = list_next_entry(order, node);
+
+    if (!CheckAtomicPointer(ctx, expr, &ptr) || !CheckAtomicNonConst(ctx, expr, ptr) ||
+        !CheckAtomicObject(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct Type *canon = type_canonical(pointee->base);
+
+    if (!IsIntegralType(canon) && !IsAtomicFloatingType(ctx, canon)) {
+        report_error(
+            ctx->report, expr->Loc,
+            "address argument to atomic operation must be a pointer to integer or supported floating point type ('%T' invalid)",
+            ptr->type);
+        return false;
+    }
+
+    struct QualType *type = type_unqual(ctx, pointee);
+    return CheckHipAtomicFetchOperands(ctx, expr, ptr, type, value, order, scope);
+}
+
 static bool CheckBuiltinOverflow(struct ASTContext *ctx, struct CallExpr *expr)
 {
     if (!CheckArgCount(ctx, expr, 3))
@@ -7865,6 +8170,28 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
     case BI__builtin_reduce_or:
     case BI__builtin_reduce_xor:
         return CheckBuiltinReduceIntegral(ctx, expr);
+    case BI__hip_atomic_compare_exchange_strong:
+    case BI__hip_atomic_compare_exchange_weak:
+        return CheckBuiltinHipAtomicCompareExchange(ctx, expr);
+    case BI__hip_atomic_exchange:
+        return CheckBuiltinHipAtomicExchange(ctx, expr);
+    case BI__hip_atomic_fetch_add:
+        return CheckBuiltinHipAtomicFetchAddSub(ctx, expr);
+    case BI__hip_atomic_fetch_and:
+        return CheckBuiltinHipAtomicFetchBitwise(ctx, expr);
+    case BI__hip_atomic_fetch_max:
+    case BI__hip_atomic_fetch_min:
+        return CheckBuiltinHipAtomicFetchMinMax(ctx, expr);
+    case BI__hip_atomic_fetch_or:
+        return CheckBuiltinHipAtomicFetchBitwise(ctx, expr);
+    case BI__hip_atomic_fetch_sub:
+        return CheckBuiltinHipAtomicFetchAddSub(ctx, expr);
+    case BI__hip_atomic_fetch_xor:
+        return CheckBuiltinHipAtomicFetchBitwise(ctx, expr);
+    case BI__hip_atomic_load:
+        return CheckBuiltinHipAtomicLoad(ctx, expr);
+    case BI__hip_atomic_store:
+        return CheckBuiltinHipAtomicStore(ctx, expr);
     case BI__scoped_atomic_add_fetch:
         return CheckBuiltinScopedAtomicFetchAddSub(ctx, expr);
     case BI__scoped_atomic_and_fetch:
