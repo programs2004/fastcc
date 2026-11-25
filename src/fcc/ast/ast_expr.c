@@ -2,6 +2,7 @@
 
 #include "ast_type.h"
 
+#include "linux/ilog2.h"
 #include "linux/minmax.h"
 #include "linux/overflow.h"
 
@@ -4994,6 +4995,191 @@ static bool CheckBuiltinAtomicClear(struct ASTContext *ctx, struct CallExpr *exp
     return true;
 }
 
+static bool CheckSyncArgCount(struct ASTContext *ctx, struct CallExpr *expr, size_t minimum)
+{
+    size_t num_args = list_count_nodes(&expr->args);
+    if (num_args < minimum) {
+        report_error(ctx->report, expr->Loc, "too few arguments to function call, expected at least %zu, have %zu",
+                     minimum, num_args);
+        return false;
+    }
+
+    return true;
+}
+
+static bool CheckSyncPointer(struct ASTContext *ctx, struct CallExpr *expr, struct Expr **ptr)
+{
+    if (!CheckAtomicPointer(ctx, expr, ptr))
+        return false;
+
+    struct QualType *pointee = GetPointeeType((*ptr)->type->base);
+
+    struct QualType *canon = type_desugar(ctx, pointee);
+    if (!IsIntegralType(canon->base) && !IsPointerType(canon->base)) {
+        report_error(ctx->report, expr->Loc,
+                     "address argument to atomic builtin must be a pointer to integer or pointer ('%T' invalid)",
+                     (*ptr)->type);
+        return false;
+    }
+
+    if (canon->quals & TQ_CONST) {
+        report_error(ctx->report, expr->Loc,
+                     "address argument to atomic builtin cannot be const-qualified ('%T' invalid)", (*ptr)->type);
+        return false;
+    }
+
+    u64 size = type_sizeof(ctx, canon->base);
+    if (!is_power_of_2(size) || size > 16) {
+        report_error(ctx->report, expr->Loc,
+                     "address argument to atomic builtin must be a pointer to 1,2,4,8 or 16 byte type ('%T' invalid)",
+                     (*ptr)->type);
+        return false;
+    }
+
+    return true;
+}
+
+static bool CheckSyncBitInt(struct ASTContext *ctx, struct Expr *ptr)
+{
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+
+    struct Type *canon = type_canonical(pointee->base);
+    if (!IsBitIntType(canon))
+        return true;
+
+    size_t bits = container_of(canon, struct BitIntType, type)->bit_width;
+    if (!is_power_of_2(bits)) {
+        report_error(ctx->report, ptr->Loc, "atomic memory operand must have a power-of-two size");
+        return false;
+    }
+
+    return true;
+}
+
+static bool CheckBuiltinSyncFetch(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckSyncArgCount(ctx, expr, 1))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+
+    if (!CheckSyncPointer(ctx, expr, &ptr) || !CheckSyncArgCount(ctx, expr, 2))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *type = type_unqual(ctx, pointee);
+
+    if (!ConvertCallArgument(ctx, &value, type) || !CheckSyncBitInt(ctx, ptr))
+        return false;
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&value->node, &expr->args);
+
+    expr->type = type;
+    return true;
+}
+
+static bool CheckBuiltinSyncFetchNand(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckSyncArgCount(ctx, expr, 1))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto value = list_next_entry(ptr, node);
+
+    if (!CheckSyncPointer(ctx, expr, &ptr) || !CheckSyncArgCount(ctx, expr, 2))
+        return false;
+
+    report_warning(
+        ctx->report, expr->Loc,
+        "the semantics of this intrinsic changed with GCC version 4.4 - the newer semantics are provided here");
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *type = type_unqual(ctx, pointee);
+
+    if (!ConvertCallArgument(ctx, &value, type) || !CheckSyncBitInt(ctx, ptr))
+        return false;
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&value->node, &expr->args);
+
+    expr->type = type;
+    return true;
+}
+
+static bool CheckBuiltinSyncBoolCompareAndSwap(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckSyncArgCount(ctx, expr, 1))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto expected = list_next_entry(ptr, node);
+    auto desired = list_next_entry(expected, node);
+
+    if (!CheckSyncPointer(ctx, expr, &ptr) || !CheckSyncArgCount(ctx, expr, 3))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *type = type_unqual(ctx, pointee);
+
+    if (!ConvertCallArgument(ctx, &expected, type) || !ConvertCallArgument(ctx, &desired, type) ||
+        !CheckSyncBitInt(ctx, ptr))
+        return false;
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&expected->node, &expr->args);
+    list_add_tail(&desired->node, &expr->args);
+
+    expr->type = GetBoolType(ctx);
+    return true;
+}
+
+static bool CheckBuiltinSyncValCompareAndSwap(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckSyncArgCount(ctx, expr, 1))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    auto expected = list_next_entry(ptr, node);
+    auto desired = list_next_entry(expected, node);
+
+    if (!CheckSyncPointer(ctx, expr, &ptr) || !CheckSyncArgCount(ctx, expr, 3))
+        return false;
+
+    struct QualType *pointee = GetPointeeType(ptr->type->base);
+    struct QualType *type = type_unqual(ctx, pointee);
+
+    if (!ConvertCallArgument(ctx, &expected, type) || !ConvertCallArgument(ctx, &desired, type) ||
+        !CheckSyncBitInt(ctx, ptr))
+        return false;
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    list_add_tail(&expected->node, &expr->args);
+    list_add_tail(&desired->node, &expr->args);
+
+    expr->type = type;
+    return true;
+}
+
+static bool CheckBuiltinSyncLockRelease(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckSyncArgCount(ctx, expr, 1))
+        return false;
+
+    auto ptr = list_first_entry(&expr->args, struct Expr, node);
+    if (!CheckSyncPointer(ctx, expr, &ptr) || !CheckSyncBitInt(ctx, ptr))
+        return false;
+
+    INIT_LIST_HEAD(&expr->args);
+    list_add_tail(&ptr->node, &expr->args);
+    return true;
+}
+
 static bool CheckC11AtomicPointer(struct ASTContext *ctx, struct CallExpr *expr, struct Expr **ptr)
 {
     if (!CheckAtomicPointer(ctx, expr, ptr))
@@ -8571,6 +8757,119 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
         return CheckBuiltinStdcRotate(ctx, expr);
     case BI__builtin_sub_overflow:
         return CheckBuiltinOverflow(ctx, expr);
+    case BI__sync_add_and_fetch:
+    case BI__sync_add_and_fetch_1:
+    case BI__sync_add_and_fetch_2:
+    case BI__sync_add_and_fetch_4:
+    case BI__sync_add_and_fetch_8:
+    case BI__sync_add_and_fetch_16:
+    case BI__sync_and_and_fetch:
+    case BI__sync_and_and_fetch_1:
+    case BI__sync_and_and_fetch_2:
+    case BI__sync_and_and_fetch_4:
+    case BI__sync_and_and_fetch_8:
+    case BI__sync_and_and_fetch_16:
+        return CheckBuiltinSyncFetch(ctx, expr);
+    case BI__sync_bool_compare_and_swap:
+    case BI__sync_bool_compare_and_swap_1:
+    case BI__sync_bool_compare_and_swap_2:
+    case BI__sync_bool_compare_and_swap_4:
+    case BI__sync_bool_compare_and_swap_8:
+    case BI__sync_bool_compare_and_swap_16:
+        return CheckBuiltinSyncBoolCompareAndSwap(ctx, expr);
+    case BI__sync_fetch_and_add:
+    case BI__sync_fetch_and_add_1:
+    case BI__sync_fetch_and_add_2:
+    case BI__sync_fetch_and_add_4:
+    case BI__sync_fetch_and_add_8:
+    case BI__sync_fetch_and_add_16:
+    case BI__sync_fetch_and_and:
+    case BI__sync_fetch_and_and_1:
+    case BI__sync_fetch_and_and_2:
+    case BI__sync_fetch_and_and_4:
+    case BI__sync_fetch_and_and_8:
+    case BI__sync_fetch_and_and_16:
+        return CheckBuiltinSyncFetch(ctx, expr);
+    case BI__sync_fetch_and_nand:
+    case BI__sync_fetch_and_nand_1:
+    case BI__sync_fetch_and_nand_2:
+    case BI__sync_fetch_and_nand_4:
+    case BI__sync_fetch_and_nand_8:
+    case BI__sync_fetch_and_nand_16:
+        return CheckBuiltinSyncFetchNand(ctx, expr);
+    case BI__sync_fetch_and_or:
+    case BI__sync_fetch_and_or_1:
+    case BI__sync_fetch_and_or_2:
+    case BI__sync_fetch_and_or_4:
+    case BI__sync_fetch_and_or_8:
+    case BI__sync_fetch_and_or_16:
+    case BI__sync_fetch_and_sub:
+    case BI__sync_fetch_and_sub_1:
+    case BI__sync_fetch_and_sub_2:
+    case BI__sync_fetch_and_sub_4:
+    case BI__sync_fetch_and_sub_8:
+    case BI__sync_fetch_and_sub_16:
+    case BI__sync_fetch_and_xor:
+    case BI__sync_fetch_and_xor_1:
+    case BI__sync_fetch_and_xor_2:
+    case BI__sync_fetch_and_xor_4:
+    case BI__sync_fetch_and_xor_8:
+    case BI__sync_fetch_and_xor_16:
+        return CheckBuiltinSyncFetch(ctx, expr);
+    case BI__sync_lock_release:
+    case BI__sync_lock_release_1:
+    case BI__sync_lock_release_2:
+    case BI__sync_lock_release_4:
+    case BI__sync_lock_release_8:
+    case BI__sync_lock_release_16:
+        return CheckBuiltinSyncLockRelease(ctx, expr);
+    case BI__sync_lock_test_and_set:
+    case BI__sync_lock_test_and_set_1:
+    case BI__sync_lock_test_and_set_2:
+    case BI__sync_lock_test_and_set_4:
+    case BI__sync_lock_test_and_set_8:
+    case BI__sync_lock_test_and_set_16:
+        return CheckBuiltinSyncFetch(ctx, expr);
+    case BI__sync_nand_and_fetch:
+    case BI__sync_nand_and_fetch_1:
+    case BI__sync_nand_and_fetch_2:
+    case BI__sync_nand_and_fetch_4:
+    case BI__sync_nand_and_fetch_8:
+    case BI__sync_nand_and_fetch_16:
+        return CheckBuiltinSyncFetchNand(ctx, expr);
+    case BI__sync_or_and_fetch:
+    case BI__sync_or_and_fetch_1:
+    case BI__sync_or_and_fetch_2:
+    case BI__sync_or_and_fetch_4:
+    case BI__sync_or_and_fetch_8:
+    case BI__sync_or_and_fetch_16:
+    case BI__sync_sub_and_fetch:
+    case BI__sync_sub_and_fetch_1:
+    case BI__sync_sub_and_fetch_2:
+    case BI__sync_sub_and_fetch_4:
+    case BI__sync_sub_and_fetch_8:
+    case BI__sync_sub_and_fetch_16:
+    case BI__sync_swap:
+    case BI__sync_swap_1:
+    case BI__sync_swap_2:
+    case BI__sync_swap_4:
+    case BI__sync_swap_8:
+    case BI__sync_swap_16:
+        return CheckBuiltinSyncFetch(ctx, expr);
+    case BI__sync_val_compare_and_swap:
+    case BI__sync_val_compare_and_swap_1:
+    case BI__sync_val_compare_and_swap_2:
+    case BI__sync_val_compare_and_swap_4:
+    case BI__sync_val_compare_and_swap_8:
+    case BI__sync_val_compare_and_swap_16:
+        return CheckBuiltinSyncValCompareAndSwap(ctx, expr);
+    case BI__sync_xor_and_fetch:
+    case BI__sync_xor_and_fetch_1:
+    case BI__sync_xor_and_fetch_2:
+    case BI__sync_xor_and_fetch_4:
+    case BI__sync_xor_and_fetch_8:
+    case BI__sync_xor_and_fetch_16:
+        return CheckBuiltinSyncFetch(ctx, expr);
     case BI__builtin_trivially_relocate:
         return CheckBuiltinTriviallyRelocate(ctx, expr);
     case BI__builtin_va_start:

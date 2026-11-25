@@ -5597,6 +5597,291 @@ static struct HirValue codegen_builtin_opencl_atomic_fetch_xor(struct codegen *c
     return codegen_atomic_fetch_xor(ctx, expr, ptr, src, order, scope, &atomic_opencl_scope);
 }
 
+static struct HirType *codegen_sync_type(struct codegen *ctx, struct Type *type)
+{
+    struct HirType *conv = codegen_type(ctx, type);
+    u64 size = type_sizeof(ctx->ast, type) * 8;
+
+    if (hir_type_is_integer(conv) && conv->size == size)
+        return conv;
+
+    return hir_type_integer(ctx->module, size, conv->alignment, false, false);
+}
+
+static struct HirValue codegen_sync_pointer(struct codegen *ctx, struct Expr *expr, struct HirType *integer)
+{
+    struct HirValue ptr = codegen_expr(ctx, expr);
+    struct HirType *pointer = hir_type_pointer(ctx->module, integer);
+    return hir_emit_bitcast(&ctx->builder, ptr, pointer);
+}
+
+static struct HirValue codegen_sync_value(struct codegen *ctx, struct Expr *expr, struct HirType *integer)
+{
+    struct HirValue value = codegen_expr(ctx, expr);
+    if (hir_type_is_bool(value.type))
+        return hir_emit_bool_to_int(&ctx->builder, value, integer);
+
+    if (hir_type_is_pointer(value.type))
+        return hir_emit_ptr_to_int(&ctx->builder, value, integer);
+
+    return hir_emit_integral(&ctx->builder, value, integer);
+}
+
+static struct HirValue codegen_sync_result(struct codegen *ctx, struct HirValue value, struct Type *type)
+{
+    struct HirType *conv = codegen_type(ctx, type);
+    if (hir_type_is_bool(conv))
+        return hir_emit_int_to_bool(&ctx->builder, value);
+
+    if (hir_type_is_pointer(conv))
+        return hir_emit_int_to_ptr(&ctx->builder, value, conv);
+
+    return hir_emit_integral(&ctx->builder, value, conv);
+}
+
+static struct HirValue codegen_builtin_sync_add_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_add_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_and_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_and_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_bool_compare_and_swap(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, arg2->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue expected = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue desired = codegen_sync_value(ctx, arg3, integer);
+
+    struct HirValue success;
+    hir_emit_atomic_cmpxchg(&ctx->builder, ptr, expected, desired, MIR_ATOMIC_SEQ_CST, MIR_ATOMIC_SEQ_CST, &success);
+
+    return success;
+}
+
+static struct HirValue codegen_builtin_sync_fetch_and_add(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_fetch_add(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_fetch_and_and(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_fetch_and(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_fetch_and_max(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_fetch_max(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_fetch_and_min(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_fetch_min(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_fetch_and_nand(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_fetch_nand(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_fetch_and_or(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_fetch_or(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_fetch_and_sub(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_fetch_sub(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_fetch_and_xor(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_fetch_xor(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static void codegen_builtin_sync_lock_release(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    struct QualType *pointee = GetPointeeType(arg1->type->base);
+
+    struct HirType *integer = codegen_sync_type(ctx, pointee->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue zero = hir_emit_zero(ctx->module, integer);
+
+    struct MirInst *inst = hir_emit_store(&ctx->builder, ptr, zero);
+    hir_set_ordering(inst, MIR_ATOMIC_RELEASE);
+}
+
+static struct HirValue codegen_builtin_sync_lock_test_and_set(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_xchg(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_nand_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_nand_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_or_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_or_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_sub_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_sub_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_val_compare_and_swap(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue expected = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue desired = codegen_sync_value(ctx, arg3, integer);
+
+    struct HirValue success;
+    struct HirValue old = hir_emit_atomic_cmpxchg(&ctx->builder, ptr, expected, desired, MIR_ATOMIC_SEQ_CST,
+                                                  MIR_ATOMIC_SEQ_CST, &success);
+
+    return codegen_sync_result(ctx, old, expr->type->base);
+}
+
+static struct HirValue codegen_builtin_sync_xor_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+
+    struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
+    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+
+    value = hir_emit_atomic_xor_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
+    return codegen_sync_result(ctx, value, expr->type->base);
+}
+
 static void codegen_scoped_atomic_fence(struct codegen *ctx, struct HirValue scope, enum MirAtomicOrdering ordering,
                                         struct MirBlock *next)
 {
@@ -9043,9 +9328,170 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         *result = codegen_builtin_subc(ctx, expr);
         return true;
 
+    case BI__sync_add_and_fetch:
+    case BI__sync_add_and_fetch_1:
+    case BI__sync_add_and_fetch_2:
+    case BI__sync_add_and_fetch_4:
+    case BI__sync_add_and_fetch_8:
+    case BI__sync_add_and_fetch_16:
+        *result = codegen_builtin_sync_add_and_fetch(ctx, expr);
+        return true;
+
+    case BI__sync_and_and_fetch:
+    case BI__sync_and_and_fetch_1:
+    case BI__sync_and_and_fetch_2:
+    case BI__sync_and_and_fetch_4:
+    case BI__sync_and_and_fetch_8:
+    case BI__sync_and_and_fetch_16:
+        *result = codegen_builtin_sync_and_and_fetch(ctx, expr);
+        return true;
+
+    case BI__sync_bool_compare_and_swap:
+    case BI__sync_bool_compare_and_swap_1:
+    case BI__sync_bool_compare_and_swap_2:
+    case BI__sync_bool_compare_and_swap_4:
+    case BI__sync_bool_compare_and_swap_8:
+    case BI__sync_bool_compare_and_swap_16:
+        *result = codegen_builtin_sync_bool_compare_and_swap(ctx, expr);
+        return true;
+
+    case BI__sync_fetch_and_add:
+    case BI__sync_fetch_and_add_1:
+    case BI__sync_fetch_and_add_2:
+    case BI__sync_fetch_and_add_4:
+    case BI__sync_fetch_and_add_8:
+    case BI__sync_fetch_and_add_16:
+        *result = codegen_builtin_sync_fetch_and_add(ctx, expr);
+        return true;
+
+    case BI__sync_fetch_and_and:
+    case BI__sync_fetch_and_and_1:
+    case BI__sync_fetch_and_and_2:
+    case BI__sync_fetch_and_and_4:
+    case BI__sync_fetch_and_and_8:
+    case BI__sync_fetch_and_and_16:
+        *result = codegen_builtin_sync_fetch_and_and(ctx, expr);
+        return true;
+
+    case BI__sync_fetch_and_max:
+    case BI__sync_fetch_and_umax:
+        *result = codegen_builtin_sync_fetch_and_max(ctx, expr);
+        return true;
+
+    case BI__sync_fetch_and_min:
+    case BI__sync_fetch_and_umin:
+        *result = codegen_builtin_sync_fetch_and_min(ctx, expr);
+        return true;
+
+    case BI__sync_fetch_and_nand:
+    case BI__sync_fetch_and_nand_1:
+    case BI__sync_fetch_and_nand_2:
+    case BI__sync_fetch_and_nand_4:
+    case BI__sync_fetch_and_nand_8:
+    case BI__sync_fetch_and_nand_16:
+        *result = codegen_builtin_sync_fetch_and_nand(ctx, expr);
+        return true;
+
+    case BI__sync_fetch_and_or:
+    case BI__sync_fetch_and_or_1:
+    case BI__sync_fetch_and_or_2:
+    case BI__sync_fetch_and_or_4:
+    case BI__sync_fetch_and_or_8:
+    case BI__sync_fetch_and_or_16:
+        *result = codegen_builtin_sync_fetch_and_or(ctx, expr);
+        return true;
+
+    case BI__sync_fetch_and_sub:
+    case BI__sync_fetch_and_sub_1:
+    case BI__sync_fetch_and_sub_2:
+    case BI__sync_fetch_and_sub_4:
+    case BI__sync_fetch_and_sub_8:
+    case BI__sync_fetch_and_sub_16:
+        *result = codegen_builtin_sync_fetch_and_sub(ctx, expr);
+        return true;
+
+    case BI__sync_fetch_and_xor:
+    case BI__sync_fetch_and_xor_1:
+    case BI__sync_fetch_and_xor_2:
+    case BI__sync_fetch_and_xor_4:
+    case BI__sync_fetch_and_xor_8:
+    case BI__sync_fetch_and_xor_16:
+        *result = codegen_builtin_sync_fetch_and_xor(ctx, expr);
+        return true;
+
+    case BI__sync_lock_release:
+    case BI__sync_lock_release_1:
+    case BI__sync_lock_release_2:
+    case BI__sync_lock_release_4:
+    case BI__sync_lock_release_8:
+    case BI__sync_lock_release_16:
+        codegen_builtin_sync_lock_release(ctx, expr);
+        *result = (struct HirValue){};
+        return true;
+
+    case BI__sync_lock_test_and_set:
+    case BI__sync_lock_test_and_set_1:
+    case BI__sync_lock_test_and_set_2:
+    case BI__sync_lock_test_and_set_4:
+    case BI__sync_lock_test_and_set_8:
+    case BI__sync_lock_test_and_set_16:
+    case BI__sync_swap:
+    case BI__sync_swap_1:
+    case BI__sync_swap_2:
+    case BI__sync_swap_4:
+    case BI__sync_swap_8:
+    case BI__sync_swap_16:
+        *result = codegen_builtin_sync_lock_test_and_set(ctx, expr);
+        return true;
+
+    case BI__sync_nand_and_fetch:
+    case BI__sync_nand_and_fetch_1:
+    case BI__sync_nand_and_fetch_2:
+    case BI__sync_nand_and_fetch_4:
+    case BI__sync_nand_and_fetch_8:
+    case BI__sync_nand_and_fetch_16:
+        *result = codegen_builtin_sync_nand_and_fetch(ctx, expr);
+        return true;
+
+    case BI__sync_or_and_fetch:
+    case BI__sync_or_and_fetch_1:
+    case BI__sync_or_and_fetch_2:
+    case BI__sync_or_and_fetch_4:
+    case BI__sync_or_and_fetch_8:
+    case BI__sync_or_and_fetch_16:
+        *result = codegen_builtin_sync_or_and_fetch(ctx, expr);
+        return true;
+
+    case BI__sync_sub_and_fetch:
+    case BI__sync_sub_and_fetch_1:
+    case BI__sync_sub_and_fetch_2:
+    case BI__sync_sub_and_fetch_4:
+    case BI__sync_sub_and_fetch_8:
+    case BI__sync_sub_and_fetch_16:
+        *result = codegen_builtin_sync_sub_and_fetch(ctx, expr);
+        return true;
+
     case BI__sync_synchronize:
         hir_emit_fence(&ctx->builder, MIR_ATOMIC_SEQ_CST);
         *result = (struct HirValue){};
+        return true;
+
+    case BI__sync_val_compare_and_swap:
+    case BI__sync_val_compare_and_swap_1:
+    case BI__sync_val_compare_and_swap_2:
+    case BI__sync_val_compare_and_swap_4:
+    case BI__sync_val_compare_and_swap_8:
+    case BI__sync_val_compare_and_swap_16:
+        *result = codegen_builtin_sync_val_compare_and_swap(ctx, expr);
+        return true;
+
+    case BI__sync_xor_and_fetch:
+    case BI__sync_xor_and_fetch_1:
+    case BI__sync_xor_and_fetch_2:
+    case BI__sync_xor_and_fetch_4:
+    case BI__sync_xor_and_fetch_8:
+    case BI__sync_xor_and_fetch_16:
+        *result = codegen_builtin_sync_xor_and_fetch(ctx, expr);
         return true;
 
     case BI__builtin_tanf:
