@@ -8907,6 +8907,12 @@ struct Expr *CreateCallExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
     if (IsErrorType(callee->type->base))
         return CreateRecoveryExpr(ctx, Loc);
 
+    struct Expr *arg;
+    list_for_each_entry (arg, args, node) {
+        if (IsErrorType(arg->type->base))
+            return CreateRecoveryExpr(ctx, Loc);
+    }
+
     struct Type *canon = type_canonical(callee->type->base);
     if (!IsFunctionProtoType(canon)) {
         LValueConversion(ctx, &callee);
