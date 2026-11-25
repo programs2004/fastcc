@@ -3979,6 +3979,11 @@ struct MirValue *mir_emit_ptrtoint(struct MirBuilder *ctx, struct MirValue *valu
     if (block_terminated(ctx))
         return nullptr;
 
+    if (value->kind == MIR_VALUE_INTEGER && type == mir_type_i64()) {
+        auto derived = container_of(value, struct MirIntegerValue, value);
+        return mir_emit_integer(ctx->module, type, derived->number);
+    }
+
     return mir_cast(ctx, MIR_INST_PTRTOINT, value, type);
 }
 
@@ -3986,6 +3991,11 @@ struct MirValue *mir_emit_inttoptr(struct MirBuilder *ctx, struct MirValue *valu
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (value->kind == MIR_VALUE_INTEGER && value->type == mir_type_i64()) {
+        auto derived = container_of(value, struct MirIntegerValue, value);
+        return mir_emit_integer(ctx->module, mir_type_ptr(), derived->number);
+    }
 
     return mir_cast(ctx, MIR_INST_INTTOPTR, value, mir_type_ptr());
 }
