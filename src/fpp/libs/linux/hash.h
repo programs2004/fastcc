@@ -16,4 +16,6 @@ static inline u32 hash_64(u64 val, unsigned int bits)
     return val * GOLDEN_RATIO_64 >> (64 - bits);
 }
 
+#define hash_long(val, bits) hash_64(val, bits)
+
 #endif
