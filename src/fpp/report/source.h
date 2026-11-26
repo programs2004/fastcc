@@ -53,7 +53,7 @@ time_t source_mtime(struct arena *arena, struct sv path);
 
 bool source_is_system(struct source_map *ctx, const char *path);
 
-struct source *source_new(struct source_map *ctx, const char *path, const char *content);
+struct source *source_new(struct source_map *ctx, const char *path, const char *content, size_t num_bytes);
 
 struct source *source_new_binary(struct source_map *ctx, const char *path, const unsigned char *content,
                                  size_t num_bytes);
