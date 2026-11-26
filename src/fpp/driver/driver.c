@@ -1,7 +1,7 @@
 #include "driver.h"
 
 #include <string.h>
-#include <sys/stat.h>
+#include <unistd.h>
 
 static bool sv_ends_with(struct sv s1, struct sv s2)
 {
@@ -112,8 +112,7 @@ static bool driver_set_arch(struct driver *ctx, const char *arch)
 
 static void driver_set_sysroot(struct driver *ctx, const char *exec, const char *path)
 {
-    struct stat st;
-    if (stat(path, &st) != 0) {
+    if (access(path, F_OK) != 0) {
         report_cli_warning(&ctx->report, exec, "no such sysroot directory: '%s'", path);
         return;
     }

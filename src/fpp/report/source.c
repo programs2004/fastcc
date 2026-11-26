@@ -1,10 +1,13 @@
 #include "source.h"
 
+#include "linux/minmax.h"
 #include "linux/stringhash.h"
 
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 const struct SrcLoc BuiltinLoc = {
     .line = 0,
@@ -42,12 +45,12 @@ struct source *source_get(struct source_map *map, const char *path)
     return nullptr;
 }
 
-struct source *source_new(struct source_map *ctx, const char *path, const char *content)
+struct source *source_new(struct source_map *ctx, const char *path, const char *content, size_t num_bytes)
 {
     struct source *new = arena_bump(&ctx->arena, sizeof *new);
     new->path = path;
     new->content = (const unsigned char *)content;
-    new->num_bytes = strlen(content);
+    new->num_bytes = num_bytes;
     source_put(ctx, new);
     return new;
 }
@@ -68,8 +71,8 @@ struct source *source_from_stdin(struct source_map *ctx)
     size_t num_bytes = 0;
     char *buf = arena_bump(&ctx->arena, capacity);
 
-    size_t num_read;
-    while ((num_read = fread(buf + num_bytes, 1, capacity - num_bytes - 2, stdin)) > 0) {
+    ssize_t num_read;
+    while ((num_read = read(STDIN_FILENO, buf + num_bytes, capacity - num_bytes - 2)) > 0) {
         num_bytes += num_read;
 
         if (num_bytes < capacity - 2)
@@ -87,7 +90,35 @@ struct source *source_from_stdin(struct source_map *ctx)
     }
 
     buf[num_bytes] = '\0';
-    return source_new(ctx, "<stdin>", buf);
+    return source_new(ctx, "<stdin>", buf, num_bytes);
+}
+
+static unsigned char *source_read(struct source_map *ctx, const char *path, size_t *num_bytes)
+{
+    int fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return nullptr;
+
+    struct stat st;
+    if (fstat(fd, &st) != 0) {
+        close(fd);
+        return nullptr;
+    }
+
+    *num_bytes = min(zu(st.st_size), *num_bytes);
+    unsigned char *buf = arena_bump(&ctx->arena, *num_bytes + 2);
+
+    size_t offset = 0;
+    while (offset < *num_bytes) {
+        ssize_t num_read = read(fd, buf + offset, *num_bytes - offset);
+        if (num_read <= 0)
+            break;
+
+        offset += num_read;
+    }
+
+    close(fd);
+    return buf;
 }
 
 struct source *source_from(struct source_map *ctx, const char *path)
@@ -96,30 +127,10 @@ struct source *source_from(struct source_map *ctx, const char *path)
     if (exist)
         return exist;
 
-    FILE *file = fopen(path, "r");
-    if (!file)
-        return nullptr;
+    size_t num_bytes = zu(-1);
+    char *buf = (char *)source_read(ctx, path, &num_bytes);
 
-    if (fseek(file, 0, SEEK_END) != 0) {
-        fclose(file);
-        return nullptr;
-    }
-
-    long filesize = ftell(file);
-    if (filesize < 0) {
-        fclose(file);
-        return nullptr;
-    }
-
-    rewind(file);
-
-    size_t num_bytes = filesize;
-    char *buf = arena_bump(&ctx->arena, num_bytes + 2);
-
-    size_t read_size = fread(buf, 1, num_bytes, file);
-    fclose(file);
-
-    if (read_size != num_bytes)
+    if (!buf)
         return nullptr;
 
     if (num_bytes == 0 || buf[num_bytes - 1] != '\n') {
@@ -127,37 +138,13 @@ struct source *source_from(struct source_map *ctx, const char *path)
     }
 
     buf[num_bytes] = '\0';
-    return source_new(ctx, path, buf);
+    return source_new(ctx, path, buf, num_bytes);
 }
 
 struct source *source_from_binary(struct source_map *ctx, const char *path, size_t num_bytes)
 {
-    FILE *file = fopen(path, "rb");
-    if (!file)
-        return nullptr;
-
-    if (fseek(file, 0, SEEK_END) != 0) {
-        fclose(file);
-        return nullptr;
-    }
-
-    long filesize = ftell(file);
-    if (filesize < 0) {
-        fclose(file);
-        return nullptr;
-    }
-
-    if (num_bytes > zu(filesize)) {
-        num_bytes = filesize;
-    }
-
-    unsigned char *buf = arena_bump(&ctx->arena, num_bytes + 1);
-    rewind(file);
-
-    size_t read_size = fread(buf, 1, num_bytes, file);
-    fclose(file);
-
-    if (read_size != num_bytes)
+    unsigned char *buf = source_read(ctx, path, &num_bytes);
+    if (!buf)
         return nullptr;
 
     buf[num_bytes] = '\0';
@@ -244,19 +231,16 @@ struct sv sv_realpath(struct arena *arena, const char *path)
 const char *source_map_fullpath(struct source_map *map, struct sv filename, struct SrcLoc current, bool is_system,
                                 bool include_next)
 {
-    struct stat buf;
     struct sv real = sv_realpath(&map->arena, current.path);
-
     if (!is_system && !include_next) {
         struct sv dir = source_filename_dirname(real);
         const char *path = source_filename_join(map, dir, filename);
 
-        if (!stat(path, &buf))
+        if (!access(path, F_OK))
             return path;
     }
 
     auto it = list_entry(&map->includes, struct include_path, node);
-
     if (include_next) {
         list_for_each_entry_continue (it, &map->includes, node) {
             if (path_contains(real, it->path))
@@ -269,7 +253,7 @@ const char *source_map_fullpath(struct source_map *map, struct sv filename, stru
             continue;
 
         const char *path = source_filename_join(map, it->path, filename);
-        if (!stat(path, &buf))
+        if (!access(path, F_OK))
             return path;
     }
 
