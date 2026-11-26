@@ -337,6 +337,10 @@ bool pp_parser_header(struct pp_parser *ctx, struct pp_token *token, struct sv *
 
 void pp_parser_include(struct pp_parser *ctx, struct pp_token *directive, bool include_next)
 {
+    struct include_path *dir = nullptr;
+    if (include_next)
+        dir = pp_parser_include_next_start(ctx, directive->Loc);
+
     struct sv filename;
     bool is_system = false;
 
@@ -348,17 +352,21 @@ void pp_parser_include(struct pp_parser *ctx, struct pp_token *directive, bool i
 
     struct pp_token extra;
     if (pp_parser_expand(ctx, &extra) && !pp_token_is(&extra, PP_EOL)) {
-        report_warning(ctx->report, extra.Loc, "extra tokens at end of #include directive");
+        report_warning(ctx->report, extra.Loc, "extra tokens at end of #%s directive",
+                       include_next ? "include_next" : "include");
         pp_parser_skip(ctx, &extra);
     }
 
-    const char *path = source_map_fullpath(ctx->source_map, filename, directive->Loc, is_system, include_next);
+    const char *path = source_map_fullpath(ctx->source_map, filename, directive->Loc, is_system, &dir);
     if (!path) {
         report_error(ctx->report, directive->Loc, "'%S' file not found", filename);
         return;
     }
 
-    struct source *source = source_from(ctx->source_map, path);
+    // note: a header is a system header if it was found in a system directory or included from one.
+    bool in_system = (dir && dir->is_system) || source_is_system(ctx->source_map, directive->Loc.path);
+
+    struct source *source = source_from(ctx->source_map, path, in_system);
     if (!source) {
         report_error(ctx->report, directive->Loc, "'%S' file not found", filename);
         return;
@@ -366,7 +374,7 @@ void pp_parser_include(struct pp_parser *ctx, struct pp_token *directive, bool i
 
     struct pp_lexer *lexer = arena_bump(&ctx->arena, sizeof *lexer);
     pp_lexer_init(lexer, ctx->report, source);
-    pp_parser_push_include_stream(ctx, &lexer->stream);
+    pp_parser_push_include_stream(ctx, &lexer->stream, dir);
 }
 
 bool pp_parser_balanced(struct pp_parser *ctx, struct pp_token *token, struct list_head *tokens)
@@ -606,7 +614,9 @@ void pp_parser_embed(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    const char *path = source_map_fullpath(ctx->source_map, filename, directive->Loc, is_system, false);
+    struct include_path *dir = nullptr;
+    const char *path = source_map_fullpath(ctx->source_map, filename, directive->Loc, is_system, &dir);
+
     if (!path) {
         report_error(ctx->report, directive->Loc, "'%S' file not found", filename);
         return;
