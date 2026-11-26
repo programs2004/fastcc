@@ -7,6 +7,7 @@
 #include "linux/align.h"
 #include "linux/ilog2.h"
 #include "linux/math.h"
+#include "linux/stringhash.h"
 
 #include <assert.h>
 #include <string.h>
@@ -274,13 +275,13 @@ void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule 
     ctx->module = module;
     ctx->target = ast->target;
 
-    ctx->types = RB_ROOT;
-    ctx->blocks = RB_ROOT;
-    ctx->globals = RB_ROOT;
-    ctx->strings = RB_ROOT;
-    ctx->functions = RB_ROOT;
-
+    hash_init(ctx->types);
+    hash_init(ctx->blocks);
     hash_init(ctx->values);
+    hash_init(ctx->globals);
+    hash_init(ctx->strings);
+    hash_init(ctx->functions);
+
     arena_init(&ctx->arena);
     INIT_LIST_HEAD(&ctx->deferred);
 }
@@ -288,78 +289,55 @@ void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule 
 struct decl_entry {
     struct Decl *key;
     void *value;
-    struct rb_node node;
+    struct hlist_node node;
 };
 
-static struct decl_entry *decl_get(struct rb_root *root, struct Decl *key)
+static struct decl_entry *decl_get(struct hlist_head *table, unsigned int bits, struct Decl *key)
 {
-    struct rb_node *cur = root->rb_node;
-
-    while (cur) {
-        auto data = rb_entry(cur, struct decl_entry, node);
-
-        ptrdiff_t c = key - data->key;
-        if (c < 0) {
-            cur = cur->rb_left;
-        } else if (c > 0) {
-            cur = cur->rb_right;
-        } else {
-            return data;
-        }
+    struct decl_entry *it;
+    hlist_for_each_entry (it, &table[hash_min((uintptr_t)key, bits)], node) {
+        if (it->key == key)
+            return it;
     }
 
     return nullptr;
 }
 
-static struct decl_entry *decl_put(struct codegen *ctx, struct rb_root *root, struct Decl *key)
+static struct decl_entry *decl_put(struct codegen *ctx, struct hlist_head *table, unsigned int bits, struct Decl *key)
 {
-    struct rb_node **cur = &root->rb_node;
-    struct rb_node *parent = nullptr;
-
-    while (*cur) {
-        parent = *cur;
-        auto data = rb_entry(*cur, struct decl_entry, node);
-
-        ptrdiff_t c = key - data->key;
-        if (c < 0) {
-            cur = &(*cur)->rb_left;
-        } else if (c > 0) {
-            cur = &(*cur)->rb_right;
-        } else {
-            return data;
-        }
-    }
+    struct decl_entry *found = decl_get(table, bits, key);
+    if (found)
+        return found;
 
     struct decl_entry *new = arena_bump(&ctx->arena, sizeof *new);
     new->key = key;
     new->value = nullptr;
 
-    rb_link_node(&new->node, parent, cur);
-    rb_insert_color(&new->node, root);
+    hlist_add_head(&new->node, &table[hash_min((uintptr_t)key, bits)]);
     return new;
 }
 
 struct HirType *codegen_get_type(struct codegen *ctx, struct RecordDecl *key)
 {
-    struct decl_entry *found = decl_get(&ctx->types, &key->decl);
+    struct decl_entry *found = decl_get(ctx->types, HASH_BITS(ctx->types), &key->decl);
     return found ? found->value : nullptr;
 }
 
 void codegen_put_type(struct codegen *ctx, struct RecordDecl *key, struct HirType *type)
 {
-    struct decl_entry *found = decl_put(ctx, &ctx->types, &key->decl);
+    struct decl_entry *found = decl_put(ctx, ctx->types, HASH_BITS(ctx->types), &key->decl);
     found->value = type;
 }
 
 struct MirBlock *codegen_get_block(struct codegen *ctx, struct Decl *key)
 {
-    struct decl_entry *found = decl_get(&ctx->blocks, key);
+    struct decl_entry *found = decl_get(ctx->blocks, HASH_BITS(ctx->blocks), key);
     return found ? found->value : nullptr;
 }
 
 void codegen_put_block(struct codegen *ctx, struct Decl *key, struct MirBlock *addr)
 {
-    struct decl_entry *found = decl_put(ctx, &ctx->blocks, key);
+    struct decl_entry *found = decl_put(ctx, ctx->blocks, HASH_BITS(ctx->blocks), key);
     found->value = addr;
 }
 
@@ -398,77 +376,45 @@ void codegen_put_value(struct codegen *ctx, struct Decl *key, struct HirValue ad
 
 struct HirGlobal *codegen_get_global(struct codegen *ctx, struct Decl *key)
 {
-    struct decl_entry *found = decl_get(&ctx->globals, key);
+    struct decl_entry *found = decl_get(ctx->globals, HASH_BITS(ctx->globals), key);
     return found ? found->value : nullptr;
 }
 
 void codegen_put_global(struct codegen *ctx, struct Decl *key, struct HirGlobal *addr)
 {
-    struct decl_entry *found = decl_put(ctx, &ctx->globals, key);
+    struct decl_entry *found = decl_put(ctx, ctx->globals, HASH_BITS(ctx->globals), key);
     found->value = addr;
 }
 
 struct function_entry {
     const char *name;
     struct HirFunction *function;
-    struct rb_node node;
+    struct hlist_node node;
 };
 
-static struct function_entry *function_get(struct rb_root *root, const char *name)
+struct HirFunction *codegen_get_function(struct codegen *ctx, const char *name)
 {
-    struct rb_node *cur = root->rb_node;
+    u32 hash = full_name_hash(nullptr, name, strlen(name));
 
-    while (cur) {
-        auto data = rb_entry(cur, struct function_entry, node);
-        int c = strcmp(name, data->name);
-        if (c < 0)
-            cur = cur->rb_left;
-        else if (c > 0)
-            cur = cur->rb_right;
-        else
-            return data;
+    struct function_entry *it;
+    hash_for_each_possible (ctx->functions, it, node, hash) {
+        if (!strcmp(it->name, name))
+            return it->function;
     }
 
     return nullptr;
 }
 
-static struct function_entry *function_put(struct codegen *ctx, struct rb_root *root, const char *name)
+void codegen_put_function(struct codegen *ctx, const char *name, struct HirFunction *function)
 {
-    assert(!function_get(root, name));
-
-    struct rb_node **cur = &root->rb_node;
-    struct rb_node *parent = nullptr;
-
-    while (*cur) {
-        parent = *cur;
-        auto data = rb_entry(*cur, struct function_entry, node);
-        int c = strcmp(name, data->name);
-        if (c < 0)
-            cur = &(*cur)->rb_left;
-        else if (c > 0)
-            cur = &(*cur)->rb_right;
-        else
-            return data;
-    }
+    assert(!codegen_get_function(ctx, name));
 
     struct function_entry *new = arena_bump(&ctx->arena, sizeof *new);
     new->name = name;
-    new->function = nullptr;
-    rb_link_node(&new->node, parent, cur);
-    rb_insert_color(&new->node, root);
-    return new;
-}
+    new->function = function;
 
-struct HirFunction *codegen_get_function(struct codegen *ctx, const char *name)
-{
-    auto found = function_get(&ctx->functions, name);
-    return found ? found->function : nullptr;
-}
-
-void codegen_put_function(struct codegen *ctx, const char *name, struct HirFunction *function)
-{
-    auto found = function_put(ctx, &ctx->functions, name);
-    found->function = function;
+    u32 hash = full_name_hash(nullptr, name, strlen(name));
+    hash_add(ctx->functions, &new->node, hash);
 }
 
 void codegen_del_deferred(struct codegen *ctx, struct FunctionDecl *decl)

@@ -4,6 +4,8 @@
 #include "driver.h"
 #include "pp_lexer.h"
 
+#include "linux/hashtable.h"
+
 #include <stdio.h>
 
 enum macro_kind {
@@ -17,17 +19,13 @@ struct macro {
     bool usable;
     bool is_builtin;
     struct sv name;
-    struct rb_node rb_node;
+    struct hlist_node node;
     struct list_head tokens;
 };
 
 void macro_init(struct macro *ctx, struct sv name);
 
 bool macro_equals(struct macro *a, struct macro *b);
-
-struct macro *macro_put(struct rb_root *map, struct macro *m);
-
-struct macro *macro_get(struct rb_root *map, struct sv name);
 
 struct fn_macro {
     union {
@@ -93,8 +91,12 @@ struct pp_parser {
     struct sv date;
     struct sv time;
     const char *base_file;
-    struct rb_root macros;
+    DECLARE_HASHTABLE(macros, 14);
 };
+
+struct macro *macro_put(struct pp_parser *ctx, struct macro *m);
+
+struct macro *macro_get(struct pp_parser *ctx, struct sv name);
 
 int sv_strtoc(struct sv s);
 

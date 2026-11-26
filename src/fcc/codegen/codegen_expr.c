@@ -9,6 +9,7 @@
 #include "linux/ilog2.h"
 #include "linux/math.h"
 #include "linux/minmax.h"
+#include "linux/stringhash.h"
 
 #include <assert.h>
 #include <string.h>
@@ -813,25 +814,8 @@ struct string_entry {
     size_t size;
     struct sv value;
     struct HirGlobal *global;
-    struct rb_node node;
+    struct hlist_node node;
 };
-
-static int string_entry_cmp(const void *key, const struct rb_node *node)
-{
-    const struct string_entry *a = key;
-    auto b = rb_entry(node, struct string_entry, node);
-
-    if (a->size != b->size)
-        return a->size < b->size ? -1 : 1;
-
-    return sv_strcmp(a->value, b->value);
-}
-
-static bool string_entry_less(struct rb_node *node, const struct rb_node *parent)
-{
-    auto entry = rb_entry(node, struct string_entry, node);
-    return string_entry_cmp(entry, parent) < 0;
-}
 
 static struct string_entry *codegen_string_entry(struct codegen *ctx, struct ArrayConstant *array, struct Type *type)
 {
@@ -850,19 +834,21 @@ static struct string_entry *codegen_string_entry(struct codegen *ctx, struct Arr
     }
 
     struct sv value = sv_new(bytes, array_ty->size * size);
-    struct string_entry key = {.size = size, .value = value};
+    u32 hash = full_name_hash(nullptr, value.data, value.size);
 
-    struct rb_node *node = rb_find(&key, &ctx->strings, string_entry_cmp);
-    if (node)
-        return rb_entry(node, struct string_entry, node);
+    struct string_entry *it;
+    hash_for_each_possible (ctx->strings, it, node, hash) {
+        if (it->size == size && !sv_strcmp(it->value, value))
+            return it;
+    }
 
-    struct string_entry *entry = arena_bump(&ctx->arena, sizeof *entry);
-    entry->size = key.size;
-    entry->value = key.value;
-    entry->global = nullptr;
+    struct string_entry *new = arena_bump(&ctx->arena, sizeof *new);
+    new->size = size;
+    new->value = value;
+    new->global = nullptr;
 
-    rb_add(&entry->node, &ctx->strings, string_entry_less);
-    return entry;
+    hash_add(ctx->strings, &new->node, hash);
+    return new;
 }
 
 static struct HirValue codegen_array_address(struct codegen *ctx, struct Expr *expr, size_t offset)

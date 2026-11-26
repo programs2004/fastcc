@@ -3,12 +3,12 @@
 
 #include "mir.h"
 
-#include "linux/rbtree.h"
+#include "linux/hashtable.h"
 
 struct HirModule {
     struct arena arena;
-    struct rb_root symbols;
     struct MirModule module;
+    DECLARE_HASHTABLE(symbols, 10);
 };
 
 void hir_module_init(struct HirModule *ctx, struct target *target);

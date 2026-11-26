@@ -3,8 +3,8 @@
 
 #include "sv.h"
 
+#include "linux/hashtable.h"
 #include "linux/list.h"
-#include "linux/rbtree.h"
 
 #include <time.h>
 
@@ -31,7 +31,7 @@ struct sv sv_realpath(struct arena *arena, const char *path);
 struct source_map {
     struct arena arena;
     struct list_head includes;
-    struct rb_root sources;
+    DECLARE_HASHTABLE(sources, 8);
 };
 
 void source_map_init(struct source_map *ctx);
@@ -46,7 +46,7 @@ struct source {
     size_t num_bytes;
     const unsigned char *content;
     struct list_head node;
-    struct rb_node rb_node;
+    struct hlist_node hnode;
 };
 
 time_t source_mtime(struct arena *arena, struct sv path);

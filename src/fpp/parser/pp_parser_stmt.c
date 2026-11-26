@@ -117,7 +117,7 @@ void pp_parser_ifdef(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    bool cond = macro_get(&ctx->macros, ident.lexeme);
+    bool cond = macro_get(ctx, ident.lexeme);
     info->cond_taken = cond;
 
     if (!cond)
@@ -147,7 +147,7 @@ void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    bool cond = !macro_get(&ctx->macros, ident.lexeme);
+    bool cond = !macro_get(ctx, ident.lexeme);
     info->cond_taken = cond;
 
     if (!cond)
@@ -209,7 +209,7 @@ void pp_parser_elifdef(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    bool cond = macro_get(&ctx->macros, ident.lexeme);
+    bool cond = macro_get(ctx, ident.lexeme);
     if (!cond || info->cond_taken)
         pp_skip_excluded(ctx);
 
@@ -246,7 +246,7 @@ void pp_parser_elifndef(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    bool cond = !macro_get(&ctx->macros, ident.lexeme);
+    bool cond = !macro_get(ctx, ident.lexeme);
     if (!cond || info->cond_taken)
         pp_skip_excluded(ctx);
 
@@ -871,7 +871,7 @@ void pp_parser_define(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    struct macro *macro = macro_put(&ctx->macros, new);
+    struct macro *macro = macro_put(ctx, new);
     if (!macro)
         return;
 
@@ -896,13 +896,13 @@ void pp_parser_undef(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    struct macro *macro = macro_get(&ctx->macros, ident.lexeme);
+    struct macro *macro = macro_get(ctx, ident.lexeme);
     if (macro) {
         if (macro->is_builtin) {
             report_warning(ctx->report, ident.Loc, "undefining builtin macro");
         }
 
-        rb_erase(&macro->rb_node, &ctx->macros);
+        hash_del(&macro->node);
     }
 }
 

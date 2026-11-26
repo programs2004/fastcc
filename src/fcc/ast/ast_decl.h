@@ -3,6 +3,8 @@
 
 #include "ast.h"
 
+#include "linux/rbtree.h"
+
 struct Attr {
     enum AttrClass {
         AlignedAttr,
