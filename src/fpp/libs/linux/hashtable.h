@@ -3,6 +3,7 @@
 
 #include "linux/array_size.h"
 #include "linux/hash.h"
+#include "linux/ilog2.h"
 #include "linux/list.h"
 
 #define DEFINE_HASHTABLE(name, bits)                                                                                   \
