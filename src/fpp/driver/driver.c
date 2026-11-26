@@ -1,6 +1,7 @@
 #include "driver.h"
 
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static bool sv_ends_with(struct sv s1, struct sv s2)
@@ -65,16 +66,27 @@ void driver_add_linkarg(struct driver *ctx, const char *arg)
 
 static void driver_add_include(struct driver *ctx, const char *path, bool is_quote, bool is_system)
 {
-    struct sv real = sv_realpath(&ctx->arena, path);
-    if (!sv_empty(real)) {
-        struct include_path *new = arena_bump(&ctx->arena, sizeof *new);
-        new->path = real;
-        new->is_quote = is_quote;
-        new->is_system = is_system;
+    struct stat st;
+    if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode))
+        return;
 
-        struct source_map *map = &ctx->source_map;
-        list_add_tail(&new->node, &map->includes);
+    struct sv dir = sv_from(path);
+    while (dir.size > 1 && dir.data[dir.size - 1] == '/')
+        dir.size--;
+
+    struct include_path *new = arena_bump(&ctx->arena, sizeof *new);
+    new->path = dir;
+    new->is_quote = is_quote;
+    new->is_system = is_system;
+
+    // note: search -iquote, -I and -isystem directories in that order.
+    struct include_path *it;
+    list_for_each_entry (it, &ctx->source_map.includes, node) {
+        if (it->is_quote < is_quote || is_system < it->is_system)
+            break;
     }
+
+    list_add_tail(&new->node, &it->node);
 }
 
 static const char *driver_parse_option(const char *arg, const char *separated, const char *attached, char ***argp,
@@ -117,8 +129,11 @@ static void driver_set_sysroot(struct driver *ctx, const char *exec, const char 
         return;
     }
 
-    struct sv real = sv_realpath(&ctx->arena, path);
-    ctx->sysroot = sv_cstr(&ctx->arena, real);
+    struct sv root = sv_from(path);
+    while (root.size > 0 && root.data[root.size - 1] == '/')
+        root.size--;
+
+    ctx->sysroot = sv_cstr(&ctx->arena, root);
 }
 
 static void driver_add_sysroot(struct driver *ctx, const char *suffix)
@@ -516,7 +531,7 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
             continue;
         }
 
-        struct source *src = source_from(&ctx->source_map, arg);
+        struct source *src = source_from(&ctx->source_map, arg, false);
         if (src != nullptr) {
             list_add_tail(&src->node, &ctx->sources);
         }

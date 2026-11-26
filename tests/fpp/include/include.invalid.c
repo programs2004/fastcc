@@ -11,3 +11,14 @@
 
 // CHECK: error: 'FILENAME' file not found
 #include <FILENAME>
+
+// CHECK: warning: #include_next in primary source file; will search from start of include path
+#include_next "include.invalid.h"
+
+// CHECK: warning: #include_next in primary source file; will search from start of include path
+// CHECK: warning: extra tokens at end of #include_next directive
+#include_next "include.invalid.h" EOL
+
+// CHECK: warning: #include_next in primary source file; will search from start of include path
+#if __has_include_next("include.invalid.h")
+#endif

@@ -4,7 +4,6 @@
 #include "linux/stringhash.h"
 
 #include <fcntl.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -15,8 +14,6 @@ const struct SrcLoc BuiltinLoc = {
     .path = "<built-in>",
     .start = "",
 };
-
-extern char *realpath(const char *restrict name, char *restrict resolved);
 
 void InitSrcLoc(struct SrcLoc *new, const char *path, const char *start)
 {
@@ -45,11 +42,13 @@ struct source *source_get(struct source_map *map, const char *path)
     return nullptr;
 }
 
-struct source *source_new(struct source_map *ctx, const char *path, const char *content, size_t num_bytes)
+struct source *source_new(struct source_map *ctx, const char *path, const char *content, size_t num_bytes,
+                          bool is_system)
 {
     struct source *new = arena_bump(&ctx->arena, sizeof *new);
     new->path = path;
     new->content = (const unsigned char *)content;
+    new->is_system = is_system;
     new->num_bytes = num_bytes;
     source_put(ctx, new);
     return new;
@@ -90,7 +89,7 @@ struct source *source_from_stdin(struct source_map *ctx)
     }
 
     buf[num_bytes] = '\0';
-    return source_new(ctx, "<stdin>", buf, num_bytes);
+    return source_new(ctx, "<stdin>", buf, num_bytes, false);
 }
 
 static unsigned char *source_read(struct source_map *ctx, const char *path, size_t *num_bytes)
@@ -121,7 +120,7 @@ static unsigned char *source_read(struct source_map *ctx, const char *path, size
     return buf;
 }
 
-struct source *source_from(struct source_map *ctx, const char *path)
+struct source *source_from(struct source_map *ctx, const char *path, bool is_system)
 {
     struct source *exist = source_get(ctx, path);
     if (exist)
@@ -138,7 +137,7 @@ struct source *source_from(struct source_map *ctx, const char *path)
     }
 
     buf[num_bytes] = '\0';
-    return source_new(ctx, path, buf, num_bytes);
+    return source_new(ctx, path, buf, num_bytes, is_system);
 }
 
 struct source *source_from_binary(struct source_map *ctx, const char *path, size_t num_bytes)
@@ -154,6 +153,7 @@ struct source *source_from_binary(struct source_map *ctx, const char *path, size
 void source_map_init(struct source_map *ctx)
 {
     hash_init(ctx->sources);
+    hash_init(ctx->lookups);
     arena_init(&ctx->arena);
     INIT_LIST_HEAD(&ctx->includes);
 }
@@ -162,6 +162,15 @@ void source_map_dispose(struct source_map *ctx)
 {
     arena_dispose(&ctx->arena);
 }
+
+struct include_lookup {
+    bool system;
+    const char *path;
+    struct sv filename;
+    struct include_path *dir;
+    struct include_path *prev;
+    struct hlist_node hnode;
+};
 
 static struct sv source_filename_dirname(struct sv path)
 {
@@ -181,10 +190,6 @@ static struct sv source_filename_dirname(struct sv path)
 
 static const char *source_filename_join(struct source_map *map, struct sv path, struct sv filename)
 {
-    if (sv_empty(path) || !sv_strcmp(path, sv("."))) {
-        return sv_cstr(&map->arena, filename);
-    }
-
     size_t len_path = path.size;
     size_t len_filename = filename.size;
 
@@ -202,85 +207,62 @@ static const char *source_filename_join(struct source_map *map, struct sv path, 
     return fullpath;
 }
 
-static bool path_contains(struct sv path, struct sv dir)
+static const char *source_map_search(struct source_map *map, struct sv filename, bool system, struct include_path **dir)
 {
-    if (path.size < dir.size)
-        return false;
-
-    if (strncmp(path.data, dir.data, dir.size) != 0)
-        return false;
-
-    if (path.size == dir.size)
-        return true;
-
-    return path.data[dir.size] == '/';
-}
-
-struct sv sv_realpath(struct arena *arena, const char *path)
-{
-    char *new = realpath(path, nullptr);
-    if (!new)
-        return sv("");
-
-    char *dup = arena_strdup(arena, new);
-    free(new);
-
-    return sv_from(dup);
-}
-
-const char *source_map_fullpath(struct source_map *map, struct sv filename, struct SrcLoc current, bool is_system,
-                                bool include_next)
-{
-    struct sv real = sv_realpath(&map->arena, current.path);
-    if (!is_system && !include_next) {
-        struct sv dir = source_filename_dirname(real);
-        const char *path = source_filename_join(map, dir, filename);
-
-        if (!access(path, F_OK))
-            return path;
-    }
-
-    auto it = list_entry(&map->includes, struct include_path, node);
-    if (include_next) {
-        list_for_each_entry_continue (it, &map->includes, node) {
-            if (path_contains(real, it->path))
-                break;
-        }
-    }
-
+    struct include_path *it = list_prepare_entry(*dir, &map->includes, node);
     list_for_each_entry_continue (it, &map->includes, node) {
-        if (is_system && it->is_quote)
+        if (!*dir && system && it->is_quote)
             continue;
 
         const char *path = source_filename_join(map, it->path, filename);
-        if (!access(path, F_OK))
+        if (!access(path, F_OK)) {
+            *dir = it;
             return path;
+        }
     }
 
     return nullptr;
 }
 
-time_t source_mtime(struct arena *arena, struct sv path)
+const char *source_map_fullpath(struct source_map *map, struct sv filename, struct SrcLoc current, bool is_system,
+                                struct include_path **dir)
 {
-    const char *dup = sv_cstr(arena, path);
+    struct include_path *prev = *dir;
+    if (!prev && !is_system) {
+        struct sv base = source_filename_dirname(sv_from(current.path));
+        const char *path = source_filename_join(map, base, filename);
 
-    struct stat st;
-    if (stat(dup, &st) == 0) {
-        return st.st_mtime;
+        if (!access(path, F_OK))
+            return path;
     }
 
-    return time(nullptr);
+    u32 hash = full_name_hash(prev, filename.data, filename.size);
+
+    struct include_lookup *it;
+    hash_for_each_possible (map->lookups, it, hnode, hash) {
+        if (it->prev == prev && it->system == is_system && !sv_strcmp(it->filename, filename)) {
+            *dir = it->dir;
+            return it->path;
+        }
+    }
+
+    const char *path = source_map_search(map, filename, is_system, dir);
+    if (!path)
+        return nullptr;
+
+    struct include_lookup *new = arena_bump(&map->arena, sizeof *new);
+    new->filename = sv_strdup(&map->arena, filename);
+    new->dir = *dir;
+    new->path = path;
+    new->prev = prev;
+    new->system = is_system;
+
+    hash_add(map->lookups, &new->hnode, hash);
+    return path;
 }
 
 bool source_is_system(struct source_map *map, const char *path)
 {
-    struct sv real = sv_realpath(&map->arena, path);
-
-    struct include_path *it;
-    list_for_each_entry (it, &map->includes, node) {
-        if (it->is_system && path_contains(real, it->path))
-            return true;
-    }
-
-    return false;
+    struct source *source = source_get(map, path);
+    return source && source->is_system;
 }

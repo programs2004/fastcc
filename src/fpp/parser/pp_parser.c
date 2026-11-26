@@ -6,6 +6,8 @@
 
 #include <assert.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 
 static int octval(int c)
 {
@@ -137,6 +139,7 @@ int sv_strtoc(struct sv s)
 
 struct pp_include_frame {
     struct pp_stream *stream;
+    struct include_path *dir;
     struct pp_include_frame *prev;
 };
 
@@ -789,16 +792,35 @@ void pp_parser_push_stream(struct pp_parser *ctx, struct pp_stream *new)
     ctx->stream = new;
 }
 
-void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_stream *new)
+void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_stream *new, struct include_path *dir)
 {
     pp_parser_push_stream(ctx, new);
 
     struct pp_include_frame *frame = arena_bump(&ctx->arena, sizeof *frame);
+    frame->dir = dir;
     frame->stream = new;
     frame->prev = ctx->include_stack;
 
     ctx->include_level++;
     ctx->include_stack = frame;
+}
+
+struct include_path *pp_parser_include_next_start(struct pp_parser *ctx, struct SrcLoc Loc)
+{
+    struct pp_include_frame *top = ctx->include_stack;
+    if (!top) {
+        report_warning(ctx->report, Loc,
+                       "#include_next in primary source file; will search from start of include path");
+        return nullptr;
+    }
+
+    if (!top->dir) {
+        report_warning(
+            ctx->report, Loc,
+            "#include_next in file found relative to primary source file or found by absolute path; will search from start of include path");
+    }
+
+    return top->dir;
 }
 
 static void pp_parser_pop(struct pp_parser *ctx)
@@ -1288,8 +1310,12 @@ static bool pp_parser_expand_builtin(struct pp_parser *ctx, struct pp_token *tok
         return true;
 
     case PP_MACRO_TIMESTAMP: {
-        struct sv real = sv_realpath(&ctx->arena, macro.Loc.path);
-        time_t time = source_mtime(&ctx->arena, real);
+        // note: a source without a file on disk, such as <stdin>, has modification time 0.
+        time_t time = 0;
+
+        struct stat st;
+        if (!stat(macro.Loc.path, &st))
+            time = st.st_mtime;
 
         struct sv quoted = sv_timestamp(&ctx->driver->arena, &time);
         pp_token_init(token, PP_STRING, macro.Loc, quoted, false, false);

@@ -377,7 +377,10 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
 
     case PP_MACRO_HAS_INCLUDE:
     case PP_MACRO_HAS_INCLUDE_NEXT: {
-        bool is_include_next = pp_token_is(token, PP_MACRO_HAS_INCLUDE_NEXT);
+        struct include_path *dir = nullptr;
+        if (pp_token_is(token, PP_MACRO_HAS_INCLUDE_NEXT))
+            dir = pp_parser_include_next_start(ctx, token->Loc);
+
         if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
             report_error(ctx->report, token->Loc, "missing '(' after '__has_include'");
             pp_parser_skip(ctx, token);
@@ -406,7 +409,7 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
 
         pp_parser_expand(ctx, token);
 
-        const char *found = source_map_fullpath(ctx->source_map, filename, token->Loc, is_system, is_include_next);
+        const char *found = source_map_fullpath(ctx->source_map, filename, token->Loc, is_system, &dir);
         return s64_to_mps(found != nullptr);
     }
 
@@ -445,7 +448,9 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
 
         pp_parser_expand(ctx, token);
 
-        const char *path = source_map_fullpath(ctx->source_map, filename, token->Loc, is_system, false);
+        struct include_path *dir = nullptr;
+        const char *path = source_map_fullpath(ctx->source_map, filename, token->Loc, is_system, &dir);
+
         if (!path)
             return s64_to_mps(__STDC_EMBED_NOT_FOUND__);
 
