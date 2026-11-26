@@ -17,14 +17,14 @@ struct codegen {
     struct HirBuilder builder;
     struct FunctionDecl *fn_decl;
 
-    struct rb_root types;
-    struct rb_root blocks;
-    struct rb_root globals;
-    struct rb_root strings;
-    struct rb_root functions;
     struct list_head deferred;
 
+    DECLARE_HASHTABLE(types, 10);
+    DECLARE_HASHTABLE(blocks, 10);
     DECLARE_HASHTABLE(values, 12);
+    DECLARE_HASHTABLE(globals, 10);
+    DECLARE_HASHTABLE(strings, 12);
+    DECLARE_HASHTABLE(functions, 12);
 };
 
 void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule *module);

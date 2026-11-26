@@ -2,6 +2,8 @@
 
 #include "pp_parser_stmt.h"
 
+#include "linux/stringhash.h"
+
 #include <assert.h>
 #include <string.h>
 
@@ -173,42 +175,28 @@ bool fn_macro_exist(struct fn_macro *fn, struct sv name)
     return false;
 }
 
-struct macro *macro_put(struct rb_root *map, struct macro *m)
+struct macro *macro_put(struct pp_parser *ctx, struct macro *m)
 {
-    struct rb_node **new = &map->rb_node;
-    struct rb_node *parent = nullptr;
+    u32 hash = full_name_hash(nullptr, m->name.data, m->name.size);
 
-    while (*new) {
-        struct macro *current = rb_entry(*new, struct macro, rb_node);
-        parent = *new;
-
-        int cmp = sv_strcmp(m->name, current->name);
-        if (cmp < 0)
-            new = &(*new)->rb_left;
-        else if (cmp > 0)
-            new = &(*new)->rb_right;
-        else
-            return current;
+    struct macro *it;
+    hash_for_each_possible (ctx->macros, it, node, hash) {
+        if (!sv_strcmp(it->name, m->name))
+            return it;
     }
 
-    rb_link_node(&m->rb_node, parent, new);
-    rb_insert_color(&m->rb_node, map);
-
+    hash_add(ctx->macros, &m->node, hash);
     return nullptr;
 }
 
-struct macro *macro_get(struct rb_root *map, struct sv name)
+struct macro *macro_get(struct pp_parser *ctx, struct sv name)
 {
-    struct rb_node *node = map->rb_node;
-    while (node) {
-        struct macro *m = rb_entry(node, struct macro, rb_node);
-        int cmp = sv_strcmp(name, m->name);
-        if (cmp < 0)
-            node = node->rb_left;
-        else if (cmp > 0)
-            node = node->rb_right;
-        else
-            return m;
+    u32 hash = full_name_hash(nullptr, name.data, name.size);
+
+    struct macro *it;
+    hash_for_each_possible (ctx->macros, it, node, hash) {
+        if (!sv_strcmp(it->name, name))
+            return it;
     }
 
     return nullptr;
@@ -354,7 +342,7 @@ static struct macro *builtin_macro(struct pp_parser *ctx, struct sv macro)
     macro_init(new, macro);
     new->kind = MACRO_BUILTIN;
     new->is_builtin = true;
-    macro_put(&ctx->macros, new);
+    macro_put(ctx, new);
     return new;
 }
 
@@ -391,7 +379,7 @@ static void predefine_macro(struct pp_parser *ctx, struct sv name, struct sv val
     new->is_builtin = is_builtin;
 
     predefine_tokens(ctx, &new->tokens, value);
-    macro_put(&ctx->macros, new);
+    macro_put(ctx, new);
 }
 
 static void predefine_fn_macro(struct pp_parser *ctx, struct sv name, struct sv value)
@@ -403,7 +391,7 @@ static void predefine_fn_macro(struct pp_parser *ctx, struct sv name, struct sv 
     new->va_args = sv("__VA_ARGS__");
 
     predefine_tokens(ctx, &new->tokens, value);
-    macro_put(&ctx->macros, &new->macro);
+    macro_put(ctx, &new->macro);
 }
 
 static void pp_parser_init_time(struct pp_parser *ctx)
@@ -424,7 +412,7 @@ static void pp_parser_init_time(struct pp_parser *ctx)
 
 static void pp_parser_init_macro(struct pp_parser *ctx)
 {
-    ctx->macros = RB_ROOT;
+    hash_init(ctx->macros);
 
     builtin_macro(ctx, sv("__BASE_FILE__"));
     builtin_macro(ctx, sv("__COUNTER__"));
@@ -1424,7 +1412,7 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
         if (!pp_token_is(token, PP_IDENT))
             return true;
 
-        struct macro *m = macro_get(&ctx->macros, token->lexeme);
+        struct macro *m = macro_get(ctx, token->lexeme);
         if (!m || !m->usable)
             return true;
 

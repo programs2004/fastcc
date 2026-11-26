@@ -4,8 +4,10 @@
 #include "cranelift-c.h"
 
 #include "linux/align.h"
+#include "linux/hashtable.h"
 #include "linux/math.h"
 #include "linux/minmax.h"
+#include "linux/rbtree.h"
 
 #include <assert.h>
 #include <string.h>
@@ -57,12 +59,39 @@ static void ptr_entry_put(struct arena *arena, struct rb_root *entries, const vo
 struct CLModule {
     struct arena arena;
     struct report *report;
-    struct rb_root symbols;
-    struct rb_root variadics;
 
     struct LirModule *lir_module;
     struct CraneliftModule *module;
+
+    DECLARE_HASHTABLE(symbols, 12);
+    DECLARE_HASHTABLE(variadics, 8);
 };
+
+struct CLSymbolEntry {
+    const struct LirSymbol *key;
+    uintptr_t value;
+    struct hlist_node node;
+};
+
+static uintptr_t cl_symbol_get(struct CLModule *ctx, const struct LirSymbol *key)
+{
+    struct CLSymbolEntry *it;
+    hash_for_each_possible (ctx->symbols, it, node, (uintptr_t)key) {
+        if (it->key == key)
+            return it->value;
+    }
+
+    unreachable();
+}
+
+static void cl_symbol_put(struct CLModule *ctx, const struct LirSymbol *key, uintptr_t value)
+{
+    struct CLSymbolEntry *new = arena_bump(&ctx->arena, sizeof *new);
+    new->key = key;
+    new->value = value;
+
+    hash_add(ctx->symbols, &new->node, (uintptr_t)key);
+}
 
 static CraneliftOptLevel cl_opt_level(enum opt_level level)
 {
@@ -83,8 +112,8 @@ static CraneliftOptLevel cl_opt_level(enum opt_level level)
 
 static void cl_module_init(struct CLModule *ctx, struct LirModule *lir_module, struct driver *driver)
 {
-    ctx->symbols = RB_ROOT;
-    ctx->variadics = RB_ROOT;
+    hash_init(ctx->symbols);
+    hash_init(ctx->variadics);
     arena_init(&ctx->arena);
 
     ctx->report = &driver->report;
@@ -193,7 +222,7 @@ static void cl_builder_append(struct CLBuilder *fn, struct LirBlock *block)
 
 static void cl_builder_dispose(struct CLBuilder *ctx)
 {
-    CraneliftFunction function = ptr_entry_get(&ctx->module->symbols, &ctx->function->symbol);
+    CraneliftFunction function = cl_symbol_get(ctx->module, &ctx->function->symbol);
     arena_dispose(&ctx->arena);
     cranelift_finalize(ctx->builder, ctx->module->module);
     cranelift_define_function(ctx->module->module, function, ctx->context);
@@ -689,37 +718,16 @@ struct VariadicThunk {
     u8 fp_used;
     struct LirFunction *callee;
     CraneliftFunction function;
-    struct rb_node node;
+    struct hlist_node node;
 };
-
-static int variadic_thunk_cmp(const void *key, const struct rb_node *node)
-{
-    const struct VariadicThunk *a = key;
-    auto b = rb_entry(node, struct VariadicThunk, node);
-
-    uintptr_t callee_a = (uintptr_t)a->callee;
-    uintptr_t callee_b = (uintptr_t)b->callee;
-
-    if (callee_a != callee_b)
-        return (callee_a > callee_b) - (callee_a < callee_b);
-
-    return (a->fp_used > b->fp_used) - (a->fp_used < b->fp_used);
-}
-
-static bool variadic_thunk_less(struct rb_node *node, const struct rb_node *parent)
-{
-    auto thunk = rb_entry(node, struct VariadicThunk, node);
-    return variadic_thunk_cmp(thunk, parent) < 0;
-}
 
 static CraneliftFunction cl_variadic_thunk_x86_64(struct CLModule *ctx, struct CraneliftSignature *signature,
                                                   struct LirFunction *callee, u8 fp_used)
 {
-    struct VariadicThunk key = {.callee = callee, .fp_used = fp_used};
-    struct rb_node *found = rb_find(&key, &ctx->variadics, variadic_thunk_cmp);
-    if (found) {
-        auto thunk = rb_entry(found, struct VariadicThunk, node);
-        return thunk->function;
+    struct VariadicThunk *it;
+    hash_for_each_possible (ctx->variadics, it, node, (uintptr_t)callee) {
+        if (it->callee == callee && it->fp_used == fp_used)
+            return it->function;
     }
 
     // movb $fp_used, %al; jmp rel32
@@ -728,7 +736,7 @@ static CraneliftFunction cl_variadic_thunk_x86_64(struct CLModule *ctx, struct C
         .offset = 3,
         .addend = -4,
         .kind = CRANELIFT_RELOC_X86_CALL_PLT_REL4,
-        .function = ptr_entry_get(&ctx->symbols, &callee->symbol),
+        .function = cl_symbol_get(ctx, &callee->symbol),
     };
 
     struct VariadicThunk *new = arena_bump(&ctx->arena, sizeof *new);
@@ -736,7 +744,7 @@ static CraneliftFunction cl_variadic_thunk_x86_64(struct CLModule *ctx, struct C
     new->fp_used = fp_used;
     new->function = cranelift_define_function_bytes(ctx->module, signature, bytes, sizeof bytes, &reloc, 1);
 
-    rb_add(&new->node, &ctx->variadics, variadic_thunk_less);
+    hash_add(ctx->variadics, &new->node, (uintptr_t)callee);
     return new->function;
 }
 
@@ -784,7 +792,7 @@ static void cl_call(struct CLBuilder *ctx, struct LirCallInst *inst, struct LirF
     CraneliftValue *values = cl_call_values(ctx, signature, inst->args, &count);
 
     if (!signature->variadic) {
-        CraneliftFunction callee = ptr_entry_get(&ctx->module->symbols, &function->symbol);
+        CraneliftFunction callee = cl_symbol_get(ctx->module, &function->symbol);
         cranelift_call(ctx->builder, ctx->module->module, callee, values, count, results);
         return;
     }
@@ -794,7 +802,7 @@ static void cl_call(struct CLBuilder *ctx, struct LirCallInst *inst, struct LirF
         struct VariadicUsage usage = variadic_usage(ctx->module, signature);
         callee = cl_variadic_thunk_x86_64(ctx->module, new, function, usage.fp_used);
     } else {
-        callee = ptr_entry_get(&ctx->module->symbols, &function->symbol);
+        callee = cl_symbol_get(ctx->module, &function->symbol);
     }
 
     cranelift_call_with_signature(ctx->builder, ctx->module->module, new, callee, values, count, results);
@@ -1592,7 +1600,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
 
     case LIR_INST_GLOBAL_ADDR: {
         auto derived = container_of(inst, struct LirGlobalAddrInst, inst);
-        CraneliftGlobal global = ptr_entry_get(&ctx->module->symbols, &derived->global->symbol);
+        CraneliftGlobal global = cl_symbol_get(ctx->module, &derived->global->symbol);
         CraneliftValue addr = cranelift_global_addr(ctx->builder, ctx->module->module, global);
         cl_result_put(ctx, inst, 0, addr);
         break;
@@ -1600,7 +1608,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
 
     case LIR_INST_FUNCTION_ADDR: {
         auto derived = container_of(inst, struct LirFunctionAddrInst, inst);
-        CraneliftFunction function = ptr_entry_get(&ctx->module->symbols, &derived->function->symbol);
+        CraneliftFunction function = cl_symbol_get(ctx->module, &derived->function->symbol);
         CraneliftValue addr = cranelift_function_addr(ctx->builder, ctx->module->module, function);
         cl_result_put(ctx, inst, 0, addr);
         break;
@@ -2009,7 +2017,7 @@ static void cl_declare_globals(struct CLModule *ctx)
     struct LirGlobal *it;
     list_for_each_entry (it, &ctx->lir_module->globals, node) {
         CraneliftGlobal value = cranelift_declare_global(ctx->module, it->name, cl_linkage(it->linkage), it->readonly);
-        ptr_entry_put(&ctx->arena, &ctx->symbols, &it->symbol, value);
+        cl_symbol_put(ctx, &it->symbol, value);
     }
 }
 
@@ -2021,14 +2029,14 @@ static void cl_emit_globals(struct CLModule *ctx)
             continue;
 
         struct LirData *init = it->init;
-        CraneliftGlobal value = ptr_entry_get(&ctx->symbols, &it->symbol);
+        CraneliftGlobal value = cl_symbol_get(ctx, &it->symbol);
 
         struct CraneliftData *data = cranelift_data_create(init->size, init->alignment);
         cranelift_data_write(data, 0, init->bytes, init->size);
 
         struct LirRelocation *reloc;
         list_for_each_entry (reloc, &init->relocations, node) {
-            uintptr_t symbol = ptr_entry_get(&ctx->symbols, reloc->symbol);
+            uintptr_t symbol = cl_symbol_get(ctx, reloc->symbol);
             switch (reloc->symbol->kind) {
             case LIR_SYMBOL_GLOBAL:
                 cranelift_data_write_global_addr(ctx->module, data, reloc->offset, symbol, reloc->addend);
@@ -2049,7 +2057,7 @@ static void cl_declare_functions(struct CLModule *ctx)
     list_for_each_entry (it, &ctx->lir_module->functions, node) {
         struct CraneliftSignature *sig = function_signature_create(ctx, it->signature);
         CraneliftFunction value = cranelift_declare_function(ctx->module, sig, it->name, cl_linkage(it->linkage));
-        ptr_entry_put(&ctx->arena, &ctx->symbols, &it->symbol, value);
+        cl_symbol_put(ctx, &it->symbol, value);
     }
 }
 

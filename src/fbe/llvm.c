@@ -8,7 +8,7 @@
 #include <llvm-c/Transforms/PassBuilder.h>
 
 #include "linux/hashtable.h"
-#include "linux/ilog2.h"
+#include "linux/rbtree.h"
 
 #include <string.h>
 
@@ -56,14 +56,17 @@ struct LLVMModule {
     LLVMTargetMachineRef machine;
 
     struct arena arena;
-    struct rb_root types;
-    struct rb_root globals;
-    struct rb_root functions;
-
+    DECLARE_HASHTABLE(types, 10);
     DECLARE_HASHTABLE(values, 16);
 };
 
 static LLVMTypeRef llvm_type(struct LLVMModule *ctx, struct MirType *type);
+
+struct type_entry {
+    LLVMTypeRef key;
+    LLVMTypeRef value;
+    struct hlist_node node;
+};
 
 struct value_entry {
     const void *key;
@@ -113,10 +116,7 @@ static LLVMCodeGenOptLevel llvm_codegen_level(enum opt_level level)
 
 static bool llvm_module_init(struct LLVMModule *ctx, struct driver *driver)
 {
-    ctx->types = RB_ROOT;
-    ctx->globals = RB_ROOT;
-    ctx->functions = RB_ROOT;
-
+    hash_init(ctx->types);
     hash_init(ctx->values);
     arena_init(&ctx->arena);
 
@@ -181,7 +181,7 @@ static void llvm_builder_init(struct LLVMBuilder *ctx, struct LLVMModule *module
 
     ctx->module = module;
     ctx->builder = LLVMCreateBuilderInContext(module->context);
-    ctx->function = ptr_entry_lookup(&module->functions, function);
+    ctx->function = llvm_value_get(module, function);
 
     size_t index = 0;
     struct MirParamValue *it;
@@ -228,9 +228,12 @@ static LLVMTypeRef llvm_struct_type(struct LLVMModule *ctx, struct MirStructType
     }
 
     LLVMTypeRef key = LLVMStructTypeInContext(ctx->context, fields, num_fields, type->packed);
-    LLVMTypeRef found = ptr_entry_lookup(&ctx->types, key);
-    if (found)
-        return found;
+
+    struct type_entry *it;
+    hash_for_each_possible (ctx->types, it, node, (uintptr_t)key) {
+        if (it->key == key)
+            return it->value;
+    }
 
     static size_t counter;
     const char *name = fcc_aprintf(&ctx->arena, "struct.%zu", counter++);
@@ -238,7 +241,11 @@ static LLVMTypeRef llvm_struct_type(struct LLVMModule *ctx, struct MirStructType
     LLVMTypeRef new = LLVMStructCreateNamed(ctx->context, name);
     LLVMStructSetBody(new, fields, num_fields, type->packed);
 
-    ptr_entry_put(&ctx->arena, &ctx->types, key, new);
+    struct type_entry *entry = arena_bump(&ctx->arena, sizeof *entry);
+    entry->key = key;
+    entry->value = new;
+
+    hash_add(ctx->types, &entry->node, (uintptr_t)key);
     return new;
 }
 
@@ -329,7 +336,7 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
 
     case MIR_VALUE_GLOBAL: {
         auto derived = container_of(value, struct MirGlobalValue, value);
-        LLVMValueRef global = ptr_entry_lookup(&ctx->globals, derived->global);
+        LLVMValueRef global = llvm_value_get(ctx, derived->global);
         if (derived->offset == 0)
             return global;
 
@@ -339,7 +346,7 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
 
     case MIR_VALUE_FUNCTION: {
         auto derived = container_of(value, struct MirFunctionValue, value);
-        return ptr_entry_lookup(&ctx->functions, derived->function);
+        return llvm_value_get(ctx, derived->function);
     }
 
     case MIR_VALUE_INTEGER: {
@@ -2381,7 +2388,7 @@ static void llvm_declare_globals(struct LLVMModule *ctx, struct MirModule *modul
 
         LLVMTypeRef type = llvm_type(ctx, symbol->type);
         LLVMValueRef global = LLVMAddGlobal(ctx->module, type, name);
-        ptr_entry_put(&ctx->arena, &ctx->globals, it, global);
+        llvm_value_put(ctx, it, global);
 
         LLVMSetAlignment(global, it->alignment);
         LLVMSetLinkage(global, llvm_linkage(symbol->linkage));
@@ -2399,7 +2406,7 @@ static void llvm_emit_globals(struct LLVMModule *ctx, struct MirModule *module)
     struct MirGlobal *it;
     list_for_each_entry (it, &module->globals, node) {
         if (it->value) {
-            LLVMValueRef global = ptr_entry_lookup(&ctx->globals, it);
+            LLVMValueRef global = llvm_value_get(ctx, it);
             LLVMSetInitializer(global, llvm_value(ctx, it->value));
         }
     }
@@ -2424,7 +2431,7 @@ static void llvm_declare_functions(struct LLVMModule *ctx, struct MirModule *mod
         }
 
         llvm_function_attrs(ctx, function, function_type);
-        ptr_entry_put(&ctx->arena, &ctx->functions, it, function);
+        llvm_value_put(ctx, it, function);
     }
 }
 

@@ -11,13 +11,14 @@
 #include "linux/math.h"
 #include "linux/minmax.h"
 #include "linux/overflow.h"
+#include "linux/stringhash.h"
 
 #include <assert.h>
 #include <string.h>
 
 void hir_module_init(struct HirModule *ctx, struct target *target)
 {
-    ctx->symbols = RB_ROOT;
+    hash_init(ctx->symbols);
     arena_init(&ctx->arena);
     mir_module_init(&ctx->module, target);
 }
@@ -1142,33 +1143,24 @@ struct HirValue hir_emit_global(struct HirModule *ctx, struct HirGlobal *global,
 struct symbol_entry {
     size_t index;
     const char *symbol;
-    struct rb_node node;
+    struct hlist_node node;
 };
 
 static struct symbol_entry *symbol_get_or_create(struct HirModule *ctx, const char *symbol)
 {
-    struct rb_node **cur = &ctx->symbols.rb_node;
-    struct rb_node *parent = nullptr;
+    u32 hash = full_name_hash(nullptr, symbol, strlen(symbol));
 
-    while (*cur) {
-        parent = *cur;
-        auto entry = rb_entry(*cur, struct symbol_entry, node);
-
-        int c = strcmp(symbol, entry->symbol);
-        if (c < 0)
-            cur = &(*cur)->rb_left;
-        else if (c > 0)
-            cur = &(*cur)->rb_right;
-        else
-            return entry;
+    struct symbol_entry *it;
+    hash_for_each_possible (ctx->symbols, it, node, hash) {
+        if (!strcmp(it->symbol, symbol))
+            return it;
     }
 
     struct symbol_entry *new = arena_bump(&ctx->arena, sizeof *new);
     new->index = 0;
     new->symbol = arena_strdup(&ctx->arena, symbol);
 
-    rb_link_node(&new->node, parent, cur);
-    rb_insert_color(&new->node, &ctx->symbols);
+    hash_add(ctx->symbols, &new->node, hash);
     return new;
 }
 

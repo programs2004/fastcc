@@ -1,5 +1,7 @@
 #include "source.h"
 
+#include "linux/stringhash.h"
+
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -23,38 +25,18 @@ void InitSrcLoc(struct SrcLoc *new, const char *path, const char *start)
 
 void source_put(struct source_map *map, struct source *node)
 {
-    struct rb_node *parent = nullptr;
-    struct rb_node **new = &map->sources.rb_node;
-
-    while (*new) {
-        parent = *new;
-        struct source *data = rb_entry(*new, struct source, rb_node);
-
-        int c = strcmp(node->path, data->path);
-        if (c < 0)
-            new = &(*new)->rb_left;
-        else
-            new = &(*new)->rb_right;
-    }
-
-    rb_link_node(&node->rb_node, parent, new);
-    rb_insert_color(&node->rb_node, &map->sources);
+    u32 hash = full_name_hash(nullptr, node->path, strlen(node->path));
+    hash_add(map->sources, &node->hnode, hash);
 }
 
 struct source *source_get(struct source_map *map, const char *path)
 {
-    struct rb_node *node = map->sources.rb_node;
+    u32 hash = full_name_hash(nullptr, path, strlen(path));
 
-    while (node) {
-        struct source *data = rb_entry(node, struct source, rb_node);
-
-        int c = strcmp(path, data->path);
-        if (c < 0)
-            node = node->rb_left;
-        else if (c > 0)
-            node = node->rb_right;
-        else
-            return data;
+    struct source *it;
+    hash_for_each_possible (map->sources, it, hnode, hash) {
+        if (!strcmp(it->path, path))
+            return it;
     }
 
     return nullptr;
@@ -184,7 +166,7 @@ struct source *source_from_binary(struct source_map *ctx, const char *path, size
 
 void source_map_init(struct source_map *ctx)
 {
-    ctx->sources = RB_ROOT;
+    hash_init(ctx->sources);
     arena_init(&ctx->arena);
     INIT_LIST_HEAD(&ctx->includes);
 }
