@@ -81,8 +81,8 @@ struct pp_parser {
     struct source_map *source_map;
 
     size_t alignment;
-    struct pp_cond *cond;
-    struct pp_pack *pack;
+    struct pp_cond_frame *cond;
+    struct pp_pack_frame *pack;
 
     int counter;
     int include_level;
@@ -129,10 +129,10 @@ void pp_parser_push_stream(struct pp_parser *ctx, struct pp_stream *new);
 struct pp_include_frame {
     bool has_tokens;
     struct sv guard;
-    struct pp_cond *guard_cond;
     struct source *source;
     struct pp_stream *stream;
     struct include_path *dir;
+    struct pp_cond_frame *cond;
     struct pp_include_frame *prev;
 };
 
@@ -143,23 +143,23 @@ struct include_path *pp_parser_include_next_start(struct pp_parser *ctx, struct 
 void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_stream *new, struct include_path *dir,
                                    struct source *source);
 
-struct pp_cond {
+struct pp_cond_frame {
     bool cond_taken;
     bool elif_exist;
     bool else_exist;
     struct SrcLoc Loc;
-    struct pp_cond *prev;
+    struct pp_cond_frame *prev;
 };
 
-bool pp_parser_pop_conditional(struct pp_parser *ctx);
+void pp_parser_pop_conditional(struct pp_parser *ctx);
 
-struct pp_cond *pp_parser_push_conditional(struct pp_parser *ctx, struct SrcLoc Loc);
+struct pp_cond_frame *pp_parser_push_conditional(struct pp_parser *ctx, struct SrcLoc Loc);
 
-struct pp_pack {
+struct pp_pack_frame {
     struct sv name;
     size_t alignment;
     struct SrcLoc Loc;
-    struct pp_pack *prev;
+    struct pp_pack_frame *prev;
 };
 
 void pp_parser_push_alignment(struct pp_parser *ctx, struct SrcLoc Loc, struct sv name, size_t alignment);

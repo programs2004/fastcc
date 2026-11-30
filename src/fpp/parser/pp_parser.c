@@ -599,9 +599,16 @@ void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_stre
     pp_parser_init_macro(ctx);
 }
 
-struct pp_cond *pp_parser_push_conditional(struct pp_parser *ctx, struct SrcLoc Loc)
+struct pp_cond_frame *pp_parser_push_conditional(struct pp_parser *ctx, struct SrcLoc Loc)
 {
-    struct pp_cond *new = arena_bump(&ctx->arena, sizeof *new);
+    // note: a top-level conditional invalidates the include guard of its file.
+    //       only the #ifndef that begins the file sets the guard again after this push.
+    struct pp_include_frame *frame = ctx->include_stack;
+    if (frame && !ctx->cond) {
+        frame->guard = sv("");
+    }
+
+    struct pp_cond_frame *new = arena_bump(&ctx->arena, sizeof *new);
     new->Loc = Loc;
     new->prev = ctx->cond;
     new->cond_taken = false;
@@ -613,7 +620,7 @@ struct pp_cond *pp_parser_push_conditional(struct pp_parser *ctx, struct SrcLoc 
 
 void pp_parser_push_alignment(struct pp_parser *ctx, struct SrcLoc Loc, struct sv name, size_t alignment)
 {
-    struct pp_pack *new = arena_bump(&ctx->arena, sizeof *new);
+    struct pp_pack_frame *new = arena_bump(&ctx->arena, sizeof *new);
     new->prev = ctx->pack;
     new->Loc = Loc;
     new->name = name;
@@ -633,7 +640,7 @@ void pp_parser_pop_alignment(struct pp_parser *ctx, struct SrcLoc Loc, struct sv
         return;
     }
 
-    struct pp_pack *pack = ctx->pack;
+    struct pp_pack_frame *pack = ctx->pack;
     while (pack) {
         if (!sv_strcmp(pack->name, name)) {
             ctx->pack = pack->prev;
@@ -659,15 +666,9 @@ void pp_parser_set_alignment(struct pp_parser *ctx, size_t alignment)
     ctx->pack->alignment = alignment;
 }
 
-bool pp_parser_pop_conditional(struct pp_parser *ctx)
+void pp_parser_pop_conditional(struct pp_parser *ctx)
 {
-    struct pp_cond *top = ctx->cond;
-    if (top) {
-        ctx->cond = top->prev;
-        return true;
-    }
-
-    return false;
+    ctx->cond = ctx->cond->prev;
 }
 
 void pp_parser_discard(struct pp_parser *ctx)
@@ -773,15 +774,20 @@ static bool pp_parser_next_expanded(struct pp_parser *ctx, struct pp_token *toke
     return false;
 }
 
+static void pp_parser_pop_conditionals(struct pp_parser *ctx)
+{
+    while (ctx->cond) {
+        report_error(ctx->report, ctx->cond->Loc, "unterminated conditional directive");
+        pp_parser_pop_conditional(ctx);
+    }
+}
+
 bool pp_parser_next(struct pp_parser *ctx, struct pp_token *token)
 {
     if (pp_parser_next_expanded(ctx, token))
         return true;
 
-    while (ctx->cond) {
-        report_error(ctx->report, ctx->cond->Loc, "unterminated conditional directive");
-        pp_parser_pop_conditional(ctx);
-    }
+    pp_parser_pop_conditionals(ctx);
 
     while (ctx->pack) {
         report_warning(ctx->report, ctx->pack->Loc, "unterminated '#pragma pack (push, ...)' at end of file");
@@ -804,14 +810,15 @@ void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_stream *new,
     pp_parser_push_stream(ctx, new);
 
     struct pp_include_frame *frame = arena_bump(&ctx->arena, sizeof *frame);
+    frame->cond = ctx->cond;
     frame->dir = dir;
     frame->guard = sv("");
-    frame->guard_cond = nullptr;
     frame->has_tokens = false;
     frame->prev = ctx->include_stack;
     frame->source = source;
     frame->stream = new;
 
+    ctx->cond = nullptr;
     ctx->include_level++;
     ctx->include_stack = frame;
 }
@@ -838,10 +845,12 @@ static void pp_parser_pop(struct pp_parser *ctx)
 {
     struct pp_include_frame *top = ctx->include_stack;
     if (top && top->stream == ctx->stream) {
+        pp_parser_pop_conditionals(ctx);
         if (!top->has_tokens) {
             top->source->guard = top->guard;
         }
 
+        ctx->cond = top->cond;
         ctx->include_level--;
         ctx->include_stack = top->prev;
     }
