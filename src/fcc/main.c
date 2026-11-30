@@ -40,7 +40,7 @@ static int compile_obj(struct driver *driver, struct source *src, const char *pa
         pp_lexer_init(&pp_lexer, report, src);
 
         struct pp_parser pp_parser;
-        pp_parser_init(&pp_parser, driver, &pp_lexer.stream, src->path);
+        pp_parser_init(&pp_parser, driver, &pp_lexer);
 
         if (driver->no_output) {
             pp_parser_discard(&pp_parser);

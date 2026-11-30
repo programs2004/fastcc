@@ -77,6 +77,7 @@ struct pp_parser {
     struct driver *driver;
 
     bool in_macro_argument;
+    struct pp_lexer *lexer;
     struct pp_stream *stream;
     struct source_map *source_map;
 
@@ -102,7 +103,7 @@ int sv_strtoc(struct sv s);
 
 struct sv sv_string_literal(struct sv s);
 
-void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_stream *stream, const char *base_file);
+void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_lexer *lexer);
 
 void pp_parser_discard(struct pp_parser *ctx);
 
@@ -130,7 +131,7 @@ struct pp_include_frame {
     bool has_tokens;
     struct sv guard;
     struct source *source;
-    struct pp_stream *stream;
+    struct pp_lexer *lexer;
     struct include_path *dir;
     struct pp_cond_frame *cond;
     struct pp_include_frame *prev;
@@ -140,7 +141,7 @@ bool pp_parser_read_tokens(struct pp_parser *ctx);
 
 struct include_path *pp_parser_include_next_start(struct pp_parser *ctx, struct SrcLoc Loc);
 
-void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_stream *new, struct include_path *dir,
+void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_lexer *new, struct include_path *dir,
                                    struct source *source);
 
 struct pp_cond_frame {
