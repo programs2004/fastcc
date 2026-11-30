@@ -1006,15 +1006,6 @@ void pp_parser_warning(struct pp_parser *ctx, struct pp_token *directive)
     report_warning(ctx->report, directive->Loc, "%S", message);
 }
 
-void pp_parser_null(struct pp_parser *ctx, struct pp_token *directive)
-{
-    struct pp_token token;
-    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
-        report_error(ctx->report, token.Loc, "unexpected tokens after null directive");
-        pp_parser_skip(ctx, &token);
-    }
-}
-
 static bool pp_parser_pack_alignment(struct pp_token *token, size_t *alignment)
 {
     struct sv suffix;
@@ -1288,6 +1279,9 @@ void pp_parser_directive(struct pp_parser *ctx)
     }
 
     switch (token.kind) {
+    case PP_EOL:
+        break;
+
     case PP_IF:
         pp_parser_if(ctx, &token);
         break;
@@ -1350,10 +1344,6 @@ void pp_parser_directive(struct pp_parser *ctx)
 
     case PP_WARNING:
         pp_parser_warning(ctx, &token);
-        break;
-
-    case PP_EOL:
-        pp_parser_null(ctx, &token);
         break;
 
     case PP_PRAGMA:

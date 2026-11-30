@@ -35,8 +35,6 @@ void pp_parser_error(struct pp_parser *ctx, struct pp_token *directive);
 
 void pp_parser_warning(struct pp_parser *ctx, struct pp_token *directive);
 
-void pp_parser_null(struct pp_parser *ctx, struct pp_token *directive);
-
 void pp_parser_pragma(struct pp_parser *ctx, struct pp_token *directive);
 
 bool pp_parser_header(struct pp_parser *ctx, struct pp_token *token, struct sv *header, bool *is_system);
