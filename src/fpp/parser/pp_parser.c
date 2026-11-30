@@ -578,7 +578,7 @@ static void pp_parser_init_macro(struct pp_parser *ctx)
     }
 }
 
-void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_stream *stream, const char *base_file)
+void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_lexer *lexer)
 {
     ctx->counter = 0;
     ctx->alignment = 0;
@@ -588,9 +588,10 @@ void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_stre
     ctx->include_stack = nullptr;
     ctx->in_macro_argument = false;
 
+    ctx->lexer = lexer;
     ctx->driver = driver;
-    ctx->stream = stream;
-    ctx->base_file = base_file;
+    ctx->stream = &lexer->stream;
+    ctx->base_file = lexer->Loc.path;
     ctx->report = &driver->report;
     ctx->source_map = &driver->source_map;
 
@@ -804,21 +805,22 @@ void pp_parser_push_stream(struct pp_parser *ctx, struct pp_stream *new)
     ctx->stream = new;
 }
 
-void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_stream *new, struct include_path *dir,
+void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_lexer *new, struct include_path *dir,
                                    struct source *source)
 {
-    pp_parser_push_stream(ctx, new);
+    pp_parser_push_stream(ctx, &new->stream);
 
     struct pp_include_frame *frame = arena_bump(&ctx->arena, sizeof *frame);
     frame->cond = ctx->cond;
     frame->dir = dir;
     frame->guard = sv("");
     frame->has_tokens = false;
+    frame->lexer = ctx->lexer;
     frame->prev = ctx->include_stack;
     frame->source = source;
-    frame->stream = new;
 
     ctx->cond = nullptr;
+    ctx->lexer = new;
     ctx->include_level++;
     ctx->include_stack = frame;
 }
@@ -844,13 +846,14 @@ struct include_path *pp_parser_include_next_start(struct pp_parser *ctx, struct 
 static void pp_parser_pop(struct pp_parser *ctx)
 {
     struct pp_include_frame *top = ctx->include_stack;
-    if (top && top->stream == ctx->stream) {
+    if (top && &ctx->lexer->stream == ctx->stream) {
         pp_parser_pop_conditionals(ctx);
         if (!top->has_tokens) {
             top->source->guard = top->guard;
         }
 
         ctx->cond = top->cond;
+        ctx->lexer = top->lexer;
         ctx->include_level--;
         ctx->include_stack = top->prev;
     }

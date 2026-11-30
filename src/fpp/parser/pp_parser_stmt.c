@@ -10,16 +10,18 @@ static void pp_skip_excluded(struct pp_parser *ctx)
     struct pp_include_frame *frame = ctx->include_stack;
 
     struct pp_token token;
-    while (pp_parser_lex(ctx, &token)) {
+    while (true) {
+        pp_lexer_skip(ctx->lexer);
+
+        if (!pp_parser_lex(ctx, &token))
+            return;
+
         if (ctx->include_stack != frame) {
             pp_parser_unwind(ctx, &token);
             return;
         }
 
-        if (!token.newline)
-            continue;
-
-        if (!pp_token_is(&token, PP_HASH))
+        if (!token.newline || !pp_token_is(&token, PP_HASH))
             continue;
 
         pp_parser_lex(ctx, &token);
@@ -29,52 +31,46 @@ static void pp_skip_excluded(struct pp_parser *ctx)
         case PP_IFDEF:
         case PP_IFNDEF:
             pp_parser_push_conditional(ctx, token.Loc);
-            pp_parser_skip(ctx, &token);
             break;
 
         case PP_ELIF:
-            if (ctx->cond != info) {
-                pp_parser_skip(ctx, &token);
+            if (ctx->cond != info)
                 break;
-            }
+
             pp_parser_elif(ctx, &token);
             return;
 
         case PP_ELIFDEF:
-            if (ctx->cond != info) {
-                pp_parser_skip(ctx, &token);
+            if (ctx->cond != info)
                 break;
-            }
+
             pp_parser_elifdef(ctx, &token);
             return;
 
         case PP_ELIFNDEF:
-            if (ctx->cond != info) {
-                pp_parser_skip(ctx, &token);
+            if (ctx->cond != info)
                 break;
-            }
+
             pp_parser_elifndef(ctx, &token);
             return;
 
         case PP_ELSE:
-            if (ctx->cond != info) {
-                pp_parser_skip(ctx, &token);
+            if (ctx->cond != info)
                 break;
-            }
+
             pp_parser_else(ctx, &token);
             return;
 
         case PP_ENDIF:
             if (ctx->cond != info) {
                 pp_parser_pop_conditional(ctx);
-                pp_parser_skip(ctx, &token);
                 break;
             }
+
             pp_parser_endif(ctx, &token);
             return;
 
         default:
-            pp_parser_skip(ctx, &token);
             break;
         }
     }
@@ -405,7 +401,7 @@ void pp_parser_include(struct pp_parser *ctx, struct pp_token *directive, bool i
 
     struct pp_lexer *lexer = arena_bump(&ctx->arena, sizeof *lexer);
     pp_lexer_init(lexer, ctx->report, source);
-    pp_parser_push_include_stream(ctx, &lexer->stream, dir, source);
+    pp_parser_push_include_stream(ctx, lexer, dir, source);
 }
 
 bool pp_parser_balanced(struct pp_parser *ctx, struct pp_token *token, struct list_head *tokens)
@@ -949,8 +945,6 @@ void pp_parser_undef(struct pp_parser *ctx, struct pp_token *directive)
 
 void pp_parser_line(struct pp_parser *ctx, struct pp_token *directive)
 {
-    auto lexer = container_of(ctx->stream, struct pp_lexer, stream);
-
     struct pp_token token;
     if (!pp_parser_expand(ctx, &token) || !pp_token_is(&token, PP_NUMBER)) {
         report_error(ctx->report, directive->Loc, "#line directive requires a positive integer argument");
@@ -978,7 +972,7 @@ void pp_parser_line(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    pp_lexer_lineno(lexer, mps_to_u64(lineno));
+    pp_lexer_lineno(ctx->lexer, mps_to_u64(lineno));
 
     if (!pp_parser_expand(ctx, &token))
         return;
@@ -994,7 +988,7 @@ void pp_parser_line(struct pp_parser *ctx, struct pp_token *directive)
         lexeme = sv_slice(lexeme, 1, lexeme.size - 1);
 
         char *filename = sv_cstr(&ctx->driver->arena, lexeme);
-        pp_lexer_filename(lexer, filename);
+        pp_lexer_filename(ctx->lexer, filename);
 
         if (!pp_parser_expand(ctx, &token))
             return;

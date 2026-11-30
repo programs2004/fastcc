@@ -23,6 +23,8 @@ void pp_lexer_init(struct pp_lexer *ctx, struct report *report, struct source *s
 
 bool pp_lexer_next(struct pp_lexer *ctx, struct pp_token *token);
 
+void pp_lexer_skip(struct pp_lexer *ctx);
+
 void pp_lexer_lineno(struct pp_lexer *ctx, int lineno);
 
 void pp_lexer_filename(struct pp_lexer *ctx, const char *filename);
