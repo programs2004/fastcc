@@ -6,10 +6,16 @@
 
 static void pp_skip_excluded(struct pp_parser *ctx)
 {
-    int depth = 0;
-    struct pp_token token;
+    struct pp_cond_frame *info = ctx->cond;
+    struct pp_include_frame *frame = ctx->include_stack;
 
+    struct pp_token token;
     while (pp_parser_lex(ctx, &token)) {
+        if (ctx->include_stack != frame) {
+            pp_parser_unwind(ctx, &token);
+            return;
+        }
+
         if (!token.newline)
             continue;
 
@@ -22,13 +28,12 @@ static void pp_skip_excluded(struct pp_parser *ctx)
         case PP_IF:
         case PP_IFDEF:
         case PP_IFNDEF:
-            depth++;
             pp_parser_push_conditional(ctx, token.Loc);
             pp_parser_skip(ctx, &token);
             break;
 
         case PP_ELIF:
-            if (depth > 0) {
+            if (ctx->cond != info) {
                 pp_parser_skip(ctx, &token);
                 break;
             }
@@ -36,7 +41,7 @@ static void pp_skip_excluded(struct pp_parser *ctx)
             return;
 
         case PP_ELIFDEF:
-            if (depth > 0) {
+            if (ctx->cond != info) {
                 pp_parser_skip(ctx, &token);
                 break;
             }
@@ -44,7 +49,7 @@ static void pp_skip_excluded(struct pp_parser *ctx)
             return;
 
         case PP_ELIFNDEF:
-            if (depth > 0) {
+            if (ctx->cond != info) {
                 pp_parser_skip(ctx, &token);
                 break;
             }
@@ -52,7 +57,7 @@ static void pp_skip_excluded(struct pp_parser *ctx)
             return;
 
         case PP_ELSE:
-            if (depth > 0) {
+            if (ctx->cond != info) {
                 pp_parser_skip(ctx, &token);
                 break;
             }
@@ -60,8 +65,7 @@ static void pp_skip_excluded(struct pp_parser *ctx)
             return;
 
         case PP_ENDIF:
-            if (depth > 0) {
-                depth--;
+            if (ctx->cond != info) {
                 pp_parser_pop_conditional(ctx);
                 pp_parser_skip(ctx, &token);
                 break;
@@ -78,7 +82,7 @@ static void pp_skip_excluded(struct pp_parser *ctx)
 
 void pp_parser_if(struct pp_parser *ctx, struct pp_token *directive)
 {
-    struct pp_cond *info = pp_parser_push_conditional(ctx, directive->Loc);
+    struct pp_cond_frame *info = pp_parser_push_conditional(ctx, directive->Loc);
 
     struct pp_token token;
     struct mps cond = pp_parser_expr(ctx, &token);
@@ -96,7 +100,7 @@ void pp_parser_if(struct pp_parser *ctx, struct pp_token *directive)
 
 void pp_parser_ifdef(struct pp_parser *ctx, struct pp_token *directive)
 {
-    struct pp_cond *info = pp_parser_push_conditional(ctx, directive->Loc);
+    struct pp_cond_frame *info = pp_parser_push_conditional(ctx, directive->Loc);
 
     struct pp_token ident;
     if (!pp_parser_lex(ctx, &ident) || pp_token_is(&ident, PP_EOL)) {
@@ -126,7 +130,12 @@ void pp_parser_ifdef(struct pp_parser *ctx, struct pp_token *directive)
 
 void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive, bool has_tokens)
 {
-    struct pp_cond *info = pp_parser_push_conditional(ctx, directive->Loc);
+    // note: only an #ifndef with no tokens before it in its file may begin the include guard.
+    //       this is decided before the push, since a top-level conditional invalidates the guard.
+    struct pp_include_frame *frame = ctx->include_stack;
+    bool first = !has_tokens && sv_empty(frame->guard);
+
+    struct pp_cond_frame *info = pp_parser_push_conditional(ctx, directive->Loc);
 
     struct pp_token ident;
     if (!pp_parser_lex(ctx, &ident) || pp_token_is(&ident, PP_EOL)) {
@@ -150,12 +159,9 @@ void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive, bool ha
     bool cond = !macro_get(ctx, ident.lexeme);
     info->cond_taken = cond;
 
-    // note: the first #ifndef of a file without tokens before it may begin the include guard of the file,
-    //       if its macro is not defined yet.
-    struct pp_include_frame *frame = ctx->include_stack;
-    if (cond && !has_tokens && !frame->guard_cond) {
+    // note: the include guard begins only if its macro is not defined yet.
+    if (cond && first) {
         frame->guard = ident.lexeme;
-        frame->guard_cond = info;
     }
 
     if (!cond)
@@ -164,7 +170,7 @@ void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive, bool ha
 
 void pp_parser_elif(struct pp_parser *ctx, struct pp_token *directive)
 {
-    struct pp_cond *info = ctx->cond;
+    struct pp_cond_frame *info = ctx->cond;
     if (!info || info->else_exist) {
         report_error(ctx->report, directive->Loc, "#elif without #if");
         pp_parser_skip(ctx, directive);
@@ -189,7 +195,7 @@ void pp_parser_elif(struct pp_parser *ctx, struct pp_token *directive)
 
 void pp_parser_elifdef(struct pp_parser *ctx, struct pp_token *directive)
 {
-    struct pp_cond *info = ctx->cond;
+    struct pp_cond_frame *info = ctx->cond;
     if (!info || info->else_exist) {
         report_error(ctx->report, directive->Loc, "#elifdef without #if");
         pp_parser_skip(ctx, directive);
@@ -226,7 +232,7 @@ void pp_parser_elifdef(struct pp_parser *ctx, struct pp_token *directive)
 
 void pp_parser_elifndef(struct pp_parser *ctx, struct pp_token *directive)
 {
-    struct pp_cond *info = ctx->cond;
+    struct pp_cond_frame *info = ctx->cond;
     if (!info || info->else_exist) {
         report_error(ctx->report, directive->Loc, "#elifndef without #if");
         pp_parser_skip(ctx, directive);
@@ -263,7 +269,7 @@ void pp_parser_elifndef(struct pp_parser *ctx, struct pp_token *directive)
 
 void pp_parser_else(struct pp_parser *ctx, struct pp_token *directive)
 {
-    struct pp_cond *info = ctx->cond;
+    struct pp_cond_frame *info = ctx->cond;
     if (!info || info->else_exist) {
         report_error(ctx->report, directive->Loc, "#else without #if");
         pp_parser_skip(ctx, directive);
@@ -287,7 +293,7 @@ void pp_parser_else(struct pp_parser *ctx, struct pp_token *directive)
 
 void pp_parser_endif(struct pp_parser *ctx, struct pp_token *directive)
 {
-    struct pp_cond *info = ctx->cond;
+    struct pp_cond_frame *info = ctx->cond;
     if (!info) {
         report_error(ctx->report, directive->Loc, "#endif without #if");
         return;
@@ -301,9 +307,14 @@ void pp_parser_endif(struct pp_parser *ctx, struct pp_token *directive)
         pp_parser_skip(ctx, &token);
     }
 
-    // note: the #endif of an include guard candidate without #elif or #else leaves no tokens outside the guard.
+    // note: a top-level #endif while the include guard is valid closes the guard,
+    //       which leaves no tokens outside it unless the guard has an #elif or #else.
+
     struct pp_include_frame *frame = ctx->include_stack;
-    if (frame && info == frame->guard_cond && !info->elif_exist && !info->else_exist) {
+    bool guarded = frame && !sv_empty(frame->guard);
+    bool toplevel = !info->prev;
+
+    if (guarded && toplevel && !info->elif_exist && !info->else_exist) {
         frame->has_tokens = false;
     }
 }
