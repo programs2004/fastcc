@@ -47,6 +47,7 @@ struct source *source_new(struct source_map *ctx, const char *path, const char *
 {
     struct source *new = arena_bump(&ctx->arena, sizeof *new);
     new->path = path;
+    new->guard = sv("");
     new->content = (const unsigned char *)content;
     new->is_system = is_system;
     new->num_bytes = num_bytes;

@@ -126,9 +126,22 @@ void pp_parser_unwind(struct pp_parser *ctx, struct pp_token *token);
 
 void pp_parser_push_stream(struct pp_parser *ctx, struct pp_stream *new);
 
+struct pp_include_frame {
+    bool has_tokens;
+    struct sv guard;
+    struct pp_cond *guard_cond;
+    struct source *source;
+    struct pp_stream *stream;
+    struct include_path *dir;
+    struct pp_include_frame *prev;
+};
+
+bool pp_parser_read_tokens(struct pp_parser *ctx);
+
 struct include_path *pp_parser_include_next_start(struct pp_parser *ctx, struct SrcLoc Loc);
 
-void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_stream *new, struct include_path *dir);
+void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_stream *new, struct include_path *dir,
+                                   struct source *source);
 
 struct pp_cond {
     bool cond_taken;

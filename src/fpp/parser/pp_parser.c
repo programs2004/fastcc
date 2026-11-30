@@ -137,12 +137,6 @@ int sv_strtoc(struct sv s)
     }
 }
 
-struct pp_include_frame {
-    struct pp_stream *stream;
-    struct include_path *dir;
-    struct pp_include_frame *prev;
-};
-
 void macro_init(struct macro *ctx, struct sv name)
 {
     ctx->kind = MACRO_OBJECT;
@@ -730,6 +724,17 @@ void pp_parser_pragma_op(struct pp_parser *ctx, struct pp_token *token)
     }
 }
 
+bool pp_parser_read_tokens(struct pp_parser *ctx)
+{
+    struct pp_include_frame *top = ctx->include_stack;
+    if (!top)
+        return true;
+
+    bool has_tokens = top->has_tokens;
+    top->has_tokens = true;
+    return has_tokens;
+}
+
 static bool pp_parser_next_unexpanded(struct pp_parser *ctx, struct pp_token *token)
 {
     while (pp_parser_lex(ctx, token)) {
@@ -741,6 +746,7 @@ static bool pp_parser_next_unexpanded(struct pp_parser *ctx, struct pp_token *to
         if (pp_token_is(token, PP_EOL))
             continue;
 
+        pp_parser_read_tokens(ctx);
         return true;
     }
 
@@ -792,14 +798,19 @@ void pp_parser_push_stream(struct pp_parser *ctx, struct pp_stream *new)
     ctx->stream = new;
 }
 
-void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_stream *new, struct include_path *dir)
+void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_stream *new, struct include_path *dir,
+                                   struct source *source)
 {
     pp_parser_push_stream(ctx, new);
 
     struct pp_include_frame *frame = arena_bump(&ctx->arena, sizeof *frame);
     frame->dir = dir;
-    frame->stream = new;
+    frame->guard = sv("");
+    frame->guard_cond = nullptr;
+    frame->has_tokens = false;
     frame->prev = ctx->include_stack;
+    frame->source = source;
+    frame->stream = new;
 
     ctx->include_level++;
     ctx->include_stack = frame;
@@ -827,6 +838,10 @@ static void pp_parser_pop(struct pp_parser *ctx)
 {
     struct pp_include_frame *top = ctx->include_stack;
     if (top && top->stream == ctx->stream) {
+        if (!top->has_tokens) {
+            top->source->guard = top->guard;
+        }
+
         ctx->include_level--;
         ctx->include_stack = top->prev;
     }
