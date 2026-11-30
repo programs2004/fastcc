@@ -124,7 +124,7 @@ void pp_parser_ifdef(struct pp_parser *ctx, struct pp_token *directive)
         pp_skip_excluded(ctx);
 }
 
-void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive)
+void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive, bool has_tokens)
 {
     struct pp_cond *info = pp_parser_push_conditional(ctx, directive->Loc);
 
@@ -149,6 +149,14 @@ void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive)
 
     bool cond = !macro_get(ctx, ident.lexeme);
     info->cond_taken = cond;
+
+    // note: the first #ifndef of a file without tokens before it may begin the include guard of the file,
+    //       if its macro is not defined yet.
+    struct pp_include_frame *frame = ctx->include_stack;
+    if (cond && !has_tokens && !frame->guard_cond) {
+        frame->guard = ident.lexeme;
+        frame->guard_cond = info;
+    }
 
     if (!cond)
         pp_skip_excluded(ctx);
@@ -279,7 +287,8 @@ void pp_parser_else(struct pp_parser *ctx, struct pp_token *directive)
 
 void pp_parser_endif(struct pp_parser *ctx, struct pp_token *directive)
 {
-    if (!ctx->cond) {
+    struct pp_cond *info = ctx->cond;
+    if (!info) {
         report_error(ctx->report, directive->Loc, "#endif without #if");
         return;
     }
@@ -290,6 +299,12 @@ void pp_parser_endif(struct pp_parser *ctx, struct pp_token *directive)
     if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
         report_warning(ctx->report, token.Loc, "extra tokens at end of #endif directive");
         pp_parser_skip(ctx, &token);
+    }
+
+    // note: the #endif of an include guard candidate without #elif or #else leaves no tokens outside the guard.
+    struct pp_include_frame *frame = ctx->include_stack;
+    if (frame && info == frame->guard_cond && !info->elif_exist && !info->else_exist) {
+        frame->has_tokens = false;
     }
 }
 
@@ -372,9 +387,14 @@ void pp_parser_include(struct pp_parser *ctx, struct pp_token *directive, bool i
         return;
     }
 
+    // note: entering a file again has no effect while the macro of its include guard is defined.
+    //       a file without an include guard has an empty guard, which names no macro.
+    if (macro_get(ctx, source->guard))
+        return;
+
     struct pp_lexer *lexer = arena_bump(&ctx->arena, sizeof *lexer);
     pp_lexer_init(lexer, ctx->report, source);
-    pp_parser_push_include_stream(ctx, &lexer->stream, dir);
+    pp_parser_push_include_stream(ctx, &lexer->stream, dir, source);
 }
 
 bool pp_parser_balanced(struct pp_parser *ctx, struct pp_token *token, struct list_head *tokens)
@@ -1278,10 +1298,11 @@ void pp_parser_directive(struct pp_parser *ctx)
         }
     }
 
-    switch (token.kind) {
-    case PP_EOL:
-        break;
+    if (pp_token_is(&token, PP_EOL))
+        return;
 
+    bool has_tokens = pp_parser_read_tokens(ctx);
+    switch (token.kind) {
     case PP_IF:
         pp_parser_if(ctx, &token);
         break;
@@ -1291,7 +1312,7 @@ void pp_parser_directive(struct pp_parser *ctx)
         break;
 
     case PP_IFNDEF:
-        pp_parser_ifndef(ctx, &token);
+        pp_parser_ifndef(ctx, &token, has_tokens);
         break;
 
     case PP_ELIF:

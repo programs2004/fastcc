@@ -9,7 +9,7 @@ void pp_parser_if(struct pp_parser *ctx, struct pp_token *directive);
 
 void pp_parser_ifdef(struct pp_parser *ctx, struct pp_token *directive);
 
-void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive);
+void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive, bool has_tokens);
 
 void pp_parser_elif(struct pp_parser *ctx, struct pp_token *directive);
 
