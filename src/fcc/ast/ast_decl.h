@@ -41,6 +41,8 @@ struct BuiltinAttr {
     } builtin;
 };
 
+void InitBuiltinFunctions(struct ASTContext *ctx);
+
 struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr);
 
 struct Attr *CreateAttr(struct ASTContext *ctx, enum AttrClass kind, struct SrcLoc Loc);
@@ -108,10 +110,10 @@ struct AsmLabelAttr {
         struct Attr attr;
     };
 
-    struct sv label;
+    const char *label;
 };
 
-struct Attr *CreateAsmLabelAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct sv label);
+struct Attr *CreateAsmLabelAttr(struct ASTContext *ctx, struct SrcLoc Loc, const char *label);
 
 struct Decl {
     enum DeclClass {
@@ -129,7 +131,7 @@ struct Decl {
         VarDecl,
     } kind;
 
-    struct sv symbol;
+    const char *symbol;
     struct SrcLoc Loc;
     struct list_head attrs;
 
@@ -208,7 +210,7 @@ struct FunctionDecl {
     struct list_head params;
 };
 
-struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
+struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct QualType *type,
                                 struct list_head *params, struct list_head *attrs, bool is_static, bool is_extern,
                                 bool is_inline, bool is_noreturn);
 
@@ -227,7 +229,7 @@ struct VarDecl {
     struct list_head nrvo;
 };
 
-struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *fn_decl, struct SrcLoc Loc, struct sv symbol,
+struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *fn_decl, struct SrcLoc Loc, const char *symbol,
                            struct QualType *type, struct list_head *attrs, bool is_static, bool is_extern,
                            bool is_register, bool is_constexpr);
 
@@ -240,7 +242,7 @@ struct ParmVarDecl {
     };
 };
 
-struct Decl *CreateParmVarDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
+struct Decl *CreateParmVarDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct QualType *type,
                                struct list_head *attrs, bool is_register);
 
 struct ParmVarDecl *params_next(struct ASTContext *ctx, struct ParmVarDecl *param, struct FunctionDecl *decl);
@@ -252,7 +254,7 @@ struct LabelDecl {
     };
 };
 
-struct Decl *CreateLabelDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol);
+struct Decl *CreateLabelDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol);
 
 struct EnumDecl {
     union {
@@ -269,7 +271,7 @@ struct EnumDecl {
 
 bool enum_compatible(struct ASTContext *ctx, struct EnumDecl *decl, struct list_head *enums);
 
-struct Decl *CreateEnumDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *underlying,
+struct Decl *CreateEnumDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct QualType *underlying,
                             struct list_head *enums, struct list_head *attrs, bool is_definition);
 
 struct EnumConstantDecl {
@@ -282,8 +284,9 @@ struct EnumConstantDecl {
     struct IntegerConstant *constant;
 };
 
-struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
-                                    struct Expr *expr, struct EnumConstantDecl *prev, struct list_head *attrs);
+struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol,
+                                    struct QualType *type, struct Expr *expr, struct EnumConstantDecl *prev,
+                                    struct list_head *attrs);
 
 struct ASTRecordLayout {
     size_t size;
@@ -316,11 +319,11 @@ struct ValueDecl *record_next(struct ValueDecl *field, struct RecordDecl *record
 
 struct ValueDecl *record_prev(struct ValueDecl *field, struct RecordDecl *record);
 
-struct ValueDecl *record_lookup(struct RecordDecl *ctx, struct sv sym_field);
+struct ValueDecl *record_lookup(struct RecordDecl *ctx, const char *sym_field);
 
 struct ValueDecl *record_lookup_const_member(struct ASTContext *ctx, struct RecordDecl *record);
 
-struct Decl *CreateRecordDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct list_head *fields,
+struct Decl *CreateRecordDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct list_head *fields,
                               struct list_head *attrs, bool is_union, bool is_definition);
 
 struct FieldDecl {
@@ -336,7 +339,7 @@ struct FieldDecl {
 
 struct FieldDecl *field_canonical(struct ValueDecl *decl);
 
-struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
+struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct QualType *type,
                              struct list_head *attrs, struct Expr *bits);
 
 struct IndirectFieldDecl {
@@ -361,7 +364,7 @@ struct TypedefDecl {
     struct QualType *type;
 };
 
-struct Decl *CreateTypedefDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
+struct Decl *CreateTypedefDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct QualType *type,
                                struct list_head *attrs);
 
 struct TranslationUnitDecl {

@@ -283,7 +283,7 @@ static void expr_put(FFILE *ctx, struct Expr *expr)
 
     case DeclRefExpr: {
         auto derived = container_of(expr, struct DeclRefExpr, expr);
-        fcc_putf(ctx, "%S", derived->decl->symbol);
+        fcc_putf(ctx, "%s", derived->decl->symbol);
         break;
     }
 
@@ -361,7 +361,7 @@ static void expr_put(FFILE *ctx, struct Expr *expr)
     case MemberExpr: {
         auto derived = container_of(expr, struct MemberExpr, expr);
         const char *op = derived->IsArrow ? "->" : ".";
-        fcc_putf(ctx, "%E%s%S", derived->base, op, derived->member->symbol);
+        fcc_putf(ctx, "%E%s%s", derived->base, op, derived->member->symbol);
         break;
     }
 
@@ -427,7 +427,7 @@ static void expr_put(FFILE *ctx, struct Expr *expr)
                 if (!list_is_first(&it->node, &derived->nodes))
                     fcc_putc(ctx, '.');
 
-                fcc_putf(ctx, "%S", it->field->symbol);
+                fcc_putf(ctx, "%s", it->field->symbol);
             } else {
                 fcc_putf(ctx, "[%E]", it->index);
             }
@@ -1493,11 +1493,13 @@ struct Expr *CreateWideStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, 
     return &new->expr;
 }
 
-struct Expr *CreatePredefinedExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct sv value)
+struct Expr *CreatePredefinedExpr(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol)
 {
-    struct PredefinedExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    struct sv value = sv_from(symbol);
     struct QualType *elem = CreateQualType(ctx, GetCharType(ctx)->base, TQ_CONST);
     struct QualType *type = CreateConstantArrayType(ctx, elem, value.size + 1, TQ_NONE);
+
+    struct PredefinedExpr *new = arena_bump(&ctx->arena, sizeof *new);
     expr_init(&new->expr, Loc, type, PredefinedExpr, true, false, false, false, false);
     new->value = value;
     return &new->expr;
@@ -1509,11 +1511,11 @@ struct Expr *CreateDeclRefExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct
     if (func && func->is_inline && !func->is_static && decl->is_static) {
         if (decl->kind == VarDecl) {
             report_warning(ctx->report, Loc,
-                           "using static variable '%S' in an inline function with external linkage is a C2y extension",
+                           "using static variable '%s' in an inline function with external linkage is a C2y extension",
                            decl->symbol);
         } else if (decl->kind == FunctionDecl) {
             report_warning(ctx->report, Loc,
-                           "using static function '%S' in an inline function with external linkage is a C2y extension",
+                           "using static function '%s' in an inline function with external linkage is a C2y extension",
                            decl->symbol);
         }
     }
@@ -1638,7 +1640,7 @@ static bool CheckAssignable(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
 
     if (LHS->kind == MemberExpr) {
         auto expr = container_of(LHS, struct MemberExpr, expr);
-        report_error(ctx->report, Loc, "cannot assign to non-static data member '%S' with const-qualified type '%T'",
+        report_error(ctx->report, Loc, "cannot assign to non-static data member '%s' with const-qualified type '%T'",
                      expr->member->symbol, LHS->type);
         return false;
     }
@@ -1654,10 +1656,10 @@ static bool CheckAssignable(struct ASTContext *ctx, struct SrcLoc Loc, struct Ex
 
         struct ValueDecl *decl = expr->decl;
         if (member != nullptr) {
-            report_error(ctx->report, Loc, "cannot assign to variable '%S' with const-qualified data member '%S'",
+            report_error(ctx->report, Loc, "cannot assign to variable '%s' with const-qualified data member '%s'",
                          decl->symbol, member->symbol);
         } else {
-            report_error(ctx->report, Loc, "cannot assign to variable '%S' with const-qualified type '%T'",
+            report_error(ctx->report, Loc, "cannot assign to variable '%s' with const-qualified type '%T'",
                          decl->symbol, LHS->type);
         }
 
@@ -2913,7 +2915,7 @@ static void InitDesignator(struct Designator *new, struct SrcLoc Loc, enum Desig
     INIT_LIST_HEAD(&new->node);
 }
 
-struct Designator *CreateFieldDesignator(struct ASTContext *ctx, struct SrcLoc Loc, struct sv field)
+struct Designator *CreateFieldDesignator(struct ASTContext *ctx, struct SrcLoc Loc, const char *field)
 {
     struct FieldDesignator *new = arena_bump(&ctx->arena, sizeof *new);
     InitDesignator(&new->designator, Loc, DesignatorField);
@@ -3300,7 +3302,7 @@ static void CheckFieldDesignator(struct ASTContext *ctx, struct InitReader *src,
 
     struct ValueDecl *member = record_lookup(record, it->field);
     if (!member) {
-        report_error(ctx->report, it->Loc, "field designator '%S' does not refer to any field in type '%T'", it->field,
+        report_error(ctx->report, it->Loc, "field designator '%s' does not refer to any field in type '%T'", it->field,
                      init->type);
         return;
     }
@@ -3752,7 +3754,7 @@ static struct Expr *TemporaryMaterializationConversion(struct ASTContext *ctx, s
 }
 
 struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool IsArrow, struct Expr *base,
-                              struct sv member)
+                              const char *member)
 {
     if (IsErrorType(base->type->base))
         return CreateRecoveryExpr(ctx, Loc);
@@ -3794,7 +3796,7 @@ struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool Is
 
     struct ValueDecl *found = record_lookup(decl, member);
     if (!found) {
-        report_error(ctx->report, Loc, "no member named '%S' in '%T'", member, base->type);
+        report_error(ctx->report, Loc, "no member named '%s' in '%T'", member, base->type);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
@@ -8005,7 +8007,7 @@ static bool CheckBuiltinAllocaWithAlign(struct ASTContext *ctx, struct CallExpr 
 
     if (!IsIntegralType(canon) || !IsIntegerConstant(constant)) {
         auto ref = container_of(expr->callee, struct DeclRefExpr, expr);
-        report_error(ctx->report, expr->Loc, "argument to '%S' must be a constant integer", ref->decl->symbol);
+        report_error(ctx->report, expr->Loc, "argument to '%s' must be a constant integer", ref->decl->symbol);
         return false;
     }
 
@@ -8676,7 +8678,7 @@ static bool fortified_explicit_size(struct ASTContext *ctx, struct Expr *size, s
 static struct sv fortified_function_name(struct CallExpr *expr)
 {
     auto ref = container_of(expr->callee, struct DeclRefExpr, expr);
-    struct sv symbol = ref->decl->symbol;
+    struct sv symbol = sv_from(ref->decl->symbol);
 
     struct sv chk_prefix = sv("__builtin___");
     if (!sv_strncmp(symbol.data, chk_prefix)) {

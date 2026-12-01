@@ -196,14 +196,14 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *decl,
         FunctionArrayLValueConversion(ctx, &new->result);
 
         if (IsVoidType(new->result->type->base)) {
-            report_warning(ctx->report, Loc, "void function '%S' should not return void expression", decl->symbol);
+            report_warning(ctx->report, Loc, "void function '%s' should not return void expression", decl->symbol);
         } else {
-            report_error(ctx->report, Loc, "void function '%S' should not return a value", decl->symbol);
+            report_error(ctx->report, Loc, "void function '%s' should not return a value", decl->symbol);
             return &new->stmt;
         }
     } else {
         if (new->result == nullptr) {
-            report_error(ctx->report, Loc, "non-void function '%S' should return a value", decl->symbol);
+            report_error(ctx->report, Loc, "non-void function '%s' should return a value", decl->symbol);
             return &new->stmt;
         }
 

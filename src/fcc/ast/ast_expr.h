@@ -208,7 +208,7 @@ struct PredefinedExpr {
     struct sv value;
 };
 
-struct Expr *CreatePredefinedExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct sv value);
+struct Expr *CreatePredefinedExpr(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol);
 
 struct DeclRefExpr {
     union {
@@ -408,10 +408,10 @@ struct FieldDesignator {
         struct Designator designator;
     };
 
-    struct sv field;
+    const char *field;
 };
 
-struct Designator *CreateFieldDesignator(struct ASTContext *ctx, struct SrcLoc Loc, struct sv field);
+struct Designator *CreateFieldDesignator(struct ASTContext *ctx, struct SrcLoc Loc, const char *field);
 
 struct ArrayDesignator {
     union {
@@ -497,7 +497,7 @@ struct MemberExpr {
 };
 
 struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool IsArrow, struct Expr *base,
-                              struct sv member);
+                              const char *member);
 
 struct VaArgExpr {
     union {

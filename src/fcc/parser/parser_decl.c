@@ -18,6 +18,9 @@ static void merge_decl_attrs(struct parser *ctx, struct list_head *dst, struct d
 
 struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
 {
+    if (!decl->symbol)
+        return nullptr;
+
     struct QualType *type = type_from_declarator(ctx, decl);
 
     struct declspec *spec = decl->spec;
@@ -72,7 +75,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
         struct Decl *new = CreateTypedefDecl(ctx->ast, decl->Loc, decl->symbol, type, &attrs);
         parser_put(ctx, decl->symbol, new, NS_IDENT);
 
-        if (!ctx->fn_scope.fn_decl && !sv_strcmp(decl->symbol, sv("FILE"))) {
+        if (!ctx->fn_scope.fn_decl && !strcmp(decl->symbol, "FILE")) {
             auto typedef_decl = container_of(new, struct TypedefDecl, decl);
             struct QualType *File = CreateTypedefType(ctx->ast, typedef_decl);
             parser_declare_file_builtins(ctx, File);
@@ -210,7 +213,7 @@ struct DeclGroup *parse_decl_impl(struct parser *ctx, struct list_head *attrs)
 
         struct ParmVarDecl *param;
         list_for_each_entry (param, &fn_decl->params, node) {
-            if (sv_empty(param->symbol))
+            if (!param->symbol)
                 continue;
 
             parser_put(ctx, param->symbol, &param->decl, NS_IDENT);
@@ -222,10 +225,9 @@ struct DeclGroup *parse_decl_impl(struct parser *ctx, struct list_head *attrs)
         ctx->fn_scope.fn_decl = nullptr;
         parser_pop(ctx);
 
-        struct rb_node *it;
-        for (it = rb_first(&ctx->fn_scope.unresolved); it; it = rb_next(it)) {
-            auto decl = rb_entry(it, struct LabelDecl, rb_node);
-            report_error(ctx->report, decl->Loc, "use of undeclared label '%S'", decl->symbol);
+        struct Decl *it;
+        list_for_each_entry (it, &ctx->fn_scope.unresolved, node) {
+            report_error(ctx->report, it->Loc, "use of undeclared label '%s'", it->symbol);
         }
 
         return CreateDeclGroup(ctx->ast, &decls);
@@ -447,13 +449,13 @@ void parse_member_decls(struct parser *ctx, struct list_head *decls, bool is_uni
                 LIST_HEAD(field_attrs);
                 merge_decl_attrs(ctx, &field_attrs, &spec, &attrs);
 
-                struct Decl *anoy = CreateFieldDecl(ctx->ast, spec.Loc, sv(""), type, &field_attrs, nullptr);
-                auto fdecl = container_of(anoy, struct FieldDecl, decl);
-                list_add_tail(&fdecl->node, decls);
+                struct Decl *new = CreateFieldDecl(ctx->ast, spec.Loc, nullptr, type, &field_attrs, nullptr);
+                auto field = container_of(new, struct FieldDecl, decl);
+                list_add_tail(&field->node, decls);
 
                 struct ValueDecl *it = nullptr;
                 while ((it = record_next(it, record))) {
-                    struct Decl *indirect = CreateIndirectFieldDecl(ctx->ast, it->Loc, it, fdecl);
+                    struct Decl *indirect = CreateIndirectFieldDecl(ctx->ast, it->Loc, it, field);
                     list_add_tail(&indirect->node, decls);
                 }
             } else {
@@ -493,7 +495,7 @@ bool parse_member_declarators(struct parser *ctx, struct declspec *spec, struct 
             LIST_HEAD(attrs);
             struct QualType *type = type_from_declspec(ctx, spec);
 
-            struct Decl *field = CreateFieldDecl(ctx->ast, spec->Loc, sv(""), type, &attrs, expr);
+            struct Decl *field = CreateFieldDecl(ctx->ast, spec->Loc, nullptr, type, &attrs, expr);
             list_add_tail(&field->node, decls);
         } else {
             struct declarator decl;
@@ -590,9 +592,9 @@ static bool parse_parameters(struct parser *ctx, struct list_head *params)
         }
 
         bool is_register = spec.quals & TQ_REGISTER;
-        if (sv_empty(decl.symbol)) {
+        if (!decl.symbol) {
             struct token tt = ctx->lexer->current;
-            struct Decl *new = CreateParmVarDecl(ctx->ast, tt.Loc, sv(""), type, &attrs, is_register);
+            struct Decl *new = CreateParmVarDecl(ctx->ast, tt.Loc, nullptr, type, &attrs, is_register);
             list_add_tail(&new->node, params);
         } else {
             struct Decl *new = CreateParmVarDecl(ctx->ast, decl.Loc, decl.symbol, type, &attrs, is_register);
@@ -639,19 +641,21 @@ static void parse_asm_label(struct parser *ctx, struct declarator *decl)
     }
 
     struct Expr *expr = CreateStringLiteral(ctx->ast, label.Loc, sv_string_literal(label.lexeme));
-    auto str = container_of(expr, struct StringLiteral, expr);
+    auto literal = container_of(expr, struct StringLiteral, expr);
+
+    const char *name = intern_sv(&ctx->ast->driver->intern, literal->value);
 
     struct Attr *found = attrs_lookup(&decl->attrs, AsmLabelAttr);
     if (found) {
         auto attr = container_of(found, struct AsmLabelAttr, attr);
-        if (sv_strcmp(attr->label, str->value) != 0) {
-            report_error(ctx->report, tt.Loc, "conflicting asm label for '%S'", decl->symbol);
+        if (attr->label != name) {
+            report_error(ctx->report, tt.Loc, "conflicting asm label for '%s'", decl->symbol);
             parser_skip(ctx, StopAtSemi | StopAtBrace);
             return;
         }
     }
 
-    struct Attr *attr = CreateAsmLabelAttr(ctx->ast, tt.Loc, str->value);
+    struct Attr *attr = CreateAsmLabelAttr(ctx->ast, tt.Loc, name);
     list_add_tail(&attr->node, &decl->attrs);
 }
 
@@ -698,7 +702,7 @@ void parse_direct_declarator(struct parser *ctx, struct declarator *decl)
         struct token ident = ctx->lexer->current;
         lexer_advance(ctx->lexer);
 
-        declarator_set_symbol(decl, ident.Loc, ident.lexeme);
+        declarator_set_symbol(decl, ident.Loc, ident.lexeme.data);
         parse_attribute_specifiers_opt(ctx, &decl->attrs);
     } else if (lexer_is(ctx->lexer, LeftParenToken)) {
         if (is_attribute_specifier(ctx)) {
@@ -711,7 +715,7 @@ void parse_direct_declarator(struct parser *ctx, struct declarator *decl)
             return;
         }
 
-        if (sv_empty(decl->symbol) && lexer_next_is(ctx->lexer, RightParenToken)) {
+        if (!decl->symbol && lexer_next_is(ctx->lexer, RightParenToken)) {
             parse_direct_declarator_tail(ctx, decl);
             return;
         }

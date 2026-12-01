@@ -6,7 +6,7 @@
 
 #include <assert.h>
 
-static const char *codegen_global_name(struct codegen *ctx, struct Redecl *redecl, bool *mangling)
+static const char *codegen_global_name(struct Redecl *redecl, bool *mangling)
 {
     struct Redecl *it = redecl;
     do {
@@ -14,23 +14,23 @@ static const char *codegen_global_name(struct codegen *ctx, struct Redecl *redec
         if (found) {
             *mangling = true;
             auto attr = container_of(found, struct AsmLabelAttr, attr);
-            return sv_cstr(&ctx->arena, attr->label);
+            return attr->label;
         }
 
         it = it->prev;
     } while (it != redecl);
 
     *mangling = false;
-    return sv_cstr(&ctx->arena, redecl->symbol);
+    return redecl->symbol;
 }
 
-static const char *codegen_builtin_function_name(struct sv symbol)
+static const char *codegen_builtin_function_name(const char *symbol)
 {
 #define BUILTIN(NAME)
 #define CONSTEXPR_BUILTIN(NAME)
 
 #define BUILTIN_LIBC(NAME, ALIAS)                                                                                      \
-    if (!sv_strcmp(symbol, sv(#NAME)))                                                                                 \
+    if (!strcmp(symbol, #NAME))                                                                                        \
         return #ALIAS;
 
 #define CONSTEXPR_BUILTIN_LIBC(NAME, ALIAS) BUILTIN_LIBC(NAME, ALIAS)
@@ -82,7 +82,7 @@ struct HirGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
         }
 
         bool is_asm_label;
-        const char *name = codegen_global_name(ctx, &def->redecl, &is_asm_label);
+        const char *name = codegen_global_name(&def->redecl, &is_asm_label);
         struct HirType *type = codegen_type(ctx, def->type->base);
 
         struct HirValue init = {};
@@ -114,7 +114,7 @@ struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct F
     const char *name = codegen_builtin_function_name(def->symbol);
 
     if (!name) {
-        name = codegen_global_name(ctx, &def->redecl, &mangling);
+        name = codegen_global_name(&def->redecl, &mangling);
     }
 
     struct HirFunction *fn = codegen_get_function(ctx, name);
@@ -168,7 +168,7 @@ static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl
 
     struct HirFunction *function = ctx->builder.function;
 
-    if (!sv_strcmp(decl->symbol, sv("main"))) {
+    if (!strcmp(decl->symbol, "main")) {
         struct HirValue zero = hir_emit_zero(ctx->module, function->type->result);
         hir_emit_store(&ctx->builder, function->result, zero);
     }

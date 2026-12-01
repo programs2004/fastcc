@@ -16,10 +16,10 @@ struct pp_lexer {
 
     struct SrcLoc Loc;
     const char *source;
-    struct report *report;
+    struct driver *driver;
 };
 
-void pp_lexer_init(struct pp_lexer *ctx, struct report *report, struct source *source);
+void pp_lexer_init(struct pp_lexer *ctx, struct driver *driver, struct source *source);
 
 bool pp_lexer_next(struct pp_lexer *ctx, struct pp_token *token);
 

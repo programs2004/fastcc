@@ -62,7 +62,7 @@ static bool pp_lexer_next_splice(struct pp_lexer *ctx)
 {
     const char *newline = pp_lexer_splice_newline(ctx->source);
     if (newline != nullptr && newline != ctx->source + 1)
-        report_warning(ctx->report, ctx->Loc, "backslash and newline separated by space");
+        report_warning(&ctx->driver->report, ctx->Loc, "backslash and newline separated by space");
 
     return pp_lexer_skip_splice(ctx);
 }
@@ -72,7 +72,13 @@ static struct sv pp_lexer_literal_lexeme(struct pp_lexer *ctx, struct pp_lexer_m
     const char *src = mark->source;
     const char *end = ctx->source;
 
-    char *new = arena_bump(&ctx->report->source_map->arena, end - src);
+    if (ctx->Loc.line == mark->Loc.line)
+        return sv_new(src, end - src);
+
+    struct arena arena;
+    arena_init(&arena);
+
+    char *new = arena_bump(&arena, end - src);
     char *dst = new;
 
     while (src < end) {
@@ -85,7 +91,11 @@ static struct sv pp_lexer_literal_lexeme(struct pp_lexer *ctx, struct pp_lexer_m
         *dst++ = *src++;
     }
 
-    return sv_new(new, dst - new);
+    struct sv spelling = sv_new(new, dst - new);
+    const char *data = intern_sv(&ctx->driver->intern, spelling);
+
+    arena_dispose(&arena);
+    return sv_new(data, spelling.size);
 }
 
 static void pp_lexer_literal(struct pp_lexer *ctx, struct pp_token *token, struct pp_lexer_mark *mark,
@@ -209,7 +219,7 @@ static void pp_lexer_next_character(struct pp_lexer *ctx, struct pp_token *token
 
     pp_lexer_match(ctx);
     if (ctx->source[0] == '\'') {
-        report_error(ctx->report, ctx->Loc, "empty character constant");
+        report_error(&ctx->driver->report, ctx->Loc, "empty character constant");
     }
 
     while (ctx->source[0] != '\'') {
@@ -217,7 +227,7 @@ static void pp_lexer_next_character(struct pp_lexer *ctx, struct pp_token *token
             continue;
 
         if (ctx->source[0] == '\0' || ctx->source[0] == '\n') {
-            report_error(ctx->report, ctx->Loc, "missing terminating ' character");
+            report_error(&ctx->driver->report, ctx->Loc, "missing terminating ' character");
             break;
         }
 
@@ -274,7 +284,7 @@ static void pp_lexer_next_string(struct pp_lexer *ctx, struct pp_token *token)
             continue;
 
         if (ctx->source[0] == '\0' || ctx->source[0] == '\n') {
-            report_error(ctx->report, ctx->Loc, "missing terminating \" character");
+            report_error(&ctx->driver->report, ctx->Loc, "missing terminating \" character");
             break;
         }
 
@@ -460,8 +470,13 @@ static void pp_lexer_next_ident(struct pp_lexer *ctx, struct pp_token *token)
 
     pp_lexer_skip_ident(ctx);
 
-    struct sv lexeme = sv_new(mark.source, ctx->source - mark.source);
-    pp_lexer_token(ctx, token, &mark, pp_lexer_keyword(lexeme));
+    struct sv spelling = sv_new(mark.source, ctx->source - mark.source);
+    const char *data = intern_sv(&ctx->driver->intern, spelling);
+
+    struct sv lexeme = sv_new(data, spelling.size);
+    enum pp_token_kind kind = pp_lexer_keyword(lexeme);
+
+    pp_token_init(token, kind, mark.Loc, lexeme, ctx->space, ctx->newline);
 }
 
 static void pp_lexer_next_punct(struct pp_lexer *ctx, struct pp_token *token)
@@ -761,7 +776,7 @@ bool pp_lexer_next(struct pp_lexer *ctx, struct pp_token *token)
                 ctx->space = true;
 
                 if (!pp_lexer_block_comment(ctx))
-                    report_error(ctx->report, ctx->Loc, "unterminated /* comment");
+                    report_error(&ctx->driver->report, ctx->Loc, "unterminated /* comment");
 
                 continue;
             }
@@ -941,11 +956,11 @@ static bool pp_lexer_stream_next(struct pp_stream *stream, struct pp_token *toke
     return pp_lexer_next(lexer, token);
 }
 
-void pp_lexer_init(struct pp_lexer *ctx, struct report *report, struct source *source)
+void pp_lexer_init(struct pp_lexer *ctx, struct driver *driver, struct source *source)
 {
     ctx->space = false;
     ctx->newline = true;
-    ctx->report = report;
+    ctx->driver = driver;
     ctx->source = (const char *)source->content;
 
     InitSrcLoc(&ctx->Loc, source->path, ctx->source);
@@ -1025,9 +1040,15 @@ static bool pp_embed_next_token(struct pp_embed *ctx, struct pp_token *token)
     ctx->Loc.column++;
 
     unsigned char current = ctx->source[ctx->read_bytes++];
-    const char *lineno = fcc_aprintf(&ctx->driver->arena, "%u", current);
 
-    pp_token_init(token, PP_NUMBER, ctx->Loc, sv_from(lineno), true, false);
+    char digits[sizeof "255"];
+    fcc_snprintf(digits, sizeof digits, "%u", current);
+
+    struct sv number = sv_from(digits);
+    const char *data = intern_sv(&ctx->driver->intern, number);
+
+    struct sv lexeme = sv_new(data, number.size);
+    pp_token_init(token, PP_NUMBER, ctx->Loc, lexeme, true, false);
     return true;
 }
 

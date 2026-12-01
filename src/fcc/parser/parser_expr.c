@@ -37,7 +37,7 @@ static bool parse_designators(struct parser *ctx, struct list_head *designators)
                 return false;
             }
 
-            struct Designator *designator = CreateFieldDesignator(ctx->ast, tt.Loc, ident.lexeme);
+            struct Designator *designator = CreateFieldDesignator(ctx->ast, tt.Loc, ident.lexeme.data);
             list_add_tail(&designator->node, designators);
             continue;
         }
@@ -454,7 +454,7 @@ static void offsetof_builder_init(struct OffsetOfBuilder *builder, struct ASTCon
 }
 
 static bool offsetof_builder_field(struct parser *ctx, struct OffsetOfBuilder *builder, struct SrcLoc Loc,
-                                   struct sv field_name)
+                                   const char *symbol)
 {
     struct Type *type = type_canonical(builder->type->base);
     if (!IsRecordType(type)) {
@@ -466,15 +466,15 @@ static bool offsetof_builder_field(struct parser *ctx, struct OffsetOfBuilder *b
     auto record_ty = container_of(type, struct RecordType, type);
     struct RecordDecl *record = type_record_decl(record_ty);
 
-    struct ValueDecl *member = record_lookup(record, field_name);
+    struct ValueDecl *member = record_lookup(record, symbol);
     if (!member) {
-        report_error(builder->ast->report, Loc, "no member named '%S' in '%S'", field_name, record->symbol);
+        report_error(builder->ast->report, Loc, "no member named '%s' in '%s'", symbol, record->symbol);
         return false;
     }
 
     struct FieldDecl *field = field_canonical(member);
     if (field->bits) {
-        report_error(builder->ast->report, Loc, "cannot compute offset of bit-field '%S'", field->symbol);
+        report_error(builder->ast->report, Loc, "cannot compute offset of bit-field '%s'", field->symbol);
         return false;
     }
 
@@ -557,7 +557,7 @@ struct Expr *parse_builtin_offsetof(struct parser *ctx)
         return nullptr;
     }
 
-    if (!offsetof_builder_field(ctx, &builder, ident.Loc, ident.lexeme)) {
+    if (!offsetof_builder_field(ctx, &builder, ident.Loc, ident.lexeme.data)) {
         parser_skip(ctx, StopAtSemi | ConsumeAtParen);
         return nullptr;
     }
@@ -574,7 +574,7 @@ struct Expr *parse_builtin_offsetof(struct parser *ctx)
                 return nullptr;
             }
 
-            if (!offsetof_builder_field(ctx, &builder, ident.Loc, ident.lexeme)) {
+            if (!offsetof_builder_field(ctx, &builder, ident.Loc, ident.lexeme.data)) {
                 parser_skip(ctx, StopAtSemi | ConsumeAtParen);
                 return nullptr;
             }
@@ -774,7 +774,7 @@ struct Expr *parse_primary_expr(struct parser *ctx)
         if (!sv_strcmp(tt.lexeme, sv("__builtin_shufflevector")))
             return parse_shuffle_vector_expr(ctx, tt.Loc);
 
-        struct Decl *decl = parser_get(ctx, tt.lexeme, NS_IDENT);
+        struct Decl *decl = parser_get(ctx, tt.lexeme.data, NS_IDENT);
         if (!decl) {
             struct FunctionDecl *fn_decl = ctx->fn_scope.fn_decl;
             if (fn_decl && !sv_strcmp(tt.lexeme, sv("__func__")))
@@ -862,7 +862,7 @@ struct Expr *parse_postfix_expr(struct parser *ctx, struct Expr *LHS)
                 parser_skip(ctx, StopAtSemi | StopAtBrace);
                 return nullptr;
             }
-            LHS = CreateMemberExpr(ctx->ast, tt.Loc, false, LHS, ident.lexeme);
+            LHS = CreateMemberExpr(ctx->ast, tt.Loc, false, LHS, ident.lexeme.data);
             break;
         }
 
@@ -876,7 +876,7 @@ struct Expr *parse_postfix_expr(struct parser *ctx, struct Expr *LHS)
                 return nullptr;
             }
 
-            LHS = CreateMemberExpr(ctx->ast, tt.Loc, true, LHS, ident.lexeme);
+            LHS = CreateMemberExpr(ctx->ast, tt.Loc, true, LHS, ident.lexeme.data);
             break;
         }
 

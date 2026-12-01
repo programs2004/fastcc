@@ -125,7 +125,7 @@ bool pp_token_equals(struct pp_token *a, struct pp_token *b);
 
 bool pp_tokens_equals(struct list_head *a, struct list_head *b);
 
-void pp_tokens_stringfy(struct arena *arena, struct pp_token *new, struct list_head *tokens);
+struct sv pp_tokens_stringfy(struct arena *arena, struct list_head *tokens);
 
 struct pp_token *pp_token_dup(struct arena *ctx, struct pp_token *token);
 

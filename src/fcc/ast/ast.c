@@ -17,6 +17,7 @@ void InitASTContext(struct ASTContext *ctx, struct driver *driver)
     ctx->report = &driver->report;
     ctx->target = &driver->target;
     ctx->va_list = nullptr;
+    InitBuiltinFunctions(ctx);
 }
 
 void DisposeASTContext(struct ASTContext *ctx)

@@ -18,12 +18,12 @@ struct macro {
     enum macro_kind kind;
     bool usable;
     bool is_builtin;
-    struct sv name;
+    const char *name;
     struct hlist_node node;
     struct list_head tokens;
 };
 
-void macro_init(struct macro *ctx, struct sv name);
+void macro_init(struct macro *ctx, const char *name);
 
 bool macro_equals(struct macro *a, struct macro *b);
 
@@ -33,25 +33,25 @@ struct fn_macro {
         struct macro macro;
     };
 
-    struct sv va_args;
+    const char *va_args;
     struct list_head params;
 };
 
-void fn_macro_init(struct fn_macro *ctx, struct sv name);
+void fn_macro_init(struct fn_macro *ctx, const char *name);
 
-bool fn_macro_exist(struct fn_macro *fn, struct sv name);
+bool fn_macro_exist(struct fn_macro *fn, const char *name);
 
 struct macro_arg {
     bool is_expanded;
-    struct sv name;
+    const char *name;
     struct list_head node;
     struct list_head expanded;
     struct list_head unexpand;
 };
 
-struct macro_arg *macro_arg_new(struct arena *arena, struct sv name);
+struct macro_arg *macro_arg_new(struct arena *arena, const char *name);
 
-struct macro_arg *macro_args_get(struct list_head *args, struct sv name);
+struct macro_arg *macro_args_get(struct list_head *args, const char *name);
 
 struct pp_macro {
     union {
@@ -62,7 +62,6 @@ struct pp_macro {
     struct macro *m;
     struct arena *arena;
     struct driver *driver;
-    struct report *report;
     struct pp_buffer buffer;
 };
 
@@ -97,7 +96,7 @@ struct pp_parser {
 
 struct macro *macro_put(struct pp_parser *ctx, struct macro *m);
 
-struct macro *macro_get(struct pp_parser *ctx, struct sv name);
+struct macro *macro_get(struct pp_parser *ctx, const char *name);
 
 int sv_strtoc(struct sv s);
 
@@ -129,7 +128,7 @@ void pp_parser_push_stream(struct pp_parser *ctx, struct pp_stream *new);
 
 struct pp_include_frame {
     bool has_tokens;
-    struct sv guard;
+    const char *guard;
     struct source *source;
     struct pp_lexer *lexer;
     struct include_path *dir;
@@ -157,14 +156,14 @@ void pp_parser_pop_conditional(struct pp_parser *ctx);
 struct pp_cond_frame *pp_parser_push_conditional(struct pp_parser *ctx, struct SrcLoc Loc);
 
 struct pp_pack_frame {
-    struct sv name;
+    const char *name;
     size_t alignment;
     struct SrcLoc Loc;
     struct pp_pack_frame *prev;
 };
 
-void pp_parser_push_alignment(struct pp_parser *ctx, struct SrcLoc Loc, struct sv name, size_t alignment);
+void pp_parser_push_alignment(struct pp_parser *ctx, struct SrcLoc Loc, const char *name, size_t alignment);
 
-void pp_parser_pop_alignment(struct pp_parser *ctx, struct SrcLoc Loc, struct sv name);
+void pp_parser_pop_alignment(struct pp_parser *ctx, struct SrcLoc Loc, const char *name);
 
 #endif

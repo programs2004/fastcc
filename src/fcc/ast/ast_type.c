@@ -502,7 +502,7 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
 
     case TypedefType: {
         auto derived = type_container_of(type, struct TypedefType);
-        fcc_putf(ctx, "%S", derived->decl->symbol);
+        fcc_putf(ctx, "%s", derived->decl->symbol);
         type_space(ctx, empty);
         return;
     }
@@ -512,13 +512,13 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
         struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
 
         auto decl = container_of(redecl, struct EnumDecl, redecl);
-        struct sv symbol = decl->symbol;
+        const char *symbol = decl->symbol;
 
-        if (!sv_empty(symbol)) {
-            fcc_putf(ctx, "enum %S", symbol);
+        if (symbol) {
+            fcc_putf(ctx, "enum %s", symbol);
         } else {
             struct SrcLoc Loc = decl->Loc;
-            fcc_putf(ctx, "enum %S::(anonymous at %s:%zu:%zu)", decl->parent->symbol, Loc.path, Loc.line, Loc.column);
+            fcc_putf(ctx, "enum %s::(anonymous at %s:%zu:%zu)", decl->parent->symbol, Loc.path, Loc.line, Loc.column);
         }
 
         type_space(ctx, empty);
@@ -529,13 +529,13 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
         auto derived = type_container_of(type, struct RecordType);
         struct RecordDecl *decl = type_record_decl(derived);
 
-        struct sv symbol = decl->symbol;
-        if (!sv_empty(symbol)) {
-            fcc_putf(ctx, decl->is_union ? "union %S" : "struct %S", symbol);
+        const char *symbol = decl->symbol;
+        if (symbol) {
+            fcc_putf(ctx, decl->is_union ? "union %s" : "struct %s", symbol);
         } else {
             struct SrcLoc Loc = decl->Loc;
             const char *tag = decl->is_union ? "union" : "struct";
-            fcc_putf(ctx, "%s %S::(anonymous at %s:%zu:%zu)", tag, decl->parent->symbol, Loc.path, Loc.line,
+            fcc_putf(ctx, "%s %s::(anonymous at %s:%zu:%zu)", tag, decl->parent->symbol, Loc.path, Loc.line,
                      Loc.column);
         }
 
@@ -1893,7 +1893,8 @@ struct QualType *GetSizeType(struct ASTContext *ctx)
     LIST_HEAD(empty);
 
     struct QualType *ULongTy = GetULongType(ctx);
-    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, sv("__size_t"), ULongTy, &empty);
+    const char *symbol = intern_sv(&ctx->driver->intern, sv("__size_t"));
+    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, symbol, ULongTy, &empty);
 
     auto typedef_decl = container_of(decl, struct TypedefDecl, decl);
     return CreateTypedefType(ctx, typedef_decl);
@@ -1912,19 +1913,24 @@ static struct QualType *GetVaListTagTypeSysvAmd64(struct ASTContext *ctx)
     struct QualType *uint_ty = GetUIntType(ctx);
     struct QualType *vptr_ty = CreatePointerType(ctx, GetVoidType(ctx));
 
-    struct Decl *gp_offset = CreateFieldDecl(ctx, BuiltinLoc, sv("gp_offset"), uint_ty, &attrs, nullptr);
+    const char *gp_offset_symbol = intern_sv(&ctx->driver->intern, sv("gp_offset"));
+    struct Decl *gp_offset = CreateFieldDecl(ctx, BuiltinLoc, gp_offset_symbol, uint_ty, &attrs, nullptr);
     list_add_tail(&gp_offset->node, &fields);
 
-    struct Decl *fp_offset = CreateFieldDecl(ctx, BuiltinLoc, sv("fp_offset"), uint_ty, &attrs, nullptr);
+    const char *fp_offset_symbol = intern_sv(&ctx->driver->intern, sv("fp_offset"));
+    struct Decl *fp_offset = CreateFieldDecl(ctx, BuiltinLoc, fp_offset_symbol, uint_ty, &attrs, nullptr);
     list_add_tail(&fp_offset->node, &fields);
 
-    struct Decl *overflow_area = CreateFieldDecl(ctx, BuiltinLoc, sv("overflow_arg_area"), vptr_ty, &attrs, nullptr);
+    const char *overflow_area_symbol = intern_sv(&ctx->driver->intern, sv("overflow_arg_area"));
+    struct Decl *overflow_area = CreateFieldDecl(ctx, BuiltinLoc, overflow_area_symbol, vptr_ty, &attrs, nullptr);
     list_add_tail(&overflow_area->node, &fields);
 
-    struct Decl *register_area = CreateFieldDecl(ctx, BuiltinLoc, sv("reg_save_area"), vptr_ty, &attrs, nullptr);
+    const char *register_area_symbol = intern_sv(&ctx->driver->intern, sv("reg_save_area"));
+    struct Decl *register_area = CreateFieldDecl(ctx, BuiltinLoc, register_area_symbol, vptr_ty, &attrs, nullptr);
     list_add_tail(&register_area->node, &fields);
 
-    struct Decl *record = CreateRecordDecl(ctx, BuiltinLoc, sv("__va_list_tag"), &fields, &attrs, false, true);
+    const char *record_symbol = intern_sv(&ctx->driver->intern, sv("__va_list_tag"));
+    struct Decl *record = CreateRecordDecl(ctx, BuiltinLoc, record_symbol, &fields, &attrs, false, true);
     auto record_ty = container_of(record, struct RecordDecl, decl);
 
     return CreateRecordType(ctx, record_ty);
@@ -1938,22 +1944,28 @@ static struct QualType *GetVaListTagTypeAapcs64(struct ASTContext *ctx)
     struct QualType *int_ty = GetIntType(ctx);
     struct QualType *vptr_ty = CreatePointerType(ctx, GetVoidType(ctx));
 
-    struct Decl *stack = CreateFieldDecl(ctx, BuiltinLoc, sv("__stack"), vptr_ty, &attrs, nullptr);
+    const char *stack_symbol = intern_sv(&ctx->driver->intern, sv("__stack"));
+    struct Decl *stack = CreateFieldDecl(ctx, BuiltinLoc, stack_symbol, vptr_ty, &attrs, nullptr);
     list_add_tail(&stack->node, &fields);
 
-    struct Decl *gr_top = CreateFieldDecl(ctx, BuiltinLoc, sv("__gr_top"), vptr_ty, &attrs, nullptr);
+    const char *gr_top_symbol = intern_sv(&ctx->driver->intern, sv("__gr_top"));
+    struct Decl *gr_top = CreateFieldDecl(ctx, BuiltinLoc, gr_top_symbol, vptr_ty, &attrs, nullptr);
     list_add_tail(&gr_top->node, &fields);
 
-    struct Decl *vr_top = CreateFieldDecl(ctx, BuiltinLoc, sv("__vr_top"), vptr_ty, &attrs, nullptr);
+    const char *vr_top_symbol = intern_sv(&ctx->driver->intern, sv("__vr_top"));
+    struct Decl *vr_top = CreateFieldDecl(ctx, BuiltinLoc, vr_top_symbol, vptr_ty, &attrs, nullptr);
     list_add_tail(&vr_top->node, &fields);
 
-    struct Decl *gr_offs = CreateFieldDecl(ctx, BuiltinLoc, sv("__gr_offs"), int_ty, &attrs, nullptr);
+    const char *gr_offs_symbol = intern_sv(&ctx->driver->intern, sv("__gr_offs"));
+    struct Decl *gr_offs = CreateFieldDecl(ctx, BuiltinLoc, gr_offs_symbol, int_ty, &attrs, nullptr);
     list_add_tail(&gr_offs->node, &fields);
 
-    struct Decl *vr_offs = CreateFieldDecl(ctx, BuiltinLoc, sv("__vr_offs"), int_ty, &attrs, nullptr);
+    const char *vr_offs_symbol = intern_sv(&ctx->driver->intern, sv("__vr_offs"));
+    struct Decl *vr_offs = CreateFieldDecl(ctx, BuiltinLoc, vr_offs_symbol, int_ty, &attrs, nullptr);
     list_add_tail(&vr_offs->node, &fields);
 
-    struct Decl *record = CreateRecordDecl(ctx, BuiltinLoc, sv("__va_list"), &fields, &attrs, false, true);
+    const char *record_symbol = intern_sv(&ctx->driver->intern, sv("__va_list"));
+    struct Decl *record = CreateRecordDecl(ctx, BuiltinLoc, record_symbol, &fields, &attrs, false, true);
     auto record_ty = container_of(record, struct RecordDecl, decl);
 
     return CreateRecordType(ctx, record_ty);
@@ -1988,7 +2000,8 @@ struct QualType *GetIntPtrType(struct ASTContext *ctx)
     LIST_HEAD(empty);
 
     struct QualType *LongTy = GetLongType(ctx);
-    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, sv("intptr_t"), LongTy, &empty);
+    const char *symbol = intern_sv(&ctx->driver->intern, sv("intptr_t"));
+    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, symbol, LongTy, &empty);
 
     auto typedef_decl = container_of(decl, struct TypedefDecl, decl);
     return CreateTypedefType(ctx, typedef_decl);
@@ -1999,7 +2012,8 @@ struct QualType *GetUIntPtrType(struct ASTContext *ctx)
     LIST_HEAD(empty);
 
     struct QualType *ULongTy = GetULongType(ctx);
-    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, sv("uintptr_t"), ULongTy, &empty);
+    const char *symbol = intern_sv(&ctx->driver->intern, sv("uintptr_t"));
+    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, symbol, ULongTy, &empty);
 
     auto typedef_decl = container_of(decl, struct TypedefDecl, decl);
     return CreateTypedefType(ctx, typedef_decl);
@@ -2010,7 +2024,8 @@ struct QualType *GetPtrdiffType(struct ASTContext *ctx)
     LIST_HEAD(empty);
 
     struct QualType *LongTy = GetLongType(ctx);
-    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, sv("ptrdiff_t"), LongTy, &empty);
+    const char *symbol = intern_sv(&ctx->driver->intern, sv("ptrdiff_t"));
+    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, symbol, LongTy, &empty);
 
     auto typedef_decl = container_of(decl, struct TypedefDecl, decl);
     return CreateTypedefType(ctx, typedef_decl);

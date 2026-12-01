@@ -2,8 +2,6 @@
 
 #include "pp_parser_stmt.h"
 
-#include "linux/stringhash.h"
-
 #include <assert.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -137,7 +135,7 @@ int sv_strtoc(struct sv s)
     }
 }
 
-void macro_init(struct macro *ctx, struct sv name)
+void macro_init(struct macro *ctx, const char *name)
 {
     ctx->kind = MACRO_OBJECT;
     ctx->name = name;
@@ -146,27 +144,27 @@ void macro_init(struct macro *ctx, struct sv name)
     INIT_LIST_HEAD(&ctx->tokens);
 }
 
-void fn_macro_init(struct fn_macro *ctx, struct sv name)
+void fn_macro_init(struct fn_macro *ctx, const char *name)
 {
     ctx->kind = MACRO_FUNCTION;
     ctx->name = name;
     ctx->usable = true;
     ctx->is_builtin = false;
-    ctx->va_args = sv("");
+    ctx->va_args = nullptr;
 
     INIT_LIST_HEAD(&ctx->tokens);
     INIT_LIST_HEAD(&ctx->params);
 }
 
-bool fn_macro_exist(struct fn_macro *fn, struct sv name)
+bool fn_macro_exist(struct fn_macro *fn, const char *name)
 {
     struct pp_token *it;
     list_for_each_entry (it, &fn->params, node) {
-        if (!sv_strcmp(it->lexeme, name))
+        if (it->lexeme.data == name)
             return true;
     }
 
-    if (!sv_strcmp(name, fn->va_args))
+    if (name == fn->va_args)
         return true;
 
     return false;
@@ -174,38 +172,34 @@ bool fn_macro_exist(struct fn_macro *fn, struct sv name)
 
 struct macro *macro_put(struct pp_parser *ctx, struct macro *m)
 {
-    u32 hash = full_name_hash(nullptr, m->name.data, m->name.size);
-
     struct macro *it;
-    hash_for_each_possible (ctx->macros, it, node, hash) {
-        if (!sv_strcmp(it->name, m->name))
+    hash_for_each_possible (ctx->macros, it, node, (uintptr_t)m->name) {
+        if (it->name == m->name)
             return it;
     }
 
-    hash_add(ctx->macros, &m->node, hash);
+    hash_add(ctx->macros, &m->node, (uintptr_t)m->name);
     return nullptr;
 }
 
-struct macro *macro_get(struct pp_parser *ctx, struct sv name)
+struct macro *macro_get(struct pp_parser *ctx, const char *name)
 {
-    u32 hash = full_name_hash(nullptr, name.data, name.size);
-
     struct macro *it;
-    hash_for_each_possible (ctx->macros, it, node, hash) {
-        if (!sv_strcmp(it->name, name))
+    hash_for_each_possible (ctx->macros, it, node, (uintptr_t)name) {
+        if (it->name == name)
             return it;
     }
 
     return nullptr;
 }
 
-static int fn_macro_indexof(struct fn_macro *fn, struct sv name)
+static int fn_macro_indexof(struct fn_macro *fn, const char *name)
 {
     size_t i = 0;
     struct pp_token *it;
 
     list_for_each_entry (it, &fn->params, node) {
-        if (!sv_strcmp(it->lexeme, name))
+        if (it->lexeme.data == name)
             return i;
 
         i++;
@@ -223,7 +217,7 @@ static bool fn_macro_equals(struct fn_macro *a, struct fn_macro *b)
     auto j = list_first_entry(&b->tokens, struct pp_token, node);
 
     while (!list_entry_is_head(i, &a->tokens, node) && !list_entry_is_head(j, &b->tokens, node)) {
-        if (fn_macro_indexof(a, i->lexeme) != fn_macro_indexof(b, j->lexeme))
+        if (fn_macro_indexof(a, i->lexeme.data) != fn_macro_indexof(b, j->lexeme.data))
             return false;
 
         i = list_next_entry(i, node);
@@ -246,7 +240,7 @@ bool macro_equals(struct macro *a, struct macro *b)
     return fn_macro_equals(fa, fb);
 }
 
-struct macro_arg *macro_arg_new(struct arena *arena, struct sv name)
+struct macro_arg *macro_arg_new(struct arena *arena, const char *name)
 {
     struct macro_arg *ctx = arena_bump(arena, sizeof *ctx);
     ctx->name = name;
@@ -256,31 +250,34 @@ struct macro_arg *macro_arg_new(struct arena *arena, struct sv name)
     return ctx;
 }
 
-struct macro_arg *macro_args_get(struct list_head *args, struct sv name)
+struct macro_arg *macro_args_get(struct list_head *args, const char *name)
 {
     struct macro_arg *it;
     list_for_each_entry (it, args, node) {
-        if (!sv_strcmp(it->name, name))
+        if (it->name == name)
             return it;
     }
 
     return nullptr;
 }
 
-static void pp_token_concat(struct arena *arena, struct report *report, struct pp_token *token, struct pp_token *append)
+static void pp_token_concat(struct pp_macro *ctx, struct pp_token *token, struct pp_token *append)
 {
     struct sv lhs = token->lexeme;
     struct sv rhs = append->lexeme;
 
     size_t len = lhs.size + rhs.size;
-    char *concat = arena_bump(arena, len + 1);
+    char *concat = arena_bump(ctx->arena, len);
 
-    sv_strcpy(concat, lhs);
-    sv_strcpy(concat + lhs.size, rhs);
+    memcpy(concat, lhs.data, lhs.size);
+    memcpy(concat + lhs.size, rhs.data, rhs.size);
+
+    struct sv spelling = sv_new(concat, len);
+    const char *source = intern_sv(&ctx->driver->intern, spelling);
 
     struct pp_lexer lexer = {
-        .report = report,
-        .source = concat,
+        .driver = ctx->driver,
+        .source = source,
         .Loc = token->Loc,
     };
 
@@ -305,7 +302,6 @@ struct pp_macro *pp_macro_new(struct arena *arena, struct driver *driver, struct
     new->m = macro;
     new->arena = arena;
     new->driver = driver;
-    new->report = &driver->report;
 
     macro->usable = false;
     pp_buffer_init(&new->buffer, expanded);
@@ -327,7 +323,7 @@ bool pp_macro_next(struct pp_macro *ctx, struct pp_token *token)
 
         struct pp_token append;
         pp_buffer_next(&ctx->buffer, &append);
-        pp_token_concat(&ctx->driver->arena, ctx->report, token, &append);
+        pp_token_concat(ctx, token, &append);
     }
 
     return true;
@@ -335,8 +331,10 @@ bool pp_macro_next(struct pp_macro *ctx, struct pp_token *token)
 
 static struct macro *builtin_macro(struct pp_parser *ctx, struct sv macro)
 {
+    const char *name = intern_sv(&ctx->driver->intern, macro);
+
     struct macro *new = arena_bump(&ctx->arena, sizeof *new);
-    macro_init(new, macro);
+    macro_init(new, name);
     new->kind = MACRO_BUILTIN;
     new->is_builtin = true;
     macro_put(ctx, new);
@@ -351,12 +349,14 @@ static void builtin_keyword_macro(struct pp_parser *ctx, struct sv macro)
 
 static void predefine_tokens(struct pp_parser *ctx, struct list_head *tokens, struct sv text)
 {
+    const char *source = intern_sv(&ctx->driver->intern, text);
+
     struct pp_lexer lexer = {
         .space = false,
         .newline = false,
         .Loc = BuiltinLoc,
-        .report = ctx->report,
-        .source = sv_cstr(&ctx->arena, text),
+        .driver = ctx->driver,
+        .source = source,
     };
 
     struct pp_token token;
@@ -364,13 +364,15 @@ static void predefine_tokens(struct pp_parser *ctx, struct list_head *tokens, st
         if (pp_token_is(&token, PP_EOL))
             break;
 
-        struct pp_token *new = pp_token_dup(&ctx->driver->arena, &token);
+        struct pp_token *new = pp_token_dup(&ctx->arena, &token);
         list_add_tail(&new->node, tokens);
     }
 }
 
-static void predefine_macro(struct pp_parser *ctx, struct sv name, struct sv value, bool is_builtin)
+static void predefine_macro(struct pp_parser *ctx, struct sv macro, struct sv value, bool is_builtin)
 {
+    const char *name = intern_sv(&ctx->driver->intern, macro);
+
     struct macro *new = arena_bump(&ctx->arena, sizeof *new);
     macro_init(new, name);
     new->is_builtin = is_builtin;
@@ -379,13 +381,15 @@ static void predefine_macro(struct pp_parser *ctx, struct sv name, struct sv val
     macro_put(ctx, new);
 }
 
-static void predefine_fn_macro(struct pp_parser *ctx, struct sv name, struct sv value)
+static void predefine_fn_macro(struct pp_parser *ctx, struct sv macro, struct sv value)
 {
+    const char *name = intern_sv(&ctx->driver->intern, macro);
+
     struct fn_macro *new = arena_bump(&ctx->arena, sizeof *new);
     fn_macro_init(new, name);
 
     new->is_builtin = true;
-    new->va_args = sv("__VA_ARGS__");
+    new->va_args = intern_sv(&ctx->driver->intern, sv("__VA_ARGS__"));
 
     predefine_tokens(ctx, &new->tokens, value);
     macro_put(ctx, &new->macro);
@@ -400,11 +404,17 @@ static void pp_parser_init_time(struct pp_parser *ctx)
 
     char datebuf[100];
     strftime(datebuf, sizeof(datebuf), "\"%b %e %Y\"", &tm);
-    ctx->date = sv_strdup(&ctx->driver->arena, sv_from(datebuf));
+
+    struct sv date = sv_from(datebuf);
+    const char *date_data = intern_sv(&ctx->driver->intern, date);
+    ctx->date = sv_new(date_data, date.size);
 
     char timebuf[100];
     strftime(timebuf, sizeof(timebuf), "\"%H:%M:%S\"", &tm);
-    ctx->time = sv_strdup(&ctx->driver->arena, sv_from(timebuf));
+
+    struct sv time_of_day = sv_from(timebuf);
+    const char *time_data = intern_sv(&ctx->driver->intern, time_of_day);
+    ctx->time = sv_new(time_data, time_of_day.size);
 }
 
 static void pp_parser_init_macro(struct pp_parser *ctx)
@@ -606,7 +616,7 @@ struct pp_cond_frame *pp_parser_push_conditional(struct pp_parser *ctx, struct S
     //       only the #ifndef that begins the file sets the guard again after this push.
     struct pp_include_frame *frame = ctx->include_stack;
     if (frame && !ctx->cond) {
-        frame->guard = sv("");
+        frame->guard = nullptr;
     }
 
     struct pp_cond_frame *new = arena_bump(&ctx->arena, sizeof *new);
@@ -619,7 +629,7 @@ struct pp_cond_frame *pp_parser_push_conditional(struct pp_parser *ctx, struct S
     return new;
 }
 
-void pp_parser_push_alignment(struct pp_parser *ctx, struct SrcLoc Loc, struct sv name, size_t alignment)
+void pp_parser_push_alignment(struct pp_parser *ctx, struct SrcLoc Loc, const char *name, size_t alignment)
 {
     struct pp_pack_frame *new = arena_bump(&ctx->arena, sizeof *new);
     new->prev = ctx->pack;
@@ -629,21 +639,21 @@ void pp_parser_push_alignment(struct pp_parser *ctx, struct SrcLoc Loc, struct s
     ctx->pack = new;
 }
 
-void pp_parser_pop_alignment(struct pp_parser *ctx, struct SrcLoc Loc, struct sv name)
+void pp_parser_pop_alignment(struct pp_parser *ctx, struct SrcLoc Loc, const char *name)
 {
     if (!ctx->pack) {
         report_warning(ctx->report, Loc, "#pragma pack(pop, ...) failed: stack empty");
         return;
     }
 
-    if (sv_empty(name)) {
+    if (!name) {
         ctx->pack = ctx->pack->prev;
         return;
     }
 
     struct pp_pack_frame *pack = ctx->pack;
     while (pack) {
-        if (!sv_strcmp(pack->name, name)) {
+        if (pack->name == name) {
             ctx->pack = pack->prev;
             return;
         }
@@ -792,7 +802,7 @@ bool pp_parser_next(struct pp_parser *ctx, struct pp_token *token)
 
     while (ctx->pack) {
         report_warning(ctx->report, ctx->pack->Loc, "unterminated '#pragma pack (push, ...)' at end of file");
-        pp_parser_pop_alignment(ctx, ctx->pack->Loc, sv(""));
+        pp_parser_pop_alignment(ctx, ctx->pack->Loc, nullptr);
     }
 
     arena_dispose(&ctx->arena);
@@ -813,7 +823,7 @@ void pp_parser_push_include_stream(struct pp_parser *ctx, struct pp_lexer *new, 
     struct pp_include_frame *frame = arena_bump(&ctx->arena, sizeof *frame);
     frame->cond = ctx->cond;
     frame->dir = dir;
-    frame->guard = sv("");
+    frame->guard = nullptr;
     frame->has_tokens = false;
     frame->lexer = ctx->lexer;
     frame->prev = ctx->include_stack;
@@ -909,7 +919,6 @@ static void expand_argument(struct pp_parser *ctx, struct macro_arg *arg)
     struct pp_token token;
     while (pp_parser_next_expanded(ctx, &token)) {
         struct pp_token *dup = pp_token_dup(&ctx->arena, &token);
-        dup->lexeme = sv_strdup(&ctx->driver->arena, token.lexeme);
         list_add_tail(&dup->node, &arg->expanded);
     }
 
@@ -951,14 +960,18 @@ static struct pp_token *handle_stringize(struct pp_parser *ctx, struct list_head
 {
     struct pp_token *next = list_next_entry(tt, node);
 
-    struct macro_arg *arg = macro_args_get(args, next->lexeme);
+    struct macro_arg *arg = macro_args_get(args, next->lexeme.data);
     assert(arg != nullptr);
 
     struct pp_token *dup = pp_token_dup(&ctx->arena, tt);
     list_add_tail(&dup->node, tokens);
 
     dup->Loc = origin;
-    pp_tokens_stringfy(&ctx->driver->arena, dup, &arg->unexpand);
+    dup->kind = PP_STRING;
+
+    struct sv literal = pp_tokens_stringfy(&ctx->arena, &arg->unexpand);
+    const char *data = intern_sv(&ctx->driver->intern, literal);
+    dup->lexeme = sv_new(data, literal.size);
 
     return next;
 }
@@ -966,7 +979,7 @@ static struct pp_token *handle_stringize(struct pp_parser *ctx, struct list_head
 static struct pp_token *handle_identifier(struct pp_parser *ctx, struct list_head *tokens, struct pp_token *tt,
                                           struct fn_macro *fn, struct list_head *args, struct SrcLoc origin)
 {
-    if (!fn_macro_exist(fn, tt->lexeme)) {
+    if (!fn_macro_exist(fn, tt->lexeme.data)) {
         struct pp_token *dup = pp_token_dup(&ctx->arena, tt);
         list_add_tail(&dup->node, tokens);
 
@@ -974,7 +987,7 @@ static struct pp_token *handle_identifier(struct pp_parser *ctx, struct list_hea
         return tt;
     }
 
-    struct macro_arg *arg = macro_args_get(args, tt->lexeme);
+    struct macro_arg *arg = macro_args_get(args, tt->lexeme.data);
     if (!arg) {
         struct pp_token *dup = pp_token_dup(&ctx->arena, tt);
         list_add_tail(&dup->node, tokens);
@@ -1058,7 +1071,7 @@ static struct pp_token *substitute_token(struct pp_parser *ctx, struct list_head
     if (pp_token_is(it, PP_HASH))
         return handle_stringize(ctx, tokens, it, fn, args, origin);
 
-    if (pp_token_is(it, PP_VA_OPT) && !sv_empty(fn->va_args))
+    if (pp_token_is(it, PP_VA_OPT) && fn->va_args)
         return handle_va_opt(ctx, tokens, it, fn, args, origin);
 
     if (pp_token_is(it, PP_IDENT) || pp_token_is(it, PP_VA_ARGS))
@@ -1119,10 +1132,10 @@ void pp_parser_unwind(struct pp_parser *ctx, struct pp_token *token)
     pp_parser_push_stream(ctx, &new->stream);
 }
 
-static struct sv fn_params_next(struct fn_macro *fn, struct list_head **it)
+static const char *fn_params_next(struct fn_macro *fn, struct list_head **it)
 {
     if (*it == nullptr)
-        return sv("");
+        return nullptr;
 
     if (*it == &fn->params) {
         *it = nullptr;
@@ -1132,14 +1145,14 @@ static struct sv fn_params_next(struct fn_macro *fn, struct list_head **it)
     auto param = list_entry(*it, struct pp_token, node);
     *it = (*it)->next;
 
-    return param->lexeme;
+    return param->lexeme.data;
 }
 
 static struct macro_arg *macro_arg_next(struct pp_parser *ctx, struct fn_macro *fn, struct list_head *args,
                                         struct list_head **it)
 {
-    struct sv name = fn_params_next(fn, it);
-    if (!sv_empty(name)) {
+    const char *name = fn_params_next(fn, it);
+    if (name) {
         struct macro_arg *arg = macro_arg_new(&ctx->arena, name);
         list_add_tail(&arg->node, args);
         return arg;
@@ -1196,19 +1209,25 @@ static bool pp_parser_arguments(struct pp_parser *ctx, struct pp_token *ident, s
     return false;
 }
 
-static struct sv sv_itoa(struct arena *ctx, int num)
+static struct sv sv_itoa(struct pp_parser *ctx, int num)
 {
-    const char *str = fcc_aprintf(ctx, "%d", num);
-    return sv_from(str);
+    char digits[sizeof "-2147483648"];
+    fcc_snprintf(digits, sizeof digits, "%d", num);
+
+    struct sv number = sv_from(digits);
+    const char *data = intern_sv(&ctx->driver->intern, number);
+    return sv_new(data, number.size);
 }
 
-static struct sv sv_quote(struct arena *ctx, const char *path)
+static struct sv sv_quote(struct pp_parser *ctx, const char *path)
 {
-    const char *str = fcc_aprintf(ctx, "\"%s\"", path);
-    return sv_from(str);
+    const char *str = fcc_aprintf(&ctx->arena, "\"%s\"", path);
+    struct sv quoted = sv_from(str);
+    const char *data = intern_sv(&ctx->driver->intern, quoted);
+    return sv_new(data, quoted.size);
 }
 
-static struct sv sv_timestamp(struct arena *ctx, time_t *time)
+static struct sv sv_timestamp(struct pp_parser *ctx, time_t *time)
 {
     static const char *weekdays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
     static const char *months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
@@ -1219,9 +1238,12 @@ static struct sv sv_timestamp(struct arena *ctx, time_t *time)
     const char *month = months[tm.tm_mon];
     const char *weekday = weekdays[tm.tm_wday];
 
-    const char *str = fcc_aprintf(ctx, "\"%s %s %2d %02d:%02d:%02d %d\"", weekday, month, tm.tm_mday, tm.tm_hour,
-                                  tm.tm_min, tm.tm_sec, tm.tm_year + 1900);
-    return sv_from(str);
+    const char *str = fcc_aprintf(&ctx->arena, "\"%s %s %2d %02d:%02d:%02d %d\"", weekday, month, tm.tm_mday,
+                                  tm.tm_hour, tm.tm_min, tm.tm_sec, tm.tm_year + 1900);
+
+    struct sv timestamp = sv_from(str);
+    const char *data = intern_sv(&ctx->driver->intern, timestamp);
+    return sv_new(data, timestamp.size);
 }
 
 struct sv pp_parser_has_constexpr_builtin(struct sv name)
@@ -1292,13 +1314,13 @@ static bool pp_parser_expand_builtin(struct pp_parser *ctx, struct pp_token *tok
     struct pp_token macro = *token;
     switch (token->kind) {
     case PP_MACRO_BASE_FILE: {
-        struct sv quoted = sv_quote(&ctx->driver->arena, ctx->base_file);
+        struct sv quoted = sv_quote(ctx, ctx->base_file);
         pp_token_init(token, PP_STRING, macro.Loc, quoted, false, false);
         return true;
     }
 
     case PP_MACRO_COUNTER: {
-        struct sv number = sv_itoa(&ctx->driver->arena, ctx->counter++);
+        struct sv number = sv_itoa(ctx, ctx->counter++);
         pp_token_init(token, PP_NUMBER, macro.Loc, number, false, false);
         return true;
     }
@@ -1308,26 +1330,26 @@ static bool pp_parser_expand_builtin(struct pp_parser *ctx, struct pp_token *tok
         return true;
 
     case PP_MACRO_FILE: {
-        struct sv quoted = sv_quote(&ctx->driver->arena, macro.Loc.path);
+        struct sv quoted = sv_quote(ctx, macro.Loc.path);
         pp_token_init(token, PP_STRING, macro.Loc, quoted, false, false);
         return true;
     }
 
     case PP_MACRO_FILE_NAME: {
         const char *path = strrchr(macro.Loc.path, '/');
-        struct sv quoted = sv_quote(&ctx->driver->arena, path ? path + 1 : path);
+        struct sv quoted = sv_quote(ctx, path ? path + 1 : path);
         pp_token_init(token, PP_STRING, macro.Loc, quoted, false, false);
         return true;
     }
 
     case PP_MACRO_INCLUDE_LEVEL: {
-        struct sv number = sv_itoa(&ctx->driver->arena, ctx->include_level);
+        struct sv number = sv_itoa(ctx, ctx->include_level);
         pp_token_init(token, PP_NUMBER, macro.Loc, number, false, false);
         return true;
     }
 
     case PP_MACRO_LINE: {
-        struct sv number = sv_itoa(&ctx->driver->arena, macro.Loc.line);
+        struct sv number = sv_itoa(ctx, macro.Loc.line);
         pp_token_init(token, PP_NUMBER, macro.Loc, number, false, false);
         return true;
     }
@@ -1344,7 +1366,7 @@ static bool pp_parser_expand_builtin(struct pp_parser *ctx, struct pp_token *tok
         if (!stat(macro.Loc.path, &st))
             time = st.st_mtime;
 
-        struct sv quoted = sv_timestamp(&ctx->driver->arena, &time);
+        struct sv quoted = sv_timestamp(ctx, &time);
         pp_token_init(token, PP_STRING, macro.Loc, quoted, false, false);
         return true;
     }
@@ -1465,7 +1487,7 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
         if (!pp_token_is(token, PP_IDENT))
             return true;
 
-        struct macro *m = macro_get(ctx, token->lexeme);
+        struct macro *m = macro_get(ctx, token->lexeme.data);
         if (!m || !m->usable)
             return true;
 

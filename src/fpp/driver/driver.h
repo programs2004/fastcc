@@ -1,6 +1,7 @@
 #ifndef DRIVER_H
 #define DRIVER_H
 
+#include "intern.h"
 #include "report.h"
 #include "target.h"
 
@@ -17,6 +18,7 @@ struct driver_linkarg {
 
 struct driver {
     struct arena arena;
+    struct intern intern;
     struct report report;
     struct target target;
     struct source_map source_map;

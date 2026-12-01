@@ -156,21 +156,21 @@ struct Stmt *parse_label_stmt(struct parser *ctx, enum StmtContext stmt_ctx)
     if (stmt_invalid(stmt))
         return nullptr;
 
-    struct Decl *decl = parser_get(ctx, tt.lexeme, NS_LABEL_RESOLVED);
+    struct Decl *decl = parser_get(ctx, tt.lexeme.data, NS_LABEL_RESOLVED);
     if (decl) {
         auto label = container_of(decl, struct LabelDecl, decl);
         report_error(ctx->report, tt.Loc, "redefinition of label '%S'", tt.lexeme);
         return CreateLabelStmt(ctx->ast, tt.Loc, label, stmt);
     }
 
-    decl = parser_get(ctx, tt.lexeme, NS_LABEL_UNRESOLVED);
+    decl = parser_get(ctx, tt.lexeme.data, NS_LABEL_UNRESOLVED);
     if (decl) {
         decl->Loc = tt.Loc;
     } else {
-        decl = CreateLabelDecl(ctx->ast, tt.Loc, tt.lexeme);
+        decl = CreateLabelDecl(ctx->ast, tt.Loc, tt.lexeme.data);
     }
 
-    parser_put(ctx, tt.lexeme, decl, NS_LABEL_RESOLVED);
+    parser_put(ctx, tt.lexeme.data, decl, NS_LABEL_RESOLVED);
     auto label = container_of(decl, struct LabelDecl, decl);
     return CreateLabelStmt(ctx->ast, tt.Loc, label, stmt);
 }
@@ -581,14 +581,14 @@ struct Stmt *parse_goto_stmt(struct parser *ctx)
         return nullptr;
     }
 
-    struct Decl *decl = parser_get(ctx, ident.lexeme, NS_LABEL_RESOLVED);
+    struct Decl *decl = parser_get(ctx, ident.lexeme.data, NS_LABEL_RESOLVED);
     if (!decl) {
-        decl = parser_get(ctx, ident.lexeme, NS_LABEL_UNRESOLVED);
+        decl = parser_get(ctx, ident.lexeme.data, NS_LABEL_UNRESOLVED);
     }
 
     if (!decl) {
-        decl = CreateLabelDecl(ctx->ast, ident.Loc, ident.lexeme);
-        parser_put(ctx, ident.lexeme, decl, NS_LABEL_UNRESOLVED);
+        decl = CreateLabelDecl(ctx->ast, ident.Loc, ident.lexeme.data);
+        parser_put(ctx, ident.lexeme.data, decl, NS_LABEL_UNRESOLVED);
     }
 
     auto label = container_of(decl, struct LabelDecl, decl);

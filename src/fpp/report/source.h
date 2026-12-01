@@ -40,7 +40,7 @@ const char *source_map_fullpath(struct source_map *ctx, struct sv filename, stru
 
 struct source {
     bool is_system;
-    struct sv guard;
+    const char *guard;
     const char *path;
     size_t num_bytes;
     const unsigned char *content;

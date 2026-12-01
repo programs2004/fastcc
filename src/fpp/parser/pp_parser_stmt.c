@@ -117,7 +117,7 @@ void pp_parser_ifdef(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    bool cond = macro_get(ctx, ident.lexeme);
+    bool cond = macro_get(ctx, ident.lexeme.data);
     info->cond_taken = cond;
 
     if (!cond)
@@ -129,7 +129,7 @@ void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive, bool ha
     // note: only an #ifndef with no tokens before it in its file may begin the include guard.
     //       this is decided before the push, since a top-level conditional invalidates the guard.
     struct pp_include_frame *frame = ctx->include_stack;
-    bool first = !has_tokens && sv_empty(frame->guard);
+    bool first = !has_tokens && !frame->guard;
 
     struct pp_cond_frame *info = pp_parser_push_conditional(ctx, directive->Loc);
 
@@ -152,12 +152,12 @@ void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive, bool ha
         return;
     }
 
-    bool cond = !macro_get(ctx, ident.lexeme);
+    bool cond = !macro_get(ctx, ident.lexeme.data);
     info->cond_taken = cond;
 
     // note: the include guard begins only if its macro is not defined yet.
     if (cond && first) {
-        frame->guard = ident.lexeme;
+        frame->guard = ident.lexeme.data;
     }
 
     if (!cond)
@@ -219,7 +219,7 @@ void pp_parser_elifdef(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    bool cond = macro_get(ctx, ident.lexeme);
+    bool cond = macro_get(ctx, ident.lexeme.data);
     if (!cond || info->cond_taken)
         pp_skip_excluded(ctx);
 
@@ -256,7 +256,7 @@ void pp_parser_elifndef(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    bool cond = !macro_get(ctx, ident.lexeme);
+    bool cond = !macro_get(ctx, ident.lexeme.data);
     if (!cond || info->cond_taken)
         pp_skip_excluded(ctx);
 
@@ -307,7 +307,7 @@ void pp_parser_endif(struct pp_parser *ctx, struct pp_token *directive)
     //       which leaves no tokens outside it unless the guard has an #elif or #else.
 
     struct pp_include_frame *frame = ctx->include_stack;
-    bool guarded = frame && !sv_empty(frame->guard);
+    bool guarded = frame && frame->guard;
     bool toplevel = !info->prev;
 
     if (guarded && toplevel && !info->elif_exist && !info->else_exist) {
@@ -400,7 +400,7 @@ void pp_parser_include(struct pp_parser *ctx, struct pp_token *directive, bool i
         return;
 
     struct pp_lexer *lexer = arena_bump(&ctx->arena, sizeof *lexer);
-    pp_lexer_init(lexer, ctx->report, source);
+    pp_lexer_init(lexer, ctx->driver, source);
     pp_parser_push_include_stream(ctx, lexer, dir, source);
 }
 
@@ -679,7 +679,7 @@ static bool pp_parser_params(struct pp_parser *ctx, struct pp_token *token, stru
                 return false;
             }
 
-            fn->va_args = sv("__VA_ARGS__");
+            fn->va_args = intern_sv(&ctx->driver->intern, sv("__VA_ARGS__"));
             return true;
         }
 
@@ -696,7 +696,7 @@ static bool pp_parser_params(struct pp_parser *ctx, struct pp_token *token, stru
             return false;
         }
 
-        if (fn_macro_exist(fn, token->lexeme)) {
+        if (fn_macro_exist(fn, token->lexeme.data)) {
             report_error(ctx->report, token->Loc, "duplicate macro parameter name '%S'", token->lexeme);
             return false;
         }
@@ -715,7 +715,7 @@ static bool pp_parser_params(struct pp_parser *ctx, struct pp_token *token, stru
                 return false;
             }
 
-            fn->va_args = new->lexeme;
+            fn->va_args = new->lexeme.data;
             return true;
         }
 
@@ -745,7 +745,7 @@ static bool validate_fn_replacement(struct pp_parser *ctx, struct fn_macro *fn)
                 return false;
             }
 
-            if (!fn_macro_exist(fn, next->lexeme)) {
+            if (!fn_macro_exist(fn, next->lexeme.data)) {
                 report_error(ctx->report, it->Loc, "'#' is not followed by a macro parameter");
                 return false;
             }
@@ -817,7 +817,7 @@ static bool macro_is_variadic(struct macro *m)
         return false;
 
     auto fn = container_of(m, struct fn_macro, macro);
-    return !sv_empty(fn->va_args);
+    return fn->va_args;
 }
 
 static bool pp_parser_replacement(struct pp_parser *ctx, struct pp_token *token, struct macro *m)
@@ -884,7 +884,7 @@ void pp_parser_define(struct pp_parser *ctx, struct pp_token *directive)
     struct macro *new;
     if (!token.space && pp_token_is(&token, PP_L_PAREN)) {
         struct fn_macro *fn = arena_bump(&ctx->arena, sizeof *fn);
-        fn_macro_init(fn, ident.lexeme);
+        fn_macro_init(fn, ident.lexeme.data);
 
         if (!pp_parser_params(ctx, &token, fn)) {
             pp_parser_skip(ctx, &token);
@@ -895,7 +895,7 @@ void pp_parser_define(struct pp_parser *ctx, struct pp_token *directive)
         pp_parser_lex(ctx, &token);
     } else {
         new = arena_bump(&ctx->arena, sizeof *new);
-        macro_init(new, ident.lexeme);
+        macro_init(new, ident.lexeme.data);
 
         if (!token.space && !pp_token_is(&token, PP_EOL)) {
             report_warning(ctx->report, token.Loc, "ISO C99 requires whitespace after the macro name");
@@ -933,7 +933,7 @@ void pp_parser_undef(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    struct macro *macro = macro_get(ctx, ident.lexeme);
+    struct macro *macro = macro_get(ctx, ident.lexeme.data);
     if (macro) {
         if (macro->is_builtin) {
             report_warning(ctx->report, ident.Loc, "undefining builtin macro");
@@ -987,7 +987,7 @@ void pp_parser_line(struct pp_parser *ctx, struct pp_token *directive)
         struct sv lexeme = token.lexeme;
         lexeme = sv_slice(lexeme, 1, lexeme.size - 1);
 
-        char *filename = sv_cstr(&ctx->driver->arena, lexeme);
+        const char *filename = intern_sv(&ctx->driver->intern, lexeme);
         pp_lexer_filename(ctx->lexer, filename);
 
         if (!pp_parser_expand(ctx, &token))
@@ -1106,7 +1106,7 @@ static void pp_parser_pragma_pack_push(struct pp_parser *ctx, struct SrcLoc Loc)
 
     size_t alignment = pp_parser_alignment(ctx);
     if (pp_token_is(&token, PP_R_PAREN)) {
-        pp_parser_push_alignment(ctx, Loc, sv(""), alignment);
+        pp_parser_push_alignment(ctx, Loc, nullptr, alignment);
         pp_parser_pragma_pack_end(ctx, &token);
         return;
     }
@@ -1117,9 +1117,9 @@ static void pp_parser_pragma_pack_push(struct pp_parser *ctx, struct SrcLoc Loc)
         return;
     }
 
-    struct sv name = sv("");
+    const char *name = nullptr;
     if (pp_token_is(&token, PP_IDENT)) {
-        name = token.lexeme;
+        name = token.lexeme.data;
         if (!pp_parser_expand(ctx, &token) || !(pp_token_is(&token, PP_COMMA) || pp_token_is(&token, PP_R_PAREN))) {
             report_warning(ctx->report, token.Loc, "missing ')' after '#pragma pack' - ignoring");
             pp_parser_skip(ctx, &token);
@@ -1166,7 +1166,7 @@ static void pp_parser_pragma_pack_pop(struct pp_parser *ctx)
     }
 
     if (pp_token_is(&token, PP_R_PAREN)) {
-        pp_parser_pop_alignment(ctx, token.Loc, sv(""));
+        pp_parser_pop_alignment(ctx, token.Loc, nullptr);
         pp_parser_pragma_pack_end(ctx, &token);
         return;
     }
@@ -1177,9 +1177,9 @@ static void pp_parser_pragma_pack_pop(struct pp_parser *ctx)
         return;
     }
 
-    struct sv name = sv("");
+    const char *name = nullptr;
     if (pp_token_is(&token, PP_IDENT)) {
-        name = token.lexeme;
+        name = token.lexeme.data;
         if (!pp_parser_expand(ctx, &token) || !(pp_token_is(&token, PP_COMMA) || pp_token_is(&token, PP_R_PAREN))) {
             report_warning(ctx->report, token.Loc, "missing ')' after '#pragma pack' - ignoring");
             pp_parser_skip(ctx, &token);
@@ -1213,7 +1213,7 @@ static void pp_parser_pragma_pack_pop(struct pp_parser *ctx)
         return;
     }
 
-    if (!sv_empty(name))
+    if (name)
         report_warning(ctx->report, token.Loc, "specifying both a name and alignment to 'pop' is undefined");
 
     pp_parser_pop_alignment(ctx, token.Loc, name);
