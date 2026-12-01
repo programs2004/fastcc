@@ -513,7 +513,7 @@ void lexer_init(struct lexer *ctx, struct driver *driver, struct source *source)
     ctx->driver = driver;
     ctx->report = &driver->report;
 
-    pp_lexer_init(&ctx->pp_lexer, ctx->report, source);
+    pp_lexer_init(&ctx->pp_lexer, driver, source);
     pp_parser_init(&ctx->pp_parser, driver, &ctx->pp_lexer);
 
     lexer_next(ctx, &ctx->current);

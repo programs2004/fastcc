@@ -199,7 +199,7 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
             struct HirType *type = codegen_type(ctx, canon);
             struct HirValue init = codegen_constexpr(ctx, var->expr);
 
-            const char *sym = fcc_aprintf(&ctx->arena, "__const.%S.%S", ctx->fn_decl->symbol, var->symbol);
+            const char *sym = fcc_aprintf(&ctx->arena, "__const.%s.%s", ctx->fn_decl->symbol, var->symbol);
             struct HirGlobal *global =
                 hir_module_global(ctx->module, sym, type, init, MIR_LINKAGE_LOCAL, true, false, false);
 
@@ -232,7 +232,7 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
         struct HirType *type = codegen_type(ctx, var->type->base);
 
         if (var->is_static) {
-            const char *sym = fcc_aprintf(&ctx->arena, "%S.%S", ctx->fn_decl->symbol, var->symbol);
+            const char *sym = fcc_aprintf(&ctx->arena, "%s.%s", ctx->fn_decl->symbol, var->symbol);
 
             struct HirValue init = {};
             if (var->expr)

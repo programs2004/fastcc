@@ -451,10 +451,10 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
                 }
 
                 if (mps_sign(integral->value) < 0) {
-                    if (sv_empty(decl->symbol)) {
+                    if (!decl->symbol) {
                         report_error(ctx->report, size->Loc, "array size is negative");
                     } else {
-                        report_error(ctx->report, size->Loc, "'%S' declared as an array with a negative size",
+                        report_error(ctx->report, size->Loc, "'%s' declared as an array with a negative size",
                                      decl->symbol);
                     }
                     break;
@@ -494,7 +494,7 @@ void declarator_init(struct declarator *ctx, struct declspec *spec, struct list_
 {
     ctx->spec = spec;
     ctx->Loc = spec->Loc;
-    ctx->symbol = sv("");
+    ctx->symbol = nullptr;
     ctx->is_param = is_param;
 
     INIT_LIST_HEAD(&ctx->attrs);
@@ -505,7 +505,7 @@ void declarator_init(struct declarator *ctx, struct declspec *spec, struct list_
     }
 }
 
-void declarator_set_symbol(struct declarator *ctx, struct SrcLoc Loc, struct sv symbol)
+void declarator_set_symbol(struct declarator *ctx, struct SrcLoc Loc, const char *symbol)
 {
     ctx->Loc = Loc;
     ctx->symbol = symbol;
@@ -588,7 +588,7 @@ bool is_type_name(struct parser *ctx)
         return true;
 
     case IdentToken:
-        struct Decl *decl = parser_get(ctx, tt.lexeme, NS_IDENT);
+        struct Decl *decl = parser_get(ctx, tt.lexeme.data, NS_IDENT);
         return decl && (decl->kind == TypedefDecl);
 
     default:
@@ -664,7 +664,7 @@ static bool is_typedef_name(struct parser *ctx)
     if (!token_is(&ident, IdentToken))
         return false;
 
-    struct Decl *decl = parser_get(ctx, ident.lexeme, NS_IDENT);
+    struct Decl *decl = parser_get(ctx, ident.lexeme.data, NS_IDENT);
     return decl && (decl->kind == TypedefDecl);
 }
 
@@ -1054,7 +1054,8 @@ static bool parse_enum_body(struct parser *ctx, struct QualType *underlying, str
                 goto panic;
         }
 
-        struct Decl *item = CreateEnumConstantDecl(ctx->ast, ident.Loc, ident.lexeme, underlying, expr, prev, &attrs);
+        struct Decl *item =
+            CreateEnumConstantDecl(ctx->ast, ident.Loc, ident.lexeme.data, underlying, expr, prev, &attrs);
         prev = container_of(item, struct EnumConstantDecl, decl);
         list_add_tail(&item->node, decls);
 
@@ -1167,22 +1168,22 @@ struct QualType *parse_enum_specifier(struct parser *ctx, struct declspec *spec)
             push_enum_constants(ctx, &enums);
         }
 
-        struct Decl *new = CreateEnumDecl(ctx->ast, tt.Loc, sv(""), underlying, &enums, &attrs, true);
+        struct Decl *new = CreateEnumDecl(ctx->ast, tt.Loc, nullptr, underlying, &enums, &attrs, true);
         spec->tag_decl = new;
 
         auto enum_decl = container_of(new, struct EnumDecl, decl);
         return CreateEnumType(ctx->ast, enum_decl);
     }
 
-    struct Decl *tag = parser_get(ctx, ident.lexeme, NS_TAG);
+    struct Decl *tag = parser_get(ctx, ident.lexeme.data, NS_TAG);
     if (!tag) {
         if (!has_error) {
             push_enum_constants(ctx, &enums);
         }
-        tag = CreateEnumDecl(ctx->ast, tt.Loc, ident.lexeme, underlying, &enums, &attrs, has_body);
+        tag = CreateEnumDecl(ctx->ast, tt.Loc, ident.lexeme.data, underlying, &enums, &attrs, has_body);
 
         spec->tag_decl = tag;
-        parser_put(ctx, ident.lexeme, tag, NS_TAG);
+        parser_put(ctx, ident.lexeme.data, tag, NS_TAG);
 
         auto enum_decl = container_of(tag, struct EnumDecl, decl);
         return CreateEnumType(ctx->ast, enum_decl);
@@ -1235,11 +1236,11 @@ struct QualType *parse_enum_specifier(struct parser *ctx, struct declspec *spec)
             push_enum_constants(ctx, &enums);
         }
 
-        tag = CreateEnumDecl(ctx->ast, tt.Loc, ident.lexeme, underlying, &enums, &attrs, true);
+        tag = CreateEnumDecl(ctx->ast, tt.Loc, ident.lexeme.data, underlying, &enums, &attrs, true);
         enum_decl = container_of(tag, struct EnumDecl, decl);
 
         spec->tag_decl = tag;
-        parser_put(ctx, ident.lexeme, tag, NS_TAG);
+        parser_put(ctx, ident.lexeme.data, tag, NS_TAG);
     }
 
     return CreateEnumType(ctx->ast, enum_decl);
@@ -1282,13 +1283,13 @@ struct QualType *parse_record_specifier(struct parser *ctx, struct declspec *spe
         lexer_advance(ctx->lexer);
 
         if (has_ident) {
-            tag = parser_get(ctx, ident.lexeme, NS_TAG);
+            tag = parser_get(ctx, ident.lexeme.data, NS_TAG);
             if (!tag) {
                 LIST_HEAD(tag_attrs);
                 LIST_HEAD(tag_fields);
 
-                tag = CreateRecordDecl(ctx->ast, tt.Loc, ident.lexeme, &tag_fields, &tag_attrs, is_union, false);
-                parser_put(ctx, ident.lexeme, tag, NS_TAG);
+                tag = CreateRecordDecl(ctx->ast, tt.Loc, ident.lexeme.data, &tag_fields, &tag_attrs, is_union, false);
+                parser_put(ctx, ident.lexeme.data, tag, NS_TAG);
             }
         }
 
@@ -1315,7 +1316,7 @@ struct QualType *parse_record_specifier(struct parser *ctx, struct declspec *spe
             return CreateErrorType(ctx->ast);
         }
 
-        struct Decl *new = CreateRecordDecl(ctx->ast, tt.Loc, sv(""), &fields, &attrs, is_union, true);
+        struct Decl *new = CreateRecordDecl(ctx->ast, tt.Loc, nullptr, &fields, &attrs, is_union, true);
         spec->tag_decl = new;
 
         auto record = container_of(new, struct RecordDecl, decl);
@@ -1327,14 +1328,14 @@ struct QualType *parse_record_specifier(struct parser *ctx, struct declspec *spe
     }
 
     if (!tag) {
-        tag = parser_get(ctx, ident.lexeme, NS_TAG);
+        tag = parser_get(ctx, ident.lexeme.data, NS_TAG);
     }
 
     if (!tag) {
-        tag = CreateRecordDecl(ctx->ast, tt.Loc, ident.lexeme, &fields, &attrs, is_union, has_body);
+        tag = CreateRecordDecl(ctx->ast, tt.Loc, ident.lexeme.data, &fields, &attrs, is_union, has_body);
 
         spec->tag_decl = tag;
-        parser_put(ctx, ident.lexeme, tag, NS_TAG);
+        parser_put(ctx, ident.lexeme.data, tag, NS_TAG);
 
         auto record = container_of(tag, struct RecordDecl, decl);
         return CreateRecordType(ctx->ast, record);
@@ -1360,21 +1361,21 @@ struct QualType *parse_record_specifier(struct parser *ctx, struct declspec *spe
             return nullptr;
         }
 
-        tag = CreateRecordDecl(ctx->ast, tt.Loc, ident.lexeme, &fields, &attrs, is_union, true);
+        tag = CreateRecordDecl(ctx->ast, tt.Loc, ident.lexeme.data, &fields, &attrs, is_union, true);
         record = container_of(tag, struct RecordDecl, decl);
 
         spec->tag_decl = tag;
-        parser_put(ctx, ident.lexeme, tag, NS_TAG);
+        parser_put(ctx, ident.lexeme.data, tag, NS_TAG);
 
         return CreateRecordType(ctx->ast, record);
     }
 
     if (lexer_is(ctx->lexer, SemicolonToken)) {
-        tag = CreateRecordDecl(ctx->ast, tt.Loc, ident.lexeme, &fields, &attrs, is_union, false);
+        tag = CreateRecordDecl(ctx->ast, tt.Loc, ident.lexeme.data, &fields, &attrs, is_union, false);
         record = container_of(tag, struct RecordDecl, decl);
 
         spec->tag_decl = tag;
-        parser_put(ctx, ident.lexeme, tag, NS_TAG);
+        parser_put(ctx, ident.lexeme.data, tag, NS_TAG);
     }
 
     return CreateRecordType(ctx->ast, record);
@@ -1551,7 +1552,7 @@ void parse_primary_specifier(struct parser *ctx, struct declspec *spec)
             return;
         }
 
-        struct Decl *decl = parser_get(ctx, tt.lexeme, NS_IDENT);
+        struct Decl *decl = parser_get(ctx, tt.lexeme.data, NS_IDENT);
         assert(decl && decl->kind == TypedefDecl);
 
         auto typedef_decl = container_of(decl, struct TypedefDecl, decl);

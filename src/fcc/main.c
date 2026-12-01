@@ -37,7 +37,7 @@ static int compile_obj(struct driver *driver, struct source *src, const char *pa
     struct report *report = &driver->report;
     if (driver->pp_only) {
         struct pp_lexer pp_lexer;
-        pp_lexer_init(&pp_lexer, report, src);
+        pp_lexer_init(&pp_lexer, driver, src);
 
         struct pp_parser pp_parser;
         pp_parser_init(&pp_parser, driver, &pp_lexer);

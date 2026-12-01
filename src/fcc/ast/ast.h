@@ -5,6 +5,8 @@
 #include "mpf.h"
 #include "mps.h"
 
+#include "linux/hashtable.h"
+
 struct Expr;
 
 struct ASTContext {
@@ -13,6 +15,7 @@ struct ASTContext {
     struct report *report;
     struct target *target;
     struct QualType *va_list;
+    DECLARE_HASHTABLE(builtins, 11);
 };
 
 void InitASTContext(struct ASTContext *ctx, struct driver *driver);

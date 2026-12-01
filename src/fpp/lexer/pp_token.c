@@ -95,7 +95,7 @@ bool pp_tokens_equals(struct list_head *a, struct list_head *b)
     return list_entry_is_head(i, a, node) && list_entry_is_head(j, b, node);
 }
 
-void pp_tokens_stringfy(struct arena *arena, struct pp_token *new, struct list_head *tokens)
+struct sv pp_tokens_stringfy(struct arena *arena, struct list_head *tokens)
 {
     struct sv literal = sv("\"");
 
@@ -116,8 +116,7 @@ void pp_tokens_stringfy(struct arena *arena, struct pp_token *new, struct list_h
         }
     }
 
-    new->kind = PP_STRING;
-    new->lexeme = sv_strcat(arena, literal, sv("\""));
+    return sv_strcat(arena, literal, sv("\""));
 }
 
 struct pp_token *pp_token_dup(struct arena *ctx, struct pp_token *token)

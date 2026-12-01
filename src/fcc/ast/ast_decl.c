@@ -201,7 +201,7 @@ struct Attr *CreateAlignedTypeAttr(struct ASTContext *ctx, struct SrcLoc Loc, st
     return &new->attr;
 }
 
-struct Attr *CreateAsmLabelAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct sv label)
+struct Attr *CreateAsmLabelAttr(struct ASTContext *ctx, struct SrcLoc Loc, const char *label)
 {
     struct AsmLabelAttr *new = arena_bump(&ctx->arena, sizeof *new);
     attr_init(&new->attr, AsmLabelAttr, Loc);
@@ -267,7 +267,7 @@ bool decl_equal(struct ASTContext *ctx, struct Decl *da, struct Decl *db)
         if (!a->constant || !b->constant)
             return false;
 
-        if (sv_strcmp(a->symbol, b->symbol))
+        if (a->symbol != b->symbol)
             return false;
 
         return integer_constant_equals(a->constant, b->constant);
@@ -290,7 +290,7 @@ static void decl_init(struct Decl *decl, struct SrcLoc Loc, enum DeclClass kind)
 {
     decl->Loc = Loc;
     decl->kind = kind;
-    decl->symbol = sv("");
+    decl->symbol = nullptr;
     INIT_LIST_HEAD(&decl->attrs);
 }
 
@@ -447,23 +447,48 @@ static void diagnose_main_signature(struct ASTContext *ctx, struct FunctionDecl 
     }
 }
 
-static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, struct sv symbol)
+struct builtin_entry {
+    const char *symbol;
+    enum BuiltinFunctionClass builtin;
+    struct hlist_node node;
+};
+
+static void builtin_put(struct ASTContext *ctx, struct sv name, enum BuiltinFunctionClass builtin)
 {
-    if (ctx->driver->no_builtin && symbol.data[0] != '_')
-        return BI_NONE;
+    if (ctx->driver->no_builtin && name.data[0] != '_')
+        return;
 
-#define BUILTIN(NAME)                                                                                                  \
-    if (!sv_strcmp(symbol, sv(#NAME)))                                                                                 \
-        return BI##NAME;
+    const char *symbol = intern_sv(&ctx->driver->intern, name);
 
+    struct builtin_entry *new = arena_bump(&ctx->arena, sizeof *new);
+    new->symbol = symbol;
+    new->builtin = builtin;
+
+    hash_add(ctx->builtins, &new->node, (uintptr_t)symbol);
+}
+
+void InitBuiltinFunctions(struct ASTContext *ctx)
+{
+    hash_init(ctx->builtins);
+
+#define BUILTIN(NAME) builtin_put(ctx, sv(#NAME), BI##NAME);
 #define CONSTEXPR_BUILTIN(NAME) BUILTIN(NAME)
 
 #include "builtins.h"
+}
+
+static enum BuiltinFunctionClass function_builtin(struct ASTContext *ctx, const char *symbol)
+{
+    struct builtin_entry *it;
+    hash_for_each_possible (ctx->builtins, it, node, (uintptr_t)symbol) {
+        if (it->symbol == symbol)
+            return it->builtin;
+    }
 
     return BI_NONE;
 }
 
-struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
+struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct QualType *type,
                                 struct list_head *params, struct list_head *attrs, bool is_static, bool is_extern,
                                 bool is_inline, bool is_noreturn)
 {
@@ -517,7 +542,7 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, struc
         }
     }
 
-    if (!sv_strcmp(symbol, sv("main"))) {
+    if (!strcmp(symbol, "main")) {
         diagnose_main_signature(ctx, new);
     }
 
@@ -530,7 +555,7 @@ void UpdateFunctionDecl(struct FunctionDecl *decl, struct Stmt *body)
     decl->is_definition = true;
 }
 
-static void diagnose_array_type(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol,
+static void diagnose_array_type(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol,
                                 struct IncompleteArrayType *arr)
 {
     struct QualType *elem = type_desugar(ctx, arr->elem);
@@ -539,10 +564,10 @@ static void diagnose_array_type(struct ASTContext *ctx, struct SrcLoc Loc, struc
     }
 
     if (IsFunctionProtoType(elem->base)) {
-        if (sv_empty(symbol)) {
+        if (!symbol) {
             report_error(ctx->report, Loc, "'type name' declared as array of functions of type '%T'", arr->elem);
         } else {
-            report_error(ctx->report, Loc, "'%S' declared as array of functions of type '%T'", symbol, arr->elem);
+            report_error(ctx->report, Loc, "'%s' declared as array of functions of type '%T'", symbol, arr->elem);
         }
     }
 
@@ -568,7 +593,7 @@ static void diagnose_decl_alignment(struct ASTContext *ctx, struct QualType *typ
     }
 }
 
-struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *decl, struct SrcLoc Loc, struct sv symbol,
+struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *decl, struct SrcLoc Loc, const char *symbol,
                            struct QualType *type, struct list_head *attrs, bool is_static, bool is_extern,
                            bool is_register, bool is_constexpr)
 {
@@ -625,7 +650,7 @@ static void complete_auto_type(struct ASTContext *ctx, struct VarDecl *decl, str
 {
     if (!expr) {
         report_error(ctx->report, decl->Loc,
-                     "declaration of variable '%S' with deduced type 'auto' requires an initializer", decl->symbol);
+                     "declaration of variable '%s' with deduced type 'auto' requires an initializer", decl->symbol);
         return;
     }
 
@@ -661,7 +686,7 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
 {
     if (!expr) {
         if (decl->is_constexpr) {
-            report_error(ctx->report, decl->Loc, "constexpr variable '%S' must be initialized by a constant expression",
+            report_error(ctx->report, decl->Loc, "constexpr variable '%s' must be initialized by a constant expression",
                          decl->symbol);
         }
         return;
@@ -738,7 +763,7 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
         }
 
         if (IsLValueConstant(decl->constant) || IsInvalidConstant(decl->constant)) {
-            report_error(ctx->report, expr->Loc, "constexpr variable '%S' must be initialized by a constant expression",
+            report_error(ctx->report, expr->Loc, "constexpr variable '%s' must be initialized by a constant expression",
                          decl->symbol);
             return;
         }
@@ -759,7 +784,7 @@ void UpdateVarDecl(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *ex
     complete_initializer(ctx, decl, expr);
 }
 
-struct Decl *CreateParmVarDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
+struct Decl *CreateParmVarDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct QualType *type,
                                struct list_head *attrs, bool is_register)
 {
     struct ParmVarDecl *new = arena_bump(&ctx->arena, sizeof *new);
@@ -775,7 +800,7 @@ struct Decl *CreateParmVarDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct
     }
 
     struct Type *canon = type_canonical(type->base);
-    if (!sv_empty(symbol) && IsVoidType(canon)) {
+    if (symbol && IsVoidType(canon)) {
         report_error(ctx->report, Loc, "argument may not have 'void' type");
     }
 
@@ -799,7 +824,7 @@ struct ParmVarDecl *params_next(struct ASTContext *ctx, struct ParmVarDecl *para
     return nullptr;
 }
 
-struct Decl *CreateLabelDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol)
+struct Decl *CreateLabelDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol)
 {
     struct LabelDecl *new = arena_bump(&ctx->arena, sizeof *new);
     decl_init(&new->decl, Loc, LabelDecl);
@@ -950,7 +975,7 @@ static void enum_complete(struct ASTContext *ctx, struct SrcLoc Loc, struct Enum
     }
 }
 
-struct Decl *CreateEnumDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *underlying,
+struct Decl *CreateEnumDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct QualType *underlying,
                             struct list_head *enums, struct list_head *attrs, bool is_definition)
 {
     struct EnumDecl *new = arena_bump(&ctx->arena, sizeof *new);
@@ -968,8 +993,9 @@ struct Decl *CreateEnumDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv
     return &new->decl;
 }
 
-struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
-                                    struct Expr *expr, struct EnumConstantDecl *prev, struct list_head *attrs)
+struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol,
+                                    struct QualType *type, struct Expr *expr, struct EnumConstantDecl *prev,
+                                    struct list_head *attrs)
 {
     struct EnumConstantDecl *new = arena_bump(&ctx->arena, sizeof *new);
     InitValueDecl(&new->vdecl, Loc, EnumConstantDecl);
@@ -1004,7 +1030,7 @@ static size_t record_named_members(struct RecordDecl *record)
     struct ValueDecl *it = nullptr;
 
     while ((it = record_next(it, record))) {
-        if (!sv_empty(it->symbol))
+        if (it->symbol)
             num_members++;
     }
 
@@ -1079,7 +1105,7 @@ static void record_layout(struct ASTContext *ctx, struct RecordDecl *record)
 
         new->field_offsets[field->index] = offset;
 
-        if (!is_bitfield || !sv_empty(field->symbol)) {
+        if (!is_bitfield || field->symbol) {
             alignment = max(alignment, field_alignment);
         }
     }
@@ -1112,11 +1138,11 @@ static void record_complete(struct ASTContext *ctx, struct RecordDecl *record)
             continue;
         }
 
-        if (!sv_empty(it->symbol)) {
+        if (it->symbol) {
             struct ValueDecl *found = record_lookup(record, it->symbol);
             if (&found->decl != it) {
                 record->is_invalid = true;
-                report_error(ctx->report, it->Loc, "duplicate member '%S'", it->symbol);
+                report_error(ctx->report, it->Loc, "duplicate member '%s'", it->symbol);
             }
         }
 
@@ -1134,7 +1160,7 @@ static void record_complete(struct ASTContext *ctx, struct RecordDecl *record)
                 auto record_ty = container_of(canon, struct RecordType, type);
                 if (record_flexible(ctx, record_ty->decl)) {
                     report_warning(ctx->report, field->Loc,
-                                   "'%S' may not be nested in a struct due to flexible array member", field->symbol);
+                                   "'%s' may not be nested in a struct due to flexible array member", field->symbol);
                 }
             }
 
@@ -1142,10 +1168,10 @@ static void record_complete(struct ASTContext *ctx, struct RecordDecl *record)
                 record->is_invalid = true;
                 if (record->is_union) {
                     report_warning(ctx->report, field->Loc,
-                                   "flexible array member '%S' in a union is a Microsoft extension", field->symbol);
+                                   "flexible array member '%s' in a union is a Microsoft extension", field->symbol);
                 } else {
                     report_error(ctx->report, field->Loc,
-                                 "flexible array member '%S' with type '%T' is not at the end of struct", field->symbol,
+                                 "flexible array member '%s' with type '%T' is not at the end of struct", field->symbol,
                                  field->type);
                 }
             }
@@ -1155,11 +1181,11 @@ static void record_complete(struct ASTContext *ctx, struct RecordDecl *record)
     size_t num_members = record_named_members(record);
     if (flexible) {
         if (record->is_union) {
-            report_warning(ctx->report, flexible->Loc, "flexible array member '%S' in a union is a Microsoft extension",
+            report_warning(ctx->report, flexible->Loc, "flexible array member '%s' in a union is a Microsoft extension",
                            flexible->symbol);
         } else if (num_members == 1) {
             report_warning(ctx->report, flexible->Loc,
-                           "flexible array member '%S' in otherwise empty struct is a Microsoft extension",
+                           "flexible array member '%s' in otherwise empty struct is a Microsoft extension",
                            flexible->symbol);
         }
     }
@@ -1263,14 +1289,14 @@ struct ValueDecl *record_prev(struct ValueDecl *field, struct RecordDecl *record
     return nullptr;
 }
 
-struct ValueDecl *record_lookup(struct RecordDecl *decl, struct sv sym_field)
+struct ValueDecl *record_lookup(struct RecordDecl *decl, const char *field)
 {
     struct Redecl *redecl = redecl_definition(&decl->redecl);
     decl = container_of(redecl, struct RecordDecl, redecl);
 
     struct ValueDecl *it = nullptr;
     while ((it = record_next(it, decl))) {
-        if (!sv_strcmp(it->symbol, sym_field))
+        if (it->symbol == field)
             break;
     }
 
@@ -1310,7 +1336,7 @@ struct ValueDecl *record_lookup_const_member(struct ASTContext *ctx, struct Reco
     return nullptr;
 }
 
-struct Decl *CreateRecordDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct list_head *fields,
+struct Decl *CreateRecordDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct list_head *fields,
                               struct list_head *attrs, bool is_union, bool is_definition)
 {
     struct RecordDecl *new = arena_bump(&ctx->arena, sizeof *new);
@@ -1347,7 +1373,7 @@ struct FieldDecl *field_canonical(struct ValueDecl *decl)
     unreachable();
 }
 
-struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
+struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct QualType *type,
                              struct list_head *attrs, struct Expr *bits)
 {
     struct FieldDecl *new = arena_bump(&ctx->arena, sizeof *new);
@@ -1382,10 +1408,10 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
 
         if (!IsIntegralType(canon)) {
             new->is_invalid = true;
-            if (sv_empty(symbol)) {
+            if (!symbol) {
                 report_error(ctx->report, Loc, "anonymous bit-field has non-integral type '%T'", type);
             } else {
-                report_error(ctx->report, Loc, "bit-field '%S' has non-integral type '%T'", symbol, type);
+                report_error(ctx->report, Loc, "bit-field '%s' has non-integral type '%T'", symbol, type);
             }
             return &new->decl;
         }
@@ -1398,40 +1424,40 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct s
 
         if (mps_sign(integral->value) < 0) {
             new->is_invalid = true;
-            if (sv_empty(symbol)) {
+            if (!symbol) {
                 report_error(ctx->report, Loc, "anonymous bit-field has negative width (%I)", integral->value);
             } else {
-                report_error(ctx->report, Loc, "bit-field '%S' has negative width (%I)", symbol, integral->value);
+                report_error(ctx->report, Loc, "bit-field '%s' has negative width (%I)", symbol, integral->value);
             }
             return &new->decl;
         }
 
         if (zu(mps_log2(integral->value)) >= sizeof(size_t) * 8) {
             new->is_invalid = true;
-            if (sv_empty(symbol)) {
+            if (!symbol) {
                 report_error(ctx->report, Loc, "anonymous bit-field is too wide (%I bits)", integral->value);
             } else {
-                report_error(ctx->report, Loc, "bit-field '%S' is too wide (%I bits)", symbol, integral->value);
+                report_error(ctx->report, Loc, "bit-field '%s' is too wide (%I bits)", symbol, integral->value);
             }
             return &new->decl;
         }
 
         size_t bits = mps_to_u64(integral->value);
-        if (bits == 0 && !sv_empty(symbol)) {
+        if (bits == 0 && symbol) {
             new->is_invalid = true;
-            report_error(ctx->report, Loc, "named bit-field '%S' has zero width", symbol);
+            report_error(ctx->report, Loc, "named bit-field '%s' has zero width", symbol);
         }
 
         size_t max_bits = type_bitsof(ctx, canon);
         if (mps_gt_imm_u(integral->value, max_bits)) {
             new->is_invalid = true;
-            if (sv_empty(symbol)) {
+            if (!symbol) {
                 report_error(ctx->report, Loc,
                              "width of anonymous bit-field (%zu bits) exceeds the width of its type (%zu %s)", bits,
                              max_bits, max_bits == 1 ? "bit" : "bits");
             } else {
                 report_error(ctx->report, Loc,
-                             "width of bit-field '%S' (%zu bits) exceeds the width of its type (%zu %s)", symbol, bits,
+                             "width of bit-field '%s' (%zu bits) exceeds the width of its type (%zu %s)", symbol, bits,
                              max_bits, max_bits == 1 ? "bit" : "bits");
             }
         }
@@ -1470,7 +1496,7 @@ struct Decl *CreateIndirectFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, 
     return &new->decl;
 }
 
-struct Decl *CreateTypedefDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct sv symbol, struct QualType *type,
+struct Decl *CreateTypedefDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct QualType *type,
                                struct list_head *attrs)
 {
     struct TypedefDecl *new = arena_bump(&ctx->arena, sizeof *new);

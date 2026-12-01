@@ -44,6 +44,7 @@ void driver_init(struct driver *ctx)
     INIT_LIST_HEAD(&ctx->linkargs);
 
     arena_init(&ctx->arena);
+    intern_init(&ctx->intern);
     source_map_init(&ctx->source_map);
     report_init(&ctx->report, &ctx->source_map);
     target_init(&ctx->target, triple_current());
@@ -54,6 +55,7 @@ void driver_init(struct driver *ctx)
 void driver_dispose(struct driver *ctx)
 {
     arena_dispose(&ctx->arena);
+    intern_dispose(&ctx->intern);
     source_map_dispose(&ctx->source_map);
 }
 

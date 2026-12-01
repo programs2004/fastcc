@@ -24,7 +24,7 @@ struct Scope {
 struct FunctionScope {
     struct Scope *scope;
     struct rb_root resolved;
-    struct rb_root unresolved;
+    struct list_head unresolved;
     struct FunctionDecl *fn_decl;
 };
 
@@ -61,9 +61,9 @@ void parser_push(struct parser *ctx);
 
 void parser_update_nrvo(struct parser *ctx, struct VarDecl *decl);
 
-struct Decl *parser_get(struct parser *ctx, struct sv symbol, enum Namespace namespace);
+struct Decl *parser_get(struct parser *ctx, const char *symbol, enum Namespace namespace);
 
-bool parser_put(struct parser *ctx, struct sv symbol, struct Decl *decl, enum Namespace namespace);
+bool parser_put(struct parser *ctx, const char *symbol, struct Decl *decl, enum Namespace namespace);
 
 void parser_skip(struct parser *ctx, enum StopFlags flags);
 

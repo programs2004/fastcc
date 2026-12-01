@@ -38,7 +38,7 @@ bool declspec_empty(struct declspec *spec);
 
 struct declarator {
     bool is_param;
-    struct sv symbol;
+    const char *symbol;
     struct SrcLoc Loc;
     struct declspec *spec;
     struct list_head attrs;
@@ -47,7 +47,7 @@ struct declarator {
 
 void declarator_init(struct declarator *ctx, struct declspec *spec, struct list_head *attrs, bool is_param);
 
-void declarator_set_symbol(struct declarator *ctx, struct SrcLoc Loc, struct sv symbol);
+void declarator_set_symbol(struct declarator *ctx, struct SrcLoc Loc, const char *symbol);
 
 struct decltail {
     enum TailClass {

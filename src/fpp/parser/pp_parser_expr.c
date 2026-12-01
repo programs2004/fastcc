@@ -364,7 +364,7 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
             return s64_to_mps(0);
         }
 
-        bool result = macro_get(ctx, token->lexeme);
+        bool result = macro_get(ctx, token->lexeme.data);
         if (has_paren && (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN))) {
             report_error(ctx->report, token->Loc, "missing ')' after 'defined'");
             pp_parser_skip(ctx, token);

@@ -99,7 +99,7 @@ static struct HirType *codegen_record_type(struct codegen *ctx, struct RecordTyp
         struct HirType *field_ty = codegen_type(ctx, field->type->base);
 
         bool bitfield = (field->bits != nullptr);
-        bool unnamed = bitfield && sv_empty(field->symbol);
+        bool unnamed = bitfield && !field->symbol;
         u64 offset = record->layout->field_offsets[field->index];
 
         u64 size = 0;

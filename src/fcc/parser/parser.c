@@ -6,7 +6,7 @@ void InitFunctionScope(struct FunctionScope *ctx, struct FunctionDecl *fn_decl)
 {
     ctx->fn_decl = fn_decl;
     ctx->resolved = RB_ROOT;
-    ctx->unresolved = RB_ROOT;
+    INIT_LIST_HEAD(&ctx->unresolved);
 
     if (fn_decl == nullptr) {
         ctx->scope = nullptr;
@@ -16,21 +16,21 @@ void InitFunctionScope(struct FunctionScope *ctx, struct FunctionDecl *fn_decl)
 static void diagnose_redefinition(struct parser *ctx, struct Decl *new, struct Decl *old)
 {
     if (new->kind != old->kind) {
-        report_error(ctx->report, new->Loc, "redefinition of '%S' as different kind of symbol", new->symbol);
+        report_error(ctx->report, new->Loc, "redefinition of '%s' as different kind of symbol", new->symbol);
         return;
     }
 
     switch (new->kind) {
     case EnumConstantDecl:
-        report_error(ctx->report, new->Loc, "redefinition of enumerator '%S'", new->symbol);
+        report_error(ctx->report, new->Loc, "redefinition of enumerator '%s'", new->symbol);
         return;
 
     case FunctionDecl:
-        report_error(ctx->report, new->Loc, "conflicting types for '%S'", new->symbol);
+        report_error(ctx->report, new->Loc, "conflicting types for '%s'", new->symbol);
         return;
 
     case ParmVarDecl:
-        report_error(ctx->report, new->Loc, "redefinition of parameter '%S'", new->symbol);
+        report_error(ctx->report, new->Loc, "redefinition of parameter '%s'", new->symbol);
         return;
 
     case TypedefDecl: {
@@ -47,19 +47,19 @@ static void diagnose_redefinition(struct parser *ctx, struct Decl *new, struct D
         auto old_decl = container_of(old, struct VarDecl, decl);
 
         if (type_compatible(ctx->ast, new_decl->type, old_decl->type)) {
-            report_error(ctx->report, new->Loc, "redefinition of '%S'", new->symbol);
+            report_error(ctx->report, new->Loc, "redefinition of '%s'", new->symbol);
         } else if (new_decl->is_definition) {
-            report_error(ctx->report, new->Loc, "redefinition of '%S' with a different type: '%T' vs '%T'", new->symbol,
+            report_error(ctx->report, new->Loc, "redefinition of '%s' with a different type: '%T' vs '%T'", new->symbol,
                          new_decl->type, old_decl->type);
         } else {
-            report_error(ctx->report, new->Loc, "redeclaration of '%S' with a different type: '%T' vs '%T'",
+            report_error(ctx->report, new->Loc, "redeclaration of '%s' with a different type: '%T' vs '%T'",
                          new->symbol, new_decl->type, old_decl->type);
         }
         return;
     }
 
     default:
-        report_error(ctx->report, new->Loc, "redefinition of '%S'", new->symbol);
+        report_error(ctx->report, new->Loc, "redefinition of '%s'", new->symbol);
         return;
     }
 }
@@ -73,10 +73,10 @@ static bool scope_put_root(struct parser *ctx, struct rb_root *root, struct Decl
         parent = *new;
         struct Decl *data = rb_entry(*new, struct Decl, rb_node);
 
-        int c = sv_strcmp(node->symbol, data->symbol);
-        if (c < 0) {
+        uintptr_t c = (uintptr_t)node->symbol;
+        if (c < (uintptr_t)data->symbol) {
             new = &(*new)->rb_left;
-        } else if (c > 0) {
+        } else if (c > (uintptr_t)data->symbol) {
             new = &(*new)->rb_right;
         } else {
             // todo: move redeclaration diagnostics from the parser to AST creation.
@@ -136,16 +136,16 @@ static bool scope_put_root(struct parser *ctx, struct rb_root *root, struct Decl
     return true;
 }
 
-static struct Decl *scope_get_root(struct rb_root *root, struct sv symbol)
+static struct Decl *scope_get_root(struct rb_root *root, const char *symbol)
 {
     struct rb_node *node = root->rb_node;
     while (node) {
         struct Decl *data = rb_entry(node, struct Decl, rb_node);
 
-        int c = sv_strcmp(symbol, data->symbol);
-        if (c < 0)
+        uintptr_t c = (uintptr_t)symbol;
+        if (c < (uintptr_t)data->symbol)
             node = node->rb_left;
-        else if (c > 0)
+        else if (c > (uintptr_t)data->symbol)
             node = node->rb_right;
         else
             return data;
@@ -225,7 +225,7 @@ void parser_pop(struct parser *ctx)
     ctx->fn_scope.scope = scope->prev;
 }
 
-bool parser_put(struct parser *ctx, struct sv symbol, struct Decl *decl, enum Namespace namespace)
+bool parser_put(struct parser *ctx, const char *symbol, struct Decl *decl, enum Namespace namespace)
 {
     struct Scope *scope = ctx->fn_scope.scope;
     switch (namespace) {
@@ -243,22 +243,23 @@ bool parser_put(struct parser *ctx, struct sv symbol, struct Decl *decl, enum Na
     }
 
     case NS_LABEL_RESOLVED:
-        struct Decl *unresolved = scope_get_root(&ctx->fn_scope.unresolved, symbol);
+        struct Decl *unresolved = parser_get(ctx, symbol, NS_LABEL_UNRESOLVED);
         if (unresolved) {
-            rb_erase(&decl->rb_node, &ctx->fn_scope.unresolved);
+            list_del(&unresolved->node);
         }
 
         return scope_put_root(ctx, &ctx->fn_scope.resolved, decl);
 
     case NS_LABEL_UNRESOLVED:
-        return scope_put_root(ctx, &ctx->fn_scope.unresolved, decl);
+        list_add_tail(&decl->node, &ctx->fn_scope.unresolved);
+        return true;
 
     default:
         unreachable();
     }
 }
 
-struct Decl *parser_get(struct parser *ctx, struct sv symbol, enum Namespace namespace)
+struct Decl *parser_get(struct parser *ctx, const char *symbol, enum Namespace namespace)
 {
     switch (namespace) {
     case NS_TAG: {
@@ -290,15 +291,22 @@ struct Decl *parser_get(struct parser *ctx, struct sv symbol, enum Namespace nam
     case NS_LABEL_RESOLVED:
         return scope_get_root(&ctx->fn_scope.resolved, symbol);
 
-    case NS_LABEL_UNRESOLVED:
-        return scope_get_root(&ctx->fn_scope.unresolved, symbol);
+    case NS_LABEL_UNRESOLVED: {
+        struct Decl *it;
+        list_for_each_entry (it, &ctx->fn_scope.unresolved, node) {
+            if (it->symbol == symbol)
+                return it;
+        }
+
+        return nullptr;
+    }
 
     default:
         unreachable();
     }
 }
 
-static void builtin_fn_proto(struct parser *ctx, struct sv fn_sym, struct QualType *ret_ty, bool is_vararg,
+static void builtin_fn_proto(struct parser *ctx, struct sv symbol, struct QualType *result, bool variadic,
                              size_t num_params, ...)
 {
     va_list ap;
@@ -309,21 +317,23 @@ static void builtin_fn_proto(struct parser *ctx, struct sv fn_sym, struct QualTy
     LIST_HEAD(param_tys);
 
     for (size_t i = 0; i < num_params; i++) {
-        auto param_ty = va_arg(ap, struct QualType *);
+        auto param = va_arg(ap, struct QualType *);
 
-        struct Decl *param = CreateParmVarDecl(ctx->ast, BuiltinLoc, sv(""), param_ty, &attrs, false);
-        list_add_tail(&param->node, &params);
+        struct Decl *decl = CreateParmVarDecl(ctx->ast, BuiltinLoc, nullptr, param, &attrs, false);
+        list_add_tail(&decl->node, &params);
 
-        struct QualType *dup = type_dup(ctx->ast, param_ty);
+        struct QualType *dup = type_dup(ctx->ast, param);
         list_add_tail(&dup->node, &param_tys);
     }
 
     va_end(ap);
 
-    struct QualType *func_ty = CreateFunctionProtoType(ctx->ast, ret_ty, &param_tys, is_vararg);
-    struct Decl *fn_decl =
-        CreateFunctionDecl(ctx->ast, BuiltinLoc, fn_sym, func_ty, &params, &attrs, false, true, false, false);
-    parser_put(ctx, fn_sym, fn_decl, NS_IDENT);
+    const char *intern = intern_sv(&ctx->ast->driver->intern, symbol);
+    struct QualType *prototype = CreateFunctionProtoType(ctx->ast, result, &param_tys, variadic);
+
+    struct Decl *new =
+        CreateFunctionDecl(ctx->ast, BuiltinLoc, intern, prototype, &params, &attrs, false, true, false, false);
+    parser_put(ctx, intern, new, NS_IDENT);
 }
 
 void parser_declare_file_builtins(struct parser *ctx, struct QualType *file)
@@ -1469,14 +1479,15 @@ void parser_skip(struct parser *ctx, enum StopFlags flags)
     }
 }
 
-static void builtin_typedef(struct parser *ctx, struct list_head *decls, struct sv ty_sym, struct QualType *type)
+static void builtin_typedef(struct parser *ctx, struct list_head *decls, struct sv symbol, struct QualType *type)
 {
     LIST_HEAD(empty);
 
-    struct Decl *typedef_decl = CreateTypedefDecl(ctx->ast, BuiltinLoc, ty_sym, type, &empty);
-    parser_put(ctx, ty_sym, typedef_decl, NS_IDENT);
+    const char *intern = intern_sv(&ctx->ast->driver->intern, symbol);
+    struct Decl *new = CreateTypedefDecl(ctx->ast, BuiltinLoc, intern, type, &empty);
+    parser_put(ctx, intern, new, NS_IDENT);
 
-    list_add_tail(&typedef_decl->node, decls);
+    list_add_tail(&new->node, decls);
 }
 
 struct TranslationUnitDecl *parse_translation_unit(struct parser *ctx)
