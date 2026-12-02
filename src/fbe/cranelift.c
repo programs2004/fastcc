@@ -126,7 +126,7 @@ static void cl_module_init(struct CLModule *ctx, struct LirModule *lir_module, s
 #endif
 
     struct target *target = ctx->lir_module->target;
-    ctx->module = cranelift_module_create(target->triple, cl_opt_level(driver->level), verify);
+    ctx->module = cranelift_module_create(target->triple, cl_opt_level(driver->level), verify, driver->asm_only);
 }
 
 static void cl_module_dispose(struct CLModule *ctx)
@@ -143,8 +143,6 @@ struct CLBuilder {
     struct CLModule *module;
     struct LirBlock *current;
     struct LirFunction *function;
-
-    CraneliftContext context;
     struct CraneliftBuilder *builder;
 };
 
@@ -197,8 +195,6 @@ static void cl_block_params(struct CLBuilder *fn, struct LirBlock *block);
 
 static CraneliftBlock cl_block(struct CLBuilder *fn, struct LirBlock *block);
 
-static struct CraneliftSignature *function_signature_create(struct CLModule *ctx, struct LirSignature *signature);
-
 static void cl_builder_init(struct CLBuilder *ctx, struct CLModule *module, struct LirFunction *function)
 {
     ctx->blocks = RB_ROOT;
@@ -208,9 +204,8 @@ static void cl_builder_init(struct CLBuilder *ctx, struct CLModule *module, stru
     ctx->module = module;
     ctx->function = function;
 
-    struct CraneliftSignature *sig = function_signature_create(module, function->signature);
-    ctx->context = cranelift_context_create(module->module, &sig, function->name);
-    ctx->builder = cranelift_builder_create(module->module, ctx->context);
+    CraneliftFunction value = cl_symbol_get(module, &function->symbol);
+    ctx->builder = cranelift_builder_create(module->module, value);
 }
 
 static void cl_builder_append(struct CLBuilder *fn, struct LirBlock *block)
@@ -225,7 +220,7 @@ static void cl_builder_dispose(struct CLBuilder *ctx)
     CraneliftFunction function = cl_symbol_get(ctx->module, &ctx->function->symbol);
     arena_dispose(&ctx->arena);
     cranelift_finalize(ctx->builder, ctx->module->module);
-    cranelift_define_function(ctx->module->module, function, ctx->context);
+    cranelift_define_function(ctx->module->module, function);
 }
 
 static CraneliftType cl_vector_type(struct CLModule *ctx, struct LirVectorType *type)
@@ -721,8 +716,7 @@ struct VariadicThunk {
     struct hlist_node node;
 };
 
-static CraneliftFunction cl_variadic_thunk_x86_64(struct CLModule *ctx, struct CraneliftSignature *signature,
-                                                  struct LirFunction *callee, u8 fp_used)
+static CraneliftFunction cl_variadic_thunk_x86_64(struct CLModule *ctx, struct LirFunction *callee, u8 fp_used)
 {
     struct VariadicThunk *it;
     hash_for_each_possible (ctx->variadics, it, node, (uintptr_t)callee) {
@@ -742,14 +736,13 @@ static CraneliftFunction cl_variadic_thunk_x86_64(struct CLModule *ctx, struct C
     struct VariadicThunk *new = arena_bump(&ctx->arena, sizeof *new);
     new->callee = callee;
     new->fp_used = fp_used;
-    new->function = cranelift_define_function_bytes(ctx->module, signature, bytes, sizeof bytes, &reloc, 1);
+    new->function = cranelift_define_function_bytes(ctx->module, bytes, sizeof bytes, &reloc, 1);
 
     hash_add(ctx->variadics, &new->node, (uintptr_t)callee);
     return new->function;
 }
 
-static CraneliftFunction cl_variadic_thunk_indirect_x86_64(struct CLModule *ctx, struct CraneliftSignature *signature,
-                                                           struct VariadicUsage usage)
+static CraneliftFunction cl_variadic_thunk_indirect_x86_64(struct CLModule *ctx, struct VariadicUsage usage)
 {
     // movb $fp_used, %al
     u8 bytes[9] = {0xb0, usage.fp_used};
@@ -779,14 +772,13 @@ static CraneliftFunction cl_variadic_thunk_indirect_x86_64(struct CLModule *ctx,
     }
 
     struct CraneliftFunctionReloc reloc = {};
-    return cranelift_define_function_bytes(ctx->module, signature, bytes, num_bytes, &reloc, 0);
+    return cranelift_define_function_bytes(ctx->module, bytes, num_bytes, &reloc, 0);
 }
 
 static void cl_call(struct CLBuilder *ctx, struct LirCallInst *inst, struct LirFunction *function,
                     CraneliftValue results[])
 {
     struct LirSignature *signature = inst->signature;
-    struct CraneliftSignature *new = call_signature_create(ctx->module, signature);
 
     size_t count;
     CraneliftValue *values = cl_call_values(ctx, signature, inst->args, &count);
@@ -800,12 +792,13 @@ static void cl_call(struct CLBuilder *ctx, struct LirCallInst *inst, struct LirF
     CraneliftFunction callee;
     if (target_x86_64(ctx->module->lir_module->target)) {
         struct VariadicUsage usage = variadic_usage(ctx->module, signature);
-        callee = cl_variadic_thunk_x86_64(ctx->module, new, function, usage.fp_used);
+        callee = cl_variadic_thunk_x86_64(ctx->module, function, usage.fp_used);
     } else {
         callee = cl_symbol_get(ctx->module, &function->symbol);
     }
 
-    cranelift_call_with_signature(ctx->builder, ctx->module->module, new, callee, values, count, results);
+    struct CraneliftSignature *new = call_signature_create(ctx->module, signature);
+    cranelift_call_with_signature(ctx->builder, new, callee, values, count, results);
 }
 
 static void cl_call_indirect(struct CLBuilder *ctx, struct LirCallInst *inst, CraneliftValue results[])
@@ -826,8 +819,8 @@ static void cl_call_indirect(struct CLBuilder *ctx, struct LirCallInst *inst, Cr
         cranelift_signature_add_param(new, CRANELIFT_TYPE_I64, CRANELIFT_ARGUMENT_EXTENSION_NONE);
 
         struct VariadicUsage usage = variadic_usage(ctx->module, signature);
-        CraneliftFunction thunk = cl_variadic_thunk_indirect_x86_64(ctx->module, new, usage);
-        cranelift_call_with_signature(ctx->builder, ctx->module->module, new, thunk, values, count, results);
+        CraneliftFunction thunk = cl_variadic_thunk_indirect_x86_64(ctx->module, usage);
+        cranelift_call_with_signature(ctx->builder, new, thunk, values, count, results);
         return;
     }
 

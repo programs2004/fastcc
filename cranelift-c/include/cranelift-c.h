@@ -13,7 +13,6 @@ struct CraneliftSignature;
 typedef u32 CraneliftBlock;
 typedef u32 CraneliftValue;
 typedef u32 CraneliftGlobal;
-typedef u32 CraneliftContext;
 typedef u32 CraneliftFunction;
 typedef u32 CraneliftStackSlot;
 
@@ -99,7 +98,7 @@ struct CraneliftFunctionReloc {
 
 u8 cranelift_type_size(CraneliftType type);
 
-struct CraneliftModule *cranelift_module_create(const char *target, CraneliftOptLevel level, bool verify);
+struct CraneliftModule *cranelift_module_create(const char *target, CraneliftOptLevel level, bool verify, bool dump);
 
 void cranelift_dispose(struct CraneliftModule *ctx);
 
@@ -110,17 +109,13 @@ bool cranelift_write_obj(struct CraneliftModule *ctx, const char *path);
 CraneliftFunction cranelift_declare_function(struct CraneliftModule *ctx, struct CraneliftSignature *sig,
                                              const char *name, CraneliftLinkage linkage);
 
-void cranelift_define_function(struct CraneliftModule *ctx, CraneliftFunction func, CraneliftContext context);
+void cranelift_define_function(struct CraneliftModule *ctx, CraneliftFunction func);
 
-CraneliftFunction cranelift_define_function_bytes(struct CraneliftModule *ctx, struct CraneliftSignature *sig,
-                                                  const u8 bytes[], size_t num_bytes,
+CraneliftFunction cranelift_define_function_bytes(struct CraneliftModule *ctx, const u8 bytes[], size_t num_bytes,
                                                   const struct CraneliftFunctionReloc relocs[], size_t num_relocs);
 
 CraneliftGlobal cranelift_declare_global(struct CraneliftModule *ctx, const char *name, CraneliftLinkage linkage,
                                          bool readonly);
-
-CraneliftContext cranelift_context_create(struct CraneliftModule *ctx, struct CraneliftSignature **sig,
-                                          const char *name);
 
 struct CraneliftSignature *cranelift_signature_create(struct CraneliftModule *module);
 
@@ -146,7 +141,7 @@ void cranelift_data_write_function_addr(struct CraneliftModule *ctx, struct Cran
 
 void cranelift_global_init(struct CraneliftModule *ctx, CraneliftGlobal global, struct CraneliftData *data);
 
-struct CraneliftBuilder *cranelift_builder_create(struct CraneliftModule *ctx, CraneliftContext context);
+struct CraneliftBuilder *cranelift_builder_create(struct CraneliftModule *ctx, CraneliftFunction func);
 
 CraneliftBlock cranelift_create_block(struct CraneliftBuilder *ctx);
 
@@ -229,9 +224,9 @@ void cranelift_finalize(struct CraneliftBuilder *ctx, struct CraneliftModule *mo
 size_t cranelift_call(struct CraneliftBuilder *ctx, struct CraneliftModule *module, CraneliftFunction func,
                       CraneliftValue args[], size_t num_args, CraneliftValue results[]);
 
-size_t cranelift_call_with_signature(struct CraneliftBuilder *ctx, struct CraneliftModule *module,
-                                     struct CraneliftSignature *sig, CraneliftFunction func, CraneliftValue args[],
-                                     size_t num_args, CraneliftValue results[]);
+size_t cranelift_call_with_signature(struct CraneliftBuilder *ctx, struct CraneliftSignature *sig,
+                                     CraneliftFunction func, CraneliftValue args[], size_t num_args,
+                                     CraneliftValue results[]);
 
 CraneliftValue cranelift_function_addr(struct CraneliftBuilder *ctx, struct CraneliftModule *module,
                                        CraneliftFunction func);
