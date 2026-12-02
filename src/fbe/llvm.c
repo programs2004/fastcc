@@ -143,6 +143,10 @@ static bool llvm_module_init(struct LLVMModule *ctx, struct driver *driver)
 
     LLVMCodeGenOptLevel codegen_level = llvm_codegen_level(driver->level);
     ctx->machine = LLVMCreateTargetMachine(target, triple, "", "", codegen_level, LLVMRelocPIC, LLVMCodeModelDefault);
+
+    if (codegen_level == LLVMCodeGenLevelNone)
+        LLVMSetTargetMachineGlobalISel(ctx->machine, false);
+
     ctx->layout = LLVMCreateTargetDataLayout(ctx->machine);
 
     char *layout = LLVMCopyStringRepOfTargetData(ctx->layout);
