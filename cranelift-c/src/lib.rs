@@ -4,7 +4,7 @@ use cranelift_codegen::binemit::Reloc;
 use cranelift_codegen::ir::{
     AbiParam, ArgumentExtension, ArgumentPurpose, AtomicRmwOp, Block, BlockArg, Endianness,
     InstBuilder, MemFlagsData, Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Type,
-    UserFuncName, Value,
+    UserExternalName, UserFuncName, Value,
 };
 use cranelift_codegen::isa;
 use cranelift_codegen::settings;
@@ -236,7 +236,6 @@ fn align_shift(align: u8) -> u8 {
 pub type CraneliftBlock = u32;
 pub type CraneliftValue = u32;
 pub type CraneliftGlobal = u32;
-pub type CraneliftContext = u32;
 pub type CraneliftFunction = u32;
 pub type CraneliftStackSlot = u32;
 
@@ -288,7 +287,8 @@ pub struct CraneliftData {
 pub struct CraneliftModule {
     module: Option<ObjectModule>,
     builder: FunctionBuilderContext,
-    contexts: Vec<Context>,
+    context: Context,
+    dump: Option<String>,
     exact_global_names: Vec<(DataId, Vec<u8>)>,
     exact_function_names: Vec<(FuncId, Vec<u8>)>,
 }
@@ -342,6 +342,7 @@ pub extern "C" fn cranelift_module_create(
     triple: *const c_char,
     level: CraneliftOptLevel,
     verify: bool,
+    dump: bool,
 ) -> *mut CraneliftModule {
     let mut flag_builder = settings::builder();
     flag_builder.set("is_pic", "true").unwrap();
@@ -376,11 +377,13 @@ pub extern "C" fn cranelift_module_create(
     };
 
     let module = ObjectModule::new(builder);
+    let context = module.make_context();
 
     Box::into_raw(Box::new(CraneliftModule {
         module: Some(module),
         builder: FunctionBuilderContext::new(),
-        contexts: Vec::new(),
+        context,
+        dump: dump.then(String::new),
         exact_global_names: Vec::new(),
         exact_function_names: Vec::new(),
     }))
@@ -457,35 +460,24 @@ pub extern "C" fn cranelift_signature_add_return(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_context_create(
-    module: *mut CraneliftModule,
-    psig: *mut *mut CraneliftSignature,
-    name: *const c_char,
-) -> CraneliftContext {
-    unsafe {
-        let sig = *psig;
-        let signature = *Box::from_raw(sig);
-        *psig = std::ptr::null_mut();
-
-        let module = &mut *module;
-        let idx = module.contexts.len() as u32;
-        let mut ctx = Context::new();
-        let func_name = CStr::from_ptr(name).to_string_lossy().into_owned();
-        ctx.func.name = UserFuncName::testcase(&func_name);
-        ctx.func.signature = signature;
-        module.contexts.push(ctx);
-        idx
-    }
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn cranelift_builder_create(
     module: *mut CraneliftModule,
-    ctx: CraneliftContext,
+    func: CraneliftFunction,
 ) -> *mut CraneliftBuilder {
     unsafe {
         let module = &mut *module;
-        let func_ptr = &mut module.contexts[ctx as usize].func as *mut _;
+        let id = FuncId::from_u32(func);
+        let decl = module
+            .module
+            .as_ref()
+            .unwrap()
+            .declarations()
+            .get_function_decl(id);
+
+        module.context.func.name = UserFuncName::testcase(decl.linkage_name(id).as_bytes());
+        module.context.func.signature = decl.signature.clone();
+
+        let func_ptr = &mut module.context.func as *mut _;
         let builder_ctx_ptr = &mut module.builder as *mut FunctionBuilderContext;
         let builder = FunctionBuilder::new(&mut *func_ptr, &mut *builder_ctx_ptr);
         Box::into_raw(Box::new(builder))
@@ -2062,14 +2054,7 @@ pub extern "C" fn cranelift_write_ir(module: *const CraneliftModule, path: *cons
     unsafe {
         let path_str = CStr::from_ptr(path).to_string_lossy().into_owned();
         let module = &*module;
-        let mut ir = String::new();
-        for ctx in &module.contexts {
-            if !ir.is_empty() {
-                ir.push_str("\n\n");
-            }
-            ir.push_str(&format!("{}", ctx.func.display()));
-        }
-        std::fs::write(path_str, ir).is_ok()
+        std::fs::write(path_str, module.dump.as_ref().unwrap()).is_ok()
     }
 }
 
@@ -2115,7 +2100,7 @@ pub extern "C" fn cranelift_declare_function(
     linkage: CraneliftLinkage,
 ) -> CraneliftFunction {
     unsafe {
-        let signature = &*sig;
+        let signature = *Box::from_raw(sig);
 
         let module = &mut *module;
         let func_name = CStr::from_ptr(name).to_string_lossy().into_owned();
@@ -2123,7 +2108,7 @@ pub extern "C" fn cranelift_declare_function(
             .module
             .as_mut()
             .unwrap()
-            .declare_function(&func_name, linkage.into(), signature)
+            .declare_function(&func_name, linkage.into(), &signature)
             .unwrap();
 
         if !module
@@ -2141,28 +2126,28 @@ pub extern "C" fn cranelift_declare_function(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_define_function(
-    module: *mut CraneliftModule,
-    func: CraneliftFunction,
-    ctx: CraneliftContext,
-) {
+pub extern "C" fn cranelift_define_function(module: *mut CraneliftModule, func: CraneliftFunction) {
     unsafe {
         let module = &mut *module;
-        let context = &mut module.contexts[ctx as usize];
-
-        module
-            .module
-            .as_mut()
-            .unwrap()
-            .define_function(FuncId::from_u32(func), context)
+        let obj_module = module.module.as_mut().unwrap();
+        obj_module
+            .define_function(FuncId::from_u32(func), &mut module.context)
             .unwrap();
+
+        if let Some(dump) = &mut module.dump {
+            if !dump.is_empty() {
+                dump.push_str("\n\n");
+            }
+            dump.push_str(&format!("{}", module.context.func.display()));
+        }
+
+        obj_module.clear_context(&mut module.context);
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn cranelift_define_function_bytes(
     module: *mut CraneliftModule,
-    sig: *const CraneliftSignature,
     bytes: *const u8,
     num_bytes: usize,
     relocs: *const CraneliftFunctionReloc,
@@ -2170,7 +2155,8 @@ pub extern "C" fn cranelift_define_function_bytes(
 ) -> CraneliftFunction {
     unsafe {
         let module = (*module).module.as_mut().unwrap();
-        let func = module.declare_anonymous_function(&*sig).unwrap();
+        let signature = module.make_signature();
+        let func = module.declare_anonymous_function(&signature).unwrap();
         let bytes = std::slice::from_raw_parts(bytes, num_bytes);
         let relocs: Vec<_> = std::slice::from_raw_parts(relocs, num_relocs)
             .iter()
@@ -2360,7 +2346,6 @@ pub extern "C" fn cranelift_call(
 #[unsafe(no_mangle)]
 pub extern "C" fn cranelift_call_with_signature(
     builder: *mut CraneliftBuilder,
-    module: *mut CraneliftModule,
     sig: *mut CraneliftSignature,
     func: CraneliftFunction,
     args: *const CraneliftValue,
@@ -2368,17 +2353,22 @@ pub extern "C" fn cranelift_call_with_signature(
     results: *mut CraneliftValue,
 ) -> usize {
     unsafe {
-        let module = &mut *module;
         let arg_slice = std::slice::from_raw_parts(args, arg_count);
         let signature = *Box::from_raw(sig);
         let sig_ref = builder_mut(builder).import_signature(signature);
-        let module_obj = module.module.as_mut().unwrap();
-        let func_ref =
-            module_obj.declare_func_in_func(FuncId::from_u32(func), builder_mut(builder).func);
+        let name_ref = builder_mut(builder)
+            .func
+            .declare_imported_user_function(UserExternalName {
+                namespace: 0,
+                index: func,
+            });
 
-        let ext_func = &mut builder_mut(builder).func.dfg.ext_funcs[func_ref];
-        ext_func.colocated = true;
-        ext_func.signature = sig_ref;
+        let func_ref = builder_mut(builder).import_function(ExtFuncData {
+            name: ExternalName::user(name_ref),
+            signature: sig_ref,
+            colocated: true,
+            patchable: false,
+        });
 
         let arg_values: Vec<Value> = arg_slice.iter().map(|&a| Value::from_u32(a)).collect();
         let call = builder_mut(builder).ins().call(func_ref, &arg_values);
