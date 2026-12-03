@@ -163,14 +163,11 @@ static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl
 {
     codegen_enter_function(ctx, decl);
 
-    struct MirBlock *entry = hir_block_new(&ctx->builder);
-    hir_builder_append(&ctx->builder, entry);
-
-    struct HirFunction *function = ctx->builder.function;
-
-    if (!strcmp(decl->symbol, "main")) {
-        struct HirValue zero = hir_emit_zero(ctx->module, function->type->result);
-        hir_emit_store(&ctx->builder, function->result, zero);
+    if (decl->has_implicit_return_zero) {
+        struct HirValue result = hir_function_result(&ctx->builder);
+        struct HirType *type = container_of(result.type, struct HirPointerType, type)->pointee;
+        struct HirValue zero = hir_emit_zero(ctx->module, type);
+        hir_emit_store(&ctx->builder, result, zero);
     }
 
     codegen_store_params(ctx, decl);

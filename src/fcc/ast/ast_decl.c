@@ -406,7 +406,9 @@ static void diagnose_main_signature(struct ASTContext *ctx, struct FunctionDecl 
     }
 
     struct Type *return_ty = type_canonical(prototype->return_ty->base);
-    if (!IsBuiltinClass(return_ty, Int)) {
+    if (IsBuiltinClass(return_ty, Int)) {
+        decl->has_implicit_return_zero = true;
+    } else {
         decl->is_invalid = true;
         report_error(ctx->report, decl->Loc, "'main' must return 'int'");
     }
@@ -507,6 +509,7 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, const
     new->is_extern = is_extern;
     new->is_inline = is_inline;
     new->is_noreturn = is_noreturn;
+    new->has_implicit_return_zero = false;
 
     enum BuiltinFunctionClass builtin = function_builtin(ctx, symbol);
     if (builtin != BI_NONE) {

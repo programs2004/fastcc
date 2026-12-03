@@ -314,6 +314,8 @@ void hir_builder_dispose(struct HirBuilder *ctx);
 
 struct HirValue *hir_function_params(struct HirBuilder *ctx);
 
+struct HirValue hir_function_result(struct HirBuilder *ctx);
+
 struct MirBlock *hir_block_new(struct HirBuilder *ctx);
 
 void hir_builder_append(struct HirBuilder *ctx, struct MirBlock *block);

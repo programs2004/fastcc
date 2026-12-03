@@ -251,7 +251,7 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
 
         struct HirValue alloca;
         if (var->is_nrvo) {
-            alloca = ctx->builder.function->result;
+            alloca = hir_function_result(&ctx->builder);
         } else {
             alloca = hir_emit_alloca(&ctx->builder, type);
         }
@@ -276,10 +276,12 @@ static void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *stmt)
         return;
     }
 
+    struct HirValue addr = hir_function_result(&ctx->builder);
     if (!stmt->nrvo || !stmt->nrvo->is_nrvo)
-        codegen_store_expr(ctx, result, ctx->builder.function->result);
+        codegen_store_expr(ctx, result, addr);
 
-    hir_emit_br(&ctx->builder, ctx->builder.function->bb_return);
+    struct HirValue value = hir_emit_load(&ctx->builder, addr);
+    hir_emit_return(&ctx->builder, value);
 }
 
 void codegen_stmt(struct codegen *ctx, struct Stmt *stmt)
