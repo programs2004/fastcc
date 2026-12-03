@@ -440,6 +440,11 @@ static struct ExprConstant *eval_init_scalar(struct ASTContext *ctx, struct Init
 static struct ExprConstant *eval_unary_expr_or_type_trait(struct ASTContext *ctx, struct UnaryExprOrTypeTraitExpr *expr)
 {
     struct QualType *type = expr->SubType ? expr->SubType : expr->SubExpr->type;
+
+    struct Type *canon = type_canonical(type->base);
+    if (expr->IsSizeof && IsVariableArrayType(canon))
+        return CreateInvalidConstant(ctx);
+
     size_t value = expr->IsSizeof ? type_sizeof(ctx, type->base) : type_alignof(ctx, type->base);
     return CreateIntegerConstantAs(ctx, GetSizeType(ctx)->base, u64_to_mps(value));
 }
@@ -581,7 +586,11 @@ static struct ExprConstant *eval_lvalue_address(struct ASTContext *ctx, struct E
         if (zu(mps_log2(integral->value)) >= sizeof(size_t) * 8)
             return CreateInvalidConstant(ctx);
 
-        size_t elem = type_sizeof(ctx, subscript->type->base);
+        struct Type *type = type_canonical(subscript->type->base);
+        if (IsVariableArrayType(type))
+            return CreateInvalidConstant(ctx);
+
+        size_t elem = type_sizeof(ctx, type);
         return eval_address_offset(ctx, address, elem * mps_to_u64(integral->value));
     }
 
@@ -694,8 +703,12 @@ static struct ExprConstant *eval_pointer_arithmetic(struct ASTContext *ctx, stru
     switch (expr->opcode) {
     case BE_Add: {
         struct QualType *pointee = GetPointeeType(expr->type->base);
-        size_t scale = type_sizeof(ctx, pointee->base);
 
+        struct Type *canon = type_canonical(pointee->base);
+        if (IsVariableArrayType(canon))
+            return CreateInvalidConstant(ctx);
+
+        size_t scale = type_sizeof(ctx, canon);
         if (IsIntegerConstant(LHS)) {
             auto integral = container_of(LHS, struct IntegerConstant, constant);
             s64 count = mps_to_s64(integral->value);
@@ -715,7 +728,12 @@ static struct ExprConstant *eval_pointer_arithmetic(struct ASTContext *ctx, stru
             return CreateInvalidConstant(ctx);
 
         struct QualType *pointee = GetPointeeType(expr->type->base);
-        size_t scale = type_sizeof(ctx, pointee->base);
+
+        struct Type *canon = type_canonical(pointee->base);
+        if (IsVariableArrayType(canon))
+            return CreateInvalidConstant(ctx);
+
+        size_t scale = type_sizeof(ctx, canon);
 
         auto integral = container_of(RHS, struct IntegerConstant, constant);
         s64 count = mps_to_s64(mps_neg(integral->value));

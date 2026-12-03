@@ -100,3 +100,111 @@ void invalid_vla_typedef_storage(int size)
     // CHECK: error: variable length array declaration cannot have 'extern' linkage
     extern VLA extern_array;
 }
+
+// CHECK: error: variable length array declaration not allowed at file scope
+int g19[2][n];
+
+// CHECK: error: variable length array declaration not allowed at file scope
+typedef int g20[2][n];
+
+// CHECK: error: variable length array declaration cannot have 'static' storage duration
+void static_vla_element(int size)
+{
+    static int a[2][size];
+}
+
+// CHECK: error: variable length array declaration cannot have 'extern' linkage
+void extern_vla_element(int size)
+{
+    extern int a[2][size];
+}
+
+// CHECK: error: variably modified type declaration cannot have 'extern' linkage
+void extern_vla_return(int size)
+{
+    extern int (*(*a)(void))[size];
+}
+
+// CHECK: error: variably modified type declaration cannot have 'extern' linkage
+void extern_vla_atomic(int size)
+{
+    extern _Atomic(int (*)[size]) a;
+}
+
+// CHECK: error: variably modified type declaration not allowed at file scope
+int (*g21)[n];
+
+// CHECK: error: variably modified type declaration not allowed at file scope
+typedef int (*g22)[n];
+
+// CHECK: error: variably modified type declaration not allowed at file scope
+typeof(int[n]) *g23;
+
+// CHECK: error: function declaration cannot have variably modified type
+int (*g24(void))[n];
+
+// CHECK: error: function declaration cannot have variably modified type
+void block_function_return(int size)
+{
+    int (*f(void))[size];
+}
+
+// CHECK: error: variable-sized object may not be initialized
+void vla_list_init(int size)
+{
+    int a[size] = {1};
+}
+
+// CHECK: error: variable-sized object may not be initialized
+void vla_scalar_init(int size)
+{
+    int a[size] = 1;
+}
+
+// CHECK: error: variable-sized object may not be initialized
+void vla_string_init(int size)
+{
+    char a[size] = "x";
+}
+
+// CHECK: error: variable-sized object may not be initialized
+void vla_braced_string_init(int size)
+{
+    char a[size] = {"x"};
+}
+
+// CHECK: error: variable-sized object may not be initialized
+void vla_element_init(int size)
+{
+    int a[2][size] = {{1}};
+}
+
+// CHECK: error: compound literal cannot be of variable-length array type
+void vla_compound_literal(int size)
+{
+    int *p = (int[size]){1};
+}
+
+// CHECK: error: compound literal cannot be of variable-length array type
+void vla_empty_compound_literal(int size)
+{
+    int *p = (int[size]){};
+}
+
+// CHECK: error: variable length array declaration not allowed at file scope
+int g25[n] = {1, 2};
+
+// CHECK: error: variably modified type declaration not allowed at file scope
+int (*g26)[n] = 0;
+
+// CHECK: error: variable length array declaration cannot have 'static' storage duration
+void static_vla_init(int size)
+{
+    static int a[size] = {1};
+}
+
+// CHECK: error: variable length array declaration cannot have 'extern' linkage
+void extern_vla_init(int size)
+{
+    extern int a[size] = {1};
+}

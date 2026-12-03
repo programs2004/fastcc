@@ -40,6 +40,12 @@ int main(void)
     int n;
     _Generic(0, int[n]: 1);
 
+    // CHECK: error: type 'int (*(*)(void))[n]' in generic association is a variably modified type
+    _Generic(0, int (*(*)(void))[n]: 1);
+
+    // CHECK: error: type '_Atomic(int (*)[n])' in generic association is a variably modified type
+    _Generic(0, _Atomic(int (*)[n]): 1);
+
     // CHECK: error: type 'int' in generic association compatible with previously specified type 'int'
     _Generic(0, int: 1, int: 2);
 

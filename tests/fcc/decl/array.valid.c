@@ -33,9 +33,30 @@ void fvla(int m, int C[m][m])
 }
 
 void proto_star(int a[*]);
+void proto_ptr_star(int (*a)[*]);
+void proto_star_element(int a[][*]);
+void proto_star_operand(int size, int a[size * 2]);
 void proto_vla(int n, int a[n]);
 void proto_ptr_vla(int n, int (*a)[n]);
 void def_vla(int n, int a[n]);
 
 const char *ptr = "string";
 const char str[] = "string";
+
+void vla_element_size(int size)
+{
+    int zero[0][size];
+    int negative[-1][size];
+}
+
+void vla_empty_init(int size)
+{
+    int a[size] = {};
+    int b[2][size] = {};
+    int (*p)[size] = nullptr;
+}
+
+void vla_function_pointer(int size)
+{
+    int (*(*f)(void))[size];
+}

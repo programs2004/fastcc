@@ -1,5 +1,6 @@
 #include "ast_type.h"
 
+#include "ast.h"
 #include "ast_expr.h"
 
 #include "linux/align.h"
@@ -245,9 +246,21 @@ bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type)
             continue;
         }
 
+        if (IsAtomicType(canon)) {
+            auto type = container_of(canon, struct AtomicType, type);
+            canon = type_canonical(type->value->base);
+            continue;
+        }
+
         if (IsPointerType(canon)) {
             auto type = container_of(canon, struct PointerType, type);
             canon = type_canonical(type->pointee->base);
+            continue;
+        }
+
+        if (IsFunctionProtoType(canon)) {
+            auto type = container_of(canon, struct FunctionProtoType, type);
+            canon = type_canonical(type->return_ty->base);
             continue;
         }
 
@@ -616,7 +629,11 @@ static void type_suffix(FFILE *ctx, struct QualType *type, bool empty)
 
     case VariableArray: {
         auto derived = type_container_of(type, struct VariableArrayType);
-        fcc_putf(ctx, "[%E]", derived->size);
+        if (derived->size) {
+            fcc_putf(ctx, "[%E]", derived->size);
+        } else {
+            fcc_puts(ctx, "[*]");
+        }
         type_suffix(ctx, derived->elem, empty);
         return;
     }
@@ -830,6 +847,7 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
         return derived->size * type_sizeof(ctx, derived->elem->base);
     }
 
+    case VariableArray:
     case IncompleteArray:
         return 0;
 
@@ -1047,7 +1065,7 @@ bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
     case VariableArray: {
         auto ta = type_container_of(a, struct VariableArrayType);
         auto tb = type_container_of(b, struct VariableArrayType);
-        return (ta->quals == tb->quals) && type_equals(ctx, ta->elem, tb->elem);
+        return (ta->size == tb->size && ta->quals == tb->quals) && type_equals(ctx, ta->elem, tb->elem);
     }
 
     case IncompleteArray: {
@@ -1140,7 +1158,12 @@ bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b)
         return type_unqual_equals(ctx, ta->elem->base, tb->elem->base);
     }
 
-    case VariableArray:
+    case VariableArray: {
+        auto ta = container_of(a, struct VariableArrayType, type);
+        auto tb = container_of(b, struct VariableArrayType, type);
+        return ta->size == tb->size && type_unqual_equals(ctx, ta->elem->base, tb->elem->base);
+    }
+
     case IncompleteArray: {
         auto ta = container_of(a, struct IncompleteArrayType, type);
         auto tb = container_of(b, struct IncompleteArrayType, type);
@@ -1198,6 +1221,30 @@ bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b)
     }
 }
 
+static bool type_array_size(struct ASTContext *ctx, struct QualType *type, u64 *size)
+{
+    if (IsConstantArrayType(type->base)) {
+        *size = type_container_of(type, struct ConstantArrayType)->size;
+        return true;
+    }
+
+    if (IsVariableArrayType(type->base)) {
+        auto array = type_container_of(type, struct VariableArrayType);
+        if (!array->size)
+            return false;
+
+        struct ExprConstant *constant = expr_evaluate(ctx, array->size);
+        if (!IsIntegerConstant(constant))
+            return false;
+
+        auto integral = container_of(constant, struct IntegerConstant, constant);
+        *size = mps_to_u64(integral->value);
+        return true;
+    }
+
+    return false;
+}
+
 bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
 {
     a = type_desugar(ctx, a);
@@ -1245,13 +1292,9 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
         if (ta->quals != tb->quals)
             return false;
 
-        if (IsConstantArrayType(a->base) && IsConstantArrayType(b->base)) {
-            auto ca = type_container_of(a, struct ConstantArrayType);
-            auto cb = type_container_of(b, struct ConstantArrayType);
-
-            if (ca->size != cb->size)
-                return false;
-        }
+        u64 sa, sb;
+        if (type_array_size(ctx, a, &sa) && type_array_size(ctx, b, &sb) && sa != sb)
+            return false;
 
         return type_compatible(ctx, ta->elem, tb->elem);
     }

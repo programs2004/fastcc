@@ -224,6 +224,7 @@ struct VarDecl {
     };
 
     bool is_nrvo;
+    bool is_invalid;
     bool is_constexpr;
     struct Expr *expr;
     struct ExprConstant *constant;

@@ -430,7 +430,12 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
             struct Expr *size = arr_decl->size;
             enum typequal qual = arr_decl->qual & (TQ_CONST | TQ_RESTRICT | TQ_VOLATILE);
 
-            if (!size || arr_decl->is_star) {
+            if (arr_decl->is_star) {
+                type = CreateVariableArrayType(ctx->ast, type, nullptr, qual);
+                break;
+            }
+
+            if (!size) {
                 type = CreateIncompleteArrayType(ctx->ast, type, qual);
                 break;
             }
@@ -444,31 +449,36 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
             }
 
             struct ExprConstant *constant = expr_evaluate(ctx->ast, size);
-            if (IsIntegerConstant(constant)) {
-                auto integral = container_of(constant, struct IntegerConstant, constant);
-                if (!mps_sign(integral->value)) {
-                    report_warning(ctx->report, size->Loc, "zero size arrays are an extension");
-                }
+            struct Type *elem = type_canonical(type->base);
 
-                if (mps_sign(integral->value) < 0) {
-                    if (!decl->symbol) {
-                        report_error(ctx->report, size->Loc, "array size is negative");
-                    } else {
-                        report_error(ctx->report, size->Loc, "'%s' declared as an array with a negative size",
-                                     decl->symbol);
-                    }
-                    break;
-                }
-
-                if (zu(mps_log2(integral->value)) >= sizeof(size_t) * 8) {
-                    report_error(ctx->report, size->Loc, "array is too large (%U elements)", integral->value.mpi);
-                    break;
-                }
-
-                type = CreateConstantArrayType(ctx->ast, type, mps_to_u64(integral->value), qual);
-            } else {
+            // 6.7.7.3p4: an array whose size is not an integer constant expression
+            //            or whose element type does not have a known constant size is a variable length array.
+            if (!IsIntegerConstant(constant) || IsVariableArrayType(elem)) {
                 type = CreateVariableArrayType(ctx->ast, type, size, qual);
+                break;
             }
+
+            auto integral = container_of(constant, struct IntegerConstant, constant);
+            if (!mps_sign(integral->value)) {
+                report_warning(ctx->report, size->Loc, "zero size arrays are an extension");
+            }
+
+            if (mps_sign(integral->value) < 0) {
+                if (!decl->symbol) {
+                    report_error(ctx->report, size->Loc, "array size is negative");
+                } else {
+                    report_error(ctx->report, size->Loc, "'%s' declared as an array with a negative size",
+                                 decl->symbol);
+                }
+                break;
+            }
+
+            if (zu(mps_log2(integral->value)) >= sizeof(size_t) * 8) {
+                report_error(ctx->report, size->Loc, "array is too large (%U elements)", integral->value.mpi);
+                break;
+            }
+
+            type = CreateConstantArrayType(ctx->ast, type, mps_to_u64(integral->value), qual);
             break;
         }
         }

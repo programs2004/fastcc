@@ -3480,6 +3480,21 @@ static void CheckDesignatedInitializer(struct ASTContext *ctx, struct InitReader
 static void CheckArrayType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst, bool top)
 {
     struct InitListExpr *init = dst->init;
+    struct Type *canon = type_canonical(init->type->base);
+
+    // 6.7.11p4: an entity of variable length array type shall not be initialized except by an empty initializer.
+    if (IsVariableArrayType(canon)) {
+        if (!reader_empty(src)) {
+            auto array = container_of(canon, struct VariableArrayType, type);
+            report_error(ctx->report, array->size->Loc, "variable-sized object may not be initialized");
+        }
+
+        while (!reader_empty(src))
+            reader_next(src);
+
+        return;
+    }
+
     if (!reader_empty(src)) {
         struct Expr *next = reader_peek(src);
         if (IsStringLiteralInit(ctx, next, init->type->base)) {
@@ -3490,15 +3505,13 @@ static void CheckArrayType(struct ASTContext *ctx, struct InitReader *src, struc
         }
     }
 
-    struct Type *canon = type_canonical(init->type->base);
-    struct QualType *elem = GetElementType(ctx, init->type);
-
     size_t max = zu(-1);
     if (IsConstantArrayType(canon)) {
         auto array = container_of(canon, struct ConstantArrayType, type);
         max = array->size;
     }
 
+    struct QualType *elem = GetElementType(ctx, init->type);
     while (!reader_empty(src)) {
         struct Expr *next = reader_peek(src);
         if (next->kind == DesignatedInitExpr) {
@@ -3716,11 +3729,8 @@ struct Expr *CompleteInitListExpr(struct ASTContext *ctx, struct InitListExpr *i
 struct Expr *CreateCompoundLiteralExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type,
                                        struct Expr *expr)
 {
-    if (IsErrorType(expr->type->base))
-        return CreateRecoveryExpr(ctx, Loc);
-
-    auto init = container_of(expr, struct InitListExpr, expr);
-    assert(init->kind == InitListExpr);
+    auto syntactic = container_of(expr, struct InitListExpr, expr);
+    assert(syntactic->kind == InitListExpr);
 
     struct Type *canon = type_canonical(type->base);
     if (IsVariableArrayType(canon)) {
@@ -3728,6 +3738,11 @@ struct Expr *CreateCompoundLiteralExpr(struct ASTContext *ctx, struct SrcLoc Loc
         return CreateRecoveryExpr(ctx, Loc);
     }
 
+    struct Expr *completed = CompleteInitListExpr(ctx, syntactic, type);
+    if (IsErrorType(completed->type->base))
+        return CreateRecoveryExpr(ctx, Loc);
+
+    auto init = container_of(completed, struct InitListExpr, expr);
     if (IsIncompleteArrayType(canon)) {
         struct QualType *elem_ty = GetElementType(ctx, type);
         type = CreateConstantArrayType(ctx, elem_ty, list_count_nodes(&init->inits), TQ_NONE);

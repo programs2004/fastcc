@@ -72,3 +72,21 @@ void *function_mismatch(int condition, void *a, void (*b)(void))
 {
     return condition ? a : b;
 }
+
+// CHECK: error: 'int (*)[3][m]' and 'int (*)[2][3]' are not pointers to compatible types
+void vla_size_subtraction(int m, int (*a)[3][m], int (*b)[2][3])
+{
+    (void)(a - b);
+}
+
+// CHECK: warning: comparison of distinct pointer types ('int (*)[3][m]' and 'int (*)[2][m]')
+int vla_size_equality(int m, int (*a)[3][m], int (*b)[2][m])
+{
+    return a == b;
+}
+
+// CHECK: warning: pointer type mismatch ('int (*)[m][4]' and 'int (*)[2][3]')
+void *vla_element_mismatch(int condition, int m, int (*a)[m][4], int (*b)[2][3])
+{
+    return condition ? a : b;
+}

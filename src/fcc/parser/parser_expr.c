@@ -7,8 +7,6 @@
 #include <assert.h>
 #include <string.h>
 
-static struct Expr *parse_syntactic_initializer(struct parser *ctx);
-
 static bool parse_designators(struct parser *ctx, struct list_head *designators)
 {
     /**
@@ -80,14 +78,14 @@ static struct Expr *parse_designated_initializer(struct parser *ctx)
     if (!parse_designators(ctx, &designators))
         return nullptr;
 
-    struct Expr *init = parse_syntactic_initializer(ctx);
+    struct Expr *init = parse_initializer(ctx);
     if (expr_invalid(init))
         return nullptr;
 
     return CreateDesignatedInitExpr(ctx->ast, tt.Loc, init, &designators);
 }
 
-static struct Expr *parse_syntactic_braced_initializer(struct parser *ctx)
+struct Expr *parse_braced_initializer(struct parser *ctx)
 {
     /**
      * initializer-list:
@@ -113,7 +111,7 @@ static struct Expr *parse_syntactic_braced_initializer(struct parser *ctx)
         if (lexer_is(ctx->lexer, DotToken) || lexer_is(ctx->lexer, LeftSquareToken)) {
             expr = parse_designated_initializer(ctx);
         } else {
-            expr = parse_syntactic_initializer(ctx);
+            expr = parse_initializer(ctx);
         }
 
         if (expr_invalid(expr))
@@ -130,25 +128,7 @@ static struct Expr *parse_syntactic_braced_initializer(struct parser *ctx)
     return CreateInitListExpr(ctx->ast, tt.Loc, &inits);
 }
 
-static struct Expr *parse_syntactic_initializer(struct parser *ctx)
-{
-    if (lexer_is(ctx->lexer, LeftBraceToken))
-        return parse_syntactic_braced_initializer(ctx);
-
-    return parse_assign_expr(ctx);
-}
-
-struct Expr *parse_braced_initializer(struct parser *ctx, struct QualType *type)
-{
-    struct Expr *expr = parse_syntactic_braced_initializer(ctx);
-    if (expr_invalid(expr))
-        return nullptr;
-
-    auto init = container_of(expr, struct InitListExpr, expr);
-    return CompleteInitListExpr(ctx->ast, init, type);
-}
-
-struct Expr *parse_initializer(struct parser *ctx, struct QualType *type)
+struct Expr *parse_initializer(struct parser *ctx)
 {
     /**
      * initializer:
@@ -157,7 +137,7 @@ struct Expr *parse_initializer(struct parser *ctx, struct QualType *type)
      */
 
     if (lexer_is(ctx->lexer, LeftBraceToken))
-        return parse_braced_initializer(ctx, type);
+        return parse_braced_initializer(ctx);
 
     return parse_assign_expr(ctx);
 }
@@ -1158,7 +1138,7 @@ struct Expr *parse_cast_expr(struct parser *ctx)
         }
 
         if (lexer_is(ctx->lexer, LeftBraceToken)) {
-            struct Expr *init = parse_braced_initializer(ctx, type);
+            struct Expr *init = parse_braced_initializer(ctx);
             if (expr_invalid(init))
                 return nullptr;
 
@@ -1187,7 +1167,7 @@ struct Expr *parse_cast_expr(struct parser *ctx)
             return nullptr;
         }
 
-        struct Expr *init = parse_braced_initializer(ctx, type);
+        struct Expr *init = parse_braced_initializer(ctx);
         if (expr_invalid(init))
             return nullptr;
 
