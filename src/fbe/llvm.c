@@ -8,46 +8,8 @@
 #include <llvm-c/Transforms/PassBuilder.h>
 
 #include "linux/hashtable.h"
-#include "linux/rbtree.h"
 
 #include <string.h>
-
-struct ptr_entry {
-    void *key;
-    void *value;
-    struct rb_node node;
-};
-
-static int ptr_entry_cmp(const void *key, const struct rb_node *node)
-{
-    uintptr_t a = (uintptr_t)key;
-    uintptr_t b = (uintptr_t)rb_entry(node, struct ptr_entry, node)->key;
-    return a - b;
-}
-
-static bool ptr_entry_less(struct rb_node *node, const struct rb_node *parent)
-{
-    auto entry = rb_entry(node, struct ptr_entry, node);
-    return ptr_entry_cmp(entry->key, parent) < 0;
-}
-
-static void *ptr_entry_lookup(struct rb_root *entries, const void *key)
-{
-    struct rb_node *node = rb_find(key, entries, ptr_entry_cmp);
-    if (!node)
-        return nullptr;
-
-    auto entry = rb_entry(node, struct ptr_entry, node);
-    return entry->value;
-}
-
-static void ptr_entry_put(struct arena *arena, struct rb_root *entries, void *key, void *value)
-{
-    struct ptr_entry *new = arena_bump(arena, sizeof *new);
-    new->key = key;
-    new->value = value;
-    rb_add(&new->node, entries, ptr_entry_less);
-}
 
 struct LLVMModule {
     LLVMModuleRef module;
@@ -167,11 +129,17 @@ static void llvm_module_dispose(struct LLVMModule *ctx)
 
 struct LLVMBuilder {
     struct arena arena;
-    struct rb_root blocks;
+    DECLARE_HASHTABLE(blocks, 10);
     struct LLVMModule *module;
 
     LLVMValueRef function;
     LLVMBuilderRef builder;
+};
+
+struct block_entry {
+    const struct MirBlock *key;
+    LLVMBasicBlockRef value;
+    struct hlist_node node;
 };
 
 static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value);
@@ -180,7 +148,7 @@ static LLVMBasicBlockRef llvm_block(struct LLVMBuilder *builder, struct MirBlock
 
 static void llvm_builder_init(struct LLVMBuilder *ctx, struct LLVMModule *module, struct MirFunction *function)
 {
-    ctx->blocks = RB_ROOT;
+    hash_init(ctx->blocks);
     arena_init(&ctx->arena);
 
     ctx->module = module;
@@ -2362,12 +2330,19 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 
 static LLVMBasicBlockRef llvm_block(struct LLVMBuilder *ctx, struct MirBlock *block)
 {
-    LLVMBasicBlockRef found = ptr_entry_lookup(&ctx->blocks, block);
-    if (found)
-        return found;
+    struct block_entry *it;
+    hash_for_each_possible (ctx->blocks, it, node, (uintptr_t)block) {
+        if (it->key == block)
+            return it->value;
+    }
 
     LLVMBasicBlockRef new = LLVMCreateBasicBlockInContext(ctx->module->context, "");
-    ptr_entry_put(&ctx->arena, &ctx->blocks, block, new);
+
+    struct block_entry *entry = arena_bump(&ctx->arena, sizeof *entry);
+    entry->key = block;
+    entry->value = new;
+
+    hash_add(ctx->blocks, &entry->node, (uintptr_t)block);
     return new;
 }
 

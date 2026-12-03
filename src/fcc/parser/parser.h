@@ -4,6 +4,8 @@
 #include "ast_stmt.h"
 #include "lexer.h"
 
+#include "linux/hashtable.h"
+
 enum Namespace {
     NS_TAG,
     NS_IDENT,
@@ -23,7 +25,7 @@ struct Scope {
 
 struct FunctionScope {
     struct Scope *scope;
-    struct rb_root resolved;
+    DECLARE_HASHTABLE(resolved, 8);
     struct list_head unresolved;
     struct FunctionDecl *fn_decl;
 };
