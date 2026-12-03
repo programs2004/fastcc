@@ -2376,7 +2376,7 @@ struct MirInst *hir_emit_memset_inline(struct HirBuilder *ctx, struct HirValue d
 
 static bool eval_integer_constant(struct MirValue *value, s64 *result)
 {
-    if (value->kind == MIR_VALUE_INTEGER) {
+    if (value && value->kind == MIR_VALUE_INTEGER) {
         auto base = container_of(value, struct MirIntegerValue, value);
         *result = mpi_to_u64(base->number);
         return true;
@@ -2387,7 +2387,7 @@ static bool eval_integer_constant(struct MirValue *value, s64 *result)
 
 static bool eval_constant_global(struct MirValue *value, struct MirGlobal **global, s64 *offset)
 {
-    if (value->kind == MIR_VALUE_GLOBAL) {
+    if (value && value->kind == MIR_VALUE_GLOBAL) {
         auto base = container_of(value, struct MirGlobalValue, value);
         *global = base->global;
         *offset = base->offset;
