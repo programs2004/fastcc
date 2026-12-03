@@ -535,6 +535,12 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, const
         report_error(ctx->report, Loc, "function cannot return function type '%T'", prototype->return_ty);
     }
 
+    // 6.7.7.3p2: functions have linkage, so they cannot have a variably modified type.
+    if (!new->is_invalid && IsVariablyModifiedType(ctx, result)) {
+        new->is_invalid = true;
+        report_error(ctx->report, Loc, "function declaration cannot have variably modified type");
+    }
+
     struct ParmVarDecl *it;
     list_for_each_entry (it, &new->params, node) {
         if (!IsVoidType(it->type->base))
@@ -600,6 +606,9 @@ struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *decl, st
                            struct QualType *type, struct list_head *attrs, bool is_static, bool is_extern,
                            bool is_register, bool is_constexpr)
 {
+    bool is_file_scope = !decl;
+    bool has_linkage = is_extern || is_file_scope;
+
     struct VarDecl *new = arena_bump(&ctx->arena, sizeof *new);
     InitRedecl(&new->redecl, Loc, VarDecl, !is_extern);
 
@@ -610,33 +619,38 @@ struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *decl, st
     INIT_LIST_HEAD(&new->nrvo);
 
     new->is_nrvo = false;
+    new->is_invalid = false;
     new->is_static = is_static;
     new->is_extern = is_extern;
     new->is_register = is_register;
     new->is_constexpr = is_constexpr;
-    new->is_file_scope = !decl;
+    new->is_file_scope = is_file_scope;
     list_cut_before(&new->attrs, attrs, attrs);
 
+    // 6.7.7.3p2: an identifier with a variably modified type shall have no linkage,
+    //            and an object with static storage duration shall not have a variable length array type.
+
     struct Type *canon = type_canonical(type->base);
-    bool is_vla = IsVariableArrayType(canon);
-
-    if (!decl && is_vla) {
-        report_error(ctx->report, Loc, "variable length array declaration not allowed at file scope");
-    }
-
-    if (is_static && is_vla) {
-        report_error(ctx->report, Loc, "variable length array declaration cannot have 'static' storage duration");
-    }
-
-    if (is_extern && is_vla) {
-        report_error(ctx->report, Loc, "variable length array declaration cannot have 'extern' linkage");
-    }
-
-    if (is_extern && !is_vla && IsVariablyModifiedType(ctx, type->base)) {
-        report_error(ctx->report, Loc, "variably modified type declaration cannot have 'extern' linkage");
+    if (IsVariableArrayType(canon) && (has_linkage || is_static)) {
+        new->is_invalid = true;
+        if (!decl) {
+            report_error(ctx->report, Loc, "variable length array declaration not allowed at file scope");
+        } else if (is_static) {
+            report_error(ctx->report, Loc, "variable length array declaration cannot have 'static' storage duration");
+        } else {
+            report_error(ctx->report, Loc, "variable length array declaration cannot have 'extern' linkage");
+        }
+    } else if (has_linkage && IsVariablyModifiedType(ctx, canon)) {
+        new->is_invalid = true;
+        if (!decl) {
+            report_error(ctx->report, Loc, "variably modified type declaration not allowed at file scope");
+        } else {
+            report_error(ctx->report, Loc, "variably modified type declaration cannot have 'extern' linkage");
+        }
     }
 
     if (IsVoidType(canon)) {
+        new->is_invalid = true;
         report_error(ctx->report, Loc, "variable has incomplete type '%T'", type);
     }
 
@@ -698,7 +712,14 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
     if (IsErrorType(expr->type->base))
         return;
 
+    // 6.7.11p4: an entity of variable length array type shall not be initialized except by an empty initializer.
+
     struct Type *canon = type_canonical(decl->type->base);
+    if (IsVariableArrayType(canon) && expr->kind != InitListExpr) {
+        report_error(ctx->report, decl->Loc, "variable-sized object may not be initialized");
+        return;
+    }
+
     if (IsArrayType(canon)) {
         if (expr->kind != StringLiteral && expr->kind != InitListExpr) {
             report_error(ctx->report, expr->Loc, "array initializer must be an initializer list or string literal");
@@ -775,6 +796,14 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
 
 void UpdateVarDecl(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *expr)
 {
+    if (decl->is_invalid)
+        return;
+
+    if (expr && expr->kind == InitListExpr) {
+        auto init = container_of(expr, struct InitListExpr, expr);
+        expr = CompleteInitListExpr(ctx, init, decl->type);
+    }
+
     if (IsAutoType(decl->type->base)) {
         complete_auto_type(ctx, decl, expr);
     }
@@ -1390,7 +1419,9 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, const ch
 
     if (IsVariablyModifiedType(ctx, type->base)) {
         new->is_invalid = true;
-        report_error(ctx->report, Loc, "fields must have a constant size");
+        report_error(
+            ctx->report, Loc,
+            "fields must have a constant size: 'variable length array in structure' extension will never be supported");
     }
 
     struct Type *canon = type_canonical(type->base);

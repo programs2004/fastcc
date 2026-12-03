@@ -9,9 +9,9 @@ static inline bool expr_invalid(struct Expr *expr)
     return !expr;
 }
 
-struct Expr *parse_initializer(struct parser *ctx, struct QualType *init_ty);
+struct Expr *parse_initializer(struct parser *ctx);
 
-struct Expr *parse_braced_initializer(struct parser *ctx, struct QualType *init_ty);
+struct Expr *parse_braced_initializer(struct parser *ctx);
 
 struct Assoc *parse_generic_assoc(struct parser *ctx);
 

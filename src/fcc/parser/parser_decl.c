@@ -68,8 +68,11 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
                          "'alignas' attribute only applies to variables, data members and tag types");
         }
 
+        // 6.7.9p2: a typedef name with a variably modified type shall have block scope.
         if (!ctx->fn_scope.fn_decl && IsVariableArrayType(canon)) {
             report_error(ctx->report, decl->Loc, "variable length array declaration not allowed at file scope");
+        } else if (!ctx->fn_scope.fn_decl && IsVariablyModifiedType(ctx->ast, canon)) {
+            report_error(ctx->report, decl->Loc, "variably modified type declaration not allowed at file scope");
         }
 
         struct Decl *new = CreateTypedefDecl(ctx->ast, decl->Loc, decl->symbol, type, &attrs);
@@ -320,7 +323,7 @@ void parse_init_declarator(struct parser *ctx, struct VarDecl *decl)
      */
 
     if (lexer_match(ctx->lexer, AssignToken)) {
-        struct Expr *init = parse_initializer(ctx, decl->type);
+        struct Expr *init = parse_initializer(ctx);
         if (expr_invalid(init))
             return;
 
@@ -764,7 +767,8 @@ void parse_direct_declarator_tail(struct parser *ctx, struct declarator *decl)
             parse_type_qualifiers_opt(ctx, &quals);
 
             bool is_star = false;
-            if (lexer_match(ctx->lexer, AsteriskToken)) {
+            if (lexer_is(ctx->lexer, AsteriskToken) && lexer_next_is(ctx->lexer, RightSquareToken)) {
+                lexer_advance(ctx->lexer);
                 is_star = true;
             }
 
