@@ -36,13 +36,16 @@ int main(void)
     // CHECK: error: controlling expression type 'int' not compatible with any generic association type
     _Generic(0, struct T: 1);
 
+    // CHECK: error: variable length arrays are not supported for the current target
     // CHECK: error: type 'int[n]' in generic association is a variably modified type
     int n;
     _Generic(0, int[n]: 1);
 
+    // CHECK: error: variable length arrays are not supported for the current target
     // CHECK: error: type 'int (*(*)(void))[n]' in generic association is a variably modified type
     _Generic(0, int (*(*)(void))[n]: 1);
 
+    // CHECK: error: variable length arrays are not supported for the current target
     // CHECK: error: type '_Atomic(int (*)[n])' in generic association is a variably modified type
     _Generic(0, _Atomic(int (*)[n]): 1);
 

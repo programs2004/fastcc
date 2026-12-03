@@ -244,11 +244,6 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
             continue;
         }
 
-        struct Type *canon = type_canonical(var->type->base);
-        if (IsVariableArrayType(canon)) {
-            report_fatal_error(ctx->ast->report, "variable length array used");
-        }
-
         struct HirValue alloca;
         if (var->is_nrvo) {
             alloca = hir_function_result(&ctx->builder);

@@ -171,9 +171,6 @@ struct HirType *codegen_type(struct codegen *ctx, struct Type *type)
         return hir_type_array(ctx->module, elem, derived->size);
     }
 
-    case VariableArray:
-        report_fatal_error(ctx->ast->report, "variable length array used");
-
     case IncompleteArray: {
         auto derived = container_of(canon, struct IncompleteArrayType, type);
         struct HirType *elem = codegen_type(ctx, derived->elem->base);

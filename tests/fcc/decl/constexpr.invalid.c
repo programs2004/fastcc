@@ -9,6 +9,7 @@ constexpr int b = a;
 // CHECK: error: constexpr pointer initializer is not null
 constexpr int *c = &b;
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable length array declaration not allowed at file scope
 int arr[b];
 

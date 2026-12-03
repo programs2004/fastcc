@@ -431,6 +431,8 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
             enum typequal qual = arr_decl->qual & (TQ_CONST | TQ_RESTRICT | TQ_VOLATILE);
 
             if (arr_decl->is_star) {
+                report_error(ctx->report, arr_decl->Loc,
+                             "variable length arrays are not supported for the current target");
                 type = CreateVariableArrayType(ctx->ast, type, nullptr, qual);
                 break;
             }
@@ -454,6 +456,8 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
             // 6.7.7.3p4: an array whose size is not an integer constant expression
             //            or whose element type does not have a known constant size is a variable length array.
             if (!IsIntegerConstant(constant) || IsVariableArrayType(elem)) {
+                report_error(ctx->report, arr_decl->Loc,
+                             "variable length arrays are not supported for the current target");
                 type = CreateVariableArrayType(ctx->ast, type, size, qual);
                 break;
             }
@@ -541,11 +545,12 @@ struct decltail *GetParenTail(struct parser *ctx)
     return &new->tail;
 }
 
-struct decltail *GetArrayTail(struct parser *ctx, struct Expr *size_expr, enum typequal qual, bool is_star,
-                              bool is_invalid)
+struct decltail *GetArrayTail(struct parser *ctx, struct SrcLoc Loc, struct Expr *size_expr, enum typequal qual,
+                              bool is_star, bool is_invalid)
 {
     struct array_tail *new = arena_bump(&ctx->arena, sizeof *new);
     InitDeclTail(&new->tail, ArrayTail);
+    new->Loc = Loc;
     new->qual = qual;
     new->size = size_expr;
     new->is_star = is_star;

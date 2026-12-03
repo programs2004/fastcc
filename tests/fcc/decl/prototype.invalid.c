@@ -60,3 +60,7 @@ int s(void)[1];
 
 // CHECK: error: function cannot return function type 'void (void)'
 void t(void)(void);
+
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+void vla_parameter(int n, int arr[n][n]);

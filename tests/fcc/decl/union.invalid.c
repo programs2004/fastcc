@@ -49,6 +49,7 @@ union { bool a : 10; };
 // CHECK: error: bit-field 'a' has non-integral type 'float'
 union { float a : 1; };
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: fields must have a constant size: 'variable length array in structure' extension will never be supported
 union { int a[n]; };
 
