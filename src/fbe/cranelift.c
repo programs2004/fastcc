@@ -325,8 +325,7 @@ static void variadic_usage_add(struct CLModule *ctx, struct VariadicUsage *usage
             return;
         }
 
-        if (target_x86_64(target))
-            usage->gp_used = target->num_gpregs;
+        usage->gp_used = target->num_gpregs;
     } else if (!cranelift_type_is_integer(type)) {
         if (usage->fp_used < target->num_fpregs) {
             usage->fp_used++;
@@ -963,6 +962,8 @@ static void cl_emit_va_start_aarch64_linux(struct CLBuilder *ctx, struct LirValu
                 gp_idx = ALIGN(gp_idx, 2);
                 cranelift_store(ctx->builder, gr_base, param, gp_idx * 8, 8);
                 gp_idx += 2;
+            } else {
+                gp_idx = 8;
             }
             continue;
         }

@@ -222,11 +222,7 @@ pub extern "C" fn cranelift_type_size(ty: CraneliftType) -> u8 {
 }
 
 fn mem_flags_for_align(align: u8, size: u8) -> MemFlagsData {
-    if align >= size {
-        MemFlagsData::new().with_aligned()
-    } else {
-        MemFlagsData::new()
-    }
+    MemFlagsData::new().with_aligned(align >= size)
 }
 
 fn align_shift(align: u8) -> u8 {
