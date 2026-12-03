@@ -205,6 +205,7 @@ struct FunctionDecl {
     bool is_inline;
     bool is_invalid;
     bool is_noreturn;
+    bool has_implicit_return_zero;
 
     struct Stmt *body;
     struct list_head params;

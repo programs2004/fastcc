@@ -1207,7 +1207,7 @@ struct HirFunction *hir_module_function(struct HirModule *ctx, struct HirFunctio
     struct HirFunction *new = arena_bump(&ctx->arena, sizeof *new);
     new->type = type;
     new->bb_return = nullptr;
-    new->result = (struct HirValue){.type = type->result};
+    new->result = (struct HirValue){};
     new->abi = abi_function_info(ctx, type->result, type->params, type->count, type->count);
 
     struct MirFunctionType *function_type = function_type_convert(ctx, type, new->abi);
@@ -1215,13 +1215,6 @@ struct HirFunction *hir_module_function(struct HirModule *ctx, struct HirFunctio
     new->function = mir_module_function(&ctx->module, symbol, always_inline);
 
     return new;
-}
-
-void hir_builder_init(struct HirBuilder *ctx, struct HirModule *module, struct HirFunction *function)
-{
-    ctx->function = function;
-    mir_builder_init(&ctx->builder, &module->module, function->function);
-    function->bb_return = hir_block_new(ctx);
 }
 
 static void emit_return_block(struct HirBuilder *ctx)
@@ -1505,12 +1498,6 @@ static struct HirValue function_return_value(struct HirBuilder *ctx)
         auto store = container_of(last, struct StoreInst, inst);
         if (store->dst == alloca.real) {
             mir_builder_unlink(&ctx->builder, current, last);
-            if (alloca.real->num_uses == 0) {
-                auto value = container_of(alloca.real, struct MirInstValue, value);
-                auto block = list_first_entry(&ctx->builder.function->blocks, struct MirBlock, node);
-                mir_builder_unlink(&ctx->builder, block, value->inst);
-            }
-
             return hir_value(store->src, type);
         }
     }
@@ -1523,19 +1510,6 @@ static void emit_function_epilog(struct HirBuilder *ctx)
 {
     struct HirValue alloca = ctx->function->result;
     struct ArgInfo *abi = &ctx->function->abi->result.info;
-
-    if (ctx->builder.current == nullptr) {
-        if (abi->kind == Ignore || abi->kind == Indirect)
-            return;
-
-        if (alloca.real->num_uses == 0) {
-            auto value = container_of(alloca.real, struct MirInstValue, value);
-            auto block = list_first_entry(&ctx->builder.function->blocks, struct MirBlock, node);
-            mir_builder_unlink(&ctx->builder, block, value->inst);
-        }
-
-        return;
-    }
 
     if (abi->kind == Ignore) {
         mir_emit_return(&ctx->builder, nullptr);
@@ -1565,7 +1539,18 @@ static void emit_function_epilog(struct HirBuilder *ctx)
 void hir_builder_dispose(struct HirBuilder *ctx)
 {
     emit_return_block(ctx);
-    emit_function_epilog(ctx);
+
+    if (ctx->builder.current != nullptr)
+        emit_function_epilog(ctx);
+
+    struct MirValue *result = ctx->function->result.real;
+    struct MirInst *alloca = mir_emit_inst(result);
+
+    if (alloca != nullptr && result->num_uses == 0) {
+        auto block = list_first_entry(&ctx->builder.function->blocks, struct MirBlock, node);
+        mir_builder_unlink(&ctx->builder, block, alloca);
+    }
+
     mir_builder_dispose(&ctx->builder);
     ctx->function = nullptr;
 }
@@ -1761,6 +1746,11 @@ struct HirValue *hir_function_params(struct HirBuilder *ctx)
     return result;
 }
 
+struct HirValue hir_function_result(struct HirBuilder *ctx)
+{
+    return ctx->function->result;
+}
+
 struct MirBlock *hir_block_new(struct HirBuilder *ctx)
 {
     return mir_block_new(&ctx->builder);
@@ -1770,34 +1760,37 @@ static void function_return_init(struct HirBuilder *ctx)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
 
+    struct HirType *type = ctx->function->type->result;
     struct ArgInfo *abi = &ctx->function->abi->result.info;
+
     if (abi->kind == Indirect) {
         auto param = list_first_entry(&ctx->function->function->params, struct MirParamValue, node);
-        ctx->function->result = hir_value(&param->value, hir_type_pointer(module, ctx->function->result.type));
+        ctx->function->result = hir_value(&param->value, hir_type_pointer(module, type));
         return;
     }
 
-    if (abi->kind == Ignore) {
-        ctx->function->result = (struct HirValue){};
+    if (hir_type_is_void(type))
         return;
-    }
 
-    struct HirType *type = ctx->function->type->result;
     if (hir_type_is_bool(type))
         type = hir_type_integer(module, type->size, type->alignment, false, false);
 
     ctx->function->result = hir_emit_alloca(ctx, type);
 }
 
+void hir_builder_init(struct HirBuilder *ctx, struct HirModule *module, struct HirFunction *function)
+{
+    ctx->function = function;
+    mir_builder_init(&ctx->builder, &module->module, function->function);
+    function->bb_return = hir_block_new(ctx);
+
+    struct MirBlock *entry = hir_block_new(ctx);
+    mir_builder_append(&ctx->builder, entry);
+    function_return_init(ctx);
+}
+
 void hir_builder_append(struct HirBuilder *ctx, struct MirBlock *block)
 {
-    bool entry = list_empty(&ctx->function->function->blocks);
-    if (entry) {
-        mir_builder_append(&ctx->builder, block);
-        function_return_init(ctx);
-        return;
-    }
-
     if (!list_empty(&block->preds))
         mir_builder_append(&ctx->builder, block);
 }
@@ -4599,6 +4592,14 @@ struct MirInst *hir_emit_return(struct HirBuilder *ctx, struct HirValue value)
     if (!hir_value_empty(value)) {
         struct HirValue result = ctx->function->result;
         assert(hir_type_is_pointer(result.type));
+
+        if (hir_type_is_aggregate(value.type)) {
+            struct MirInst *load = mir_emit_inst(value.real);
+            assert(load->kind == MIR_INST_LOAD && value.real->num_uses == 0);
+            assert(mir_get_operand(load, 0) == result.real);
+            mir_builder_unlink(&ctx->builder, ctx->builder.current, load);
+            return hir_emit_br(ctx, ctx->function->bb_return);
+        }
 
         if (hir_type_is_complex(value.type)) {
             emit_complex_store(ctx, result, value);
