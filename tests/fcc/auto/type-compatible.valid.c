@@ -80,30 +80,3 @@ long compatible_pointer_arithmetic(int *integer, const int *constant, void *poin
 {
     return (constant < integer) + (pointer == function) + (constant - integer);
 }
-
-void vla_redeclaration(int n, int (*a)[n]);
-void vla_redeclaration(int n, int (*a)[*]);
-
-void vla_constant_redeclaration(int n, int (*a)[2][n]);
-void vla_constant_redeclaration(int n, int (*a)[2][3]);
-
-int vla_unknown_size(int n, int m, int (*a)[n], int (*b)[m])
-{
-    return a == b;
-}
-
-int vla_same_size(int n, int (*a)[2][n], int (*b)[2][3])
-{
-    static_assert(_Generic(a, int (*)[2][3]: 1, default: 0));
-    static_assert(!_Generic(a, int (*)[3][3]: 1, default: 0));
-    return a == b;
-}
-
-void *vla_typeof(int n, int condition)
-{
-    int a[2][n];
-    typeof(a) b;
-    typeof(a) *p = &b;
-    int (*q)[2][n] = &a;
-    return condition ? p : q;
-}

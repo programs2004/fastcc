@@ -811,7 +811,7 @@ void parse_direct_declarator_tail(struct parser *ctx, struct declarator *decl)
 
             parse_attribute_specifiers_opt(ctx, &decl->attrs);
 
-            struct decltail *new = GetArrayTail(ctx, expr, quals, is_star, is_invalid);
+            struct decltail *new = GetArrayTail(ctx, tt.Loc, expr, quals, is_star, is_invalid);
             list_add_tail(&new->node, &decl->tails);
             break;
         }

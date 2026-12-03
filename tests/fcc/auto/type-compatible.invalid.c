@@ -73,20 +73,66 @@ void *function_mismatch(int condition, void *a, void (*b)(void))
     return condition ? a : b;
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: 'int (*)[3][m]' and 'int (*)[2][3]' are not pointers to compatible types
 void vla_size_subtraction(int m, int (*a)[3][m], int (*b)[2][3])
 {
     (void)(a - b);
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: warning: comparison of distinct pointer types ('int (*)[3][m]' and 'int (*)[2][m]')
 int vla_size_equality(int m, int (*a)[3][m], int (*b)[2][m])
 {
     return a == b;
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: warning: pointer type mismatch ('int (*)[m][4]' and 'int (*)[2][3]')
 void *vla_element_mismatch(int condition, int m, int (*a)[m][4], int (*b)[2][3])
 {
     return condition ? a : b;
+}
+
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+void vla_redeclaration(int n, int (*a)[n]);
+void vla_redeclaration(int n, int (*a)[*]);
+
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+void vla_constant_redeclaration(int n, int (*a)[2][n]);
+void vla_constant_redeclaration(int n, int (*a)[2][3]);
+
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+int vla_unknown_size(int n, int m, int (*a)[n], int (*b)[m])
+{
+    return a == b;
+}
+
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+int vla_same_size(int n, int (*a)[2][n], int (*b)[2][3])
+{
+    static_assert(_Generic(a, int (*)[2][3]: 1, default: 0));
+    static_assert(!_Generic(a, int (*)[3][3]: 1, default: 0));
+    return a == b;
+}
+
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+void *vla_typeof(int n, int condition)
+{
+    int a[2][n];
+    typeof(a) b;
+    typeof(a) *p = &b;
+    int (*q)[2][n] = &a;
+    return condition ? p : q;
 }

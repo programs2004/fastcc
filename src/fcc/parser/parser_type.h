@@ -88,10 +88,12 @@ struct array_tail {
     bool is_star;
     bool is_invalid;
     enum typequal qual;
+    struct SrcLoc Loc;
     struct Expr *size;
 };
 
-struct decltail *GetArrayTail(struct parser *ctx, struct Expr *size, enum typequal qual, bool is_star, bool is_invalid);
+struct decltail *GetArrayTail(struct parser *ctx, struct SrcLoc Loc, struct Expr *size, enum typequal qual,
+                              bool is_star, bool is_invalid);
 
 struct function_tail {
     union {

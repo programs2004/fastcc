@@ -45,9 +45,11 @@ int g13[*];
 // CHECK: error: 'static' used in array declarator outside of function prototype
 int g14[static 3];
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable length array declaration not allowed at file scope
 int g15[n];
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable length array declaration not allowed at file scope
 typedef int g16[n];
 
@@ -62,12 +64,15 @@ int main(void)
     // CHECK: error: array size is negative
     sizeof(int[-1]);
 
+    // CHECK: error: variable length arrays are not supported for the current target
     // CHECK: error: variable length array declaration cannot have 'static' storage duration
     static int a[n];
 
+    // CHECK: error: variable length arrays are not supported for the current target
     // CHECK: error: variable length array declaration cannot have 'extern' linkage
     extern int b[n];
 
+    // CHECK: error: variable length arrays are not supported for the current target
     // CHECK: error: variably modified type declaration cannot have 'extern' linkage
     extern int (*c)[n];
 }
@@ -90,6 +95,7 @@ void test_incomplete(struct T *p)
     p[0];
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
 void invalid_vla_typedef_storage(int size)
 {
     typedef int VLA[size];
@@ -101,110 +107,225 @@ void invalid_vla_typedef_storage(int size)
     extern VLA extern_array;
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable length array declaration not allowed at file scope
 int g19[2][n];
 
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable length array declaration not allowed at file scope
 typedef int g20[2][n];
 
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable length array declaration cannot have 'static' storage duration
 void static_vla_element(int size)
 {
     static int a[2][size];
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable length array declaration cannot have 'extern' linkage
 void extern_vla_element(int size)
 {
     extern int a[2][size];
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variably modified type declaration cannot have 'extern' linkage
 void extern_vla_return(int size)
 {
     extern int (*(*a)(void))[size];
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variably modified type declaration cannot have 'extern' linkage
 void extern_vla_atomic(int size)
 {
     extern _Atomic(int (*)[size]) a;
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variably modified type declaration not allowed at file scope
 int (*g21)[n];
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variably modified type declaration not allowed at file scope
 typedef int (*g22)[n];
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variably modified type declaration not allowed at file scope
 typeof(int[n]) *g23;
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: function declaration cannot have variably modified type
 int (*g24(void))[n];
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: function declaration cannot have variably modified type
 void block_function_return(int size)
 {
     int (*f(void))[size];
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable-sized object may not be initialized
 void vla_list_init(int size)
 {
     int a[size] = {1};
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable-sized object may not be initialized
 void vla_scalar_init(int size)
 {
     int a[size] = 1;
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable-sized object may not be initialized
 void vla_string_init(int size)
 {
     char a[size] = "x";
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable-sized object may not be initialized
 void vla_braced_string_init(int size)
 {
     char a[size] = {"x"};
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable-sized object may not be initialized
 void vla_element_init(int size)
 {
     int a[2][size] = {{1}};
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: compound literal cannot be of variable-length array type
 void vla_compound_literal(int size)
 {
     int *p = (int[size]){1};
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: compound literal cannot be of variable-length array type
 void vla_empty_compound_literal(int size)
 {
     int *p = (int[size]){};
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable length array declaration not allowed at file scope
 int g25[n] = {1, 2};
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variably modified type declaration not allowed at file scope
 int (*g26)[n] = 0;
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable length array declaration cannot have 'static' storage duration
 void static_vla_init(int size)
 {
     static int a[size] = {1};
 }
 
+// CHECK: error: variable length arrays are not supported for the current target
 // CHECK: error: variable length array declaration cannot have 'extern' linkage
 void extern_vla_init(int size)
 {
     extern int a[size] = {1};
+}
+
+extern int m;
+
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+void fcompat(void)
+{
+    int a[n][6][m];
+    int (*p)[4][n + 1];
+    int c[n][n][6][m];
+    int (*r)[n][n][n + 1];
+
+    r = c;
+}
+
+int B[100];
+
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+void fvla(int m, int C[m][m]);
+
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+void fvla(int m, int C[m][m])
+{
+    typedef int VLA[m][m];
+
+    int D[m];
+    int (*s)[m];
+    static int (*q)[m] = &B;
+}
+
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+void proto_star(int a[*]);
+void proto_ptr_star(int (*a)[*]);
+void proto_star_element(int a[][*]);
+void proto_star_operand(int size, int a[size * 2]);
+void proto_vla(int n, int a[n]);
+void proto_ptr_vla(int n, int (*a)[n]);
+void def_vla(int n, int a[n]);
+
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+void vla_element_size(int size)
+{
+    int zero[0][size];
+    int negative[-1][size];
+}
+
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+// CHECK: error: variable length arrays are not supported for the current target
+void vla_empty_init(int size)
+{
+    int a[size] = {};
+    int b[2][size] = {};
+    int (*p)[size] = nullptr;
+}
+
+// CHECK: error: variable length arrays are not supported for the current target
+void vla_function_pointer(int size)
+{
+    int (*(*f)(void))[size];
 }
