@@ -5,7 +5,7 @@
 void InitFunctionScope(struct FunctionScope *ctx, struct FunctionDecl *fn_decl)
 {
     ctx->fn_decl = fn_decl;
-    ctx->resolved = RB_ROOT;
+    hash_init(ctx->resolved);
     INIT_LIST_HEAD(&ctx->unresolved);
 
     if (fn_decl == nullptr) {
@@ -248,7 +248,9 @@ bool parser_put(struct parser *ctx, const char *symbol, struct Decl *decl, enum 
             list_del(&unresolved->node);
         }
 
-        return scope_put_root(ctx, &ctx->fn_scope.resolved, decl);
+        auto label = container_of(decl, struct LabelDecl, decl);
+        hash_add(ctx->fn_scope.resolved, &label->hnode, (uintptr_t)label->symbol);
+        return true;
 
     case NS_LABEL_UNRESOLVED:
         list_add_tail(&decl->node, &ctx->fn_scope.unresolved);
@@ -288,8 +290,15 @@ struct Decl *parser_get(struct parser *ctx, const char *symbol, enum Namespace n
         return nullptr;
     }
 
-    case NS_LABEL_RESOLVED:
-        return scope_get_root(&ctx->fn_scope.resolved, symbol);
+    case NS_LABEL_RESOLVED: {
+        struct LabelDecl *it;
+        hash_for_each_possible (ctx->fn_scope.resolved, it, hnode, (uintptr_t)symbol) {
+            if (it->symbol == symbol)
+                return &it->decl;
+        }
+
+        return nullptr;
+    }
 
     case NS_LABEL_UNRESOLVED: {
         struct Decl *it;

@@ -252,6 +252,8 @@ struct LabelDecl {
         struct Decl;
         struct Decl decl;
     };
+
+    struct hlist_node hnode;
 };
 
 struct Decl *CreateLabelDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol);

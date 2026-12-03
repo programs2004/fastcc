@@ -7,54 +7,9 @@
 #include "linux/hashtable.h"
 #include "linux/math.h"
 #include "linux/minmax.h"
-#include "linux/rbtree.h"
 
 #include <assert.h>
 #include <string.h>
-
-struct ptr_entry {
-    const void *key;
-    uintptr_t value;
-    struct rb_node node;
-};
-
-static int ptr_entry_cmp(const void *key, const struct rb_node *node)
-{
-    uintptr_t a = (uintptr_t)key;
-    uintptr_t b = (uintptr_t)rb_entry(node, struct ptr_entry, node)->key;
-    return (a > b) - (a < b);
-}
-
-static bool ptr_entry_less(struct rb_node *node, const struct rb_node *parent)
-{
-    auto entry = rb_entry(node, struct ptr_entry, node);
-    return ptr_entry_cmp(entry->key, parent) < 0;
-}
-
-static bool ptr_entry_lookup(struct rb_root *entries, const void *key, uintptr_t *value)
-{
-    struct rb_node *node = rb_find(key, entries, ptr_entry_cmp);
-    if (!node)
-        return false;
-
-    auto entry = rb_entry(node, struct ptr_entry, node);
-    *value = entry->value;
-    return true;
-}
-
-static uintptr_t ptr_entry_get(struct rb_root *entries, const void *key)
-{
-    struct rb_node *node = rb_find(key, entries, ptr_entry_cmp);
-    return rb_entry(node, struct ptr_entry, node)->value;
-}
-
-static void ptr_entry_put(struct arena *arena, struct rb_root *entries, const void *key, uintptr_t value)
-{
-    struct ptr_entry *new = arena_bump(arena, sizeof *new);
-    new->key = key;
-    new->value = value;
-    rb_add(&new->node, entries, ptr_entry_less);
-}
 
 struct CLModule {
     struct arena arena;
@@ -137,8 +92,8 @@ static void cl_module_dispose(struct CLModule *ctx)
 
 struct CLBuilder {
     struct arena arena;
-    struct rb_root blocks;
-    struct rb_root results;
+    DECLARE_HASHTABLE(blocks, 10);
+    DECLARE_HASHTABLE(results, 12);
 
     struct CLModule *module;
     struct LirBlock *current;
@@ -146,40 +101,28 @@ struct CLBuilder {
     struct CraneliftBuilder *builder;
 };
 
+struct CLBlockEntry {
+    const struct LirBlock *key;
+    CraneliftBlock value;
+    struct hlist_node node;
+};
+
 struct CLResultEntry {
     size_t index;
     struct LirInst *inst;
     CraneliftValue value;
-    struct rb_node node;
+    struct hlist_node node;
 };
-
-static int cl_result_cmp(const void *key, const struct rb_node *node)
-{
-    const struct CLResultEntry *a = key;
-    auto b = rb_entry(node, struct CLResultEntry, node);
-
-    if (a->inst != b->inst) {
-        uintptr_t lhs = (uintptr_t)a->inst;
-        uintptr_t rhs = (uintptr_t)b->inst;
-        return (lhs > rhs) - (lhs < rhs);
-    }
-
-    uintptr_t lhs = (uintptr_t)a->index;
-    uintptr_t rhs = (uintptr_t)b->index;
-    return (lhs > rhs) - (lhs < rhs);
-}
-
-static bool cl_result_less(struct rb_node *node, const struct rb_node *parent)
-{
-    auto entry = rb_entry(node, struct CLResultEntry, node);
-    return cl_result_cmp(entry, parent) < 0;
-}
 
 static CraneliftValue cl_value(struct CLBuilder *ctx, struct LirValue *value)
 {
-    struct CLResultEntry key = {.inst = value->inst, .index = value->index};
-    struct rb_node *found = rb_find(&key, &ctx->results, cl_result_cmp);
-    return rb_entry(found, struct CLResultEntry, node)->value;
+    struct CLResultEntry *it;
+    hash_for_each_possible (ctx->results, it, node, (uintptr_t)value->inst) {
+        if (it->inst == value->inst && it->index == value->index)
+            return it->value;
+    }
+
+    unreachable();
 }
 
 static void cl_result_put(struct CLBuilder *ctx, struct LirInst *inst, size_t index, CraneliftValue value)
@@ -188,7 +131,8 @@ static void cl_result_put(struct CLBuilder *ctx, struct LirInst *inst, size_t in
     new->inst = inst;
     new->index = index;
     new->value = value;
-    rb_add(&new->node, &ctx->results, cl_result_less);
+
+    hash_add(ctx->results, &new->node, (uintptr_t)inst);
 }
 
 static void cl_block_params(struct CLBuilder *fn, struct LirBlock *block);
@@ -197,8 +141,8 @@ static CraneliftBlock cl_block(struct CLBuilder *fn, struct LirBlock *block);
 
 static void cl_builder_init(struct CLBuilder *ctx, struct CLModule *module, struct LirFunction *function)
 {
-    ctx->blocks = RB_ROOT;
-    ctx->results = RB_ROOT;
+    hash_init(ctx->blocks);
+    hash_init(ctx->results);
     arena_init(&ctx->arena);
 
     ctx->module = module;
@@ -1548,7 +1492,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
     switch (inst->kind) {
     case LIR_INST_PARAM: {
         auto derived = container_of(inst, struct LirParamInst, inst);
-        CraneliftBlock entry = ptr_entry_get(&ctx->blocks, ctx->current);
+        CraneliftBlock entry = cl_block(ctx, ctx->current);
         CraneliftValue value = cranelift_block_param(ctx->builder, entry, derived->index);
         cl_result_put(ctx, inst, 0, value);
         break;
@@ -1951,7 +1895,7 @@ static void cl_block_params(struct CLBuilder *ctx, struct LirBlock *block)
         return;
 
     size_t index = 0;
-    CraneliftBlock cranelift_block = ptr_entry_get(&ctx->blocks, block);
+    CraneliftBlock cranelift_block = cl_block(ctx, block);
 
     struct LirInst *it;
     list_for_each_entry (it, &block->insts, node) {
@@ -1965,17 +1909,21 @@ static void cl_block_params(struct CLBuilder *ctx, struct LirBlock *block)
 
 static CraneliftBlock cl_block(struct CLBuilder *ctx, struct LirBlock *block)
 {
-    uintptr_t found;
-    if (ptr_entry_lookup(&ctx->blocks, block, &found))
-        return found;
+    struct CLBlockEntry *it;
+    hash_for_each_possible (ctx->blocks, it, node, (uintptr_t)block) {
+        if (it->key == block)
+            return it->value;
+    }
 
-    CraneliftBlock new = cranelift_create_block(ctx->builder);
-    ptr_entry_put(&ctx->arena, &ctx->blocks, block, new);
+    struct CLBlockEntry *new = arena_bump(&ctx->arena, sizeof *new);
+    new->key = block;
+    new->value = cranelift_create_block(ctx->builder);
+    hash_add(ctx->blocks, &new->node, (uintptr_t)block);
 
     struct LirBlock *entry = list_first_entry(&ctx->function->blocks, struct LirBlock, node);
     if (block == entry) {
-        cranelift_append_block_function_params(ctx->builder, new);
-        return new;
+        cranelift_append_block_function_params(ctx->builder, new->value);
+        return new->value;
     }
 
     struct LirInst *inst;
@@ -1985,10 +1933,10 @@ static CraneliftBlock cl_block(struct CLBuilder *ctx, struct LirBlock *block)
 
         auto phi = container_of(inst, struct LirPhiInst, inst);
         CraneliftType type = cl_builtin_type(ctx->module, phi->type);
-        cranelift_append_block_param(ctx->builder, new, type);
+        cranelift_append_block_param(ctx->builder, new->value, type);
     }
 
-    return new;
+    return new->value;
 }
 
 static enum CraneliftLinkage cl_linkage(enum LirLinkageKind linkage)
