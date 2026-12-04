@@ -445,8 +445,6 @@ static void pp_parser_init_macro(struct pp_parser *ctx)
     predefine_macro(ctx, sv("__STDC_EMBED_FOUND__"), sv("1"), true);
     predefine_macro(ctx, sv("__STDC_EMBED_NOT_FOUND__"), sv("0"), true);
     predefine_macro(ctx, sv("__STDC_HOSTED__"), sv("1"), true);
-    predefine_macro(ctx, sv("__STDC_NO_ATOMICS__"), sv("1"), true);
-    predefine_macro(ctx, sv("__STDC_NO_COMPLEX__"), sv("1"), true);
     predefine_macro(ctx, sv("__STDC_NO_THREADS__"), sv("1"), true);
     predefine_macro(ctx, sv("__STDC_NO_VLA__"), sv("1"), true);
     predefine_macro(ctx, sv("__STDC_UTF_16__"), sv("1"), true);
@@ -459,6 +457,18 @@ static void pp_parser_init_macro(struct pp_parser *ctx)
     predefine_macro(ctx, sv("__ATOMIC_RELEASE"), sv("3"), true);
     predefine_macro(ctx, sv("__ATOMIC_ACQ_REL"), sv("4"), true);
     predefine_macro(ctx, sv("__ATOMIC_SEQ_CST"), sv("5"), true);
+
+    predefine_macro(ctx, sv("__CLANG_ATOMIC_BOOL_LOCK_FREE"), sv("2"), true);
+    predefine_macro(ctx, sv("__CLANG_ATOMIC_CHAR_LOCK_FREE"), sv("2"), true);
+    predefine_macro(ctx, sv("__CLANG_ATOMIC_CHAR8_T_LOCK_FREE"), sv("2"), true);
+    predefine_macro(ctx, sv("__CLANG_ATOMIC_CHAR16_T_LOCK_FREE"), sv("2"), true);
+    predefine_macro(ctx, sv("__CLANG_ATOMIC_CHAR32_T_LOCK_FREE"), sv("2"), true);
+    predefine_macro(ctx, sv("__CLANG_ATOMIC_WCHAR_T_LOCK_FREE"), sv("2"), true);
+    predefine_macro(ctx, sv("__CLANG_ATOMIC_SHORT_LOCK_FREE"), sv("2"), true);
+    predefine_macro(ctx, sv("__CLANG_ATOMIC_INT_LOCK_FREE"), sv("2"), true);
+    predefine_macro(ctx, sv("__CLANG_ATOMIC_LONG_LOCK_FREE"), sv("2"), true);
+    predefine_macro(ctx, sv("__CLANG_ATOMIC_LLONG_LOCK_FREE"), sv("2"), true);
+    predefine_macro(ctx, sv("__CLANG_ATOMIC_POINTER_LOCK_FREE"), sv("2"), true);
 
     predefine_macro(ctx, sv("__MEMORY_SCOPE_SYSTEM"), sv("0"), true);
     predefine_macro(ctx, sv("__MEMORY_SCOPE_DEVICE"), sv("1"), true);
