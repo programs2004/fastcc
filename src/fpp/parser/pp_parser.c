@@ -489,11 +489,58 @@ static void pp_parser_init_macro(struct pp_parser *ctx)
 
     // note: all currently supported targets are little-endian
     predefine_macro(ctx, sv("__BYTE_ORDER__"), sv("__ORDER_LITTLE_ENDIAN__"), true);
-    predefine_macro(ctx, sv("__DBL_MIN__"), sv("2.2250738585072014e-308"), true);
-    predefine_macro(ctx, sv("__FLT_MIN__"), sv("1.17549435e-38F"), true);
     predefine_macro(ctx, sv("__ORDER_BIG_ENDIAN__"), sv("4321"), true);
     predefine_macro(ctx, sv("__ORDER_LITTLE_ENDIAN__"), sv("1234"), true);
     predefine_macro(ctx, sv("__ORDER_PDP_ENDIAN__"), sv("3412"), true);
+
+    predefine_macro(ctx, sv("__BITINT_MAXWIDTH__"), sv("128"), true);
+    predefine_macro(ctx, sv("__BOOL_WIDTH__"), sv("1"), true);
+    predefine_macro(ctx, sv("__CHAR_BIT__"), sv("8"), true);
+    predefine_macro(ctx, sv("__INT_MAX__"), sv("2147483647"), true);
+    predefine_macro(ctx, sv("__INT_WIDTH__"), sv("32"), true);
+    predefine_macro(ctx, sv("__LLONG_WIDTH__"), sv("64"), true);
+    predefine_macro(ctx, sv("__LONG_LONG_MAX__"), sv("9223372036854775807LL"), true);
+    predefine_macro(ctx, sv("__LONG_MAX__"), sv("9223372036854775807L"), true);
+    predefine_macro(ctx, sv("__LONG_WIDTH__"), sv("64"), true);
+    predefine_macro(ctx, sv("__SCHAR_MAX__"), sv("127"), true);
+    predefine_macro(ctx, sv("__SHRT_MAX__"), sv("32767"), true);
+    predefine_macro(ctx, sv("__SHRT_WIDTH__"), sv("16"), true);
+
+    predefine_macro(ctx, sv("__DECIMAL_DIG__"), sv("__LDBL_DECIMAL_DIG__"), true);
+    predefine_macro(ctx, sv("__FLT_EVAL_METHOD__"), sv("0"), true);
+    predefine_macro(ctx, sv("__FLT_RADIX__"), sv("2"), true);
+
+    predefine_macro(ctx, sv("__FLT_DECIMAL_DIG__"), sv("9"), true);
+    predefine_macro(ctx, sv("__FLT_DENORM_MIN__"), sv("1.40129846e-45F"), true);
+    predefine_macro(ctx, sv("__FLT_DIG__"), sv("6"), true);
+    predefine_macro(ctx, sv("__FLT_EPSILON__"), sv("1.19209290e-7F"), true);
+    predefine_macro(ctx, sv("__FLT_HAS_DENORM__"), sv("1"), true);
+    predefine_macro(ctx, sv("__FLT_HAS_INFINITY__"), sv("1"), true);
+    predefine_macro(ctx, sv("__FLT_HAS_QUIET_NAN__"), sv("1"), true);
+    predefine_macro(ctx, sv("__FLT_MANT_DIG__"), sv("24"), true);
+    predefine_macro(ctx, sv("__FLT_MAX__"), sv("3.40282347e+38F"), true);
+    predefine_macro(ctx, sv("__FLT_MAX_10_EXP__"), sv("38"), true);
+    predefine_macro(ctx, sv("__FLT_MAX_EXP__"), sv("128"), true);
+    predefine_macro(ctx, sv("__FLT_MIN__"), sv("1.17549435e-38F"), true);
+    predefine_macro(ctx, sv("__FLT_MIN_10_EXP__"), sv("(-37)"), true);
+    predefine_macro(ctx, sv("__FLT_MIN_EXP__"), sv("(-125)"), true);
+    predefine_macro(ctx, sv("__FLT_NORM_MAX__"), sv("3.40282347e+38F"), true);
+
+    predefine_macro(ctx, sv("__DBL_DECIMAL_DIG__"), sv("17"), true);
+    predefine_macro(ctx, sv("__DBL_DENORM_MIN__"), sv("4.9406564584124654e-324"), true);
+    predefine_macro(ctx, sv("__DBL_DIG__"), sv("15"), true);
+    predefine_macro(ctx, sv("__DBL_EPSILON__"), sv("2.2204460492503131e-16"), true);
+    predefine_macro(ctx, sv("__DBL_HAS_DENORM__"), sv("1"), true);
+    predefine_macro(ctx, sv("__DBL_HAS_INFINITY__"), sv("1"), true);
+    predefine_macro(ctx, sv("__DBL_HAS_QUIET_NAN__"), sv("1"), true);
+    predefine_macro(ctx, sv("__DBL_MANT_DIG__"), sv("53"), true);
+    predefine_macro(ctx, sv("__DBL_MAX__"), sv("1.7976931348623157e+308"), true);
+    predefine_macro(ctx, sv("__DBL_MAX_10_EXP__"), sv("308"), true);
+    predefine_macro(ctx, sv("__DBL_MAX_EXP__"), sv("1024"), true);
+    predefine_macro(ctx, sv("__DBL_MIN__"), sv("2.2250738585072014e-308"), true);
+    predefine_macro(ctx, sv("__DBL_MIN_10_EXP__"), sv("(-307)"), true);
+    predefine_macro(ctx, sv("__DBL_MIN_EXP__"), sv("(-1021)"), true);
+    predefine_macro(ctx, sv("__DBL_NORM_MAX__"), sv("1.7976931348623157e+308"), true);
 
     predefine_macro(ctx, sv("__FLT16_DECIMAL_DIG__"), sv("5"), true);
     predefine_macro(ctx, sv("__FLT16_DENORM_MIN__"), sv("5.9604644775390625e-8F16"), true);
@@ -564,19 +611,63 @@ static void pp_parser_init_macro(struct pp_parser *ctx)
         unreachable();
     }
 
-    if (target_x86_64(target)) {
-        if (target_linux(target)) {
-            predefine_macro(ctx, sv("__LDBL_MIN__"), sv("3.36210314311209350626e-4932L"), true);
-            predefine_macro(ctx, sv("__SIZEOF_FLOAT128__"), sv("16"), true);
-        } else {
-            predefine_macro(ctx, sv("__LDBL_MIN__"), sv("3.36210314311209350626267781732175260e-4932L"), true);
-        }
-    } else {
-        if (target_linux(target)) {
-            predefine_macro(ctx, sv("__LDBL_MIN__"), sv("3.36210314311209350626267781732175260e-4932L"), true);
-        } else {
-            predefine_macro(ctx, sv("__LDBL_MIN__"), sv("2.2250738585072014e-308L"), true);
-        }
+    if (target_x86_64(target) && target_linux(target))
+        predefine_macro(ctx, sv("__SIZEOF_FLOAT128__"), sv("16"), true);
+
+    switch (target->bits_long_double) {
+    case 64:
+        predefine_macro(ctx, sv("__LDBL_DECIMAL_DIG__"), sv("17"), true);
+        predefine_macro(ctx, sv("__LDBL_DENORM_MIN__"), sv("4.9406564584124654e-324L"), true);
+        predefine_macro(ctx, sv("__LDBL_DIG__"), sv("15"), true);
+        predefine_macro(ctx, sv("__LDBL_EPSILON__"), sv("2.2204460492503131e-16L"), true);
+        predefine_macro(ctx, sv("__LDBL_HAS_DENORM__"), sv("1"), true);
+        predefine_macro(ctx, sv("__LDBL_HAS_INFINITY__"), sv("1"), true);
+        predefine_macro(ctx, sv("__LDBL_HAS_QUIET_NAN__"), sv("1"), true);
+        predefine_macro(ctx, sv("__LDBL_MANT_DIG__"), sv("53"), true);
+        predefine_macro(ctx, sv("__LDBL_MAX__"), sv("1.7976931348623157e+308L"), true);
+        predefine_macro(ctx, sv("__LDBL_MAX_10_EXP__"), sv("308"), true);
+        predefine_macro(ctx, sv("__LDBL_MAX_EXP__"), sv("1024"), true);
+        predefine_macro(ctx, sv("__LDBL_MIN__"), sv("2.2250738585072014e-308L"), true);
+        predefine_macro(ctx, sv("__LDBL_MIN_10_EXP__"), sv("(-307)"), true);
+        predefine_macro(ctx, sv("__LDBL_MIN_EXP__"), sv("(-1021)"), true);
+        predefine_macro(ctx, sv("__LDBL_NORM_MAX__"), sv("1.7976931348623157e+308L"), true);
+        break;
+    case 80:
+        predefine_macro(ctx, sv("__LDBL_DECIMAL_DIG__"), sv("21"), true);
+        predefine_macro(ctx, sv("__LDBL_DENORM_MIN__"), sv("3.64519953188247460253e-4951L"), true);
+        predefine_macro(ctx, sv("__LDBL_DIG__"), sv("18"), true);
+        predefine_macro(ctx, sv("__LDBL_EPSILON__"), sv("1.08420217248550443401e-19L"), true);
+        predefine_macro(ctx, sv("__LDBL_HAS_DENORM__"), sv("1"), true);
+        predefine_macro(ctx, sv("__LDBL_HAS_INFINITY__"), sv("1"), true);
+        predefine_macro(ctx, sv("__LDBL_HAS_QUIET_NAN__"), sv("1"), true);
+        predefine_macro(ctx, sv("__LDBL_MANT_DIG__"), sv("64"), true);
+        predefine_macro(ctx, sv("__LDBL_MAX__"), sv("1.18973149535723176502e+4932L"), true);
+        predefine_macro(ctx, sv("__LDBL_MAX_10_EXP__"), sv("4932"), true);
+        predefine_macro(ctx, sv("__LDBL_MAX_EXP__"), sv("16384"), true);
+        predefine_macro(ctx, sv("__LDBL_MIN__"), sv("3.36210314311209350626e-4932L"), true);
+        predefine_macro(ctx, sv("__LDBL_MIN_10_EXP__"), sv("(-4931)"), true);
+        predefine_macro(ctx, sv("__LDBL_MIN_EXP__"), sv("(-16381)"), true);
+        predefine_macro(ctx, sv("__LDBL_NORM_MAX__"), sv("1.18973149535723176502e+4932L"), true);
+        break;
+    case 128:
+        predefine_macro(ctx, sv("__LDBL_DECIMAL_DIG__"), sv("36"), true);
+        predefine_macro(ctx, sv("__LDBL_DENORM_MIN__"), sv("6.47517511943802511092443895822764655e-4966L"), true);
+        predefine_macro(ctx, sv("__LDBL_DIG__"), sv("33"), true);
+        predefine_macro(ctx, sv("__LDBL_EPSILON__"), sv("1.92592994438723585305597794258492732e-34L"), true);
+        predefine_macro(ctx, sv("__LDBL_HAS_DENORM__"), sv("1"), true);
+        predefine_macro(ctx, sv("__LDBL_HAS_INFINITY__"), sv("1"), true);
+        predefine_macro(ctx, sv("__LDBL_HAS_QUIET_NAN__"), sv("1"), true);
+        predefine_macro(ctx, sv("__LDBL_MANT_DIG__"), sv("113"), true);
+        predefine_macro(ctx, sv("__LDBL_MAX__"), sv("1.18973149535723176508575932662800702e+4932L"), true);
+        predefine_macro(ctx, sv("__LDBL_MAX_10_EXP__"), sv("4932"), true);
+        predefine_macro(ctx, sv("__LDBL_MAX_EXP__"), sv("16384"), true);
+        predefine_macro(ctx, sv("__LDBL_MIN__"), sv("3.36210314311209350626267781732175260e-4932L"), true);
+        predefine_macro(ctx, sv("__LDBL_MIN_10_EXP__"), sv("(-4931)"), true);
+        predefine_macro(ctx, sv("__LDBL_MIN_EXP__"), sv("(-16381)"), true);
+        predefine_macro(ctx, sv("__LDBL_NORM_MAX__"), sv("1.18973149535723176508575932662800702e+4932L"), true);
+        break;
+    default:
+        unreachable();
     }
 
     predefine_fn_macro(ctx, sv("__has_attribute"), sv("0"));
