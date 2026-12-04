@@ -5,6 +5,7 @@
 #include "pp_parser_expr.h"
 
 #include <assert.h>
+#include <ctype.h>
 #include <string.h>
 
 static bool parse_designators(struct parser *ctx, struct list_head *designators)
@@ -218,10 +219,55 @@ static struct QualType *from_float_suffix(struct parser *ctx, struct SrcLoc Loc,
     }
 }
 
+static struct sv float_suffix(struct sv number)
+{
+    /**
+     * decimal-floating-constant:
+     *     fractional-constant exponent-part_opt floating-suffix_opt
+     *     digit-sequence exponent-part floating-suffix_opt
+     *
+     * hexadecimal-floating-constant:
+     *     hexadecimal-prefix hexadecimal-fractional-constant binary-exponent-part floating-suffix_opt
+     *     hexadecimal-prefix hexadecimal-digit-sequence binary-exponent-part floating-suffix_opt
+     */
+
+    const char *p = number.data;
+    const char *end = p + number.size;
+
+    bool is_hex = end - p >= 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X');
+    if (is_hex)
+        p += 2;
+
+    bool fraction = false;
+    while (p < end) {
+        if (*p == '.' && !fraction) {
+            fraction = true;
+        } else if (*p != '\'' && !isdigit(*p) && !(is_hex && isxdigit(*p))) {
+            break;
+        }
+
+        p++;
+    }
+
+    char exponent = is_hex ? 'p' : 'e';
+    if (p < end && tolower(*p) == exponent) {
+        const char *q = p + 1;
+        if (q < end && (*q == '+' || *q == '-'))
+            q++;
+
+        if (q < end && isdigit(*q)) {
+            p = q;
+            while (p < end && (*p == '\'' || isdigit(*p)))
+                p++;
+        }
+    }
+
+    return sv_new(p, end - p);
+}
+
 static struct Expr *parse_float_number(struct parser *ctx, struct SrcLoc Loc, struct sv number)
 {
-    struct sv suffix;
-    struct mpf value = str_to_mpf(number, &suffix, mpf_f128);
+    struct sv suffix = float_suffix(number);
 
     enum FloatSuffix suffix_ty = FS_None;
     if (!parse_float_suffix(suffix, &suffix_ty)) {
@@ -235,6 +281,10 @@ static struct Expr *parse_float_number(struct parser *ctx, struct SrcLoc Loc, st
         return nullptr;
     }
 
+    struct sv constant = sv_slice(number, 0, suffix.data - number.data);
+    struct mpf_type semantics = type_float_semantics(ctx->ast, type->base);
+
+    struct mpf value = str_to_mpf(constant, semantics);
     return CreateFloatingLiteral(ctx->ast, Loc, type, value);
 }
 

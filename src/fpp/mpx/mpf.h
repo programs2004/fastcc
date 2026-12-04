@@ -157,6 +157,6 @@ struct mpf mpf_fma(struct mpf a, struct mpf b, struct mpf c);
 
 void mpf_memcpy(void *dst, struct mpf src);
 
-struct mpf str_to_mpf(struct sv string, struct sv *endptr, struct mpf_type type);
+struct mpf str_to_mpf(struct sv string, struct mpf_type type);
 
 #endif

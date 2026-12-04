@@ -795,124 +795,235 @@ void mpf_memcpy(void *dst, struct mpf src)
     mpi_memcpy(dst, bits);
 }
 
-static struct mpi mpi_pow5(struct mpi n)
-{
-    struct mpi mul = mpi_new(128, 1, 0);
-    struct mpi num = mpi_new(128, 5, 0);
+// note: 10 * 2^60 fits in u64, so a decimal carry or remainder never overflows.
+#define MPD_SHIFT 60
 
-    while (mpi_usign(n)) {
-        if (mpi_usign(mpi_band_imm_u(n, 1))) {
-            mul = mpi_imul(mul, num);
+// note: a halfway point between two binary128 subnormals has -emin + p + floor((emin + 1) * log10(2)) = 11563 significant digits,
+//       so the digits beyond them only decide the sticky bit.
+#define MPD_DIGITS 11563
+
+struct mpd {
+    bool sticky;
+    s64 exponent;
+    size_t count;
+    u8 digits[MPD_DIGITS];
+};
+
+static void mpd_trim(struct mpd *n)
+{
+    while (n->count && !n->digits[n->count - 1])
+        n->count--;
+}
+
+static u64 mpd_digit(struct mpd *n, size_t index)
+{
+    return index < n->count ? n->digits[index] : 0;
+}
+
+static void mpd_shl(struct mpd *n, size_t shift)
+{
+    while (shift) {
+        size_t rhs = min(shift, zu(MPD_SHIFT));
+        shift -= rhs;
+
+        u64 carry = 0;
+        for (size_t i = n->count; i > 0; i--) {
+            u64 value = (u64(n->digits[i - 1]) << rhs) + carry;
+            n->digits[i - 1] = value % 10;
+            carry = value / 10;
         }
 
-        num = mpi_imul(num, num);
-        n = mpi_ushr_imm_u(n, 1);
-    }
+        size_t extra = 0;
+        for (u64 i = carry; i > 0; i /= 10)
+            extra++;
 
-    return mul;
+        size_t count = min(n->count + extra, zu(MPD_DIGITS));
+        for (size_t i = count - extra; i < n->count; i++) {
+            n->sticky |= n->digits[i] != 0;
+        }
+
+        memmove(&n->digits[extra], n->digits, count - extra);
+        for (size_t i = extra; i > 0; i--) {
+            n->digits[i - 1] = carry % 10;
+            carry /= 10;
+        }
+
+        n->count = count;
+        n->exponent += s64(extra);
+        mpd_trim(n);
+    }
 }
 
-static struct mpf mpd_to_mpf(bool sign, struct mpi exponent, struct mpi mantissa, struct mpf_type type)
+static void mpd_shr(struct mpd *n, size_t shift)
 {
-    if (!mpi_usign(mantissa))
-        return f64_to_mpf(sign ? -0.0 : 0.0, type);
+    while (shift) {
+        size_t rhs = min(shift, zu(MPD_SHIFT));
+        shift -= rhs;
 
-    struct mpi numerator = mpi_uextend(mantissa, 128);
-    struct mpi denominator = mpi_new(128, 1, 0);
+        size_t i = 0;
+        u64 mask = (u64(1) << rhs) - 1;
 
-    struct mpi pow5 = mpi_pow5(mpi_iabs(exponent));
-    if (mpi_ssign(exponent) >= 0) {
-        numerator = mpi_imul(numerator, pow5);
-    } else {
-        denominator = pow5;
+        u64 borrow = 0;
+        while (!(borrow >> rhs)) {
+            borrow = borrow * 10 + mpd_digit(n, i++);
+        }
+
+        size_t count = 0;
+        n->exponent -= s64(i) - 1;
+
+        while (borrow || i < n->count) {
+            u8 digit = borrow >> rhs;
+            borrow &= mask;
+
+            if (count < MPD_DIGITS) {
+                n->digits[count++] = digit;
+            } else {
+                n->sticky |= digit != 0;
+            }
+
+            borrow = borrow * 10 + mpd_digit(n, i++);
+        }
+
+        n->count = count;
+        mpd_trim(n);
     }
-
-    int numerators = mpi_ilog2(numerator) + 1;
-    int denominators = mpi_ilog2(denominator) + 1;
-
-    int scale = numerators - denominators;
-    if (scale >= 0) {
-        scale -= mpi_ult(numerator, mpi_ishl_imm_u(denominator, scale));
-    } else {
-        scale -= mpi_ult(mpi_ishl_imm_u(numerator, -scale), denominator);
-    }
-
-    int shift = s32(type.mantissas - 1) - scale;
-    if (shift >= 0) {
-        numerator = mpi_ishl_imm_u(numerator, shift);
-    } else {
-        denominator = mpi_ishl_imm_u(denominator, -shift);
-    }
-
-    struct mpi quotient, remainder;
-    mpi_udivrem(numerator, denominator, &quotient, &remainder);
-
-    exponent = mpi_iadd_imm_s(mpi_sextend(exponent, 64), scale);
-    mantissa = mpi_ireduce(mpf_quotient(quotient, remainder, denominator), type.mantissas + 2);
-    return mpf_rounding(mpf_biased(sign, exponent, mantissa, type), type);
 }
 
-static struct mpf dec_to_mpf(struct sv string, struct sv *endptr, struct mpf_type type)
+static s64 mpd_frexp(struct mpd *n)
+{
+    s64 exponent = 0;
+    while (n->exponent > 0) {
+        size_t shift = zu(n->exponent) * 3;
+        mpd_shr(n, shift);
+        exponent += s64(shift);
+    }
+
+    while (n->exponent < 0 || n->digits[0] < 5) {
+        size_t shift = 1;
+        if (n->exponent < 0) {
+            shift = zu(-n->exponent) * 3;
+        }
+
+        mpd_shl(n, shift);
+        exponent -= s64(shift);
+    }
+
+    return exponent;
+}
+
+static s64 str_to_exponent(struct sv string)
 {
     const char *p = string.data;
     const char *end = p + string.size;
 
-    bool fraction = false;
-    struct mpi mantissa = mpi_umin_new(type.mantissas);
-    struct mpi exponent = mpi_umin_new(type.exponents + 1);
+    bool negative = *p == '-';
+    if (*p == '+' || *p == '-')
+        p++;
 
+    s64 exponent = 0;
+    while (p < end) {
+        if (*p != '\'') {
+            int digit = *p - '0';
+            exponent = min(exponent * 10 + digit, s64(INT32_MAX));
+        }
+
+        p++;
+    }
+
+    return negative ? -exponent : exponent;
+}
+
+static struct mpd str_to_mpd(struct sv string)
+{
+    const char *p = string.data;
+    const char *end = p + string.size;
+
+    struct mpd n;
+    n.sticky = false;
+    n.count = 0;
+    n.exponent = 0;
+
+    bool fraction = false;
     while (p < end) {
         if (*p == '\'') {
             p++;
             continue;
         }
 
-        if (*p == '.' && !fraction) {
+        if (*p == '.') {
             p++;
             fraction = true;
             continue;
         }
 
-        if ('0' <= *p && *p <= '9') {
-            mantissa = mpi_imul_imm_u(mantissa, 10);
-            mantissa = mpi_iadd_imm_u(mantissa, *p++ - '0');
+        if (*p < '0' || *p > '9')
+            break;
 
-            if (fraction) {
-                exponent = mpi_isub_imm_u(exponent, 1);
-            }
+        u8 digit = *p++ - '0';
+        if (!n.count && !digit) {
+            if (fraction)
+                n.exponent--;
 
             continue;
         }
 
-        break;
-    }
-
-    *endptr = sv_new(p, end - p);
-    if (p < end && (*p == 'e' || *p == 'E')) {
-        p++;
-
-        bool negative = p < end && *p == '-';
-        if (p < end && (*p == '+' || *p == '-'))
-            p++;
-
-        if (p < end && *p >= '0' && *p <= '9') {
-            struct mpi num = str_to_mpi(sv_new(p, end - p), endptr, 10);
-            num = mpi_ireduce(num, exponent.size);
-            exponent = negative ? mpi_isub(exponent, num) : mpi_iadd(exponent, num);
+        if (n.count < MPD_DIGITS) {
+            n.digits[n.count++] = digit;
+        } else {
+            n.sticky |= digit != 0;
         }
+
+        if (!fraction)
+            n.exponent++;
     }
 
-    return mpd_to_mpf(false, exponent, mantissa, type);
+    if (p < end) {
+        p++;
+        n.exponent += str_to_exponent(sv_new(p, end - p));
+    }
+
+    mpd_trim(&n);
+    return n;
 }
 
-static struct mpf hex_to_mpf(struct sv string, struct sv *endptr, struct mpf_type type)
+static struct mpf mpd_to_mpf(struct mpd *n, struct mpf_type type)
+{
+    if (!n->count)
+        return f64_to_mpf(0.0, type);
+
+    s64 limit = s64(mpi_to_u64(mpi_umax_new(type.exponents)) + type.mantissas);
+    s64 k = n->exponent - 1;
+
+    if (k * 3 >= limit)
+        return mpf_inf(false, type);
+
+    if (k * 3 + 3 <= -limit)
+        return f64_to_mpf(0.0, type);
+
+    s64 exponent = mpd_frexp(n);
+    mpd_shl(n, type.mantissas + 1);
+
+    struct mpi mantissa = mpi_umin_new(type.mantissas + 2);
+    for (size_t i = 0; i < zu(n->exponent); i++) {
+        mantissa = mpi_imul_imm_u(mantissa, 10);
+        mantissa = mpi_iadd_imm_u(mantissa, mpd_digit(n, i));
+    }
+
+    bool sticky = n->sticky || n->count > zu(n->exponent);
+    mantissa = mpi_bor_imm_u(mpi_ishl_imm_u(mantissa, 1), sticky);
+    return mpf_rounding(mpf_biased(false, u64_to_mpi(exponent - 1), mantissa, type), type);
+}
+
+static struct mpf hex_to_mpf(struct sv string, struct mpf_type type)
 {
     const char *p = string.data;
     const char *end = p + string.size;
 
+    bool sticky = false;
     bool fraction = false;
-    struct mpi mantissa = mpi_umin_new(type.mantissas);
-    struct mpi exponent = mpi_umin_new(type.exponents + 1);
+
+    s64 exponent = 0;
+    struct mpi mantissa = mpi_umin_new(type.mantissas + 5);
 
     while (p < end) {
         if (*p == '\'') {
@@ -920,7 +1031,7 @@ static struct mpf hex_to_mpf(struct sv string, struct sv *endptr, struct mpf_typ
             continue;
         }
 
-        if (*p == '.' && !fraction) {
+        if (*p == '.') {
             p++;
             fraction = true;
             continue;
@@ -936,32 +1047,34 @@ static struct mpf hex_to_mpf(struct sv string, struct sv *endptr, struct mpf_typ
         else
             break;
 
-        mantissa = mpi_ishl_imm_u(mantissa, 4);
-        mantissa = mpi_bor_imm_u(mantissa, digit);
-
-        if (fraction) {
-            exponent = mpi_isub_imm_u(exponent, 4);
+        if (mpi_ilog2(mantissa) < s32(type.mantissas)) {
+            mantissa = mpi_ishl_imm_u(mantissa, 4);
+            mantissa = mpi_bor_imm_u(mantissa, digit);
+            if (fraction)
+                exponent -= 4;
+        } else {
+            sticky |= digit != 0;
+            if (!fraction)
+                exponent += 4;
         }
 
         p++;
     }
 
-    *endptr = sv_new(p, end - p);
-    if (p < end && (*p == 'p' || *p == 'P')) {
+    if (p < end) {
         p++;
-
-        struct mps num = str_to_mps(sv_new(p, end - p), endptr, 10);
-        exponent = mpi_iadd(exponent, mpi_ireduce(num.mpi, exponent.size));
+        exponent += str_to_exponent(sv_new(p, end - p));
     }
 
     if (!mpi_usign(mantissa))
         return f64_to_mpf(0.0, type);
 
-    exponent = mpi_iadd_imm_u(mpi_sextend(exponent, 64), type.mantissas - 1);
-    return mpf_rounding(mpf_biased(false, exponent, mantissa, type), type);
+    mantissa = mpi_bor_imm_u(mpi_ishl_imm_u(mantissa, 1), sticky);
+    exponent += mantissa.size - 2;
+    return mpf_rounding(mpf_biased(false, u64_to_mpi(exponent), mantissa, type), type);
 }
 
-struct mpf str_to_mpf(struct sv string, struct sv *endptr, struct mpf_type type)
+struct mpf str_to_mpf(struct sv string, struct mpf_type type)
 {
     const char *p = string.data;
     const char *end = p + string.size;
@@ -970,13 +1083,13 @@ struct mpf str_to_mpf(struct sv string, struct sv *endptr, struct mpf_type type)
     if (p < end && (*p == '+' || *p == '-'))
         p++;
 
-    *endptr = sv_new(p, end - p);
     if (end - p >= 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
         p += 2;
-        struct mpf result = hex_to_mpf(sv_new(p, end - p), endptr, type);
+        struct mpf result = hex_to_mpf(sv_new(p, end - p), type);
         return sign ? mpf_neg(result) : result;
     }
 
-    struct mpf result = dec_to_mpf(*endptr, endptr, type);
+    struct mpd decimal = str_to_mpd(sv_new(p, end - p));
+    struct mpf result = mpd_to_mpf(&decimal, type);
     return sign ? mpf_neg(result) : result;
 }
