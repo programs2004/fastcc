@@ -97,26 +97,35 @@ bool pp_tokens_equals(struct list_head *a, struct list_head *b)
 
 struct sv pp_tokens_stringfy(struct arena *arena, struct list_head *tokens)
 {
-    struct sv literal = sv("\"");
+    size_t size = 2;
 
     struct pp_token *it;
     list_for_each_entry (it, tokens, node) {
+        size += it->lexeme.size * 2 + 1;
+    }
+
+    char *new = arena_bump(arena, size);
+    char *p = new;
+    *p++ = '"';
+
+    list_for_each_entry (it, tokens, node) {
         bool is_first = list_is_first(&it->node, tokens);
         if (!is_first && (it->space || it->newline)) {
-            literal = sv_strcat(arena, literal, sv(" "));
+            *p++ = ' ';
         }
 
         for (size_t i = 0; i < it->lexeme.size; i++) {
             char c = it->lexeme.data[i];
             if (c == '"' || c == '\\') {
-                literal = sv_strcat(arena, literal, sv("\\"));
+                *p++ = '\\';
             }
 
-            literal = sv_strcat(arena, literal, sv_new(&it->lexeme.data[i], 1));
+            *p++ = c;
         }
     }
 
-    return sv_strcat(arena, literal, sv("\""));
+    *p++ = '"';
+    return sv_new(new, p - new);
 }
 
 struct pp_token *pp_token_dup(struct arena *ctx, struct pp_token *token)
