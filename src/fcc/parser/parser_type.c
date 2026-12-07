@@ -1139,11 +1139,29 @@ struct QualType *parse_enum_specifier(struct parser *ctx, struct declspec *spec)
     struct token ident = ctx->lexer->current;
     bool has_ident = lexer_match(ctx->lexer, IdentToken);
 
+    if (!has_ident && !lexer_is(ctx->lexer, LeftBraceToken) && !lexer_is(ctx->lexer, ColonToken)) {
+        lexer_error(ctx->lexer, "expected identifier or '{'");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
     struct QualType *underlying = nullptr;
     if (lexer_match(ctx->lexer, ColonToken)) {
         struct declspec spec;
         parse_spec_quals(ctx, &spec);
         underlying = type_from_declspec(ctx, &spec);
+
+        if (!has_ident && !lexer_is(ctx->lexer, LeftBraceToken)) {
+            lexer_error(ctx->lexer, "unnamed enumeration must be a definition");
+            parser_skip(ctx, StopAtSemi | StopAtBrace);
+            return nullptr;
+        }
+
+        if (type_invalid(underlying)) {
+            underlying = GetIntType(ctx->ast);
+        } else {
+            underlying = enum_underlying_type(ctx->ast, spec.Loc, underlying);
+        }
     }
 
     LIST_HEAD(enums);
@@ -1151,8 +1169,7 @@ struct QualType *parse_enum_specifier(struct parser *ctx, struct declspec *spec)
     bool has_error = false;
 
     if (lexer_match(ctx->lexer, LeftBraceToken)) {
-        struct QualType *ty_enums = underlying ? underlying : GetIntType(ctx->ast);
-        has_error = parse_enum_body(ctx, ty_enums, &enums);
+        has_error = parse_enum_body(ctx, underlying, &enums);
 
         if (!lexer_match(ctx->lexer, RightBraceToken)) {
             lexer_error(ctx->lexer, "expected '}'");
@@ -1167,21 +1184,8 @@ struct QualType *parse_enum_specifier(struct parser *ctx, struct declspec *spec)
     }
 
     if (!has_ident) {
-        if (!has_body) {
-            if (underlying == nullptr) {
-                lexer_error(ctx->lexer, "expected identifier or '{'");
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return nullptr;
-            } else {
-                lexer_error(ctx->lexer, "unnamed enumeration must be a definition");
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return nullptr;
-            }
-        }
-
-        if (!has_error) {
+        if (!has_error)
             push_enum_constants(ctx, &enums);
-        }
 
         struct Decl *new = CreateEnumDecl(ctx->ast, tt.Loc, nullptr, underlying, &enums, &attrs, true);
         spec->tag_decl = new;
@@ -1192,11 +1196,10 @@ struct QualType *parse_enum_specifier(struct parser *ctx, struct declspec *spec)
 
     struct Decl *tag = parser_get(ctx, ident.lexeme.data, NS_TAG);
     if (!tag) {
-        if (!has_error) {
+        if (!has_error)
             push_enum_constants(ctx, &enums);
-        }
-        tag = CreateEnumDecl(ctx->ast, tt.Loc, ident.lexeme.data, underlying, &enums, &attrs, has_body);
 
+        tag = CreateEnumDecl(ctx->ast, tt.Loc, ident.lexeme.data, underlying, &enums, &attrs, has_body);
         spec->tag_decl = tag;
         parser_put(ctx, ident.lexeme.data, tag, NS_TAG);
 

@@ -264,9 +264,6 @@ bool decl_equal(struct ASTContext *ctx, struct Decl *da, struct Decl *db)
         auto a = container_of(da, struct EnumConstantDecl, decl);
         auto b = container_of(db, struct EnumConstantDecl, decl);
 
-        if (!a->constant || !b->constant)
-            return false;
-
         if (a->symbol != b->symbol)
             return false;
 
@@ -905,10 +902,8 @@ static void enum_required_bits(struct list_head *enums, size_t *positive_bits, s
             continue;
 
         auto item = container_of(it, struct EnumConstantDecl, decl);
-        if (!item->constant)
-            continue;
-
         struct mps value = item->constant->value;
+
         if (mps_sign(value) > 0) {
             *positive_bits = max(*positive_bits, zu(mps_log2(value) + 1));
         } else if (mps_sign(value) < 0) {
@@ -917,21 +912,42 @@ static void enum_required_bits(struct list_head *enums, size_t *positive_bits, s
     }
 }
 
+struct QualType *enum_underlying_type(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type)
+{
+    struct QualType *canon = type_desugar(ctx, type);
+    if (IsAtomicType(canon->base)) {
+        report_error(ctx->report, Loc,
+                     "'_Atomic' qualifier ignored; operations involving the enumeration type will be non-atomic");
+    }
+
+    if ((canon->quals & TQ_CONST) && (canon->quals & TQ_VOLATILE)) {
+        report_warning(ctx->report, Loc, "'const' and 'volatile' qualifiers in enumeration underlying type ignored");
+    } else if (canon->quals & TQ_CONST) {
+        report_warning(ctx->report, Loc, "'const' qualifier in enumeration underlying type ignored");
+    } else if (canon->quals & TQ_VOLATILE) {
+        report_warning(ctx->report, Loc, "'volatile' qualifier in enumeration underlying type ignored");
+    }
+
+    type = type_atomic_unqual(ctx, type);
+    struct Type *base = type_canonical(type->base);
+
+    if (IsIntegerType(base) || IsBoolType(base))
+        return type;
+
+    if (IsBitIntType(base)) {
+        report_error(ctx->report, Loc, "'%T' is an invalid underlying type", type);
+    } else {
+        report_error(ctx->report, Loc, "non-integral type '%T' is an invalid underlying type", type);
+    }
+
+    return GetIntType(ctx);
+}
+
 static struct QualType *enum_compatible_type(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *underlying,
                                              struct list_head *enums)
 {
     if (underlying) {
         struct QualType *canon = type_desugar(ctx, underlying);
-        if (IsBitIntType(canon->base)) {
-            report_error(ctx->report, Loc, "'%T' is an invalid underlying type", underlying);
-            return GetIntType(ctx);
-        }
-
-        if (!IsIntegerType(canon->base) && !IsBoolType(canon->base)) {
-            report_error(ctx->report, Loc, "non-integral type '%T' is an invalid underlying type", underlying);
-            return GetIntType(ctx);
-        }
-
         return type_unqual(ctx, canon);
     }
 
@@ -946,6 +962,9 @@ static struct QualType *enum_compatible_type(struct ASTContext *ctx, struct SrcL
         if (bits <= type_bitsof(ctx, GetLongType(ctx)->base))
             return GetLongType(ctx);
 
+        if (bits > type_bitsof(ctx, GetLongLongType(ctx)->base))
+            report_warning(ctx->report, Loc, "enumeration values exceed range of largest integer");
+
         return GetLongLongType(ctx);
     } else {
         size_t bits = positive_bits;
@@ -954,6 +973,9 @@ static struct QualType *enum_compatible_type(struct ASTContext *ctx, struct SrcL
 
         if (bits <= type_bitsof(ctx, GetULongType(ctx)->base))
             return GetULongType(ctx);
+
+        if (bits > type_bitsof(ctx, GetULongLongType(ctx)->base))
+            report_warning(ctx->report, Loc, "enumeration values exceed range of largest integer");
 
         return GetULongLongType(ctx);
     }
@@ -980,9 +1002,6 @@ static void enum_complete(struct ASTContext *ctx, struct SrcLoc Loc, struct Enum
         type = GetIntType(ctx);
     }
 
-    size_t bits = type_bitsof(ctx, type->base);
-    bool is_signed = IsSignedIntegerOrEnumerationType(ctx, type->base);
-
     struct Decl *it;
     list_for_each_entry (it, &decl->enums, node) {
         if (it->kind != EnumConstantDecl)
@@ -994,16 +1013,7 @@ static void enum_complete(struct ASTContext *ctx, struct SrcLoc Loc, struct Enum
         if (item->expr)
             TryImplicitConversion(ctx, &item->expr, type);
 
-        if (item->constant) {
-            struct mps ivalue = item->constant->value;
-            if (ivalue.size > bits)
-                ivalue = mps_reduce(ivalue, bits);
-
-            if (ivalue.size < bits)
-                ivalue = mps_extend(ivalue, bits);
-
-            item->constant->value = mps_signed(ivalue, is_signed);
-        }
+        item->constant->value = type_normalize_integer(ctx, type->base, item->constant->value);
     }
 }
 
@@ -1025,34 +1035,105 @@ struct Decl *CreateEnumDecl(struct ASTContext *ctx, struct SrcLoc Loc, const cha
     return &new->decl;
 }
 
+static struct QualType *enum_next_integral_type(struct ASTContext *ctx, struct QualType *type)
+{
+    size_t bits = type_bitsof(ctx, type->base);
+    if (IsSignedIntegerOrEnumerationType(ctx, type->base)) {
+        if (bits < type_bitsof(ctx, GetShortType(ctx)->base))
+            return GetShortType(ctx);
+
+        if (bits < type_bitsof(ctx, GetIntType(ctx)->base))
+            return GetIntType(ctx);
+
+        if (bits < type_bitsof(ctx, GetLongType(ctx)->base))
+            return GetLongType(ctx);
+
+        if (bits < type_bitsof(ctx, GetLongLongType(ctx)->base))
+            return GetLongLongType(ctx);
+
+        return nullptr;
+    } else {
+        if (bits < type_bitsof(ctx, GetUShortType(ctx)->base))
+            return GetUShortType(ctx);
+
+        if (bits < type_bitsof(ctx, GetUIntType(ctx)->base))
+            return GetUIntType(ctx);
+
+        if (bits < type_bitsof(ctx, GetULongType(ctx)->base))
+            return GetULongType(ctx);
+
+        if (bits < type_bitsof(ctx, GetULongLongType(ctx)->base))
+            return GetULongLongType(ctx);
+
+        return nullptr;
+    }
+}
+
 struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol,
-                                    struct QualType *type, struct Expr *expr, struct EnumConstantDecl *prev,
+                                    struct QualType *underlying, struct Expr *expr, struct EnumConstantDecl *prev,
                                     struct list_head *attrs)
 {
     struct EnumConstantDecl *new = arena_bump(&ctx->arena, sizeof *new);
     InitValueDecl(&new->vdecl, Loc, EnumConstantDecl);
 
-    new->type = type;
+    new->expr = nullptr;
     new->symbol = symbol;
     list_cut_before(&new->attrs, attrs, attrs);
 
+    struct IntegerConstant *eval = nullptr;
     if (expr) {
-        new->expr = CreateConstantExpr(ctx, expr);
-        new->constant = expr_evaluate_integer(ctx, new->expr);
-    } else {
-        struct mps value;
-        if (prev) {
-            value = mps_extend(prev->constant->value, 128);
-            value = mps_add_imm_u(value, 1);
-        } else {
-            value = mps_new(mpi_umin_new(128), true);
-        }
-
-        struct ExprConstant *integral = CreateIntegerConstant(ctx, value);
-        new->expr = nullptr;
-        new->constant = container_of(integral, struct IntegerConstant, constant);
+        expr = CreateConstantExpr(ctx, expr);
+        eval = expr_evaluate_integer(ctx, expr);
     }
 
+    struct mps value = u64_to_mps(0);
+    struct QualType *type = !underlying ? GetIntType(ctx) : underlying;
+
+    if (eval) {
+        value = eval->value;
+        if (!type_representable(ctx, type->base, value)) {
+            if (underlying) {
+                report_error(ctx->report, Loc, "enumerator value is not representable in the underlying type '%T'",
+                             type);
+            } else {
+                type = expr->type;
+            }
+        }
+
+        TryImplicitConversion(ctx, &expr, type);
+        new->expr = expr;
+    } else if (prev) {
+        struct mps base = prev->constant->value;
+        type = prev->type;
+        value = mps_add_imm_u(base, 1);
+
+        if (mps_lt(value, base)) {
+            struct QualType *integral = enum_next_integral_type(ctx, type);
+            if (integral && !underlying) {
+                type = integral;
+                value = type_normalize_integer(ctx, type->base, base);
+                value = mps_add_imm_u(value, 1);
+            } else {
+                struct mps next = mps_extend(base, base.size + 1);
+                next = mps_add_imm_u(next, 1);
+
+                if (underlying) {
+                    report_error(ctx->report, Loc,
+                                 "enumerator value %I is not representable in the underlying type '%T'", next, type);
+                } else {
+                    report_warning(ctx->report, Loc,
+                                   "incremented enumerator value %I is not representable in the largest integer type",
+                                   next);
+                }
+            }
+        }
+    }
+
+    value = type_normalize_integer(ctx, type->base, value);
+    struct ExprConstant *constant = CreateIntegerConstant(ctx, value);
+
+    new->type = type;
+    new->constant = container_of(constant, struct IntegerConstant, constant);
     return &new->decl;
 }
 

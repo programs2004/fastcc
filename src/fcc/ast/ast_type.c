@@ -1456,8 +1456,15 @@ bool type_representable(struct ASTContext *ctx, struct Type *type, struct mps va
 {
     struct Type *canon = type_canonical(type);
     size_t bits = type_bitsof(ctx, canon);
-    size_t width = zu(mps_log2(value)) + 1;
 
+    if (mps_sign(value) < 0) {
+        struct mps inverted = mps_not(value);
+        struct mpi sign_bits = mpi_clz(inverted.mpi);
+        size_t width = value.size - mpi_to_u64(sign_bits) + 1;
+        return width <= bits;
+    }
+
+    size_t width = zu(mps_log2(value)) + 1;
     if (IsSignedIntegerOrEnumerationType(ctx, canon))
         return width < bits;
 
