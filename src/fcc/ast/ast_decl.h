@@ -275,6 +275,8 @@ struct EnumDecl {
 
 bool enum_compatible(struct ASTContext *ctx, struct EnumDecl *decl, struct list_head *enums);
 
+struct QualType *enum_underlying_type(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type);
+
 struct Decl *CreateEnumDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct QualType *underlying,
                             struct list_head *enums, struct list_head *attrs, bool is_definition);
 
@@ -289,7 +291,7 @@ struct EnumConstantDecl {
 };
 
 struct Decl *CreateEnumConstantDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol,
-                                    struct QualType *type, struct Expr *expr, struct EnumConstantDecl *prev,
+                                    struct QualType *underlying, struct Expr *expr, struct EnumConstantDecl *prev,
                                     struct list_head *attrs);
 
 struct ASTRecordLayout {
