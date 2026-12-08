@@ -185,7 +185,7 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *fn_de
 struct SwitchContext {
     bool has_default;
     struct QualType *cond;
-    struct list_head cases;
+    struct rb_root cases;
 };
 
 void InitSwitchContext(struct SwitchContext *ctx, struct ASTContext *ast, struct Expr **cond);
@@ -213,7 +213,7 @@ struct CaseStmt {
     struct Expr *Cond;
     struct Stmt *Sub;
     struct IntegerConstant *constant;
-    struct list_head sw_node;
+    struct rb_node rb_node;
 };
 
 struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *LHS,
