@@ -249,8 +249,8 @@ void InitSwitchContext(struct SwitchContext *ctx, struct ASTContext *ast, struct
 {
     struct QualType *type = FunctionArrayLValueConversion(ast, cond);
     ctx->cond = UsualUnaryConversions(ast, type);
+    ctx->cases = RB_ROOT;
     ctx->has_default = false;
-    INIT_LIST_HEAD(&ctx->cases);
 }
 
 struct Stmt *CreateSwitchStmt(struct ASTContext *ctx, struct SwitchContext *scope, struct SrcLoc Loc, struct Expr *cond,
@@ -275,17 +275,27 @@ struct Stmt *CreateSwitchStmt(struct ASTContext *ctx, struct SwitchContext *scop
     return &new->stmt;
 }
 
-static struct CaseStmt *switch_lookup(struct SwitchContext *scope, struct IntegerConstant *cond)
+static struct CaseStmt *switch_lookup(struct SwitchContext *scope, struct CaseStmt *new)
 {
-    struct CaseStmt *it;
-    list_for_each_entry (it, &scope->cases, sw_node) {
-        if (!it->constant)
-            continue;
+    struct rb_node *parent = nullptr;
+    struct rb_node **link = &scope->cases.rb_node;
 
-        if (integer_constant_equals(it->constant, cond))
-            return it;
+    while (*link) {
+        parent = *link;
+        auto stmt = rb_entry(parent, struct CaseStmt, rb_node);
+
+        int c = mps_cmp(new->constant->value, stmt->constant->value);
+        if (c < 0) {
+            link = &parent->rb_left;
+        } else if (c > 0) {
+            link = &parent->rb_right;
+        } else {
+            return stmt;
+        }
     }
 
+    rb_link_node(&new->rb_node, parent, link);
+    rb_insert_color(&new->rb_node, &scope->cases);
     return nullptr;
 }
 
@@ -301,23 +311,29 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
 
     if (scope == nullptr) {
         report_error(ctx->report, Loc, "'case' statement not in switch statement");
-    } else if (!IsErrorType(LHS->type->base)) {
-        struct Type *canon = type_canonical(LHS->type->base);
-        if (!IsIntegralType(canon)) {
-            report_error(ctx->report, Loc, "integer constant expression must have integer type, not '%T'", LHS->type);
-        } else {
-            TryImplicitConversion(ctx, &LHS, scope->cond);
+        return &new->stmt;
+    }
 
-            new->Cond = LHS;
-            new->constant = expr_evaluate_integer(ctx, new->Cond);
+    if (IsErrorType(LHS->type->base))
+        return &new->stmt;
 
-            if (new->constant && switch_lookup(scope, new->constant)) {
-                struct mps value = new->constant->value;
-                report_error(ctx->report, Loc, "duplicate case value '%I'", value);
-            }
-        }
+    struct Type *canon = type_canonical(LHS->type->base);
+    if (!IsIntegralType(canon)) {
+        report_error(ctx->report, Loc, "integer constant expression must have integer type, not '%T'", LHS->type);
+        return &new->stmt;
+    }
 
-        list_add_tail(&new->sw_node, &scope->cases);
+    TryImplicitConversion(ctx, &LHS, scope->cond);
+
+    new->Cond = LHS;
+    new->constant = expr_evaluate_integer(ctx, new->Cond);
+
+    if (!new->constant)
+        return &new->stmt;
+
+    if (switch_lookup(scope, new)) {
+        struct mps value = new->constant->value;
+        report_error(ctx->report, Loc, "duplicate case value '%I'", value);
     }
 
     return &new->stmt;
