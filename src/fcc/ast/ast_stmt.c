@@ -314,7 +314,8 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
         return &new->stmt;
     }
 
-    if (IsErrorType(LHS->type->base))
+    struct Type *cond = type_canonical(scope->cond->base);
+    if (!IsIntegralType(cond) || IsErrorType(LHS->type->base))
         return &new->stmt;
 
     struct Type *canon = type_canonical(LHS->type->base);
@@ -331,9 +332,11 @@ struct Stmt *CreateCaseStmt(struct ASTContext *ctx, struct SwitchContext *scope,
     if (!new->constant)
         return &new->stmt;
 
-    if (switch_lookup(scope, new)) {
+    struct CaseStmt *prev = switch_lookup(scope, new);
+    if (prev) {
         struct mps value = new->constant->value;
         report_error(ctx->report, Loc, "duplicate case value '%I'", value);
+        report_note(ctx->report, prev->Loc, "previous case defined here");
     }
 
     return &new->stmt;

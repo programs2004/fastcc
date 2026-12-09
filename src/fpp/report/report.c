@@ -466,6 +466,20 @@ void report_warning(struct report *ctx, struct SrcLoc Loc, const char *fmt, ...)
     va_end(args);
 }
 
+void report_note(struct report *ctx, struct SrcLoc Loc, const char *fmt, ...)
+{
+    report_location(ctx, Loc);
+    report_fprintf(stderr, AEC_CYAN_BOLD, "note: ");
+
+    va_list args;
+    va_start(args);
+    fcc_vfprintf(stderr, fmt, &args);
+    va_end(args);
+
+    fcc_fprintf(stderr, "\n");
+    report_source(ctx, Loc);
+}
+
 void report_cli_error(struct report *ctx, const char *exec, const char *fmt, ...)
 {
     ctx->num_error++;
