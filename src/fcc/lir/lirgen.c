@@ -368,7 +368,7 @@ static struct LirValue *lirgen_address(struct Lirgen *ctx, struct LirValue *addr
     if (!offset)
         return addr;
 
-    return lir_emit_iadd(&ctx->builder, addr, lir_emit_iconst(&ctx->builder, lir_type_i64(), u64_to_mpi(offset)));
+    return lir_emit_iadd_imm(&ctx->builder, addr, u64_to_mpi(offset));
 }
 
 static u64 lirgen_alignment(u64 align, u64 offset)
@@ -1018,17 +1018,16 @@ static struct LirValue *lirgen_lane_address(struct Lirgen *ctx, struct LirValue 
         value = lir_emit_uextend(&ctx->builder, value, lir_type_i64());
     }
 
-    struct LirValue *limit = lir_emit_iconst(&ctx->builder, lir_type_i64(), u64_to_mpi(type->count - 1));
+    struct mpi limit = u64_to_mpi(type->count - 1);
     if (is_power_of_2(type->count)) {
-        value = lir_emit_band(&ctx->builder, value, limit);
+        value = lir_emit_band_imm(&ctx->builder, value, limit);
     } else {
-        value = lir_emit_umin(&ctx->builder, value, limit);
+        value = lir_emit_umin_imm(&ctx->builder, value, limit);
     }
 
     u64 size = lir_type_sizeof(lirgen_shape(ctx, &type->type).elem);
     if (size > 1) {
-        struct LirValue *shift = lir_emit_iconst(&ctx->builder, lir_type_i64(), u64_to_mpi(ilog2(size)));
-        value = lir_emit_ishl(&ctx->builder, value, shift);
+        value = lir_emit_ishl_imm(&ctx->builder, value, u64_to_mpi(ilog2(size)));
     }
 
     return lir_emit_iadd(&ctx->builder, slot, value);
@@ -1054,8 +1053,7 @@ static struct LirValue *lirgen_emit_integer_load(struct Lirgen *ctx, struct LirT
         part = lir_emit_uextend(&ctx->builder, part, native);
 
         if (offset) {
-            struct LirValue *shift = lir_emit_iconst(&ctx->builder, native, u64_to_mpi(offset * 8));
-            part = lir_emit_ishl(&ctx->builder, part, shift);
+            part = lir_emit_ishl_imm(&ctx->builder, part, u64_to_mpi(offset * 8));
         }
 
         value = lir_emit_bor(&ctx->builder, value, part);
@@ -1121,8 +1119,7 @@ static struct LirValue *lirgen_emit_vector_load(struct Lirgen *ctx, struct Lirge
     for (u32 i = 0; i < count; i++) {
         struct LirValue *lane = chunk;
         if (i > 0) {
-            struct LirValue *shift = lir_emit_iconst(&ctx->builder, native, u64_to_mpi(i * bits));
-            lane = lir_emit_ushr(&ctx->builder, chunk, shift);
+            lane = lir_emit_ushr_imm(&ctx->builder, chunk, u64_to_mpi(i * bits));
         }
 
         lane = lirgen_integral_cast(ctx, lane, shape.elem);
@@ -1168,8 +1165,7 @@ static void lirgen_emit_integer_store(struct Lirgen *ctx, struct LirValue *addr,
 
         struct LirValue *part = value;
         if (offset > 0) {
-            struct LirValue *shift = lir_emit_iconst(&ctx->builder, value->type, u64_to_mpi(offset * 8));
-            part = lir_emit_ushr(&ctx->builder, part, shift);
+            part = lir_emit_ushr_imm(&ctx->builder, part, u64_to_mpi(offset * 8));
         }
 
         struct LirType *type = lirgen_integer_type(bytes * 8);
@@ -1243,8 +1239,7 @@ static void lirgen_emit_vector_store(struct Lirgen *ctx, struct LirgenField *fie
         lane = lir_emit_band(&ctx->builder, lirgen_integral_cast(ctx, lane, native), mask);
 
         if (i > 0) {
-            struct LirValue *shift = lir_emit_iconst(&ctx->builder, native, u64_to_mpi(i * bits));
-            lane = lir_emit_ishl(&ctx->builder, lane, shift);
+            lane = lir_emit_ishl_imm(&ctx->builder, lane, u64_to_mpi(i * bits));
         }
 
         chunk = lir_emit_bor(&ctx->builder, chunk, lane);
@@ -1341,9 +1336,8 @@ static void lirgen_emit_memset_inline(struct Lirgen *ctx, struct LirValue *dst, 
             u8 value = mpi_to_u64(derived->value);
             val = lir_emit_iconst(&ctx->builder, type, u64_to_mpi(value * mask));
         } else {
-            struct LirValue *pattern = lir_emit_iconst(&ctx->builder, type, u64_to_mpi(mask));
             val = lir_emit_uextend(&ctx->builder, val, type);
-            val = lir_emit_imul(&ctx->builder, val, pattern);
+            val = lir_emit_imul_imm(&ctx->builder, val, u64_to_mpi(mask));
         }
     }
 
@@ -1420,11 +1414,8 @@ static struct LirgenValues *lirgen_emit_ldexp(struct Lirgen *ctx, struct BinaryI
             struct mpi min = mpi_sextend(mpi_smin_new(32), bits);
             struct mpi max = mpi_sextend(mpi_smax_new(32), bits);
 
-            struct LirValue *lower = lirgen_iconst(ctx, rhs_shape.elem, min);
-            struct LirValue *upper = lirgen_iconst(ctx, rhs_shape.elem, max);
-
-            exp = lir_emit_smax(&ctx->builder, exp, lower);
-            exp = lir_emit_smin(&ctx->builder, exp, upper);
+            exp = lir_emit_smax_imm(&ctx->builder, exp, min);
+            exp = lir_emit_smin_imm(&ctx->builder, exp, max);
             exp = lir_emit_ireduce(&ctx->builder, exp, lir_type_i32());
         } else if (bits < 32) {
             exp = lir_emit_sextend(&ctx->builder, exp, lir_type_i32());
@@ -1511,8 +1502,7 @@ static struct LirValue *lirgen_emit_bswap(struct Lirgen *ctx, struct UnaryInst *
 
     auto type = container_of(inst->value->type, struct MirIntegerType, type);
     if (type->size != size) {
-        struct LirValue *shift = lir_emit_iconst(&ctx->builder, result->type, u64_to_mpi(size - type->size));
-        result = lir_emit_ushr(&ctx->builder, result, shift);
+        result = lir_emit_ushr_imm(&ctx->builder, result, u64_to_mpi(size - type->size));
     }
 
     return result;
@@ -1640,8 +1630,7 @@ static struct LirValue *lirgen_ctz(struct Lirgen *ctx, struct MirType *type, str
 
     if (!is_zero_poison && bits != size) {
         struct mpi bit = mpi_ishl_imm_u(mpi_new(size, 1, 0), bits);
-        struct LirValue *top = lir_emit_iconst(&ctx->builder, value->type, bit);
-        value = lir_emit_bor(&ctx->builder, value, top);
+        value = lir_emit_bor_imm(&ctx->builder, value, bit);
     }
 
     return lir_emit_ctz(&ctx->builder, value);
@@ -1823,16 +1812,14 @@ static struct LirValue *lirgen_funnel_left(struct Lirgen *ctx, struct MirType *t
 
         inverse = lir_emit_bnot(&ctx->builder, shift);
     } else {
-        struct LirValue *width = lir_emit_iconst(&ctx->builder, a->type, u64_to_mpi(bits));
         struct LirValue *limit = lir_emit_iconst(&ctx->builder, a->type, u64_to_mpi(bits - 1));
-        shift = lir_emit_urem(&ctx->builder, shift, width);
+        shift = lir_emit_urem_imm(&ctx->builder, shift, u64_to_mpi(bits));
         inverse = lir_emit_isub(&ctx->builder, limit, shift);
         b = lirgen_zext(ctx, type, b);
     }
 
-    struct LirValue *one = lir_emit_iconst(&ctx->builder, a->type, u64_to_mpi(1));
     a = lir_emit_ishl(&ctx->builder, a, shift);
-    b = lir_emit_ushr(&ctx->builder, b, one);
+    b = lir_emit_ushr_imm(&ctx->builder, b, u64_to_mpi(1));
     b = lir_emit_ushr(&ctx->builder, b, inverse);
     return lir_emit_bor(&ctx->builder, a, b);
 }
@@ -1871,16 +1858,14 @@ static struct LirValue *lirgen_funnel_right(struct Lirgen *ctx, struct MirType *
 
         inverse = lir_emit_bnot(&ctx->builder, shift);
     } else {
-        struct LirValue *width = lir_emit_iconst(&ctx->builder, a->type, u64_to_mpi(bits));
         struct LirValue *limit = lir_emit_iconst(&ctx->builder, a->type, u64_to_mpi(bits - 1));
-        shift = lir_emit_urem(&ctx->builder, shift, width);
+        shift = lir_emit_urem_imm(&ctx->builder, shift, u64_to_mpi(bits));
         inverse = lir_emit_isub(&ctx->builder, limit, shift);
         b = lirgen_zext(ctx, type, b);
     }
 
-    struct LirValue *one = lir_emit_iconst(&ctx->builder, a->type, u64_to_mpi(1));
     b = lir_emit_ushr(&ctx->builder, b, shift);
-    a = lir_emit_ishl(&ctx->builder, a, one);
+    a = lir_emit_ishl_imm(&ctx->builder, a, u64_to_mpi(1));
     a = lir_emit_ishl(&ctx->builder, a, inverse);
     return lir_emit_bor(&ctx->builder, a, b);
 }
@@ -1920,8 +1905,7 @@ static struct LirValue *lirgen_emit_gep_index(struct Lirgen *ctx, struct MirValu
     if (scale == 1)
         return value;
 
-    struct LirValue *stride = lir_emit_iconst(&ctx->builder, lir_type_i64(), u64_to_mpi(scale));
-    return lir_emit_imul(&ctx->builder, value, stride);
+    return lir_emit_imul_imm(&ctx->builder, value, u64_to_mpi(scale));
 }
 
 static struct LirValue *lirgen_emit_gep(struct Lirgen *ctx, struct GetElementPtrInst *inst)
@@ -2039,21 +2023,19 @@ static struct LirValue *lirgen_emit_fpclass_range(struct Lirgen *ctx, struct Lir
     bool positive = mask & (MPF_FPCLASS_PINF | MPF_FPCLASS_PNORMAL | MPF_FPCLASS_PSUBNORMAL | MPF_FPCLASS_PZERO);
 
     if ((mask & MPF_FPCLASS_NAN) || (negative && positive)) {
-        struct LirValue *magnitude = lir_emit_iconst(&ctx->builder, bits->type, mpi_isub_imm_u(sign, 1));
-        bits = lir_emit_band(&ctx->builder, bits, magnitude);
+        struct mpi magnitude = mpi_isub_imm_u(sign, 1);
+        bits = lir_emit_band_imm(&ctx->builder, bits, magnitude);
     } else if (negative) {
         low = mpi_bor(low, sign);
         high = mpi_bor(high, sign);
     }
 
-    struct LirValue *start = lir_emit_iconst(&ctx->builder, bits->type, low);
     struct LirValue *match;
     if (mpi_eq(low, high)) {
-        match = lir_emit_icmp_eq(&ctx->builder, bits, start);
+        match = lir_emit_icmp_eq_imm(&ctx->builder, bits, low);
     } else {
-        struct LirValue *offset = mpi_usign(low) ? lir_emit_isub(&ctx->builder, bits, start) : bits;
-        struct LirValue *limit = lir_emit_iconst(&ctx->builder, bits->type, mpi_isub(high, low));
-        match = lir_emit_icmp_ule(&ctx->builder, offset, limit);
+        struct LirValue *offset = mpi_usign(low) ? lir_emit_isub_imm(&ctx->builder, bits, low) : bits;
+        match = lir_emit_icmp_ule_imm(&ctx->builder, offset, mpi_isub(high, low));
     }
 
     return result ? lir_emit_bor(&ctx->builder, result, match) : match;
@@ -2122,15 +2104,14 @@ static struct LirValue *lirgen_is_fp_class(struct Lirgen *ctx, struct LirValue *
         lir_emit_store(&ctx->builder, slot, value, align);
 
         struct LirValue *fraction = lir_emit_load(&ctx->builder, lir_type_i64(), slot, align);
-        struct LirValue *fraction_mask = lir_emit_iconst(&ctx->builder, lir_type_i64(), mpi_umax_new(63));
-        fraction = lir_emit_band(&ctx->builder, fraction, fraction_mask);
+        struct mpi fraction_mask = mpi_umax_new(63);
+        fraction = lir_emit_band_imm(&ctx->builder, fraction, fraction_mask);
         fraction = lir_emit_uextend(&ctx->builder, fraction, type);
 
         struct LirValue *address = lirgen_address(ctx, slot, 8);
         struct LirValue *exponent = lir_emit_load(&ctx->builder, lir_type_i16(), address, 8);
         exponent = lir_emit_uextend(&ctx->builder, exponent, type);
-        struct LirValue *shift = lir_emit_iconst(&ctx->builder, type, u64_to_mpi(63));
-        exponent = lir_emit_ishl(&ctx->builder, exponent, shift);
+        exponent = lir_emit_ishl_imm(&ctx->builder, exponent, u64_to_mpi(63));
         bits = lir_emit_bor(&ctx->builder, fraction, exponent);
     } else {
         bits = lir_emit_bitcast(&ctx->builder, value, type);
@@ -2279,10 +2260,9 @@ static struct LirValue *lirgen_emit_atomic_uinc_wrap(struct Lirgen *ctx, struct 
     struct LirValue *addr = lirgen_value(ctx, inst->addr);
     struct LirValue *value = lirgen_value(ctx, inst->value);
     struct LirValue *zero = lirgen_zero(ctx, value->type);
-    struct LirValue *one = lir_emit_iconst(&ctx->builder, value->type, u64_to_mpi(1));
 
     struct LirValue *loaded = lirgen_atomic_loop_begin(ctx, inst, addr, value->type);
-    struct LirValue *inc = lir_emit_iadd(&ctx->builder, loaded, one);
+    struct LirValue *inc = lir_emit_iadd_imm(&ctx->builder, loaded, u64_to_mpi(1));
     struct LirValue *wrap = lir_emit_icmp_uge(&ctx->builder, loaded, value);
     struct LirValue *result = lir_emit_select(&ctx->builder, wrap, zero, inc);
     return lirgen_atomic_loop_end(ctx, inst, addr, loaded, result);
@@ -2293,10 +2273,9 @@ static struct LirValue *lirgen_emit_atomic_udec_wrap(struct Lirgen *ctx, struct 
     struct LirValue *addr = lirgen_value(ctx, inst->addr);
     struct LirValue *value = lirgen_value(ctx, inst->value);
     struct LirValue *zero = lirgen_zero(ctx, value->type);
-    struct LirValue *one = lir_emit_iconst(&ctx->builder, value->type, u64_to_mpi(1));
 
     struct LirValue *loaded = lirgen_atomic_loop_begin(ctx, inst, addr, value->type);
-    struct LirValue *dec = lir_emit_isub(&ctx->builder, loaded, one);
+    struct LirValue *dec = lir_emit_isub_imm(&ctx->builder, loaded, u64_to_mpi(1));
     struct LirValue *empty = lir_emit_icmp_eq(&ctx->builder, loaded, zero);
     struct LirValue *above = lir_emit_icmp_ugt(&ctx->builder, loaded, value);
     struct LirValue *wrap = lir_emit_bor(&ctx->builder, empty, above);
@@ -2541,8 +2520,7 @@ static struct LirValue *lirgen_emit_alloca_dynamic(struct Lirgen *ctx, struct Al
 
     u64 scale = mir_type_sizeof(inst->type);
     if (scale != 1) {
-        struct LirValue *stride = lir_emit_iconst(&ctx->builder, lir_type_i64(), u64_to_mpi(scale));
-        size = lir_emit_imul(&ctx->builder, size, stride);
+        size = lir_emit_imul_imm(&ctx->builder, size, u64_to_mpi(scale));
     }
 
     return lir_emit_alloca_dynamic(&ctx->builder, size, inst->alignment);
@@ -2977,8 +2955,7 @@ static void lirgen_uadd_overflow(struct Lirgen *ctx, struct MirType *type, struc
     struct LirValue *sum = lir_emit_iadd(&ctx->builder, a, b);
     values[0] = sum;
 
-    struct LirValue *shift = lir_emit_iconst(&ctx->builder, a->type, u64_to_mpi(bits));
-    struct LirValue *carry = lir_emit_ushr(&ctx->builder, sum, shift);
+    struct LirValue *carry = lir_emit_ushr_imm(&ctx->builder, sum, u64_to_mpi(bits));
     values[1] = lir_emit_ireduce(&ctx->builder, carry, lir_type_i8());
 }
 
@@ -3041,10 +3018,9 @@ static void lirgen_emit_umul_overflow(struct Lirgen *ctx, struct BinaryInst *ins
         return;
     }
 
-    struct LirValue *shift = lir_emit_iconst(&ctx->builder, a->type, u64_to_mpi(type->size));
     if (type->size * 2 <= lir_type_sizeof(a->type) * 8) {
         struct LirValue *mul = lir_emit_imul(&ctx->builder, a, b);
-        struct LirValue *mulhi = lir_emit_ushr(&ctx->builder, mul, shift);
+        struct LirValue *mulhi = lir_emit_ushr_imm(&ctx->builder, mul, u64_to_mpi(type->size));
         values[0] = mul;
         values[1] = lir_emit_icmp_ne(&ctx->builder, mulhi, lirgen_zero(ctx, a->type));
         return;
@@ -3052,7 +3028,7 @@ static void lirgen_emit_umul_overflow(struct Lirgen *ctx, struct BinaryInst *ins
 
     lir_emit_umul_overflow(&ctx->builder, a, b, values);
 
-    struct LirValue *mulhi = lir_emit_ushr(&ctx->builder, values[0], shift);
+    struct LirValue *mulhi = lir_emit_ushr_imm(&ctx->builder, values[0], u64_to_mpi(type->size));
     struct LirValue *overflow = lir_emit_icmp_ne(&ctx->builder, mulhi, lirgen_zero(ctx, a->type));
     values[1] = lir_emit_bor(&ctx->builder, values[1], overflow);
 }

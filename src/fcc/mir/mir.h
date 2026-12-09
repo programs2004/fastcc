@@ -1128,81 +1128,309 @@ struct BinaryInst {
 
 struct MirValue *mir_emit_iadd(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_iadd_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_iadd(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_iadd_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_iadd_nsw_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_iadd_nsw(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_isub(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_isub_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_isub(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_isub_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_isub_nsw_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_isub_nsw(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_isub_nuw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_isub_nuw_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_isub_nuw(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_imul(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_imul_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_imul(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_imul_nsw(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_imul_nsw_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_imul_nsw(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_sdiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_sdiv_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_sdiv(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_sdiv_exact(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_sdiv_exact_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_sdiv_exact(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_udiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_udiv_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_udiv(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_srem(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_srem_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_srem(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_urem(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_urem_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_urem(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_sadd_sat(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_sadd_sat_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_sadd_sat(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_uadd_sat(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_uadd_sat_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_uadd_sat(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_ssub_sat(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_ssub_sat_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_ssub_sat(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_usub_sat(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_usub_sat_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_usub_sat(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_sadd_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_sadd_overflow_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_sadd_overflow(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_uadd_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_uadd_overflow_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_uadd_overflow(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_ssub_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_ssub_overflow_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_ssub_overflow(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_usub_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_usub_overflow_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_usub_overflow(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_smul_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_smul_overflow_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_smul_overflow(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_umul_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_umul_overflow_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_umul_overflow(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_smin(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_smin_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_smin(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_umin(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_umin_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_umin(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_smax(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_smax_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_smax(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_umax(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_umax_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_umax(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_fadd(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_fadd_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fadd(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fsub(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_fsub_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fsub(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_fmul(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_fmul_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fmul(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fdiv(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_fdiv_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fdiv(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_fminnum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_fminnum_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fminnum(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fmaxnum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_fmaxnum_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fmaxnum(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_fminimumnum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_fminimumnum_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fminimumnum(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fmaximumnum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_fmaximumnum_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fmaximumnum(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_fminimum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_fminimum_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fminimum(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fmaximum(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_fmaximum_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fmaximum(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fcopysign(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_fcopysign_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcopysign(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_atan2(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
 struct MirValue *mir_emit_frem(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_frem_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_frem(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_pow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
@@ -1212,25 +1440,91 @@ struct MirValue *mir_emit_ldexp(struct MirBuilder *ctx, struct MirValue *lhs, st
 
 struct MirValue *mir_emit_band(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_band_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_band(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_bor(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_bor_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_bor(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_bxor(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_bxor_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_bxor(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_ishl(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_ishl_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_ishl(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_sshr(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_sshr_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_sshr(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_ushr(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_ushr_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_ushr(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_rotl(struct MirBuilder *ctx, struct MirValue *value, struct MirValue *amount);
 
+static inline struct MirValue *mir_emit_rotl_imm(struct MirBuilder *ctx, struct MirValue *value, struct mpi imm)
+{
+    struct MirValue *amount = mir_emit_integer(ctx->module, value->type, imm);
+    return mir_emit_rotl(ctx, value, amount);
+}
+
 struct MirValue *mir_emit_rotr(struct MirBuilder *ctx, struct MirValue *value, struct MirValue *amount);
+
+static inline struct MirValue *mir_emit_rotr_imm(struct MirBuilder *ctx, struct MirValue *value, struct mpi imm)
+{
+    struct MirValue *amount = mir_emit_integer(ctx->module, value->type, imm);
+    return mir_emit_rotr(ctx, value, amount);
+}
 
 struct MirValue *mir_emit_clmul(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_clmul_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_clmul(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_pext(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_pext_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_pext(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_pdep(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_pdep_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_pdep(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_reduce_fadd(struct MirBuilder *ctx, struct MirValue *start, struct MirValue *value);
 
@@ -1238,51 +1532,195 @@ struct MirValue *mir_emit_reduce_fadd_reassoc(struct MirBuilder *ctx, struct Mir
 
 struct MirValue *mir_emit_icmp_eq(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_icmp_eq_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_icmp_eq(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_icmp_ne(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_icmp_ne_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_icmp_ne(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_icmp_slt(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_icmp_slt_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_icmp_slt(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_icmp_ult(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_icmp_ult_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_icmp_ult(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_icmp_sle(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_icmp_sle_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_icmp_sle(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_icmp_ule(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_icmp_ule_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_icmp_ule(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_icmp_sgt(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_icmp_sgt_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_icmp_sgt(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_icmp_ugt(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_icmp_ugt_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_icmp_ugt(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_icmp_sge(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_icmp_sge_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_icmp_sge(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_icmp_uge(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_icmp_uge_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
+{
+    struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
+    return mir_emit_icmp_uge(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_fcmp_oeq(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_fcmp_oeq_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_oeq(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fcmp_ueq(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_fcmp_ueq_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_ueq(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_fcmp_one(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_fcmp_one_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_one(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fcmp_une(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_fcmp_une_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_une(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_fcmp_olt(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_fcmp_olt_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_olt(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fcmp_ult(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_fcmp_ult_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_ult(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_fcmp_ole(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_fcmp_ole_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_ole(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fcmp_ule(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_fcmp_ule_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_ule(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_fcmp_ogt(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_fcmp_ogt_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_ogt(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fcmp_ugt(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_fcmp_ugt_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_ugt(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_fcmp_oge(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_fcmp_oge_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_oge(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fcmp_uge(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_fcmp_uge_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_uge(ctx, lhs, rhs);
+}
 
 struct MirValue *mir_emit_fcmp_ord(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
 
+static inline struct MirValue *mir_emit_fcmp_ord_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_ord(ctx, lhs, rhs);
+}
+
 struct MirValue *mir_emit_fcmp_uno(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs);
+
+static inline struct MirValue *mir_emit_fcmp_uno_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpf imm)
+{
+    struct MirValue *rhs = mir_emit_float(ctx->module, lhs->type, imm);
+    return mir_emit_fcmp_uno(ctx, lhs, rhs);
+}
 
 struct FMulAddInst {
     union {

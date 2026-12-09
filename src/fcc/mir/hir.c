@@ -1445,10 +1445,9 @@ static struct MirValue *bool_vector_to_memory(struct HirBuilder *ctx, struct Mir
 static struct MirValue *integer_from_memory(struct HirBuilder *ctx, struct MirValue *value, struct HirType *type)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-    if (type->size == 1) {
-        struct MirValue *zero = mir_emit_integer(&module->module, value->type, u64_to_mpi(0));
-        return mir_emit_icmp_ne(&ctx->builder, value, zero);
-    }
+
+    if (type->size == 1)
+        return mir_emit_icmp_ne_imm(&ctx->builder, value, u64_to_mpi(0));
 
     return mir_emit_ireduce(&ctx->builder, value, hir_type_convert(module, type));
 }
@@ -1918,24 +1917,21 @@ struct HirValue hir_emit_get_bitfield(struct HirBuilder *ctx, struct HirValue ad
     if (hir_type_is_signed(field->type)) {
         u64 left = size - (field->size + field->offset);
         if (left > 0) {
-            struct HirValue shift = hir_emit_integer(module, field->storage, u64_to_mpi(left));
-            value = hir_emit_shl(ctx, value, shift);
+            value = hir_emit_shl_imm(ctx, value, u64_to_mpi(left));
         }
 
         u64 right = size - field->size;
         if (right > 0) {
-            struct HirValue shift = hir_emit_integer(module, field->storage, u64_to_mpi(right));
-            value = hir_emit_shr(ctx, value, shift);
+            value = hir_emit_shr_imm(ctx, value, u64_to_mpi(right));
         }
     } else {
         if (field->offset > 0) {
-            struct HirValue shift = hir_emit_integer(module, field->storage, u64_to_mpi(field->offset));
-            value = hir_emit_shr(ctx, value, shift);
+            value = hir_emit_shr_imm(ctx, value, u64_to_mpi(field->offset));
         }
 
         if (field->size + field->offset < size) {
             struct mpi mask = mpi_uextend(mpi_umax_new(field->size), size);
-            value = hir_emit_and(ctx, value, hir_emit_integer(module, field->storage, mask));
+            value = hir_emit_and_imm(ctx, value, mask);
         }
     }
 
@@ -2375,17 +2371,16 @@ struct HirValue hir_emit_set_bitfield(struct HirBuilder *ctx, struct HirValue ad
     struct mpi mask = mpi_uextend(mpi_umax_new(field->size), field->storage->size);
 
     if (!hir_type_is_bool(field->type)) {
-        value = hir_emit_and(ctx, value, hir_emit_integer(module, field->storage, mask));
+        value = hir_emit_and_imm(ctx, value, mask);
     }
 
     struct HirValue result = value;
     if (field->offset > 0) {
-        struct HirValue shift = hir_emit_integer(module, field->storage, u64_to_mpi(field->offset));
-        value = hir_emit_shl(ctx, value, shift);
+        value = hir_emit_shl_imm(ctx, value, u64_to_mpi(field->offset));
         mask = mpi_ishl_imm_u(mask, field->offset);
     }
 
-    old = hir_emit_and(ctx, old, hir_emit_integer(module, field->storage, mpi_bnot(mask)));
+    old = hir_emit_and_imm(ctx, old, mpi_bnot(mask));
     value = hir_emit_or(ctx, old, value);
     hir_emit_store(ctx, addr, value);
 
@@ -2396,8 +2391,8 @@ struct HirValue hir_emit_set_bitfield(struct HirBuilder *ctx, struct HirValue ad
 
     if (hir_type_is_signed(field->type)) {
         u64 high = field->storage->size - field->size;
-        struct HirValue shift = hir_emit_integer(module, field->storage, u64_to_mpi(high));
-        result = hir_emit_shr(ctx, hir_emit_shl(ctx, result, shift), shift);
+        result = hir_emit_shl_imm(ctx, result, u64_to_mpi(high));
+        result = hir_emit_shr_imm(ctx, result, u64_to_mpi(high));
     }
 
     return hir_emit_integral(ctx, result, field->type);
@@ -3073,11 +3068,10 @@ struct HirValue hir_emit_clrsb(struct HirBuilder *ctx, struct HirValue value)
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue zero = hir_emit_zero(module, value.type);
     struct HirValue negative = hir_emit_lt(ctx, value, zero);
-    struct HirValue inverted = hir_emit_xor(ctx, value, hir_emit_integer(module, value.type, u64_to_mpi(-1)));
+    struct HirValue inverted = hir_emit_xor_imm(ctx, value, u64_to_mpi(-1));
     struct HirValue magnitude = hir_emit_select(ctx, negative, inverted, value);
     struct HirValue count = hir_emit_clz(ctx, magnitude, false);
-    struct HirValue one = hir_emit_integer(module, value.type, u64_to_mpi(1));
-    return hir_value(mir_emit_isub_nuw(&ctx->builder, count.real, one.real), value.type);
+    return hir_value(mir_emit_isub_nuw_imm(&ctx->builder, count.real, u64_to_mpi(1)), value.type);
 }
 
 struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value)
@@ -3087,9 +3081,8 @@ struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value)
     if (mir_value_is_zero(value.real))
         return hir_emit_zero(module, hir_type_i32());
 
-    struct HirValue one = hir_emit_integer(module, value.type, u64_to_mpi(1));
     struct HirValue count = hir_emit_ctz(ctx, value, true);
-    struct HirValue result = hir_emit_add(ctx, count, one);
+    struct HirValue result = hir_emit_add_imm(ctx, count, u64_to_mpi(1));
 
     struct HirValue zero = hir_emit_zero(module, value.type);
     struct HirValue is_zero = hir_emit_eq(ctx, value, zero);
@@ -3100,10 +3093,8 @@ struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value)
 
 struct HirValue hir_emit_parity(struct HirBuilder *ctx, struct HirValue value)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue popcount = hir_emit_popcnt(ctx, value);
-    struct HirValue one = hir_emit_integer(module, value.type, u64_to_mpi(1));
-    return hir_emit_and(ctx, popcount, one);
+    return hir_emit_and_imm(ctx, popcount, u64_to_mpi(1));
 }
 
 struct HirValue hir_emit_bswap(struct HirBuilder *ctx, struct HirValue value)
@@ -3870,10 +3861,8 @@ struct HirValue hir_emit_shr(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 static struct HirValue hir_emit_rotate_amount(struct HirBuilder *ctx, struct HirValue value, struct HirValue amount)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
     amount = hir_emit_integral(ctx, amount, value.type);
-    struct HirValue width = hir_emit_integer(module, value.type, u64_to_mpi(value.type->size));
-    return hir_emit_rem(ctx, amount, width);
+    return hir_emit_rem_imm(ctx, amount, u64_to_mpi(value.type->size));
 }
 
 struct HirValue hir_emit_rotate_left(struct HirBuilder *ctx, struct HirValue value, struct HirValue amount)

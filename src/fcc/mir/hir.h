@@ -604,45 +604,185 @@ struct HirValue hir_emit_is_fp_class(struct HirBuilder *ctx, struct HirValue val
 
 struct HirValue hir_emit_add(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_add_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_add(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_sub(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_sub_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_sub(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_mul(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_mul_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_mul(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_div(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_div_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_div(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_rem(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_rem_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_rem(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_add_sat(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_add_sat_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_add_sat(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_sub_sat(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_sub_sat_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_sub_sat(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_add_overflow_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_add_overflow(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_sub_overflow_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_sub_overflow(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_mul_overflow_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_mul_overflow(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_min(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_min_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_min(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_max(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_max_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_max(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_fminnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_fminnum_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpf imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_float(module, lhs.type, imm);
+    return hir_emit_fminnum(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_fmaxnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_fmaxnum_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpf imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_float(module, lhs.type, imm);
+    return hir_emit_fmaxnum(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_fminimum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_fminimum_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpf imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_float(module, lhs.type, imm);
+    return hir_emit_fminimum(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_fmaximum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_fmaximum_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpf imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_float(module, lhs.type, imm);
+    return hir_emit_fmaximum(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_fminimumnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_fminimumnum_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpf imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_float(module, lhs.type, imm);
+    return hir_emit_fminimumnum(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_fmaximumnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_fmaximumnum_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpf imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_float(module, lhs.type, imm);
+    return hir_emit_fmaximumnum(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_fcopysign(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_fcopysign_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpf imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_float(module, lhs.type, imm);
+    return hir_emit_fcopysign(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_atan2(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
 struct HirValue hir_emit_fmod(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_fmod_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpf imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_float(module, lhs.type, imm);
+    return hir_emit_fmod(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_pow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
@@ -652,51 +792,219 @@ struct HirValue hir_emit_ldexp(struct HirBuilder *ctx, struct HirValue value, st
 
 struct HirValue hir_emit_and(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_and_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_and(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_or(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_or_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_or(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_xor(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_xor_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_xor(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_shl(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_shl_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_shl(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_shr(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_shr_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_shr(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_rotate_left(struct HirBuilder *ctx, struct HirValue value, struct HirValue amount);
+
+static inline struct HirValue hir_emit_rotate_left_imm(struct HirBuilder *ctx, struct HirValue value, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue amount = hir_emit_integer(module, value.type, imm);
+    return hir_emit_rotate_left(ctx, value, amount);
+}
 
 struct HirValue hir_emit_rotate_right(struct HirBuilder *ctx, struct HirValue value, struct HirValue amount);
 
+static inline struct HirValue hir_emit_rotate_right_imm(struct HirBuilder *ctx, struct HirValue value, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue amount = hir_emit_integer(module, value.type, imm);
+    return hir_emit_rotate_right(ctx, value, amount);
+}
+
 struct HirValue hir_emit_clmul(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_clmul_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_clmul(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_pext(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_pext_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_pext(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_pdep(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_pdep_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_pdep(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_eq(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_eq_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_eq(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_ne(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_ne_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_ne(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_lt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_lt_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_lt(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_le(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_le_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_le(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_gt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_gt_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_gt(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_ge(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_ge_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_ge(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_ueq(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_ueq_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpf imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_float(module, lhs.type, imm);
+    return hir_emit_ueq(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_one(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_one_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpf imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_float(module, lhs.type, imm);
+    return hir_emit_one(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_ult(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_ult_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_ult(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_ule(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_ule_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_ule(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_ugt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_ugt_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_ugt(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_uge(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_uge_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
+    return hir_emit_uge(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_ord(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+static inline struct HirValue hir_emit_ord_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpf imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_float(module, lhs.type, imm);
+    return hir_emit_ord(ctx, lhs, rhs);
+}
+
 struct HirValue hir_emit_uno(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
+
+static inline struct HirValue hir_emit_uno_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpf imm)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue rhs = hir_emit_float(module, lhs.type, imm);
+    return hir_emit_uno(ctx, lhs, rhs);
+}
 
 struct HirValue hir_emit_fma(struct HirBuilder *ctx, struct HirValue a, struct HirValue b, struct HirValue c);
 

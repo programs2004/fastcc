@@ -439,21 +439,21 @@ static struct HirValue va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue ad
     struct HirValue reg_offs_p = hir_emit_get_member(ctx, addr, is_fpr ? 4 : 3);
     struct HirValue reg_offs = hir_emit_load(ctx, reg_offs_p);
 
-    struct HirValue is_overflow = hir_emit_ge(ctx, reg_offs, imm32(ctx, 0));
+    struct HirValue is_overflow = hir_emit_ge_imm(ctx, reg_offs, u64_to_mpi(0));
     hir_emit_brif(ctx, is_overflow, bb_overflow, bb_step);
 
     hir_builder_append(ctx, bb_step);
     u64 alignment = max(type->alignment, u64(8));
 
     if (!is_fpr && !indirect && alignment > 8) {
-        reg_offs = hir_emit_add(ctx, reg_offs, imm32(ctx, alignment - 1));
-        reg_offs = hir_emit_and(ctx, reg_offs, imm32(ctx, -alignment));
+        reg_offs = hir_emit_add_imm(ctx, reg_offs, u64_to_mpi(alignment - 1));
+        reg_offs = hir_emit_and_imm(ctx, reg_offs, u64_to_mpi(-alignment));
     }
 
-    struct HirValue next = hir_emit_add(ctx, reg_offs, imm32(ctx, is_fpr ? num_fp * 16 : num_gp * 8));
+    struct HirValue next = hir_emit_add_imm(ctx, reg_offs, u64_to_mpi(is_fpr ? num_fp * 16 : num_gp * 8));
     hir_emit_store(ctx, reg_offs_p, next);
 
-    struct HirValue is_register = hir_emit_le(ctx, next, imm32(ctx, 0));
+    struct HirValue is_register = hir_emit_le_imm(ctx, next, u64_to_mpi(0));
     hir_emit_brif(ctx, is_register, bb_register, bb_overflow);
 
     hir_builder_append(ctx, bb_register);
