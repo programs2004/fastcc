@@ -29,3 +29,28 @@ int read_type(void)
 {
     return integer_type.kind + integer_type.bits;
 }
+
+struct Cluster {
+    int kind;
+    union {
+        int block;
+        struct {
+            int first;
+            int count;
+        };
+    };
+};
+
+constexpr struct Cluster constant_cluster = {.kind = 2, .first = 5, .count = 3};
+static_assert(constant_cluster.first == 5 && constant_cluster.count == 3);
+
+struct Cluster make_cluster(int first, int count)
+{
+    return (struct Cluster){.kind = 2, .first = first, .count = count};
+}
+
+int read_cluster(int first)
+{
+    struct Cluster cluster = {.kind = 1, .first = first};
+    return cluster.first + cluster.count;
+}
