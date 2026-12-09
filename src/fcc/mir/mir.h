@@ -1130,6 +1130,9 @@ struct MirValue *mir_emit_iadd(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 static inline struct MirValue *mir_emit_iadd_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_iadd(ctx, lhs, rhs);
 }
@@ -1138,6 +1141,9 @@ struct MirValue *mir_emit_iadd_nsw(struct MirBuilder *ctx, struct MirValue *lhs,
 
 static inline struct MirValue *mir_emit_iadd_nsw_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_iadd_nsw(ctx, lhs, rhs);
 }
@@ -1146,6 +1152,9 @@ struct MirValue *mir_emit_isub(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 static inline struct MirValue *mir_emit_isub_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_isub(ctx, lhs, rhs);
 }
@@ -1154,6 +1163,9 @@ struct MirValue *mir_emit_isub_nsw(struct MirBuilder *ctx, struct MirValue *lhs,
 
 static inline struct MirValue *mir_emit_isub_nsw_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_isub_nsw(ctx, lhs, rhs);
 }
@@ -1162,6 +1174,9 @@ struct MirValue *mir_emit_isub_nuw(struct MirBuilder *ctx, struct MirValue *lhs,
 
 static inline struct MirValue *mir_emit_isub_nuw_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_isub_nuw(ctx, lhs, rhs);
 }
@@ -1170,6 +1185,9 @@ struct MirValue *mir_emit_imul(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 static inline struct MirValue *mir_emit_imul_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (mpi_eq_imm_u(imm, 1))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_imul(ctx, lhs, rhs);
 }
@@ -1178,6 +1196,9 @@ struct MirValue *mir_emit_imul_nsw(struct MirBuilder *ctx, struct MirValue *lhs,
 
 static inline struct MirValue *mir_emit_imul_nsw_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (mpi_eq_imm_u(imm, 1))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_imul_nsw(ctx, lhs, rhs);
 }
@@ -1186,6 +1207,9 @@ struct MirValue *mir_emit_sdiv(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 static inline struct MirValue *mir_emit_sdiv_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (mpi_eq_imm_u(imm, 1))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_sdiv(ctx, lhs, rhs);
 }
@@ -1194,6 +1218,9 @@ struct MirValue *mir_emit_sdiv_exact(struct MirBuilder *ctx, struct MirValue *lh
 
 static inline struct MirValue *mir_emit_sdiv_exact_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (mpi_eq_imm_u(imm, 1))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_sdiv_exact(ctx, lhs, rhs);
 }
@@ -1202,6 +1229,9 @@ struct MirValue *mir_emit_udiv(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 static inline struct MirValue *mir_emit_udiv_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (mpi_eq_imm_u(imm, 1))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_udiv(ctx, lhs, rhs);
 }
@@ -1450,6 +1480,9 @@ struct MirValue *mir_emit_bor(struct MirBuilder *ctx, struct MirValue *lhs, stru
 
 static inline struct MirValue *mir_emit_bor_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_bor(ctx, lhs, rhs);
 }
@@ -1458,6 +1491,9 @@ struct MirValue *mir_emit_bxor(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 static inline struct MirValue *mir_emit_bxor_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_bxor(ctx, lhs, rhs);
 }
@@ -1466,6 +1502,9 @@ struct MirValue *mir_emit_ishl(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 static inline struct MirValue *mir_emit_ishl_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_ishl(ctx, lhs, rhs);
 }
@@ -1474,6 +1513,9 @@ struct MirValue *mir_emit_sshr(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 static inline struct MirValue *mir_emit_sshr_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_sshr(ctx, lhs, rhs);
 }
@@ -1482,6 +1524,9 @@ struct MirValue *mir_emit_ushr(struct MirBuilder *ctx, struct MirValue *lhs, str
 
 static inline struct MirValue *mir_emit_ushr_imm(struct MirBuilder *ctx, struct MirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct MirValue *rhs = mir_emit_integer(ctx->module, lhs->type, imm);
     return mir_emit_ushr(ctx, lhs, rhs);
 }
@@ -1490,6 +1535,9 @@ struct MirValue *mir_emit_rotl(struct MirBuilder *ctx, struct MirValue *value, s
 
 static inline struct MirValue *mir_emit_rotl_imm(struct MirBuilder *ctx, struct MirValue *value, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return value;
+
     struct MirValue *amount = mir_emit_integer(ctx->module, value->type, imm);
     return mir_emit_rotl(ctx, value, amount);
 }
@@ -1498,6 +1546,9 @@ struct MirValue *mir_emit_rotr(struct MirBuilder *ctx, struct MirValue *value, s
 
 static inline struct MirValue *mir_emit_rotr_imm(struct MirBuilder *ctx, struct MirValue *value, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return value;
+
     struct MirValue *amount = mir_emit_integer(ctx->module, value->type, imm);
     return mir_emit_rotr(ctx, value, amount);
 }

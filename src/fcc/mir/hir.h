@@ -606,6 +606,9 @@ struct HirValue hir_emit_add(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 static inline struct HirValue hir_emit_add_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
     return hir_emit_add(ctx, lhs, rhs);
@@ -615,6 +618,9 @@ struct HirValue hir_emit_sub(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 static inline struct HirValue hir_emit_sub_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
     return hir_emit_sub(ctx, lhs, rhs);
@@ -624,6 +630,9 @@ struct HirValue hir_emit_mul(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 static inline struct HirValue hir_emit_mul_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
 {
+    if (mpi_eq_imm_u(imm, 1))
+        return lhs;
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
     return hir_emit_mul(ctx, lhs, rhs);
@@ -633,6 +642,9 @@ struct HirValue hir_emit_div(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 static inline struct HirValue hir_emit_div_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
 {
+    if (mpi_eq_imm_u(imm, 1))
+        return lhs;
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
     return hir_emit_div(ctx, lhs, rhs);
@@ -803,6 +815,9 @@ struct HirValue hir_emit_or(struct HirBuilder *ctx, struct HirValue lhs, struct 
 
 static inline struct HirValue hir_emit_or_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
     return hir_emit_or(ctx, lhs, rhs);
@@ -812,6 +827,9 @@ struct HirValue hir_emit_xor(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 static inline struct HirValue hir_emit_xor_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
     return hir_emit_xor(ctx, lhs, rhs);
@@ -821,6 +839,9 @@ struct HirValue hir_emit_shl(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 static inline struct HirValue hir_emit_shl_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
     return hir_emit_shl(ctx, lhs, rhs);
@@ -830,6 +851,9 @@ struct HirValue hir_emit_shr(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 static inline struct HirValue hir_emit_shr_imm(struct HirBuilder *ctx, struct HirValue lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue rhs = hir_emit_integer(module, lhs.type, imm);
     return hir_emit_shr(ctx, lhs, rhs);
@@ -839,6 +863,9 @@ struct HirValue hir_emit_rotate_left(struct HirBuilder *ctx, struct HirValue val
 
 static inline struct HirValue hir_emit_rotate_left_imm(struct HirBuilder *ctx, struct HirValue value, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return value;
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue amount = hir_emit_integer(module, value.type, imm);
     return hir_emit_rotate_left(ctx, value, amount);
@@ -848,6 +875,9 @@ struct HirValue hir_emit_rotate_right(struct HirBuilder *ctx, struct HirValue va
 
 static inline struct HirValue hir_emit_rotate_right_imm(struct HirBuilder *ctx, struct HirValue value, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return value;
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue amount = hir_emit_integer(module, value.type, imm);
     return hir_emit_rotate_right(ctx, value, amount);

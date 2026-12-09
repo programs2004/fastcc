@@ -363,14 +363,6 @@ static u64 lirgen_field_offset(struct MirStructType *type, size_t index)
     return type->packed ? offset : ALIGN(offset, mir_type_alignof(field));
 }
 
-static struct LirValue *lirgen_address(struct Lirgen *ctx, struct LirValue *addr, u64 offset)
-{
-    if (!offset)
-        return addr;
-
-    return lir_emit_iadd_imm(&ctx->builder, addr, u64_to_mpi(offset));
-}
-
 static u64 lirgen_alignment(u64 align, u64 offset)
 {
     return offset ? min(align, offset & -offset) : align;
@@ -620,7 +612,7 @@ static struct LirgenValues *lirgen_values(struct Lirgen *ctx, struct MirValue *s
         struct LirGlobal *global = lirgen_get(ctx, derived->global);
         struct LirValue *address = lir_emit_global_addr(&ctx->builder, global);
 
-        struct LirValue *value = lirgen_address(ctx, address, derived->offset);
+        struct LirValue *value = lir_emit_iadd_imm(&ctx->builder, address, u64_to_mpi(derived->offset));
         return lirgen_single(ctx, value);
     }
 
@@ -1002,8 +994,10 @@ static struct LirValue *lirgen_spill(struct Lirgen *ctx, struct LirgenValues *va
     u64 size = shape.lanes * lir_type_sizeof(shape.elem);
     struct LirValue *slot = lir_emit_alloca(&ctx->builder, shape.parts * size, size);
 
-    for (u32 i = 0; i < shape.parts; i++)
-        lir_emit_store(&ctx->builder, lirgen_address(ctx, slot, i * size), values->values[i], size);
+    for (u32 i = 0; i < shape.parts; i++) {
+        struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, slot, u64_to_mpi(i * size));
+        lir_emit_store(&ctx->builder, address, values->values[i], size);
+    }
 
     return slot;
 }
@@ -1026,10 +1020,7 @@ static struct LirValue *lirgen_lane_address(struct Lirgen *ctx, struct LirValue 
     }
 
     u64 size = lir_type_sizeof(lirgen_shape(ctx, &type->type).elem);
-    if (size > 1) {
-        value = lir_emit_ishl_imm(&ctx->builder, value, u64_to_mpi(ilog2(size)));
-    }
-
+    value = lir_emit_ishl_imm(&ctx->builder, value, u64_to_mpi(ilog2(size)));
     return lir_emit_iadd(&ctx->builder, slot, value);
 }
 
@@ -1047,14 +1038,11 @@ static struct LirValue *lirgen_emit_integer_load(struct Lirgen *ctx, struct LirT
         struct LirType *type = lirgen_integer_type(bytes * 8);
 
         u64 part_align = lirgen_alignment(alignment, offset);
-        struct LirValue *address = lirgen_address(ctx, addr, offset);
+        struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, addr, u64_to_mpi(offset));
 
         struct LirValue *part = lir_emit_load(&ctx->builder, type, address, part_align);
         part = lir_emit_uextend(&ctx->builder, part, native);
-
-        if (offset) {
-            part = lir_emit_ishl_imm(&ctx->builder, part, u64_to_mpi(offset * 8));
-        }
+        part = lir_emit_ishl_imm(&ctx->builder, part, u64_to_mpi(offset * 8));
 
         value = lir_emit_bor(&ctx->builder, value, part);
         offset += bytes;
@@ -1092,7 +1080,8 @@ static struct LirValue *lirgen_emit_vector_load(struct Lirgen *ctx, struct Lirge
 
     if (shape.lanes > 1 && count == shape.lanes && bits == lir_type_sizeof(shape.elem) * 8) {
         u64 part_align = lirgen_alignment(alignment, offset);
-        return lir_emit_load(&ctx->builder, type, lirgen_address(ctx, addr, offset), part_align);
+        struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, addr, u64_to_mpi(offset));
+        return lir_emit_load(&ctx->builder, type, address, part_align);
     }
 
     struct LirValue *value = shape.lanes > 1 ? lirgen_zero(ctx, type) : nullptr;
@@ -1100,7 +1089,7 @@ static struct LirValue *lirgen_emit_vector_load(struct Lirgen *ctx, struct Lirge
         for (u32 i = 0; i < count; i++) {
             u64 lane_offset = (first + i) * bits / 8;
             u64 lane_align = lirgen_alignment(alignment, lane_offset);
-            struct LirValue *address = lirgen_address(ctx, addr, lane_offset);
+            struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, addr, u64_to_mpi(lane_offset));
 
             struct LirValue *lane = lirgen_emit_scalar_load(ctx, vector->elem, address, lane_align);
             lane = lir_emit_uextend(&ctx->builder, lane, shape.elem);
@@ -1113,15 +1102,11 @@ static struct LirValue *lirgen_emit_vector_load(struct Lirgen *ctx, struct Lirge
     u64 chunk_align = lirgen_alignment(alignment, offset);
     struct LirType *native = lirgen_integer_type(count * bits);
 
-    struct LirValue *address = lirgen_address(ctx, addr, offset);
+    struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, addr, u64_to_mpi(offset));
     struct LirValue *chunk = lirgen_emit_integer_load(ctx, native, DIV_ROUND_UP(count * bits, 8), address, chunk_align);
 
     for (u32 i = 0; i < count; i++) {
-        struct LirValue *lane = chunk;
-        if (i > 0) {
-            lane = lir_emit_ushr_imm(&ctx->builder, chunk, u64_to_mpi(i * bits));
-        }
-
+        struct LirValue *lane = lir_emit_ushr_imm(&ctx->builder, chunk, u64_to_mpi(i * bits));
         lane = lirgen_integral_cast(ctx, lane, shape.elem);
         value = shape.lanes > 1 ? lir_emit_insertlane(&ctx->builder, value, lane, i) : lane;
     }
@@ -1139,7 +1124,7 @@ static struct LirgenValues *lirgen_load_values(struct Lirgen *ctx, struct MirTyp
         struct LirgenField *field = &layout->fields[i];
 
         u64 field_align = lirgen_alignment(alignment, field->offset);
-        struct LirValue *address = lirgen_address(ctx, addr, field->offset);
+        struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, addr, u64_to_mpi(field->offset));
 
         if (mir_type_is_vector(field->type)) {
             values->values[i] = lirgen_emit_vector_load(ctx, field, address, field_align);
@@ -1163,16 +1148,13 @@ static void lirgen_emit_integer_store(struct Lirgen *ctx, struct LirValue *addr,
     while (offset < size) {
         u64 bytes = rounddown_pow_of_two(size - offset);
 
-        struct LirValue *part = value;
-        if (offset > 0) {
-            part = lir_emit_ushr_imm(&ctx->builder, part, u64_to_mpi(offset * 8));
-        }
+        struct LirValue *part = lir_emit_ushr_imm(&ctx->builder, value, u64_to_mpi(offset * 8));
 
         struct LirType *type = lirgen_integer_type(bytes * 8);
         part = lir_emit_ireduce(&ctx->builder, part, type);
 
         u64 part_align = lirgen_alignment(alignment, offset);
-        struct LirValue *address = lirgen_address(ctx, addr, offset);
+        struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, addr, u64_to_mpi(offset));
 
         lir_emit_store(&ctx->builder, address, part, part_align);
         offset += bytes;
@@ -1209,7 +1191,8 @@ static void lirgen_emit_vector_store(struct Lirgen *ctx, struct LirgenField *fie
 
     if (shape.lanes > 1 && count == shape.lanes && bits == lir_type_sizeof(shape.elem) * 8) {
         u64 part_align = lirgen_alignment(alignment, offset);
-        lir_emit_store(&ctx->builder, lirgen_address(ctx, addr, offset), value, part_align);
+        struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, addr, u64_to_mpi(offset));
+        lir_emit_store(&ctx->builder, address, value, part_align);
         return;
     }
 
@@ -1217,7 +1200,7 @@ static void lirgen_emit_vector_store(struct Lirgen *ctx, struct LirgenField *fie
         for (u32 i = 0; i < count; i++) {
             u64 lane_offset = (first + i) * bits / 8;
             u64 lane_align = lirgen_alignment(alignment, lane_offset);
-            struct LirValue *address = lirgen_address(ctx, addr, lane_offset);
+            struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, addr, u64_to_mpi(lane_offset));
 
             struct LirValue *lane = shape.lanes > 1 ? lir_emit_extractlane(&ctx->builder, value, i) : value;
             lane = lir_emit_ireduce(&ctx->builder, lane, lirgen_scalar_type(vector->elem));
@@ -1228,7 +1211,7 @@ static void lirgen_emit_vector_store(struct Lirgen *ctx, struct LirgenField *fie
     }
 
     struct LirType *native = lirgen_integer_type(count * bits);
-    struct LirValue *address = lirgen_address(ctx, addr, offset);
+    struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, addr, u64_to_mpi(offset));
 
     struct mpi limit = mpi_uextend(mpi_umax_new(bits), lir_type_sizeof(native) * 8);
     struct LirValue *mask = lir_emit_iconst(&ctx->builder, native, limit);
@@ -1237,11 +1220,7 @@ static void lirgen_emit_vector_store(struct Lirgen *ctx, struct LirgenField *fie
     for (u32 i = 0; i < count; i++) {
         struct LirValue *lane = shape.lanes > 1 ? lir_emit_extractlane(&ctx->builder, value, i) : value;
         lane = lir_emit_band(&ctx->builder, lirgen_integral_cast(ctx, lane, native), mask);
-
-        if (i > 0) {
-            lane = lir_emit_ishl_imm(&ctx->builder, lane, u64_to_mpi(i * bits));
-        }
-
+        lane = lir_emit_ishl_imm(&ctx->builder, lane, u64_to_mpi(i * bits));
         chunk = lir_emit_bor(&ctx->builder, chunk, lane);
     }
 
@@ -1257,7 +1236,7 @@ static void lirgen_store_values(struct Lirgen *ctx, struct MirType *type, struct
         struct LirgenField *field = &layout->fields[i];
 
         u64 field_align = lirgen_alignment(alignment, field->offset);
-        struct LirValue *address = lirgen_address(ctx, addr, field->offset);
+        struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, addr, u64_to_mpi(field->offset));
 
         if (mir_type_is_vector(field->type))
             lirgen_emit_vector_store(ctx, field, address, values->values[i], field_align);
@@ -1271,10 +1250,10 @@ static void lirgen_emit_memcpy_chunk(struct Lirgen *ctx, struct LirValue *dst, u
 {
     struct LirType *type = &lir_type_vector(ctx->module, lir_type_i8(), size)->type;
 
-    struct LirValue *src_address = lirgen_address(ctx, src, offset);
+    struct LirValue *src_address = lir_emit_iadd_imm(&ctx->builder, src, u64_to_mpi(offset));
     struct LirValue *value = lir_emit_load(&ctx->builder, type, src_address, lirgen_alignment(src_align, offset));
 
-    struct LirValue *dst_address = lirgen_address(ctx, dst, offset);
+    struct LirValue *dst_address = lir_emit_iadd_imm(&ctx->builder, dst, u64_to_mpi(offset));
     lir_emit_store(&ctx->builder, dst_address, value, lirgen_alignment(dst_align, offset));
 }
 
@@ -1305,12 +1284,12 @@ static void lirgen_emit_memmove_inline(struct Lirgen *ctx, struct LirValue *dst,
     struct LirType *last_type = &lir_type_vector(ctx->module, lir_type_i8(), hi)->type;
 
     u64 tail_src_align = lirgen_alignment(src_align, offset);
-    struct LirValue *src_address = lirgen_address(ctx, src, offset);
+    struct LirValue *src_address = lir_emit_iadd_imm(&ctx->builder, src, u64_to_mpi(offset));
     struct LirValue *last = lir_emit_load(&ctx->builder, last_type, src_address, tail_src_align);
     lir_emit_store(&ctx->builder, dst, first, dst_align);
 
     u64 tail_dst_align = lirgen_alignment(dst_align, offset);
-    struct LirValue *dst_address = lirgen_address(ctx, dst, offset);
+    struct LirValue *dst_address = lir_emit_iadd_imm(&ctx->builder, dst, u64_to_mpi(offset));
     lir_emit_store(&ctx->builder, dst_address, last, tail_dst_align);
 }
 
@@ -1343,7 +1322,7 @@ static void lirgen_emit_memset_inline(struct Lirgen *ctx, struct LirValue *dst, 
 
     for (u64 i = 0; i < size; i += width) {
         u64 offset = min(i, size - width);
-        struct LirValue *address = lirgen_address(ctx, dst, offset);
+        struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, dst, u64_to_mpi(offset));
         lir_emit_store(&ctx->builder, address, val, lirgen_alignment(align, offset));
     }
 }
@@ -1902,9 +1881,6 @@ static struct LirValue *lirgen_emit_gep_index(struct Lirgen *ctx, struct MirValu
         value = lir_emit_sextend(&ctx->builder, value, lir_type_i64());
     }
 
-    if (scale == 1)
-        return value;
-
     return lir_emit_imul_imm(&ctx->builder, value, u64_to_mpi(scale));
 }
 
@@ -1922,7 +1898,7 @@ static struct LirValue *lirgen_emit_gep(struct Lirgen *ctx, struct GetElementPtr
             size_t field = mpi_to_u64(value->number);
             u64 offset = lirgen_field_offset(record, field);
 
-            ptr = lirgen_address(ctx, ptr, offset);
+            ptr = lir_emit_iadd_imm(&ctx->builder, ptr, u64_to_mpi(offset));
             type = record->fields[field];
             continue;
         }
@@ -1943,7 +1919,8 @@ static struct LirValue *lirgen_emit_gep(struct Lirgen *ctx, struct GetElementPtr
             if (offset.size < 64)
                 offset = mpi_sextend(offset, 64);
 
-            ptr = lirgen_address(ctx, ptr, mpi_to_u64(offset) * size);
+            u64 bytes = mpi_to_u64(offset) * size;
+            ptr = lir_emit_iadd_imm(&ctx->builder, ptr, u64_to_mpi(bytes));
             continue;
         }
 
@@ -1978,7 +1955,8 @@ static struct LirgenValues *lirgen_emit_insert_element(struct Lirgen *ctx, struc
     struct LirType *type = lirgen_part_type(ctx, shape);
 
     for (u32 i = 0; i < shape.parts; i++) {
-        dst->values[i] = lir_emit_load(&ctx->builder, type, lirgen_address(ctx, slot, i * size), size);
+        struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, slot, u64_to_mpi(i * size));
+        dst->values[i] = lir_emit_load(&ctx->builder, type, address, size);
     }
 
     return dst;
@@ -2108,7 +2086,7 @@ static struct LirValue *lirgen_is_fp_class(struct Lirgen *ctx, struct LirValue *
         fraction = lir_emit_band_imm(&ctx->builder, fraction, fraction_mask);
         fraction = lir_emit_uextend(&ctx->builder, fraction, type);
 
-        struct LirValue *address = lirgen_address(ctx, slot, 8);
+        struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, slot, u64_to_mpi(8));
         struct LirValue *exponent = lir_emit_load(&ctx->builder, lir_type_i16(), address, 8);
         exponent = lir_emit_uextend(&ctx->builder, exponent, type);
         exponent = lir_emit_ishl_imm(&ctx->builder, exponent, u64_to_mpi(63));
@@ -2517,12 +2495,8 @@ static void lirgen_emit_memset(struct Lirgen *ctx, struct MemSetInst *inst)
 static struct LirValue *lirgen_emit_alloca_dynamic(struct Lirgen *ctx, struct AllocaDynamicInst *inst)
 {
     struct LirValue *size = lirgen_value(ctx, inst->count);
-
     u64 scale = mir_type_sizeof(inst->type);
-    if (scale != 1) {
-        size = lir_emit_imul_imm(&ctx->builder, size, u64_to_mpi(scale));
-    }
-
+    size = lir_emit_imul_imm(&ctx->builder, size, u64_to_mpi(scale));
     return lir_emit_alloca_dynamic(&ctx->builder, size, inst->alignment);
 }
 
@@ -3308,7 +3282,8 @@ static struct LirgenValues *lirgen_emit_va_arg(struct Lirgen *ctx, struct VAArgI
 {
     struct LirValue *ptr = lirgen_value(ctx, inst->addr);
     struct LirValue *stack = lir_emit_load(&ctx->builder, lir_type_i64(), ptr, 8);
-    struct LirValue *next = lirgen_address(ctx, stack, ALIGN(mir_type_sizeof(inst->type), 8));
+    u64 size = ALIGN(mir_type_sizeof(inst->type), 8);
+    struct LirValue *next = lir_emit_iadd_imm(&ctx->builder, stack, u64_to_mpi(size));
     lir_emit_store(&ctx->builder, ptr, next, 8);
     return lirgen_load_values(ctx, inst->type, stack, inst->alignment);
 }
