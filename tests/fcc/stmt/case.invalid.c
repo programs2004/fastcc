@@ -14,6 +14,7 @@ int main(void)
         case 1 / 0: ;
 
         // CHECK: error: duplicate case value '0'
+        // CHECK: note: previous case defined here
         case 0: case 0: ;
 
         // CHECK: error: multiple default labels in one switch

@@ -61,6 +61,8 @@ void report_warning(struct report *ctx, struct SrcLoc Loc, const char *fmt, ...)
 
 void report_vwarning(struct report *ctx, struct SrcLoc Loc, const char *fmt, va_list *args);
 
+void report_note(struct report *ctx, struct SrcLoc Loc, const char *fmt, ...);
+
 void report_cli_error(struct report *ctx, const char *exec, const char *fmt, ...);
 
 void report_cli_warning(struct report *ctx, const char *exec, const char *fmt, ...);

@@ -17,3 +17,17 @@ int main(void)
     // CHECK: error: statement requires expression of integer type ('double' invalid)
     switch (1.0) ;
 }
+
+struct S {
+    int x;
+};
+
+// CHECK: error: statement requires expression of integer type ('struct S' invalid)
+void struct_condition(struct S s)
+{
+    switch (s) {
+    case 1:
+    case 1:
+        break;
+    }
+}
