@@ -389,6 +389,10 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
             auto init = list_first_entry(&expr->inits, struct Expr, node);
             struct LValue elem = codegen_member(ctx, &expr->field->vdecl, dst->addr);
             codegen_init_store_expr(ctx, init, elem, dst->zeroed);
+
+            u64 end = type_sizeof(ctx->ast, expr->field->type->base);
+            u64 size = type_sizeof(ctx->ast, canon);
+            codegen_zero_padding(ctx, dst, end, size);
             return;
         }
 

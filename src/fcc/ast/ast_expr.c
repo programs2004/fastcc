@@ -3070,6 +3070,17 @@ static void writer_index(struct InitWriter *ctx, struct ASTContext *ast, size_t 
         __writer_prev(ctx);
 }
 
+static void writer_union_field(struct InitWriter *ctx, struct FieldDecl *field)
+{
+    struct InitListExpr *init = ctx->init;
+    if (init->field != field) {
+        init->field = field;
+        INIT_LIST_HEAD(&init->inits);
+    }
+
+    writer_init(ctx, init);
+}
+
 static struct QualType *InitListSemanticType(struct ASTContext *ctx, struct QualType *type)
 {
     struct Type *canon = type_canonical(type->base);
@@ -3232,11 +3243,10 @@ static void CheckDirectFieldDesignator(struct ASTContext *ctx, struct InitReader
     auto record_ty = container_of(canon, struct RecordType, type);
     struct RecordDecl *record = type_record_decl(record_ty);
 
-    size_t index = record->is_union ? 0 : field->index;
-    writer_index(dst, ctx, index);
-
     if (record->is_union) {
-        init->field = field;
+        writer_union_field(dst, field);
+    } else {
+        writer_index(dst, ctx, field->index);
     }
 
     if (!list_is_last(&it->node, &expr->designators)) {
@@ -3249,7 +3259,7 @@ static void CheckDirectFieldDesignator(struct ASTContext *ctx, struct InitReader
     struct Expr *new = CompleteInitListSingle(ctx, expr->init, field->type);
     writer_put(dst, ctx, new);
 
-    if (tail) {
+    if (tail && !record->is_union) {
         CheckRecordType(ctx, src, dst, false);
     }
 }
@@ -3268,10 +3278,12 @@ static void CheckIndirectFieldDesignator(struct ASTContext *ctx, struct InitRead
         auto record_ty = container_of(canon, struct RecordType, type);
         struct RecordDecl *record = type_record_decl(record_ty);
 
-        if (record->is_union)
-            dst->init->field = field;
+        if (record->is_union) {
+            writer_union_field(dst, field);
+        } else {
+            writer_index(dst, ctx, field->index);
+        }
 
-        writer_index(dst, ctx, field->index);
         sub = InitListGetSubobject(ctx, dst, field->type);
         dst = &sub;
     }
@@ -3533,23 +3545,28 @@ static void CheckArrayType(struct ASTContext *ctx, struct InitReader *src, struc
 static void CheckUnionType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
                            struct RecordDecl *record, bool top)
 {
-
     struct InitListExpr *init = dst->init;
     init->field = record_indexof(record, 0);
 
-    if (reader_empty(src))
-        return;
+    bool initialized = false;
+    while (!reader_empty(src)) {
+        struct Expr *next = reader_peek(src);
+        if (next->kind == DesignatedInitExpr) {
+            if (!top)
+                break;
 
-    struct Expr *next = reader_peek(src);
-    if (next->kind == DesignatedInitExpr) {
-        if (top)
             CheckDesignatedInitializer(ctx, src, dst, false);
+            initialized = true;
+            continue;
+        }
 
-        return;
+        if (initialized)
+            break;
+
+        struct Expr *sub = CheckSubElementType(ctx, src, init->field->type);
+        writer_put(dst, ctx, sub);
+        initialized = true;
     }
-
-    struct Expr *sub = CheckSubElementType(ctx, src, init->field->type);
-    writer_put(dst, ctx, sub);
 }
 
 static void CheckStructType(struct ASTContext *ctx, struct InitReader *src, struct InitWriter *dst,
