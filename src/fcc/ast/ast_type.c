@@ -780,7 +780,8 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
 
     case BitIntType: {
         auto derived = container_of(canon, struct BitIntType, type);
-        return ALIGN(derived->bit_width, 8) / 8;
+        size_t alignment = type_alignof(ctx, canon);
+        return ALIGN(ALIGN(derived->bit_width, 8) / 8, alignment);
     }
 
     case BuiltinType: {
@@ -959,9 +960,10 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
     }
 
     case BitIntType: {
-        size_t size = type_sizeof(ctx, type);
-        assert(size <= 16);
-        return roundup_pow_of_two(size);
+        auto derived = container_of(type, struct BitIntType, type);
+        size_t size = ALIGN(derived->bit_width, 8) / 8;
+        size_t limit = target_aarch64(ctx->target) ? 16 : 8;
+        return min(roundup_pow_of_two(size), limit);
     }
 
     case PointerType:

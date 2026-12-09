@@ -414,9 +414,9 @@ struct HirType *hir_type_function(struct HirModule *ctx, struct HirType *result,
 
 static struct MirType *hir_memory_type(struct HirModule *ctx, struct HirType *type);
 
-static struct MirType *type_convert_integer(struct HirModule *ctx, struct HirIntegerType *type)
+static struct MirType *type_convert_integer(struct HirModule *ctx, u64 size)
 {
-    switch (type->size) {
+    switch (size) {
     case 1:
         return mir_type_i1();
     case 8:
@@ -430,8 +430,21 @@ static struct MirType *type_convert_integer(struct HirModule *ctx, struct HirInt
     case 128:
         return mir_type_i128();
     default:
-        return &mir_type_integer(&ctx->module, type->size)->type;
+        return &mir_type_integer(&ctx->module, size)->type;
     }
+}
+
+static u64 integer_memory_size(struct HirType *type)
+{
+    if (container_of(type, struct HirIntegerType, type)->IsBitInt)
+        return type_sizeof(type) * 8;
+
+    return type->size;
+}
+
+static bool integer_has_padding(struct HirType *type)
+{
+    return hir_type_is_integer(type) && integer_memory_size(type) != type->size;
 }
 
 static struct MirType *hir_complex_convert(struct HirModule *ctx, struct HirComplexType *type)
@@ -454,7 +467,7 @@ static struct MirType *hir_vector_convert(struct HirModule *ctx, struct HirVecto
         return &mir_type_integer(&ctx->module, size)->type;
     }
 
-    struct MirType *elem = hir_memory_type(ctx, type->elem);
+    struct MirType *elem = hir_type_convert(ctx, type->elem);
     return &mir_type_vector(&ctx->module, elem, type->count)->type;
 }
 
@@ -629,10 +642,8 @@ static struct MirType *hir_memory_type(struct HirModule *ctx, struct HirType *ty
     case HIR_TYPE_FUNCTION:
         unreachable();
 
-    case HIR_TYPE_INTEGER: {
-        auto derived = container_of(type, struct HirIntegerType, type);
-        return type_convert_integer(ctx, derived);
-    }
+    case HIR_TYPE_INTEGER:
+        return type_convert_integer(ctx, integer_memory_size(type));
 
     case HIR_TYPE_POINTER:
         return mir_type_ptr();
@@ -771,6 +782,9 @@ struct MirType *hir_type_convert(struct HirModule *ctx, struct HirType *type)
 {
     if (type == hir_type_bool())
         return mir_type_i1();
+
+    if (hir_type_is_integer(type))
+        return type_convert_integer(ctx, type->size);
 
     if (hir_type_is_vector(type)) {
         auto vector = container_of(type, struct HirVectorType, type);
@@ -948,10 +962,23 @@ static struct mpi mir_integer_constant(struct MirValue *value)
 
 static struct MirValue *mir_storage_value(struct HirModule *ctx, struct HirType *type, struct MirValue *value)
 {
-    if (!hir_type_is_bool(type))
-        return value;
+    if (hir_type_is_bool(type))
+        return mir_emit_integer(&ctx->module, mir_type_i8(), mir_integer_constant(value));
 
-    return mir_emit_integer(&ctx->module, mir_type_i8(), mir_integer_constant(value));
+    if (integer_has_padding(type)) {
+        u64 size = integer_memory_size(type);
+        struct mpi number = mir_integer_constant(value);
+
+        if (hir_type_is_signed(type)) {
+            number = mpi_sextend(number, size);
+        } else {
+            number = mpi_uextend(number, size);
+        }
+
+        return mir_emit_integer(&ctx->module, hir_memory_type(ctx, type), number);
+    }
+
+    return value;
 }
 
 struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, struct HirValue elems[], size_t count)
@@ -1183,8 +1210,11 @@ struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, str
     }
 
     struct MirValue *value = init.real;
-    if (!value && linkage != MIR_LINKAGE_IMPORT)
+    if (value) {
+        value = mir_storage_value(ctx, type, value);
+    } else if (linkage != MIR_LINKAGE_IMPORT) {
         value = hir_zero_value(ctx, hir_memory_type(ctx, type));
+    }
 
     struct MirType *global_type = value ? value->type : hir_memory_type(ctx, type);
     struct MirSymbol *symbol = mir_symbol_new(&ctx->module, global_type, linkage, name, mangling);
@@ -1249,6 +1279,8 @@ static void emit_return_block(struct HirBuilder *ctx)
 
 static struct HirValue cast_coerce_int_or_ptr(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+
     struct HirType *from = value.type;
     if (hir_type_is_bool(from) && hir_type_is_bool(type))
         return value;
@@ -1259,8 +1291,14 @@ static struct HirValue cast_coerce_int_or_ptr(struct HirBuilder *ctx, struct Hir
     if (hir_type_is_integer(from) && hir_type_is_bool(type))
         return hir_emit_int_to_bool(ctx, value);
 
-    if (hir_type_is_integer(from) && hir_type_is_integer(type))
+    if (hir_type_is_integer(from) && hir_type_is_integer(type)) {
+        if (from->size < type->size) {
+            struct MirType *mir_type = hir_type_convert(module, type);
+            return hir_value(mir_emit_uextend(&ctx->builder, value.real, mir_type), type);
+        }
+
         return hir_emit_integral(ctx, value, type);
+    }
 
     if (hir_type_is_integer(from) && hir_type_is_pointer(type))
         return hir_emit_int_to_ptr(ctx, value, type);
@@ -1404,6 +1442,17 @@ static struct MirValue *bool_vector_to_memory(struct HirBuilder *ctx, struct Mir
     return mir_emit_bitcast(&ctx->builder, value, hir_memory_type(module, &type->type));
 }
 
+static struct MirValue *integer_from_memory(struct HirBuilder *ctx, struct MirValue *value, struct HirType *type)
+{
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    if (type->size == 1) {
+        struct MirValue *zero = mir_emit_integer(&module->module, value->type, u64_to_mpi(0));
+        return mir_emit_icmp_ne(&ctx->builder, value, zero);
+    }
+
+    return mir_emit_ireduce(&ctx->builder, value, hir_type_convert(module, type));
+}
+
 static struct HirValue emit_load(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
@@ -1412,7 +1461,7 @@ static struct HirValue emit_load(struct HirBuilder *ctx, struct HirValue addr, s
     struct MirType *mir_type;
     if (hir_type_is_bool(type)) {
         mir_type = mir_type_i8();
-    } else if (hir_type_is_vector(type)) {
+    } else if (hir_type_is_vector(type) || hir_type_is_integer(type)) {
         mir_type = hir_memory_type(module, type);
     } else {
         mir_type = hir_type_convert(module, type);
@@ -1421,6 +1470,9 @@ static struct HirValue emit_load(struct HirBuilder *ctx, struct HirValue addr, s
     struct MirValue *value = mir_emit_load(&ctx->builder, mir_type, addr.real, pointer->pointee->alignment);
     if (hir_type_is_bool(type))
         return hir_emit_int_to_bool(ctx, hir_value(value, hir_type_i8()));
+
+    if (integer_has_padding(type))
+        value = integer_from_memory(ctx, value, type);
 
     if (hir_type_is_vector(type)) {
         struct HirVectorType *vector = container_of(type, struct HirVectorType, type);
@@ -1465,6 +1517,13 @@ static struct HirValue emit_coerced_load(struct HirBuilder *ctx, struct HirValue
 
     if ((hir_type_is_bool_or_integer(type) || hir_type_is_pointer(type)) &&
         (hir_type_is_bool_or_integer(coercion) || hir_type_is_pointer(coercion))) {
+        struct HirType *pointee = container_of(addr.type, struct HirPointerType, type)->pointee;
+        if (integer_has_padding(pointee)) {
+            u64 size = integer_memory_size(pointee);
+            struct HirType *memory = hir_type_integer(module, size, pointee->alignment, false, false);
+            addr = hir_emit_bitcast(ctx, addr, hir_type_pointer(module, memory));
+        }
+
         struct HirValue value = hir_emit_load(ctx, addr);
         return cast_coerce_int_or_ptr(ctx, value, coercion);
     }
@@ -1557,11 +1616,23 @@ void hir_builder_dispose(struct HirBuilder *ctx)
 
 static struct MirInst *emit_store(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value)
 {
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto type = container_of(addr.type, struct HirPointerType, type);
+
     if (hir_type_is_bool(type->pointee))
         value = hir_emit_bool_to_int(ctx, value, hir_type_i8());
 
     struct MirValue *src = hir_value_convert(ctx, value);
+    struct HirType *pointee = type->pointee;
+    if (integer_has_padding(pointee) && value.type->size == pointee->size) {
+        struct MirType *memory = hir_memory_type(module, pointee);
+        if (hir_type_is_signed(pointee)) {
+            src = mir_emit_sextend(&ctx->builder, src, memory);
+        } else {
+            src = mir_emit_uextend(&ctx->builder, src, memory);
+        }
+    }
+
     if (hir_type_is_vector(value.type)) {
         auto vector = container_of(value.type, struct HirVectorType, type);
         if (hir_type_is_bool(vector->elem))
@@ -1637,7 +1708,7 @@ static struct HirValue function_param_store(struct HirBuilder *ctx, struct MirPa
             hir_emit_memcpy(ctx, dst, store, len);
         }
 
-        return dst;
+        return hir_type_is_scalar(type) ? emit_scalar_load(ctx, dst) : dst;
     }
 
     switch (abi->kind) {
@@ -1652,7 +1723,7 @@ static struct HirValue function_param_store(struct HirBuilder *ctx, struct MirPa
         }
 
         emit_coerced_store(ctx, dst, src, entry);
-        return hir_type_is_vector(type) ? emit_scalar_load(ctx, dst) : dst;
+        return coercion != type && hir_type_is_scalar(type) ? emit_scalar_load(ctx, dst) : dst;
     }
 
     case Extend: {
@@ -1721,7 +1792,7 @@ static void emit_params_decl(struct HirBuilder *ctx, struct HirValue result[])
         struct ArgEntry *entry = &info->args[i];
         if (!function_param_in_prolog(entry)) {
             result[i] = function_param_store(ctx, it, entry);
-        } else if (hir_type_is_vector(entry->type)) {
+        } else if (hir_type_is_scalar(entry->type)) {
             struct HirValue dst = hir_emit_alloca(ctx, entry->type);
             emit_scalar_store(ctx, dst, result[i]);
             result[i] = dst;
@@ -1772,8 +1843,8 @@ static void function_return_init(struct HirBuilder *ctx)
     if (hir_type_is_void(type))
         return;
 
-    if (hir_type_is_bool(type))
-        type = hir_type_integer(module, type->size, type->alignment, false, false);
+    if (hir_type_is_bool(type) || integer_has_padding(type))
+        type = hir_type_integer(module, type->size, type->alignment, false, hir_type_is_signed(type));
 
     ctx->function->result = hir_emit_alloca(ctx, type);
 }
@@ -1920,13 +1991,13 @@ static void call_store_return(struct HirBuilder *ctx, struct HirValue result, st
         return;
     }
 
+    if (hir_type_is_record(coercion)) {
+        call_store_aggregate_coercion(ctx, result, value, coercion);
+        return;
+    }
+
     if (hir_type_is_record(type)) {
         auto record_ty = container_of(type, struct HirRecordType, type);
-        if (hir_type_is_record(coercion)) {
-            call_store_aggregate_coercion(ctx, result, value, coercion);
-            return;
-        }
-
         if (hir_type_is_vector(coercion) && !list_empty(&record_ty->fields)) {
             auto field = list_first_entry(&record_ty->fields, struct HirFieldInfo, node);
             if (type_sizeof(field->type) == type_sizeof(type)) {
@@ -4356,9 +4427,9 @@ static size_t call_argument(struct HirBuilder *ctx, struct MirValue *result[], s
             emit_complex_store(ctx, addr, value);
         }
 
-        if (hir_type_is_vector(value.type) && abi->coercion != nullptr && abi->coercion != entry->type) {
+        if (hir_type_is_scalar(value.type) && abi->coercion != nullptr && abi->coercion != entry->type) {
             auto vector = container_of(value.type, struct HirVectorType, type);
-            if (hir_type_is_bool(vector->elem)) {
+            if (hir_type_is_vector(value.type) && hir_type_is_bool(vector->elem)) {
                 u64 size = max(vector->count, u32(8));
                 struct HirType *memory = hir_type_integer(module, size, vector->alignment, false, false);
 
@@ -4508,14 +4579,14 @@ struct HirValue hir_emit_call(struct HirBuilder *ctx, struct HirValue callee, st
         return hir_emit_load(ctx, addr);
     }
 
-    if (hir_type_is_vector(function_ty->result)) {
+    if (hir_type_is_scalar(function_ty->result)) {
         struct ArgInfo *abi = &info->result.info;
         if (abi->kind == Indirect) {
             struct HirValue addr = hir_value(sret, hir_type_pointer(module, function_ty->result));
             return emit_scalar_load(ctx, addr);
         }
 
-        if (abi->coercion != nullptr && abi->coercion != function_ty->result) {
+        if (abi->kind == Direct && abi->coercion != nullptr && abi->coercion != function_ty->result) {
             struct HirValue addr = hir_emit_alloca(ctx, function_ty->result);
             call_store_return(ctx, addr, hir_value(inst, abi->coercion), abi);
             return emit_scalar_load(ctx, addr);
