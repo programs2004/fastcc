@@ -606,121 +606,463 @@ struct LirBinaryInst {
 
 struct LirValue *lir_emit_iadd(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_iadd_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_iadd(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_isub(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_isub_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_isub(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_imul(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_imul_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_imul(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_sdiv(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_sdiv_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_sdiv(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_udiv(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_udiv_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_udiv(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_srem(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_srem_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_srem(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_urem(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_urem_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_urem(ctx, lhs, rhs);
+}
 
 struct LirInst *lir_emit_sadd_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
                                        struct LirValue *results[static 2]);
 
+static inline struct LirInst *lir_emit_sadd_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
+                                                         struct LirValue *results[static 2])
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_sadd_overflow(ctx, lhs, rhs, results);
+}
+
 struct LirInst *lir_emit_uadd_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
                                        struct LirValue *results[static 2]);
+
+static inline struct LirInst *lir_emit_uadd_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
+                                                         struct LirValue *results[static 2])
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_uadd_overflow(ctx, lhs, rhs, results);
+}
 
 struct LirInst *lir_emit_ssub_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
                                        struct LirValue *results[static 2]);
 
+static inline struct LirInst *lir_emit_ssub_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
+                                                         struct LirValue *results[static 2])
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_ssub_overflow(ctx, lhs, rhs, results);
+}
+
 struct LirInst *lir_emit_usub_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
                                        struct LirValue *results[static 2]);
+
+static inline struct LirInst *lir_emit_usub_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
+                                                         struct LirValue *results[static 2])
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_usub_overflow(ctx, lhs, rhs, results);
+}
 
 struct LirInst *lir_emit_smul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
                                        struct LirValue *results[static 2]);
 
+static inline struct LirInst *lir_emit_smul_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
+                                                         struct LirValue *results[static 2])
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_smul_overflow(ctx, lhs, rhs, results);
+}
+
 struct LirInst *lir_emit_umul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
                                        struct LirValue *results[static 2]);
 
+static inline struct LirInst *lir_emit_umul_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
+                                                         struct LirValue *results[static 2])
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_umul_overflow(ctx, lhs, rhs, results);
+}
+
 struct LirValue *lir_emit_smin(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_smin_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_smin(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_umin(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_umin_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_umin(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_smax(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_smax_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_smax(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_umax(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_umax_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_umax(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_fadd(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_fadd_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fadd(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_fsub(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_fsub_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fsub(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_fmul(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_fmul_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fmul(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_fdiv(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_fdiv_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fdiv(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_fminimum(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_fminimum_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fminimum(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_fmaximum(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_fmaximum_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fmaximum(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_fcopysign(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_fcopysign_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcopysign(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_band(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_band_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_band(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_bor(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_bor_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_bor(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_bxor(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_bxor_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_bxor(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_ishl(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_ishl_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_ishl(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_sshr(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_sshr_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_sshr(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_ushr(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_ushr_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_ushr(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_rotl(struct LirBuilder *ctx, struct LirValue *value, struct LirValue *amount);
 
+static inline struct LirValue *lir_emit_rotl_imm(struct LirBuilder *ctx, struct LirValue *value, struct mpi imm)
+{
+    struct LirValue *amount = lir_emit_iconst(ctx, value->type, imm);
+    return lir_emit_rotl(ctx, value, amount);
+}
+
 struct LirValue *lir_emit_rotr(struct LirBuilder *ctx, struct LirValue *value, struct LirValue *amount);
+
+static inline struct LirValue *lir_emit_rotr_imm(struct LirBuilder *ctx, struct LirValue *value, struct mpi imm)
+{
+    struct LirValue *amount = lir_emit_iconst(ctx, value->type, imm);
+    return lir_emit_rotr(ctx, value, amount);
+}
 
 struct LirValue *lir_emit_icmp_eq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_icmp_eq_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_icmp_eq(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_icmp_ne(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_icmp_ne_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_icmp_ne(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_icmp_slt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_icmp_slt_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_icmp_slt(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_icmp_ult(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_icmp_ult_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_icmp_ult(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_icmp_sle(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_icmp_sle_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_icmp_sle(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_icmp_ule(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_icmp_ule_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_icmp_ule(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_icmp_sgt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_icmp_sgt_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_icmp_sgt(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_icmp_ugt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_icmp_ugt_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_icmp_ugt(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_icmp_sge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_icmp_sge_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_icmp_sge(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_icmp_uge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_icmp_uge_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
+{
+    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    return lir_emit_icmp_uge(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_fcmp_oeq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_fcmp_oeq_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_oeq(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_fcmp_ueq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_fcmp_ueq_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_ueq(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_fcmp_one(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_fcmp_one_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_one(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_fcmp_une(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_fcmp_une_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_une(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_fcmp_olt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_fcmp_olt_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_olt(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_fcmp_ult(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_fcmp_ult_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_ult(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_fcmp_ole(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_fcmp_ole_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_ole(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_fcmp_ule(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_fcmp_ule_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_ule(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_fcmp_ogt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_fcmp_ogt_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_ogt(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_fcmp_ugt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_fcmp_ugt_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_ugt(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_fcmp_oge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_fcmp_oge_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_oge(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_fcmp_uge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_fcmp_uge_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_uge(ctx, lhs, rhs);
+}
 
 struct LirValue *lir_emit_fcmp_ord(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+static inline struct LirValue *lir_emit_fcmp_ord_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_ord(ctx, lhs, rhs);
+}
+
 struct LirValue *lir_emit_fcmp_uno(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+static inline struct LirValue *lir_emit_fcmp_uno_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+{
+    struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
+    return lir_emit_fcmp_uno(ctx, lhs, rhs);
+}
 
 struct LirFMulAddInst {
     union {

@@ -872,13 +872,13 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     if (needed_int > 0) {
         gp_offset_p = hir_emit_get_member(ctx, addr, 0);
         gp_offset = hir_emit_load(ctx, gp_offset_p);
-        is_inregs = hir_emit_le(ctx, gp_offset, imm32(ctx, 48 - needed_int * 8));
+        is_inregs = hir_emit_le_imm(ctx, gp_offset, u64_to_mpi(48 - needed_int * 8));
     }
 
     if (needed_sse > 0) {
         fp_offset_p = hir_emit_get_member(ctx, addr, 1);
         fp_offset = hir_emit_load(ctx, fp_offset_p);
-        struct HirValue is_infp = hir_emit_le(ctx, fp_offset, imm32(ctx, 176 - needed_sse * 16));
+        struct HirValue is_infp = hir_emit_le_imm(ctx, fp_offset, u64_to_mpi(176 - needed_sse * 16));
         is_inregs = is_inregs.real ? hir_emit_and(ctx, is_inregs, is_infp) : is_infp;
     }
 
@@ -959,12 +959,12 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     }
 
     if (needed_int > 0) {
-        struct HirValue next = hir_emit_add(ctx, gp_offset, imm32(ctx, needed_int * 8));
+        struct HirValue next = hir_emit_add_imm(ctx, gp_offset, u64_to_mpi(needed_int * 8));
         hir_emit_store(ctx, gp_offset_p, next);
     }
 
     if (needed_sse > 0) {
-        struct HirValue next = hir_emit_add(ctx, fp_offset, imm32(ctx, needed_sse * 16));
+        struct HirValue next = hir_emit_add_imm(ctx, fp_offset, u64_to_mpi(needed_sse * 16));
         hir_emit_store(ctx, fp_offset_p, next);
     }
 
