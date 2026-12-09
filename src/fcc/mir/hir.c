@@ -1916,19 +1916,12 @@ struct HirValue hir_emit_get_bitfield(struct HirBuilder *ctx, struct HirValue ad
     u64 size = field->storage->size;
     if (hir_type_is_signed(field->type)) {
         u64 left = size - (field->size + field->offset);
-        if (left > 0) {
-            value = hir_emit_shl_imm(ctx, value, u64_to_mpi(left));
-        }
+        value = hir_emit_shl_imm(ctx, value, u64_to_mpi(left));
 
         u64 right = size - field->size;
-        if (right > 0) {
-            value = hir_emit_shr_imm(ctx, value, u64_to_mpi(right));
-        }
+        value = hir_emit_shr_imm(ctx, value, u64_to_mpi(right));
     } else {
-        if (field->offset > 0) {
-            value = hir_emit_shr_imm(ctx, value, u64_to_mpi(field->offset));
-        }
-
+        value = hir_emit_shr_imm(ctx, value, u64_to_mpi(field->offset));
         if (field->size + field->offset < size) {
             struct mpi mask = mpi_uextend(mpi_umax_new(field->size), size);
             value = hir_emit_and_imm(ctx, value, mask);
@@ -2375,10 +2368,8 @@ struct HirValue hir_emit_set_bitfield(struct HirBuilder *ctx, struct HirValue ad
     }
 
     struct HirValue result = value;
-    if (field->offset > 0) {
-        value = hir_emit_shl_imm(ctx, value, u64_to_mpi(field->offset));
-        mask = mpi_ishl_imm_u(mask, field->offset);
-    }
+    value = hir_emit_shl_imm(ctx, value, u64_to_mpi(field->offset));
+    mask = mpi_ishl_imm_u(mask, field->offset);
 
     old = hir_emit_and_imm(ctx, old, mpi_bnot(mask));
     value = hir_emit_or(ctx, old, value);

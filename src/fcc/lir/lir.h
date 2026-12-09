@@ -608,6 +608,9 @@ struct LirValue *lir_emit_iadd(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 static inline struct LirValue *lir_emit_iadd_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
     return lir_emit_iadd(ctx, lhs, rhs);
 }
@@ -616,6 +619,9 @@ struct LirValue *lir_emit_isub(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 static inline struct LirValue *lir_emit_isub_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
     return lir_emit_isub(ctx, lhs, rhs);
 }
@@ -624,6 +630,9 @@ struct LirValue *lir_emit_imul(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 static inline struct LirValue *lir_emit_imul_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
 {
+    if (mpi_eq_imm_u(imm, 1))
+        return lhs;
+
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
     return lir_emit_imul(ctx, lhs, rhs);
 }
@@ -632,6 +641,9 @@ struct LirValue *lir_emit_sdiv(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 static inline struct LirValue *lir_emit_sdiv_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
 {
+    if (mpi_eq_imm_u(imm, 1))
+        return lhs;
+
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
     return lir_emit_sdiv(ctx, lhs, rhs);
 }
@@ -640,6 +652,9 @@ struct LirValue *lir_emit_udiv(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 static inline struct LirValue *lir_emit_udiv_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
 {
+    if (mpi_eq_imm_u(imm, 1))
+        return lhs;
+
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
     return lir_emit_udiv(ctx, lhs, rhs);
 }
@@ -820,6 +835,9 @@ struct LirValue *lir_emit_bor(struct LirBuilder *ctx, struct LirValue *lhs, stru
 
 static inline struct LirValue *lir_emit_bor_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
     return lir_emit_bor(ctx, lhs, rhs);
 }
@@ -828,6 +846,9 @@ struct LirValue *lir_emit_bxor(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 static inline struct LirValue *lir_emit_bxor_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
     return lir_emit_bxor(ctx, lhs, rhs);
 }
@@ -836,6 +857,9 @@ struct LirValue *lir_emit_ishl(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 static inline struct LirValue *lir_emit_ishl_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
     return lir_emit_ishl(ctx, lhs, rhs);
 }
@@ -844,6 +868,9 @@ struct LirValue *lir_emit_sshr(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 static inline struct LirValue *lir_emit_sshr_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
     return lir_emit_sshr(ctx, lhs, rhs);
 }
@@ -852,6 +879,9 @@ struct LirValue *lir_emit_ushr(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 static inline struct LirValue *lir_emit_ushr_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return lhs;
+
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
     return lir_emit_ushr(ctx, lhs, rhs);
 }
@@ -860,6 +890,9 @@ struct LirValue *lir_emit_rotl(struct LirBuilder *ctx, struct LirValue *value, s
 
 static inline struct LirValue *lir_emit_rotl_imm(struct LirBuilder *ctx, struct LirValue *value, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return value;
+
     struct LirValue *amount = lir_emit_iconst(ctx, value->type, imm);
     return lir_emit_rotl(ctx, value, amount);
 }
@@ -868,6 +901,9 @@ struct LirValue *lir_emit_rotr(struct LirBuilder *ctx, struct LirValue *value, s
 
 static inline struct LirValue *lir_emit_rotr_imm(struct LirBuilder *ctx, struct LirValue *value, struct mpi imm)
 {
+    if (!mpi_usign(imm))
+        return value;
+
     struct LirValue *amount = lir_emit_iconst(ctx, value->type, imm);
     return lir_emit_rotr(ctx, value, amount);
 }

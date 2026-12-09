@@ -999,10 +999,7 @@ static struct HirValue codegen_offsetof_expr(struct codegen *ctx, struct OffsetO
             struct HirValue offset = codegen_expr(ctx, it->index);
             offset = codegen_cast(ctx, offset, expr->type->base);
 
-            if (elem_size != 1) {
-                offset = hir_emit_mul_imm(&ctx->builder, offset, u64_to_mpi(elem_size));
-            }
-
+            offset = hir_emit_mul_imm(&ctx->builder, offset, u64_to_mpi(elem_size));
             result = hir_emit_add(&ctx->builder, result, offset);
             continue;
         }
@@ -1536,11 +1533,7 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
             u64 step = type_sizeof(ctx->ast, ptr_ty->pointee->base);
 
             struct HirValue offset = hir_emit_sub(&ctx->builder, LHS, RHS);
-            if (step != 1) {
-                offset = hir_emit_div_imm(&ctx->builder, offset, u64_to_mpi(step));
-            }
-
-            return offset;
+            return hir_emit_div_imm(&ctx->builder, offset, u64_to_mpi(step));
         }
 
         struct HirValue result = codegen_complex_sub(ctx, LHS, RHS);
