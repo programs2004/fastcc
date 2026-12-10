@@ -216,8 +216,8 @@ void cranelift_trap(struct CraneliftBuilder *ctx);
 
 void cranelift_fence(struct CraneliftBuilder *ctx);
 
-void cranelift_br_table(struct CraneliftBuilder *ctx, CraneliftValue cond, CraneliftBlock bb_default, u64 values[],
-                        CraneliftBlock blocks[], size_t num_cases);
+void cranelift_br_table(struct CraneliftBuilder *ctx, CraneliftValue index, CraneliftBlock default_block,
+                        CraneliftBlock blocks[], size_t num_blocks);
 
 void cranelift_finalize(struct CraneliftBuilder *ctx, struct CraneliftModule *module);
 

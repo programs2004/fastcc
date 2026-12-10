@@ -4635,7 +4635,9 @@ struct MirInst *hir_emit_switch(struct HirBuilder *ctx, struct HirValue cond, st
 
 void hir_switch_add_case(struct HirBuilder *ctx, struct SwitchInst *inst, struct mpi value, struct MirBlock *block)
 {
-    mir_switch_add_case(&ctx->builder, inst, value, block);
+    u64 bits = mir_type_bitsof(inst->cond->type);
+    struct mpi narrow = mpi_ireduce(value, bits);
+    mir_switch_add_case(&ctx->builder, inst, narrow, block);
 }
 
 struct MirInst *hir_emit_return(struct HirBuilder *ctx, struct HirValue value)

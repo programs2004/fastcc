@@ -2,13 +2,12 @@ use cranelift::prelude::*;
 use cranelift_codegen::Context;
 use cranelift_codegen::binemit::Reloc;
 use cranelift_codegen::ir::{
-    AbiParam, ArgumentExtension, ArgumentPurpose, AtomicRmwOp, Block, BlockArg, Endianness,
-    InstBuilder, MemFlagsData, Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Type,
-    UserExternalName, UserFuncName, Value,
+    AbiParam, ArgumentExtension, ArgumentPurpose, AtomicRmwOp, Block, BlockArg, BlockCall,
+    Endianness, InstBuilder, JumpTableData, MemFlagsData, Signature, StackSlot, StackSlotData,
+    StackSlotKind, TrapCode, Type, UserExternalName, UserFuncName, Value,
 };
 use cranelift_codegen::isa;
 use cranelift_codegen::settings;
-use cranelift_frontend::Switch;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::DataId;
 use cranelift_module::FuncId;
@@ -927,24 +926,23 @@ pub extern "C" fn cranelift_brif(
 #[unsafe(no_mangle)]
 pub extern "C" fn cranelift_br_table(
     builder: *mut CraneliftBuilder,
-    cond: CraneliftValue,
+    index: CraneliftValue,
     default_block: CraneliftBlock,
-    case_values: *const u64,
-    case_blocks: *const CraneliftBlock,
-    num_cases: usize,
+    blocks: *const CraneliftBlock,
+    num_blocks: usize,
 ) {
     unsafe {
-        let mut switch = Switch::new();
-        let values = std::slice::from_raw_parts(case_values, num_cases);
-        let blocks = std::slice::from_raw_parts(case_blocks, num_cases);
-        for (val, blk) in values.iter().zip(blocks.iter()) {
-            switch.set_entry(*val as u128, Block::from_u32(*blk));
-        }
-        switch.emit(
-            builder_mut(builder),
-            Value::from_u32(cond),
-            Block::from_u32(default_block),
-        );
+        let builder = builder_mut(builder);
+        let table: Vec<BlockCall> = std::slice::from_raw_parts(blocks, num_blocks)
+            .iter()
+            .map(|block| builder.func.dfg.block_call(Block::from_u32(*block), &[]))
+            .collect();
+        let default = builder
+            .func
+            .dfg
+            .block_call(Block::from_u32(default_block), &[]);
+        let jump_table = builder.create_jump_table(JumpTableData::new(default, &table));
+        builder.ins().br_table(Value::from_u32(index), jump_table);
     }
 }
 

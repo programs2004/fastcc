@@ -1166,22 +1166,18 @@ struct LirInst *lir_emit_brif(struct LirBuilder *ctx, struct LirValue *cond, str
     return &new->inst;
 }
 
-struct LirInst *lir_emit_switch(struct LirBuilder *ctx, struct LirValue *cond, struct LirBlock *else_block)
+struct LirInst *lir_emit_br_table(struct LirBuilder *ctx, struct LirValue *index, struct LirBlock *else_block,
+                                  struct LirBlock *blocks[], size_t count)
 {
-    struct LirSwitchInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    lir_inst_init(ctx, &new->inst, LIR_INST_SWITCH);
-    new->cond = cond;
-    new->else_block = else_block;
-    INIT_LIST_HEAD(&new->cases);
-    return &new->inst;
-}
+    assert(count <= UINT32_MAX);
 
-void lir_switch_add_case(struct LirBuilder *ctx, struct LirSwitchInst *inst, struct mpi value, struct LirBlock *block)
-{
-    struct LirSwitchCase *new = arena_bump(&ctx->module->arena, sizeof *new);
-    list_add_tail(&new->node, &inst->cases);
-    new->block = block;
-    new->value = value;
+    struct LirBrTableInst *new = arena_bump(&ctx->module->arena, struct_size(new, blocks, count));
+    lir_inst_init(ctx, &new->inst, LIR_INST_BR_TABLE);
+    new->count = count;
+    new->index = index;
+    new->else_block = else_block;
+    memcpy(new->blocks, blocks, count * sizeof(struct LirBlock *));
+    return &new->inst;
 }
 
 struct LirInst *lir_emit_return(struct LirBuilder *ctx, struct LirValue *values[])
