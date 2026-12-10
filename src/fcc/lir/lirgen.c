@@ -10,6 +10,7 @@
 #include "linux/minmax.h"
 #include "linux/overflow.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 struct Lirgen {
@@ -2900,18 +2901,123 @@ static void lirgen_emit_store(struct Lirgen *ctx, struct StoreInst *inst)
     lir_set_ordering(store, lirgen_atomic_ordering(inst->ordering));
 }
 
+struct LirgenCaseRange {
+    struct mpi first;
+    size_t count;
+    struct LirBlock **blocks;
+};
+
+static int lirgen_case_compare(const void *lhs, const void *rhs)
+{
+    const struct SwitchCase *const *a = lhs;
+    const struct SwitchCase *const *b = rhs;
+    return mpi_ucmp((*a)->value, (*b)->value);
+}
+
+static void lirgen_switch_ranges(struct Lirgen *ctx, struct LirValue *cond, struct LirBlock *default_block,
+                                 struct LirgenCaseRange ranges[], size_t count)
+{
+    if (count > 3) {
+        size_t half = count / 2;
+        struct LirValue *above = lir_emit_icmp_uge_imm(&ctx->builder, cond, ranges[half].first);
+        struct LirBlock *left = lir_block_new(&ctx->builder);
+        struct LirBlock *right = lir_block_new(&ctx->builder);
+        lir_emit_brif(&ctx->builder, above, right, left);
+
+        lir_builder_insert(&ctx->builder, right);
+        lirgen_switch_ranges(ctx, cond, default_block, &ranges[half], count - half);
+
+        lir_builder_insert(&ctx->builder, left);
+        lirgen_switch_ranges(ctx, cond, default_block, ranges, half);
+        return;
+    }
+
+    u64 size = lir_type_sizeof(cond->type) * 8;
+    for (ssize_t i = count - 1; i >= 0; i--) {
+        struct LirgenCaseRange *range = &ranges[i];
+        struct LirBlock *next = i > 0 ? lir_block_new(&ctx->builder) : default_block;
+
+        if (range->count == 1) {
+            if (mpi_usign(range->first)) {
+                struct LirValue *equal = lir_emit_icmp_eq_imm(&ctx->builder, cond, range->first);
+                lir_emit_brif(&ctx->builder, equal, range->blocks[0], next);
+            } else {
+                lir_emit_brif(&ctx->builder, cond, next, range->blocks[0]);
+            }
+        } else {
+            if (mpi_usign(range->first)) {
+                struct LirValue *above = lir_emit_icmp_uge_imm(&ctx->builder, cond, range->first);
+                struct LirBlock *table = lir_block_new(&ctx->builder);
+                lir_emit_brif(&ctx->builder, above, table, next);
+                lir_builder_insert(&ctx->builder, table);
+            }
+
+            struct LirValue *index = lir_emit_isub_imm(&ctx->builder, cond, range->first);
+            if (size > 32) {
+                struct mpi max = mpi_uextend(mpi_umax_new(32), size);
+                struct LirValue *overflow = lir_emit_icmp_ugt_imm(&ctx->builder, index, max);
+                struct LirBlock *table = lir_block_new(&ctx->builder);
+                lir_emit_brif(&ctx->builder, overflow, default_block, table);
+                lir_builder_insert(&ctx->builder, table);
+            }
+
+            struct LirValue *narrow = lirgen_integral_cast(ctx, index, lir_type_i32());
+            lir_emit_br_table(&ctx->builder, narrow, default_block, range->blocks, range->count);
+        }
+
+        if (i > 0) {
+            lir_builder_insert(&ctx->builder, next);
+        }
+    }
+}
+
 static void lirgen_emit_switch(struct Lirgen *ctx, struct SwitchInst *inst)
 {
-    struct LirValue *cond = lirgen_zext(ctx, inst->cond->type, lirgen_value(ctx, inst->cond));
-    struct LirBlock *else_block = lirgen_get(ctx, inst->else_block);
+    struct LirBlock *default_block = lirgen_get(ctx, inst->else_block);
+    if (list_empty(&inst->cases)) {
+        lir_emit_br(&ctx->builder, default_block);
+        return;
+    }
 
-    struct LirInst *new = lir_emit_switch(&ctx->builder, cond, else_block);
-    auto derived = container_of(new, struct LirSwitchInst, inst);
+    struct LirValue *cond = lirgen_zext(ctx, inst->cond->type, lirgen_value(ctx, inst->cond));
+    u64 size = lir_type_sizeof(cond->type) * 8;
+
+    size_t index = 0;
+    size_t count = list_count_nodes(&inst->cases);
+    struct SwitchCase **cases = arena_bump(&ctx->arena, count * sizeof(struct SwitchCase *));
 
     struct SwitchCase *it;
     list_for_each_entry (it, &inst->cases, node) {
-        lir_switch_add_case(&ctx->builder, derived, it->value, lirgen_get(ctx, it->block));
+        cases[index++] = it;
     }
+
+    qsort(cases, count, sizeof(struct SwitchCase *), lirgen_case_compare);
+
+    size_t num_ranges = 0;
+    struct LirBlock **blocks = arena_bump(&ctx->arena, count * sizeof(struct LirBlock *));
+    struct LirgenCaseRange *ranges = arena_bump(&ctx->arena, count * sizeof(struct LirgenCaseRange));
+
+    for (size_t i = 0; i < count; i++) {
+        struct mpi value = mpi_uextend(cases[i]->value, size);
+        blocks[i] = lirgen_get(ctx, cases[i]->block);
+
+        if (num_ranges > 0) {
+            struct LirgenCaseRange *last = &ranges[num_ranges - 1];
+            struct mpi next = mpi_iadd_imm_u(last->first, last->count);
+            if (mpi_eq(next, value)) {
+                last->count++;
+                continue;
+            }
+        }
+
+        ranges[num_ranges++] = (struct LirgenCaseRange){
+            .first = value,
+            .count = 1,
+            .blocks = &blocks[i],
+        };
+    }
+
+    lirgen_switch_ranges(ctx, cond, default_block, ranges, num_ranges);
 }
 
 static void lirgen_uadd_overflow(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs, struct LirValue *rhs,

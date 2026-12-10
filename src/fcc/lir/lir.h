@@ -237,6 +237,7 @@ struct LirInst {
         LIR_INST_BNOT,
         LIR_INST_BOR,
         LIR_INST_BR,
+        LIR_INST_BR_TABLE,
         LIR_INST_BRIF,
         LIR_INST_BSWAP,
         LIR_INST_BXOR,
@@ -324,7 +325,6 @@ struct LirInst {
         LIR_INST_SSHR,
         LIR_INST_SSUB_OVERFLOW,
         LIR_INST_STORE,
-        LIR_INST_SWITCH,
         LIR_INST_TRUNC,
         LIR_INST_UADD_OVERFLOW,
         LIR_INST_UDIV,
@@ -1243,26 +1243,21 @@ struct LirBrIfInst {
 struct LirInst *lir_emit_brif(struct LirBuilder *ctx, struct LirValue *cond, struct LirBlock *then_block,
                               struct LirBlock *else_block);
 
-struct LirSwitchInst {
+struct LirBrTableInst {
     union {
         struct LirInst;
         struct LirInst inst;
     };
 
-    struct LirValue *cond;
+    struct LirValue *index;
     struct LirBlock *else_block;
-    struct list_head cases;
+
+    size_t count;
+    struct LirBlock *blocks[];
 };
 
-struct LirInst *lir_emit_switch(struct LirBuilder *ctx, struct LirValue *cond, struct LirBlock *else_block);
-
-struct LirSwitchCase {
-    struct mpi value;
-    struct LirBlock *block;
-    struct list_head node;
-};
-
-void lir_switch_add_case(struct LirBuilder *ctx, struct LirSwitchInst *inst, struct mpi value, struct LirBlock *block);
+struct LirInst *lir_emit_br_table(struct LirBuilder *ctx, struct LirValue *index, struct LirBlock *else_block,
+                                  struct LirBlock *blocks[], size_t count);
 
 struct LirReturnInst {
     union {

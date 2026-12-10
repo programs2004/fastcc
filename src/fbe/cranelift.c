@@ -791,23 +791,16 @@ static void cl_emit_brif(struct CLBuilder *ctx, struct LirBrIfInst *inst)
     cranelift_brif(ctx->builder, cond, then_block, else_block, trues, num_trues, falses, num_falses);
 }
 
-static void cl_emit_switch(struct CLBuilder *ctx, struct LirSwitchInst *inst)
+static void cl_emit_br_table(struct CLBuilder *ctx, struct LirBrTableInst *inst)
 {
-    size_t num_cases = list_count_nodes(&inst->cases);
-
-    size_t i = 0;
-    u64 *values = arena_bump(&ctx->arena, num_cases * sizeof(u64));
-    CraneliftBlock *blocks = arena_bump(&ctx->arena, num_cases * sizeof(CraneliftBlock));
-
-    struct LirSwitchCase *it;
-    list_for_each_entry (it, &inst->cases, node) {
-        values[i] = mpi_to_u64(it->value);
-        blocks[i++] = cl_block(ctx, it->block);
+    CraneliftBlock *blocks = arena_bump(&ctx->arena, inst->count * sizeof(CraneliftBlock));
+    for (size_t i = 0; i < inst->count; i++) {
+        blocks[i] = cl_block(ctx, inst->blocks[i]);
     }
 
-    CraneliftValue cond = cl_value(ctx, inst->cond);
+    CraneliftValue index = cl_value(ctx, inst->index);
     CraneliftBlock else_block = cl_block(ctx, inst->else_block);
-    cranelift_br_table(ctx->builder, cond, else_block, values, blocks, num_cases);
+    cranelift_br_table(ctx->builder, index, else_block, blocks, inst->count);
 }
 
 static CraneliftValue cl_address(struct CLBuilder *ctx, struct LirValue *value, s32 *offset)
@@ -1837,9 +1830,9 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_SWITCH: {
-        auto derived = container_of(inst, struct LirSwitchInst, inst);
-        cl_emit_switch(ctx, derived);
+    case LIR_INST_BR_TABLE: {
+        auto derived = container_of(inst, struct LirBrTableInst, inst);
+        cl_emit_br_table(ctx, derived);
         break;
     }
 
