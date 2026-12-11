@@ -1,153 +1,232 @@
-use cranelift::prelude::*;
+#![allow(clippy::missing_safety_doc)]
+
 use cranelift_codegen::Context;
 use cranelift_codegen::binemit::Reloc;
+use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
+use cranelift_codegen::ir::immediates::Ieee16;
 use cranelift_codegen::ir::{
-    AbiParam, ArgumentExtension, ArgumentPurpose, AtomicRmwOp, Block, BlockArg, BlockCall,
-    Endianness, InstBuilder, JumpTableData, MemFlagsData, Signature, StackSlot, StackSlotData,
-    StackSlotKind, TrapCode, Type, UserExternalName, UserFuncName, Value,
+    AbiParam, ArgumentExtension, ArgumentPurpose, AtomicRmwOp, Block, BlockArg, Constant,
+    ConstantData, DynamicStackSlot, DynamicStackSlotData, DynamicType, DynamicTypeData, Endianness,
+    ExceptionTable, ExtFuncData, ExternalName, FuncRef, Function, GlobalValue, GlobalValueData,
+    Immediate, Inst, InstBuilder, JumpTable, JumpTableData, MemFlags, MemFlagsData, SigRef,
+    Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Type, UserExternalName,
+    UserExternalNameRef, Value, types,
 };
-use cranelift_codegen::isa;
-use cranelift_codegen::settings;
+use cranelift_codegen::isa::{self, TargetFrontendConfig};
+use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use cranelift_module::DataId;
-use cranelift_module::FuncId;
-use cranelift_module::{Linkage, Module, ModuleReloc, ModuleRelocTarget, default_libcall_names};
-use cranelift_object::{ObjectBuilder, ObjectModule};
-
-use cranelift_object::object::macho::Version;
+use cranelift_module::{
+    DataDescription, DataId, FuncId, Linkage, Module, ModuleReloc, ModuleRelocTarget,
+    default_libcall_names,
+};
+use cranelift_object::object::macho::{self, Platform, Version};
 use cranelift_object::object::write::MachOBuildVersion;
+use cranelift_object::{ObjectBuilder, ObjectModule, ObjectProduct};
 
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
+use std::num::NonZeroU8;
 use std::os::raw::c_char;
-use std::str::FromStr;
-use target_lexicon::{Architecture, OperatingSystem, Triple};
+
+pub type CraneliftBlock = u32;
+pub type CraneliftConstant = u32;
+pub type CraneliftDataId = u32;
+pub type CraneliftDynamicStackSlot = u32;
+pub type CraneliftDynamicType = u32;
+pub type CraneliftExceptionTable = u32;
+pub type CraneliftFuncId = u32;
+pub type CraneliftFuncRef = u32;
+pub type CraneliftGlobalValue = u32;
+pub type CraneliftImmediate = u32;
+pub type CraneliftInst = u32;
+pub type CraneliftJumpTable = u32;
+pub type CraneliftMemFlags = u32;
+pub type CraneliftSigRef = u32;
+pub type CraneliftStackSlot = u32;
+pub type CraneliftUserExternalNameRef = u32;
+pub type CraneliftValue = u32;
 
 #[repr(u32)]
-pub enum CraneliftOptLevel {
-    None = 0,
-    Speed = 1,
-    SpeedAndSize = 2,
-}
-
-impl From<CraneliftOptLevel> for &'static str {
-    fn from(level: CraneliftOptLevel) -> &'static str {
-        match level {
-            CraneliftOptLevel::None => "none",
-            CraneliftOptLevel::Speed => "speed",
-            CraneliftOptLevel::SpeedAndSize => "speed_and_size",
-        }
-    }
-}
-
-#[repr(C)]
-pub enum CraneliftLinkage {
-    Import = 0,
-    Local = 1,
-    Preemptible = 2,
-    Export = 3,
-}
-
-impl From<CraneliftLinkage> for Linkage {
-    fn from(linkage: CraneliftLinkage) -> Self {
-        match linkage {
-            CraneliftLinkage::Import => Linkage::Import,
-            CraneliftLinkage::Local => Linkage::Local,
-            CraneliftLinkage::Preemptible => Linkage::Preemptible,
-            CraneliftLinkage::Export => Linkage::Export,
-        }
-    }
-}
-
-#[repr(u32)]
-#[derive(Copy, Clone, PartialEq)]
 pub enum CraneliftType {
-    I8 = 0,
-    I16 = 1,
-    I32 = 2,
-    I64 = 3,
-    I128 = 4,
-    F32 = 5,
-    F64 = 6,
-    I8X2 = 7,
-    I8X4 = 8,
-    I16X2 = 9,
-    F16X2 = 10,
-    I8X8 = 11,
-    I16X4 = 12,
-    I32X2 = 13,
-    F16X4 = 14,
-    F32X2 = 15,
-    I8X16 = 16,
-    I16X8 = 17,
-    I32X4 = 18,
-    I64X2 = 19,
-    F16X8 = 20,
-    F32X4 = 21,
-    F64X2 = 22,
-    I8X32 = 23,
-    I16X16 = 24,
-    I32X8 = 25,
-    I64X4 = 26,
-    I128X2 = 27,
-    F16X16 = 28,
-    F32X8 = 29,
-    F64X4 = 30,
-    F128X2 = 31,
-    I8X64 = 32,
-    I16X32 = 33,
-    I32X16 = 34,
-    I64X8 = 35,
-    I128X4 = 36,
-    F16X32 = 37,
-    F32X16 = 38,
-    F64X8 = 39,
-    F128X4 = 40,
+    I8 = 0x74,
+    I16 = 0x75,
+    I32 = 0x76,
+    I64 = 0x77,
+    I128 = 0x78,
+    F16 = 0x79,
+    F32 = 0x7a,
+    F64 = 0x7b,
+    F128 = 0x7c,
+    I8X2 = 0x84,
+    I16X2 = 0x85,
+    I32X2 = 0x86,
+    I64X2 = 0x87,
+    I128X2 = 0x88,
+    F16X2 = 0x89,
+    F32X2 = 0x8a,
+    F64X2 = 0x8b,
+    F128X2 = 0x8c,
+    I8X4 = 0x94,
+    I16X4 = 0x95,
+    I32X4 = 0x96,
+    I64X4 = 0x97,
+    I128X4 = 0x98,
+    F16X4 = 0x99,
+    F32X4 = 0x9a,
+    F64X4 = 0x9b,
+    F128X4 = 0x9c,
+    I8X8 = 0xa4,
+    I16X8 = 0xa5,
+    I32X8 = 0xa6,
+    I64X8 = 0xa7,
+    F16X8 = 0xa9,
+    F32X8 = 0xaa,
+    F64X8 = 0xab,
+    I8X16 = 0xb4,
+    I16X16 = 0xb5,
+    I32X16 = 0xb6,
+    F16X16 = 0xb9,
+    F32X16 = 0xba,
+    I8X32 = 0xc4,
+    I16X32 = 0xc5,
+    F16X32 = 0xc9,
+    I8X64 = 0xd4,
+    I8X2XN = 0x104,
+    I16X2XN = 0x105,
+    I32X2XN = 0x106,
+    I64X2XN = 0x107,
+    I128X2XN = 0x108,
+    F16X2XN = 0x109,
+    F32X2XN = 0x10a,
+    F64X2XN = 0x10b,
+    F128X2XN = 0x10c,
+    I8X4XN = 0x114,
+    I16X4XN = 0x115,
+    I32X4XN = 0x116,
+    I64X4XN = 0x117,
+    I128X4XN = 0x118,
+    F16X4XN = 0x119,
+    F32X4XN = 0x11a,
+    F64X4XN = 0x11b,
+    F128X4XN = 0x11c,
+    I8X8XN = 0x124,
+    I16X8XN = 0x125,
+    I32X8XN = 0x126,
+    I64X8XN = 0x127,
+    F16X8XN = 0x129,
+    F32X8XN = 0x12a,
+    F64X8XN = 0x12b,
+    I8X16XN = 0x134,
+    I16X16XN = 0x135,
+    I32X16XN = 0x136,
+    F16X16XN = 0x139,
+    F32X16XN = 0x13a,
+    I8X32XN = 0x144,
+    I16X32XN = 0x145,
+    F16X32XN = 0x149,
+    I8X64XN = 0x154,
 }
 
 impl From<CraneliftType> for Type {
-    fn from(code: CraneliftType) -> Self {
-        match code {
+    fn from(value: CraneliftType) -> Self {
+        match value {
             CraneliftType::I8 => types::I8,
             CraneliftType::I16 => types::I16,
             CraneliftType::I32 => types::I32,
             CraneliftType::I64 => types::I64,
             CraneliftType::I128 => types::I128,
+            CraneliftType::F16 => types::F16,
             CraneliftType::F32 => types::F32,
             CraneliftType::F64 => types::F64,
+            CraneliftType::F128 => types::F128,
             CraneliftType::I8X2 => types::I8X2,
-            CraneliftType::I8X4 => types::I8X4,
             CraneliftType::I16X2 => types::I16X2,
-            CraneliftType::F16X2 => types::F16X2,
-            CraneliftType::I8X8 => types::I8X8,
-            CraneliftType::I16X4 => types::I16X4,
             CraneliftType::I32X2 => types::I32X2,
-            CraneliftType::F16X4 => types::F16X4,
-            CraneliftType::F32X2 => types::F32X2,
-            CraneliftType::I8X16 => types::I8X16,
-            CraneliftType::I16X8 => types::I16X8,
-            CraneliftType::I32X4 => types::I32X4,
             CraneliftType::I64X2 => types::I64X2,
-            CraneliftType::F16X8 => types::F16X8,
-            CraneliftType::F32X4 => types::F32X4,
-            CraneliftType::F64X2 => types::F64X2,
-            CraneliftType::I8X32 => types::I8X32,
-            CraneliftType::I16X16 => types::I16X16,
-            CraneliftType::I32X8 => types::I32X8,
-            CraneliftType::I64X4 => types::I64X4,
             CraneliftType::I128X2 => types::I128X2,
-            CraneliftType::F16X16 => types::F16X16,
-            CraneliftType::F32X8 => types::F32X8,
-            CraneliftType::F64X4 => types::F64X4,
+            CraneliftType::F16X2 => types::F16X2,
+            CraneliftType::F32X2 => types::F32X2,
+            CraneliftType::F64X2 => types::F64X2,
             CraneliftType::F128X2 => types::F128X2,
-            CraneliftType::I8X64 => types::I8X64,
-            CraneliftType::I16X32 => types::I16X32,
-            CraneliftType::I32X16 => types::I32X16,
-            CraneliftType::I64X8 => types::I64X8,
+            CraneliftType::I8X4 => types::I8X4,
+            CraneliftType::I16X4 => types::I16X4,
+            CraneliftType::I32X4 => types::I32X4,
+            CraneliftType::I64X4 => types::I64X4,
             CraneliftType::I128X4 => types::I128X4,
-            CraneliftType::F16X32 => types::F16X32,
-            CraneliftType::F32X16 => types::F32X16,
-            CraneliftType::F64X8 => types::F64X8,
+            CraneliftType::F16X4 => types::F16X4,
+            CraneliftType::F32X4 => types::F32X4,
+            CraneliftType::F64X4 => types::F64X4,
             CraneliftType::F128X4 => types::F128X4,
+            CraneliftType::I8X8 => types::I8X8,
+            CraneliftType::I16X8 => types::I16X8,
+            CraneliftType::I32X8 => types::I32X8,
+            CraneliftType::I64X8 => types::I64X8,
+            CraneliftType::F16X8 => types::F16X8,
+            CraneliftType::F32X8 => types::F32X8,
+            CraneliftType::F64X8 => types::F64X8,
+            CraneliftType::I8X16 => types::I8X16,
+            CraneliftType::I16X16 => types::I16X16,
+            CraneliftType::I32X16 => types::I32X16,
+            CraneliftType::F16X16 => types::F16X16,
+            CraneliftType::F32X16 => types::F32X16,
+            CraneliftType::I8X32 => types::I8X32,
+            CraneliftType::I16X32 => types::I16X32,
+            CraneliftType::F16X32 => types::F16X32,
+            CraneliftType::I8X64 => types::I8X64,
+            CraneliftType::I8X2XN => types::I8X2XN,
+            CraneliftType::I16X2XN => types::I16X2XN,
+            CraneliftType::I32X2XN => types::I32X2XN,
+            CraneliftType::I64X2XN => types::I64X2XN,
+            CraneliftType::I128X2XN => types::I128X2XN,
+            CraneliftType::F16X2XN => types::F16X2XN,
+            CraneliftType::F32X2XN => types::F32X2XN,
+            CraneliftType::F64X2XN => types::F64X2XN,
+            CraneliftType::F128X2XN => types::F128X2XN,
+            CraneliftType::I8X4XN => types::I8X4XN,
+            CraneliftType::I16X4XN => types::I16X4XN,
+            CraneliftType::I32X4XN => types::I32X4XN,
+            CraneliftType::I64X4XN => types::I64X4XN,
+            CraneliftType::I128X4XN => types::I128X4XN,
+            CraneliftType::F16X4XN => types::F16X4XN,
+            CraneliftType::F32X4XN => types::F32X4XN,
+            CraneliftType::F64X4XN => types::F64X4XN,
+            CraneliftType::F128X4XN => types::F128X4XN,
+            CraneliftType::I8X8XN => types::I8X8XN,
+            CraneliftType::I16X8XN => types::I16X8XN,
+            CraneliftType::I32X8XN => types::I32X8XN,
+            CraneliftType::I64X8XN => types::I64X8XN,
+            CraneliftType::F16X8XN => types::F16X8XN,
+            CraneliftType::F32X8XN => types::F32X8XN,
+            CraneliftType::F64X8XN => types::F64X8XN,
+            CraneliftType::I8X16XN => types::I8X16XN,
+            CraneliftType::I16X16XN => types::I16X16XN,
+            CraneliftType::I32X16XN => types::I32X16XN,
+            CraneliftType::F16X16XN => types::F16X16XN,
+            CraneliftType::F32X16XN => types::F32X16XN,
+            CraneliftType::I8X32XN => types::I8X32XN,
+            CraneliftType::I16X32XN => types::I16X32XN,
+            CraneliftType::F16X32XN => types::F16X32XN,
+            CraneliftType::I8X64XN => types::I8X64XN,
+        }
+    }
+}
+
+#[repr(u32)]
+pub enum CraneliftLinkage {
+    Import = 0,
+    Local = 1,
+    Preemptible = 2,
+    Hidden = 3,
+    Export = 4,
+}
+
+impl From<CraneliftLinkage> for Linkage {
+    fn from(value: CraneliftLinkage) -> Self {
+        match value {
+            CraneliftLinkage::Import => Linkage::Import,
+            CraneliftLinkage::Local => Linkage::Local,
+            CraneliftLinkage::Preemptible => Linkage::Preemptible,
+            CraneliftLinkage::Hidden => Linkage::Hidden,
+            CraneliftLinkage::Export => Linkage::Export,
         }
     }
 }
@@ -160,8 +239,8 @@ pub enum CraneliftArgumentExtension {
 }
 
 impl From<CraneliftArgumentExtension> for ArgumentExtension {
-    fn from(extension: CraneliftArgumentExtension) -> Self {
-        match extension {
+    fn from(value: CraneliftArgumentExtension) -> Self {
+        match value {
             CraneliftArgumentExtension::None => ArgumentExtension::None,
             CraneliftArgumentExtension::Uext => ArgumentExtension::Uext,
             CraneliftArgumentExtension::Sext => ArgumentExtension::Sext,
@@ -169,2610 +248,3375 @@ impl From<CraneliftArgumentExtension> for ArgumentExtension {
     }
 }
 
-fn abi_param_with_extension(param: AbiParam, extension: CraneliftArgumentExtension) -> AbiParam {
-    match extension.into() {
-        ArgumentExtension::None => param,
-        ArgumentExtension::Uext => param.uext(),
-        ArgumentExtension::Sext => param.sext(),
+#[repr(u32)]
+pub enum CraneliftEndianness {
+    Little = 0,
+    Big = 1,
+}
+
+impl From<CraneliftEndianness> for Endianness {
+    fn from(value: CraneliftEndianness) -> Self {
+        match value {
+            CraneliftEndianness::Little => Endianness::Little,
+            CraneliftEndianness::Big => Endianness::Big,
+        }
     }
 }
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_type_size(ty: CraneliftType) -> u8 {
-    match ty {
-        CraneliftType::I8 => 1,
-        CraneliftType::I16 => 2,
-        CraneliftType::I32 | CraneliftType::F32 => 4,
-        CraneliftType::I64 | CraneliftType::F64 => 8,
-        CraneliftType::I128 => 16,
-        CraneliftType::I8X2 => 2,
-        CraneliftType::I8X4 | CraneliftType::I16X2 | CraneliftType::F16X2 => 4,
-        CraneliftType::I8X8
-        | CraneliftType::I16X4
-        | CraneliftType::I32X2
-        | CraneliftType::F16X4
-        | CraneliftType::F32X2 => 8,
-        CraneliftType::I8X16
-        | CraneliftType::I16X8
-        | CraneliftType::I32X4
-        | CraneliftType::I64X2
-        | CraneliftType::F16X8
-        | CraneliftType::F32X4
-        | CraneliftType::F64X2 => 16,
-        CraneliftType::I8X32
-        | CraneliftType::I16X16
-        | CraneliftType::I32X8
-        | CraneliftType::I64X4
-        | CraneliftType::I128X2
-        | CraneliftType::F16X16
-        | CraneliftType::F32X8
-        | CraneliftType::F64X4
-        | CraneliftType::F128X2 => 32,
-        CraneliftType::I8X64
-        | CraneliftType::I16X32
-        | CraneliftType::I32X16
-        | CraneliftType::I64X8
-        | CraneliftType::I128X4
-        | CraneliftType::F16X32
-        | CraneliftType::F32X16
-        | CraneliftType::F64X8
-        | CraneliftType::F128X4 => 64,
-    }
-}
-
-fn mem_flags_for_align(align: u8, size: u8) -> MemFlagsData {
-    MemFlagsData::new().with_aligned(align >= size)
-}
-
-fn align_shift(align: u8) -> u8 {
-    align.trailing_zeros() as u8
-}
-
-pub type CraneliftBlock = u32;
-pub type CraneliftValue = u32;
-pub type CraneliftGlobal = u32;
-pub type CraneliftFunction = u32;
-pub type CraneliftStackSlot = u32;
 
 #[repr(u32)]
-pub enum CraneliftRelocKind {
-    X86CallPLTRel4 = 0,
+pub enum CraneliftAtomicRmwOp {
+    Add = 0,
+    Sub = 1,
+    And = 2,
+    Nand = 3,
+    Or = 4,
+    Xor = 5,
+    Xchg = 6,
+    Umin = 7,
+    Umax = 8,
+    Smin = 9,
+    Smax = 10,
+}
+
+impl From<CraneliftAtomicRmwOp> for AtomicRmwOp {
+    fn from(value: CraneliftAtomicRmwOp) -> Self {
+        match value {
+            CraneliftAtomicRmwOp::Add => AtomicRmwOp::Add,
+            CraneliftAtomicRmwOp::Sub => AtomicRmwOp::Sub,
+            CraneliftAtomicRmwOp::And => AtomicRmwOp::And,
+            CraneliftAtomicRmwOp::Nand => AtomicRmwOp::Nand,
+            CraneliftAtomicRmwOp::Or => AtomicRmwOp::Or,
+            CraneliftAtomicRmwOp::Xor => AtomicRmwOp::Xor,
+            CraneliftAtomicRmwOp::Xchg => AtomicRmwOp::Xchg,
+            CraneliftAtomicRmwOp::Umin => AtomicRmwOp::Umin,
+            CraneliftAtomicRmwOp::Umax => AtomicRmwOp::Umax,
+            CraneliftAtomicRmwOp::Smin => AtomicRmwOp::Smin,
+            CraneliftAtomicRmwOp::Smax => AtomicRmwOp::Smax,
+        }
+    }
+}
+
+#[repr(u32)]
+pub enum CraneliftIntCC {
+    Equal = 0,
+    NotEqual = 1,
+    SignedLessThan = 2,
+    SignedGreaterThanOrEqual = 3,
+    SignedGreaterThan = 4,
+    SignedLessThanOrEqual = 5,
+    UnsignedLessThan = 6,
+    UnsignedGreaterThanOrEqual = 7,
+    UnsignedGreaterThan = 8,
+    UnsignedLessThanOrEqual = 9,
+}
+
+impl From<CraneliftIntCC> for IntCC {
+    fn from(value: CraneliftIntCC) -> Self {
+        match value {
+            CraneliftIntCC::Equal => IntCC::Equal,
+            CraneliftIntCC::NotEqual => IntCC::NotEqual,
+            CraneliftIntCC::SignedLessThan => IntCC::SignedLessThan,
+            CraneliftIntCC::SignedGreaterThanOrEqual => IntCC::SignedGreaterThanOrEqual,
+            CraneliftIntCC::SignedGreaterThan => IntCC::SignedGreaterThan,
+            CraneliftIntCC::SignedLessThanOrEqual => IntCC::SignedLessThanOrEqual,
+            CraneliftIntCC::UnsignedLessThan => IntCC::UnsignedLessThan,
+            CraneliftIntCC::UnsignedGreaterThanOrEqual => IntCC::UnsignedGreaterThanOrEqual,
+            CraneliftIntCC::UnsignedGreaterThan => IntCC::UnsignedGreaterThan,
+            CraneliftIntCC::UnsignedLessThanOrEqual => IntCC::UnsignedLessThanOrEqual,
+        }
+    }
+}
+
+#[repr(u32)]
+pub enum CraneliftFloatCC {
+    Ordered = 0,
+    Unordered = 1,
+    Equal = 2,
+    NotEqual = 3,
+    OrderedNotEqual = 4,
+    UnorderedOrEqual = 5,
+    LessThan = 6,
+    LessThanOrEqual = 7,
+    GreaterThan = 8,
+    GreaterThanOrEqual = 9,
+    UnorderedOrLessThan = 10,
+    UnorderedOrLessThanOrEqual = 11,
+    UnorderedOrGreaterThan = 12,
+    UnorderedOrGreaterThanOrEqual = 13,
+}
+
+impl From<CraneliftFloatCC> for FloatCC {
+    fn from(value: CraneliftFloatCC) -> Self {
+        match value {
+            CraneliftFloatCC::Ordered => FloatCC::Ordered,
+            CraneliftFloatCC::Unordered => FloatCC::Unordered,
+            CraneliftFloatCC::Equal => FloatCC::Equal,
+            CraneliftFloatCC::NotEqual => FloatCC::NotEqual,
+            CraneliftFloatCC::OrderedNotEqual => FloatCC::OrderedNotEqual,
+            CraneliftFloatCC::UnorderedOrEqual => FloatCC::UnorderedOrEqual,
+            CraneliftFloatCC::LessThan => FloatCC::LessThan,
+            CraneliftFloatCC::LessThanOrEqual => FloatCC::LessThanOrEqual,
+            CraneliftFloatCC::GreaterThan => FloatCC::GreaterThan,
+            CraneliftFloatCC::GreaterThanOrEqual => FloatCC::GreaterThanOrEqual,
+            CraneliftFloatCC::UnorderedOrLessThan => FloatCC::UnorderedOrLessThan,
+            CraneliftFloatCC::UnorderedOrLessThanOrEqual => FloatCC::UnorderedOrLessThanOrEqual,
+            CraneliftFloatCC::UnorderedOrGreaterThan => FloatCC::UnorderedOrGreaterThan,
+            CraneliftFloatCC::UnorderedOrGreaterThanOrEqual => {
+                FloatCC::UnorderedOrGreaterThanOrEqual
+            }
+        }
+    }
+}
+
+#[repr(u32)]
+#[derive(Clone, Copy)]
+pub enum CraneliftReloc {
+    Abs4 = 0,
+    Abs8 = 1,
+    X86PCRel4 = 2,
+    X86CallPCRel4 = 3,
+    X86CallPLTRel4 = 4,
+    X86GOTPCRel4 = 5,
+    X86SecRel = 6,
+    Arm32Call = 7,
+    Arm64Call = 8,
+    S390xPCRel32Dbl = 9,
+    S390xPLTRel32Dbl = 10,
+    ElfX86_64TlsGd = 11,
+    MachOX86_64Tlv = 12,
+    MachOAarch64TlsAdrPage21 = 13,
+    MachOAarch64TlsAdrPageOff12 = 14,
+    Aarch64TlsDescAdrPage21 = 15,
+    Aarch64TlsDescLd64Lo12 = 16,
+    Aarch64TlsDescAddLo12 = 17,
+    Aarch64TlsDescCall = 18,
+    Aarch64AdrGotPage21 = 19,
+    Aarch64AdrPrelPgHi21 = 20,
+    Aarch64AddAbsLo12Nc = 21,
+    Aarch64Ld64GotLo12Nc = 22,
+    RiscvCallPlt = 23,
+    RiscvTlsGdHi20 = 24,
+    RiscvPCRelLo12I = 25,
+    RiscvGotHi20 = 26,
+    RiscvPCRelHi20 = 27,
+    S390xTlsGd64 = 28,
+    S390xTlsGdCall = 29,
+    PulleyPcRel = 30,
+    PulleyCallIndirectHost = 31,
+}
+
+impl From<CraneliftReloc> for Reloc {
+    fn from(value: CraneliftReloc) -> Self {
+        match value {
+            CraneliftReloc::Abs4 => Reloc::Abs4,
+            CraneliftReloc::Abs8 => Reloc::Abs8,
+            CraneliftReloc::X86PCRel4 => Reloc::X86PCRel4,
+            CraneliftReloc::X86CallPCRel4 => Reloc::X86CallPCRel4,
+            CraneliftReloc::X86CallPLTRel4 => Reloc::X86CallPLTRel4,
+            CraneliftReloc::X86GOTPCRel4 => Reloc::X86GOTPCRel4,
+            CraneliftReloc::X86SecRel => Reloc::X86SecRel,
+            CraneliftReloc::Arm32Call => Reloc::Arm32Call,
+            CraneliftReloc::Arm64Call => Reloc::Arm64Call,
+            CraneliftReloc::S390xPCRel32Dbl => Reloc::S390xPCRel32Dbl,
+            CraneliftReloc::S390xPLTRel32Dbl => Reloc::S390xPLTRel32Dbl,
+            CraneliftReloc::ElfX86_64TlsGd => Reloc::ElfX86_64TlsGd,
+            CraneliftReloc::MachOX86_64Tlv => Reloc::MachOX86_64Tlv,
+            CraneliftReloc::MachOAarch64TlsAdrPage21 => Reloc::MachOAarch64TlsAdrPage21,
+            CraneliftReloc::MachOAarch64TlsAdrPageOff12 => Reloc::MachOAarch64TlsAdrPageOff12,
+            CraneliftReloc::Aarch64TlsDescAdrPage21 => Reloc::Aarch64TlsDescAdrPage21,
+            CraneliftReloc::Aarch64TlsDescLd64Lo12 => Reloc::Aarch64TlsDescLd64Lo12,
+            CraneliftReloc::Aarch64TlsDescAddLo12 => Reloc::Aarch64TlsDescAddLo12,
+            CraneliftReloc::Aarch64TlsDescCall => Reloc::Aarch64TlsDescCall,
+            CraneliftReloc::Aarch64AdrGotPage21 => Reloc::Aarch64AdrGotPage21,
+            CraneliftReloc::Aarch64AdrPrelPgHi21 => Reloc::Aarch64AdrPrelPgHi21,
+            CraneliftReloc::Aarch64AddAbsLo12Nc => Reloc::Aarch64AddAbsLo12Nc,
+            CraneliftReloc::Aarch64Ld64GotLo12Nc => Reloc::Aarch64Ld64GotLo12Nc,
+            CraneliftReloc::RiscvCallPlt => Reloc::RiscvCallPlt,
+            CraneliftReloc::RiscvTlsGdHi20 => Reloc::RiscvTlsGdHi20,
+            CraneliftReloc::RiscvPCRelLo12I => Reloc::RiscvPCRelLo12I,
+            CraneliftReloc::RiscvGotHi20 => Reloc::RiscvGotHi20,
+            CraneliftReloc::RiscvPCRelHi20 => Reloc::RiscvPCRelHi20,
+            CraneliftReloc::S390xTlsGd64 => Reloc::S390xTlsGd64,
+            CraneliftReloc::S390xTlsGdCall => Reloc::S390xTlsGdCall,
+            CraneliftReloc::PulleyPcRel => Reloc::PulleyPcRel,
+            CraneliftReloc::PulleyCallIndirectHost => Reloc::PulleyCallIndirectHost,
+        }
+    }
+}
+
+#[repr(u32)]
+pub enum CraneliftMachOPlatform {
+    Unknown = 0,
+    Macos = 1,
+    Ios = 2,
+    Tvos = 3,
+    Watchos = 4,
+    Bridgeos = 5,
+    Maccatalyst = 6,
+    Iossimulator = 7,
+    Tvossimulator = 8,
+    Watchossimulator = 9,
+    Driverkit = 10,
+    Visionos = 11,
+    Visionossimulator = 12,
+    Firmware = 13,
+    Sepos = 14,
+    MacosExclavecore = 15,
+    MacosExclavekit = 16,
+    IosExclavecore = 17,
+    IosExclavekit = 18,
+    TvosExclavecore = 19,
+    TvosExclavekit = 20,
+    WatchosExclavecore = 21,
+    WatchosExclavekit = 22,
+    VisionosExclavecore = 23,
+    VisionosExclavekit = 24,
+    Any = 0xFFFFFFFF,
+}
+
+impl From<CraneliftMachOPlatform> for Platform {
+    fn from(value: CraneliftMachOPlatform) -> Self {
+        match value {
+            CraneliftMachOPlatform::Unknown => macho::PLATFORM_UNKNOWN,
+            CraneliftMachOPlatform::Macos => macho::PLATFORM_MACOS,
+            CraneliftMachOPlatform::Ios => macho::PLATFORM_IOS,
+            CraneliftMachOPlatform::Tvos => macho::PLATFORM_TVOS,
+            CraneliftMachOPlatform::Watchos => macho::PLATFORM_WATCHOS,
+            CraneliftMachOPlatform::Bridgeos => macho::PLATFORM_BRIDGEOS,
+            CraneliftMachOPlatform::Maccatalyst => macho::PLATFORM_MACCATALYST,
+            CraneliftMachOPlatform::Iossimulator => macho::PLATFORM_IOSSIMULATOR,
+            CraneliftMachOPlatform::Tvossimulator => macho::PLATFORM_TVOSSIMULATOR,
+            CraneliftMachOPlatform::Watchossimulator => macho::PLATFORM_WATCHOSSIMULATOR,
+            CraneliftMachOPlatform::Driverkit => macho::PLATFORM_DRIVERKIT,
+            CraneliftMachOPlatform::Visionos => macho::PLATFORM_VISIONOS,
+            CraneliftMachOPlatform::Visionossimulator => macho::PLATFORM_VISIONOSSIMULATOR,
+            CraneliftMachOPlatform::Firmware => macho::PLATFORM_FIRMWARE,
+            CraneliftMachOPlatform::Sepos => macho::PLATFORM_SEPOS,
+            CraneliftMachOPlatform::MacosExclavecore => macho::PLATFORM_MACOS_EXCLAVECORE,
+            CraneliftMachOPlatform::MacosExclavekit => macho::PLATFORM_MACOS_EXCLAVEKIT,
+            CraneliftMachOPlatform::IosExclavecore => macho::PLATFORM_IOS_EXCLAVECORE,
+            CraneliftMachOPlatform::IosExclavekit => macho::PLATFORM_IOS_EXCLAVEKIT,
+            CraneliftMachOPlatform::TvosExclavecore => macho::PLATFORM_TVOS_EXCLAVECORE,
+            CraneliftMachOPlatform::TvosExclavekit => macho::PLATFORM_TVOS_EXCLAVEKIT,
+            CraneliftMachOPlatform::WatchosExclavecore => macho::PLATFORM_WATCHOS_EXCLAVECORE,
+            CraneliftMachOPlatform::WatchosExclavekit => macho::PLATFORM_WATCHOS_EXCLAVEKIT,
+            CraneliftMachOPlatform::VisionosExclavecore => macho::PLATFORM_VISIONOS_EXCLAVECORE,
+            CraneliftMachOPlatform::VisionosExclavekit => macho::PLATFORM_VISIONOS_EXCLAVEKIT,
+            CraneliftMachOPlatform::Any => macho::PLATFORM_ANY,
+        }
+    }
 }
 
 #[repr(C)]
-pub struct CraneliftFunctionReloc {
+pub struct CraneliftModuleReloc {
     offset: u32,
+    kind: CraneliftReloc,
+    namespace: u32,
+    index: u32,
     addend: i64,
-    kind: CraneliftRelocKind,
-    function: CraneliftFunction,
 }
 
-pub type CraneliftBuilder = FunctionBuilder<'static>;
-pub type CraneliftSignature = Signature;
-
-#[inline]
-unsafe fn builder_mut<'a>(builder: *mut CraneliftBuilder) -> &'a mut CraneliftBuilder {
-    unsafe { &mut *builder }
-}
-
-#[inline]
-unsafe fn builder_ref<'a>(builder: *mut CraneliftBuilder) -> &'a CraneliftBuilder {
-    unsafe { &*builder }
-}
-
-#[inline]
-fn block_args(values: *const CraneliftValue, num_values: usize) -> Vec<BlockArg> {
-    if num_values == 0 || values.is_null() {
-        return Vec::new();
+unsafe fn slice<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
+    if len == 0 {
+        return &[];
     }
 
-    unsafe {
-        std::slice::from_raw_parts(values, num_values)
-            .iter()
-            .map(|value| BlockArg::from(Value::from_u32(*value)))
-            .collect()
-    }
+    unsafe { std::slice::from_raw_parts(ptr, len) }
 }
 
-pub struct CraneliftData {
-    desc: cranelift_module::DataDescription,
-    contents: Vec<u8>,
+unsafe fn values(ptr: *const CraneliftValue, len: usize) -> Vec<Value> {
+    unsafe { slice(ptr, len) }
+        .iter()
+        .map(|value| Value::from_u32(*value))
+        .collect()
 }
 
-pub struct CraneliftModule {
-    module: Option<ObjectModule>,
-    builder: FunctionBuilderContext,
-    context: Context,
-    dump: Option<String>,
-    exact_global_names: Vec<(DataId, Vec<u8>)>,
-    exact_function_names: Vec<(FuncId, Vec<u8>)>,
+unsafe fn block_args(ptr: *const CraneliftValue, len: usize) -> Vec<BlockArg> {
+    unsafe { slice(ptr, len) }
+        .iter()
+        .map(|value| BlockArg::from(Value::from_u32(*value)))
+        .collect()
 }
 
-fn macho_build_version(triple: &Triple) -> Option<MachOBuildVersion> {
-    if triple.binary_format != target_lexicon::BinaryFormat::Macho {
-        return None;
-    }
+unsafe fn str<'a>(ptr: *const c_char) -> &'a str {
+    unsafe { CStr::from_ptr(ptr) }.to_str().unwrap()
+}
 
-    let (platform, minos) = match triple.operating_system {
-        OperatingSystem::MacOSX(Some(v)) | OperatingSystem::Darwin(Some(v)) => (
-            cranelift_object::object::macho::PLATFORM_MACOS,
-            Version::new(v.major, v.minor, v.patch),
-        ),
-        OperatingSystem::IOS(Some(v)) => (
-            cranelift_object::object::macho::PLATFORM_IOS,
-            Version::new(v.major, v.minor, v.patch),
-        ),
-        OperatingSystem::TvOS(Some(v)) => (
-            cranelift_object::object::macho::PLATFORM_TVOS,
-            Version::new(v.major, v.minor, v.patch),
-        ),
-        OperatingSystem::WatchOS(Some(v)) => (
-            cranelift_object::object::macho::PLATFORM_WATCHOS,
-            Version::new(v.major, v.minor, v.patch),
-        ),
-        OperatingSystem::VisionOS(Some(v)) | OperatingSystem::XROS(Some(v)) => (
-            cranelift_object::object::macho::PLATFORM_XROS,
-            Version::new(v.major, v.minor, v.patch),
-        ),
-        OperatingSystem::MacOSX(None) | OperatingSystem::Darwin(None) => {
-            let minos = match triple.architecture {
-                Architecture::Aarch64(_) => Version::new(11, 0, 0),
-                Architecture::X86_64 => Version::new(10, 13, 0),
-                _ => Version::new(11, 0, 0),
-            };
-            (cranelift_object::object::macho::PLATFORM_MACOS, minos)
-        }
-        _ => return None,
-    };
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_settings_builder() -> *mut settings::Builder {
+    Box::into_raw(Box::new(settings::builder()))
+}
 
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_settings_builder_set(
+    ctx: *mut settings::Builder,
+    name: *const c_char,
+    value: *const c_char,
+) {
+    let ctx = unsafe { &mut *ctx };
+    unsafe { ctx.set(str(name), str(value)).unwrap() }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_settings_flags_new(
+    builder: *mut settings::Builder,
+) -> *mut settings::Flags {
+    let builder = unsafe { Box::from_raw(builder) };
+    Box::into_raw(Box::new(settings::Flags::new(*builder)))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_isa_lookup_by_name(name: *const c_char) -> *mut isa::Builder {
+    Box::into_raw(Box::new(isa::lookup_by_name(unsafe { str(name) }).unwrap()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_isa_builder_finish(
+    ctx: *mut isa::Builder,
+    flags: *mut settings::Flags,
+) -> *mut isa::OwnedTargetIsa {
+    let ctx = unsafe { Box::from_raw(ctx) };
+    let flags = unsafe { Box::from_raw(flags) };
+    Box::into_raw(Box::new(ctx.finish(*flags).unwrap()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_builder_new(
+    isa: *mut isa::OwnedTargetIsa,
+    name: *const c_char,
+) -> *mut ObjectBuilder {
+    let isa = unsafe { Box::from_raw(isa) };
+    let builder = ObjectBuilder::new(*isa, unsafe { str(name) }, default_libcall_names());
+    Box::into_raw(Box::new(builder.unwrap()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_new(
+    builder: *mut ObjectBuilder,
+) -> *mut ObjectModule {
+    let builder = unsafe { Box::from_raw(builder) };
+    Box::into_raw(Box::new(ObjectModule::new(*builder)))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_dispose(ctx: *mut ObjectModule) {
+    drop(unsafe { Box::from_raw(ctx) });
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_finish(
+    ctx: *mut ObjectModule,
+) -> *mut ObjectProduct {
+    let ctx = unsafe { Box::from_raw(ctx) };
+    Box::into_raw(Box::new(ctx.finish()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_target_config(
+    ctx: *mut ObjectModule,
+) -> *mut TargetFrontendConfig {
+    let ctx = unsafe { &mut *ctx };
+    Box::into_raw(Box::new(ctx.target_config()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_target_frontend_config_dispose(ctx: *mut TargetFrontendConfig) {
+    drop(unsafe { Box::from_raw(ctx) });
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_make_context(
+    ctx: *mut ObjectModule,
+) -> *mut Context {
+    let ctx = unsafe { &mut *ctx };
+    Box::into_raw(Box::new(ctx.make_context()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_clear_context(
+    ctx: *mut ObjectModule,
+    context: *mut Context,
+) {
+    let ctx = unsafe { &mut *ctx };
+    unsafe { ctx.clear_context(&mut *context) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_make_signature(
+    ctx: *mut ObjectModule,
+) -> *mut Signature {
+    let ctx = unsafe { &mut *ctx };
+    Box::into_raw(Box::new(ctx.make_signature()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_declare_function(
+    ctx: *mut ObjectModule,
+    name: *const c_char,
+    linkage: CraneliftLinkage,
+    signature: *mut Signature,
+) -> CraneliftFuncId {
+    let ctx = unsafe { &mut *ctx };
+    let signature = unsafe { Box::from_raw(signature) };
+    let func = unsafe { ctx.declare_function(str(name), linkage.into(), &signature) };
+    func.unwrap().as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_declare_anonymous_function(
+    ctx: *mut ObjectModule,
+    signature: *mut Signature,
+) -> CraneliftFuncId {
+    let ctx = unsafe { &mut *ctx };
+    let signature = unsafe { Box::from_raw(signature) };
+    let func = ctx.declare_anonymous_function(&signature);
+    func.unwrap().as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_declare_data(
+    ctx: *mut ObjectModule,
+    name: *const c_char,
+    linkage: CraneliftLinkage,
+    writable: bool,
+    tls: bool,
+) -> CraneliftDataId {
+    let ctx = unsafe { &mut *ctx };
+    let data = unsafe { ctx.declare_data(str(name), linkage.into(), writable, tls) };
+    data.unwrap().as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_declare_func_in_func(
+    ctx: *mut ObjectModule,
+    func: CraneliftFuncId,
+    builder: *mut FunctionBuilder<'static>,
+) -> CraneliftFuncRef {
+    let ctx = unsafe { &mut *ctx };
+    let func_ref = unsafe { ctx.declare_func_in_func(FuncId::from_u32(func), (*builder).func) };
+    func_ref.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_declare_data_in_func(
+    ctx: *mut ObjectModule,
+    data: CraneliftDataId,
+    builder: *mut FunctionBuilder<'static>,
+) -> CraneliftGlobalValue {
+    let ctx = unsafe { &mut *ctx };
+    let global_value = unsafe { ctx.declare_data_in_func(DataId::from_u32(data), (*builder).func) };
+    global_value.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_declare_func_in_data(
+    ctx: *mut ObjectModule,
+    func: CraneliftFuncId,
+    description: *mut DataDescription,
+) -> CraneliftFuncRef {
+    let ctx = unsafe { &mut *ctx };
+    let func_ref = unsafe { ctx.declare_func_in_data(FuncId::from_u32(func), &mut *description) };
+    func_ref.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_declare_data_in_data(
+    ctx: *mut ObjectModule,
+    data: CraneliftDataId,
+    description: *mut DataDescription,
+) -> CraneliftGlobalValue {
+    let ctx = unsafe { &mut *ctx };
+    let global_value =
+        unsafe { ctx.declare_data_in_data(DataId::from_u32(data), &mut *description) };
+    global_value.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_define_function(
+    ctx: *mut ObjectModule,
+    func: CraneliftFuncId,
+    context: *mut Context,
+) {
+    let ctx = unsafe { &mut *ctx };
+    let result = unsafe { ctx.define_function(FuncId::from_u32(func), &mut *context) };
+    result.unwrap();
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_define_function_bytes(
+    ctx: *mut ObjectModule,
+    func: CraneliftFuncId,
+    alignment: u64,
+    bytes: *const u8,
+    num_bytes: usize,
+    relocs: *const CraneliftModuleReloc,
+    num_relocs: usize,
+) {
+    let ctx = unsafe { &mut *ctx };
+    let relocs: Vec<ModuleReloc> = unsafe { slice(relocs, num_relocs) }
+        .iter()
+        .map(|reloc| ModuleReloc {
+            offset: reloc.offset,
+            kind: reloc.kind.into(),
+            name: ModuleRelocTarget::user(reloc.namespace, reloc.index),
+            addend: reloc.addend,
+        })
+        .collect();
+
+    let bytes = unsafe { slice(bytes, num_bytes) };
+    let result = ctx.define_function_bytes(FuncId::from_u32(func), alignment, bytes, &relocs);
+    result.unwrap();
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_module_define_data(
+    ctx: *mut ObjectModule,
+    data: CraneliftDataId,
+    description: *mut DataDescription,
+) {
+    let ctx = unsafe { &mut *ctx };
+    let description = unsafe { Box::from_raw(description) };
+    let result = ctx.define_data(DataId::from_u32(data), &description);
+    result.unwrap();
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_product_set_function_symbol_name(
+    ctx: *mut ObjectProduct,
+    func: CraneliftFuncId,
+    name: *const c_char,
+) {
+    let ctx = unsafe { &mut *ctx };
+    let symbol = ctx.function_symbol(FuncId::from_u32(func));
+    ctx.object.symbol_mut(symbol).name = unsafe { CStr::from_ptr(name) }.to_bytes().to_vec();
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_product_set_data_symbol_name(
+    ctx: *mut ObjectProduct,
+    data: CraneliftDataId,
+    name: *const c_char,
+) {
+    let ctx = unsafe { &mut *ctx };
+    let symbol = ctx.data_symbol(DataId::from_u32(data));
+    ctx.object.symbol_mut(symbol).name = unsafe { CStr::from_ptr(name) }.to_bytes().to_vec();
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_object_product_set_macho_build_version(
+    ctx: *mut ObjectProduct,
+    platform: CraneliftMachOPlatform,
+    minos: u32,
+    sdk: u32,
+) {
+    let ctx = unsafe { &mut *ctx };
     let mut info = MachOBuildVersion::default();
-    info.platform = platform;
-    info.minos = minos;
-    info.sdk = minos;
-    Some(info)
+    info.platform = platform.into();
+    info.minos = Version(minos);
+    info.sdk = Version(sdk);
+    ctx.object.set_macho_build_version(info)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_module_create(
-    triple: *const c_char,
-    level: CraneliftOptLevel,
-    verify: bool,
-    dump: bool,
-) -> *mut CraneliftModule {
-    let mut flag_builder = settings::builder();
-    flag_builder.set("is_pic", "true").unwrap();
-    flag_builder.set("preserve_frame_pointers", "true").unwrap();
-    flag_builder.set("opt_level", level.into()).unwrap();
-    flag_builder
-        .set("enable_verifier", if verify { "true" } else { "false" })
-        .unwrap();
-    flag_builder
-        .set("regalloc_checker", if verify { "true" } else { "false" })
-        .unwrap();
-
-    let isa = unsafe {
-        let triple_str = CStr::from_ptr(triple).to_string_lossy().into_owned();
-        let triple = Triple::from_str(&triple_str).unwrap_or_else(|_| Triple::host());
-
-        let isa_builder = match isa::lookup(triple).ok() {
-            Some(builder) => builder,
-            None => return std::ptr::null_mut(),
-        };
-
-        let flags = settings::Flags::new(flag_builder);
-        match isa_builder.finish(flags) {
-            Ok(isa) => isa,
-            Err(_) => return std::ptr::null_mut(),
-        }
-    };
-
-    let builder = match ObjectBuilder::new(isa, "output", default_libcall_names()) {
-        Ok(builder) => builder,
-        Err(_) => return std::ptr::null_mut(),
-    };
-
-    let module = ObjectModule::new(builder);
-    let context = module.make_context();
-
-    Box::into_raw(Box::new(CraneliftModule {
-        module: Some(module),
-        builder: FunctionBuilderContext::new(),
-        context,
-        dump: dump.then(String::new),
-        exact_global_names: Vec::new(),
-        exact_function_names: Vec::new(),
-    }))
+pub unsafe extern "C" fn cranelift_object_product_emit(
+    ctx: *mut ObjectProduct,
+    num_bytes: *mut usize,
+) -> *mut u8 {
+    let ctx = unsafe { Box::from_raw(ctx) };
+    let bytes = ctx.emit().unwrap().into_boxed_slice();
+    unsafe { *num_bytes = bytes.len() };
+    Box::into_raw(bytes).cast()
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_dispose(module: *mut CraneliftModule) {
-    unsafe {
-        drop(Box::from_raw(module));
-    }
+pub unsafe extern "C" fn cranelift_bytes_dispose(bytes: *mut u8, num_bytes: usize) {
+    drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(bytes, num_bytes)) });
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_signature_create(
-    module: *mut CraneliftModule,
-) -> *mut CraneliftSignature {
-    let call_conv = unsafe {
-        let module = &mut *module;
-        module.module.as_ref().unwrap().isa().default_call_conv()
-    };
-
-    let sig = Signature::new(call_conv);
-    Box::into_raw(Box::new(sig))
+pub unsafe extern "C" fn cranelift_context_dispose(ctx: *mut Context) {
+    drop(unsafe { Box::from_raw(ctx) });
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_signature_add_param(
-    sig: *mut CraneliftSignature,
+pub unsafe extern "C" fn cranelift_context_func(ctx: *mut Context) -> *mut Function {
+    let ctx = unsafe { &mut *ctx };
+    &mut ctx.func
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_function_set_signature(
+    ctx: *mut Function,
+    signature: *mut Signature,
+) {
+    let ctx = unsafe { &mut *ctx };
+    ctx.signature = *unsafe { Box::from_raw(signature) };
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_function_display(ctx: *mut Function) -> *mut c_char {
+    let ctx = unsafe { &mut *ctx };
+    let text = ctx.display().to_string();
+    CString::new(text).unwrap().into_raw()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_string_dispose(string: *mut c_char) {
+    drop(unsafe { CString::from_raw(string) });
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_signature_add_param(
+    ctx: *mut Signature,
     ty: CraneliftType,
     extension: CraneliftArgumentExtension,
 ) {
-    unsafe {
-        let param = abi_param_with_extension(AbiParam::new(ty.into()), extension);
-        (*sig).params.push(param);
-    }
+    let ctx = unsafe { &mut *ctx };
+    let param = AbiParam {
+        value_type: ty.into(),
+        purpose: ArgumentPurpose::Normal,
+        extension: extension.into(),
+    };
+    ctx.params.push(param)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_signature_add_param_by_val(
-    sig: *mut CraneliftSignature,
+pub unsafe extern "C" fn cranelift_signature_add_param_struct_argument(
+    ctx: *mut Signature,
     ty: CraneliftType,
     size: u32,
 ) {
-    unsafe {
-        (*sig).params.push(AbiParam::special(
-            ty.into(),
-            ArgumentPurpose::StructArgument(size),
-        ));
-    }
+    let ctx = unsafe { &mut *ctx };
+    let param = AbiParam::special(ty.into(), ArgumentPurpose::StructArgument(size));
+    ctx.params.push(param)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_signature_add_param_struct_return(
-    sig: *mut CraneliftSignature,
+pub unsafe extern "C" fn cranelift_signature_add_param_struct_return(
+    ctx: *mut Signature,
     ty: CraneliftType,
 ) {
-    unsafe {
-        (*sig)
-            .params
-            .push(AbiParam::special(ty.into(), ArgumentPurpose::StructReturn));
-    }
+    let ctx = unsafe { &mut *ctx };
+    let param = AbiParam::special(ty.into(), ArgumentPurpose::StructReturn);
+    ctx.params.push(param)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_signature_add_return(
-    sig: *mut CraneliftSignature,
+pub unsafe extern "C" fn cranelift_signature_add_return(
+    ctx: *mut Signature,
     ty: CraneliftType,
     extension: CraneliftArgumentExtension,
 ) {
-    unsafe {
-        let param = abi_param_with_extension(AbiParam::new(ty.into()), extension);
-        (*sig).returns.push(param);
-    }
+    let ctx = unsafe { &mut *ctx };
+    let param = AbiParam {
+        value_type: ty.into(),
+        purpose: ArgumentPurpose::Normal,
+        extension: extension.into(),
+    };
+    ctx.returns.push(param)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_builder_create(
-    module: *mut CraneliftModule,
-    func: CraneliftFunction,
-) -> *mut CraneliftBuilder {
-    unsafe {
-        let module = &mut *module;
-        let id = FuncId::from_u32(func);
-        let decl = module
-            .module
-            .as_ref()
-            .unwrap()
-            .declarations()
-            .get_function_decl(id);
-
-        module.context.func.name = UserFuncName::testcase(decl.linkage_name(id).as_bytes());
-        module.context.func.signature = decl.signature.clone();
-
-        let func_ptr = &mut module.context.func as *mut _;
-        let builder_ctx_ptr = &mut module.builder as *mut FunctionBuilderContext;
-        let builder = FunctionBuilder::new(&mut *func_ptr, &mut *builder_ctx_ptr);
-        Box::into_raw(Box::new(builder))
-    }
+pub unsafe extern "C" fn cranelift_data_description_new() -> *mut DataDescription {
+    Box::into_raw(Box::new(DataDescription::new()))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_create_block(builder: *mut CraneliftBuilder) -> CraneliftBlock {
-    unsafe { builder_mut(builder).create_block().as_u32() }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_append_block_function_params(
-    builder: *mut CraneliftBuilder,
-    block: CraneliftBlock,
-) {
-    unsafe {
-        builder_mut(builder).append_block_params_for_function_params(Block::from_u32(block));
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_append_block_param(
-    builder: *mut CraneliftBuilder,
-    block: CraneliftBlock,
-    ty: CraneliftType,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .append_block_param(Block::from_u32(block), ty.into())
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_switch_to_block(builder: *mut CraneliftBuilder, block: CraneliftBlock) {
-    unsafe { builder_mut(builder).switch_to_block(Block::from_u32(block)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_iconst(
-    builder: *mut CraneliftBuilder,
-    ty: CraneliftType,
-    value: i64,
-) -> CraneliftValue {
-    unsafe { builder_mut(builder).ins().iconst(ty.into(), value).as_u32() }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_vconst(
-    builder: *mut CraneliftBuilder,
-    ty: CraneliftType,
-    bytes: *const u8,
-) -> CraneliftValue {
-    unsafe {
-        let ty: Type = ty.into();
-        let data = std::slice::from_raw_parts(bytes, ty.bytes() as usize);
-        let constant = builder_mut(builder).func.dfg.constants.insert(data.into());
-        builder_mut(builder).ins().vconst(ty, constant).as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_iconcat(
-    builder: *mut CraneliftBuilder,
-    lo: CraneliftValue,
-    hi: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .iconcat(Value::from_u32(lo), Value::from_u32(hi))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fconst(
-    builder: *mut CraneliftBuilder,
-    ty: CraneliftType,
-    value: f64,
-) -> CraneliftValue {
-    unsafe {
-        match ty {
-            CraneliftType::F32 => builder_mut(builder).ins().f32const(value as f32),
-            CraneliftType::F64 => builder_mut(builder).ins().f64const(value),
-            _ => unreachable!(),
-        }
-        .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_return(
-    builder: *mut CraneliftBuilder,
-    values: *const CraneliftValue,
-    num_values: usize,
-) {
-    unsafe {
-        if num_values == 0 {
-            builder_mut(builder).ins().return_(&[]);
-            return;
-        }
-
-        let value_slice = std::slice::from_raw_parts(values, num_values);
-        let return_values: Vec<Value> = value_slice.iter().map(|&v| Value::from_u32(v)).collect();
-        builder_mut(builder).ins().return_(&return_values);
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_trap(builder: *mut CraneliftBuilder) {
-    unsafe {
-        builder_mut(builder).ins().trap(TrapCode::unwrap_user(1));
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fence(builder: *mut CraneliftBuilder) {
-    unsafe {
-        builder_mut(builder).ins().fence();
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_create_stack_slot(
-    builder: *mut CraneliftBuilder,
+pub unsafe extern "C" fn cranelift_data_description_define_zeroinit(
+    ctx: *mut DataDescription,
     size: usize,
-    align: u8,
-) -> CraneliftStackSlot {
-    unsafe {
-        builder_mut(builder)
-            .create_sized_stack_slot(StackSlotData::new(
-                StackSlotKind::ExplicitSlot,
-                size as u32,
-                align_shift(align),
-            ))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_stack_addr(
-    builder: *mut CraneliftBuilder,
-    slot: CraneliftStackSlot,
-    offset: usize,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .stack_addr(types::I64, StackSlot::from_u32(slot), offset as i32)
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_frame_pointer(builder: *mut CraneliftBuilder) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .get_frame_pointer(types::I64)
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_load(
-    builder: *mut CraneliftBuilder,
-    ty: CraneliftType,
-    addr: CraneliftValue,
-    offset: usize,
-    align: u8,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .load(
-                ty.into(),
-                mem_flags_for_align(align, cranelift_type_size(ty)),
-                Value::from_u32(addr),
-                offset as i32,
-            )
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_load(
-    builder: *mut CraneliftBuilder,
-    ty: CraneliftType,
-    addr: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .atomic_load(
-                ty.into(),
-                mem_flags_for_align(align, cranelift_type_size(ty)),
-                Value::from_u32(addr),
-            )
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_store(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    offset: usize,
-    align: u8,
 ) {
-    unsafe {
-        let ty = builder_ref(builder)
-            .func
-            .dfg
-            .value_type(Value::from_u32(value));
-
-        builder_mut(builder).ins().store(
-            mem_flags_for_align(align, ty.bytes() as u8),
-            Value::from_u32(value),
-            Value::from_u32(addr),
-            offset as i32,
-        );
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_store(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    align: u8,
-) {
-    unsafe {
-        let ty = builder_ref(builder)
-            .func
-            .dfg
-            .value_type(Value::from_u32(value));
-
-        builder_mut(builder).ins().atomic_store(
-            mem_flags_for_align(align, ty.bytes() as u8),
-            Value::from_u32(value),
-            Value::from_u32(addr),
-        );
-    }
-}
-
-unsafe fn emit_atomic_rmw(
-    builder: *mut CraneliftBuilder,
-    op: AtomicRmwOp,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe {
-        let ty = builder_ref(builder)
-            .func
-            .dfg
-            .value_type(Value::from_u32(value));
-
-        builder_mut(builder)
-            .ins()
-            .atomic_rmw(
-                ty,
-                mem_flags_for_align(align, ty.bytes() as u8),
-                op,
-                Value::from_u32(addr),
-                Value::from_u32(value),
-            )
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_xchg(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Xchg, addr, value, align) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_add(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Add, addr, value, align) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_sub(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Sub, addr, value, align) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_and(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::And, addr, value, align) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_nand(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Nand, addr, value, align) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_or(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Or, addr, value, align) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_xor(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Xor, addr, value, align) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_smax(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Smax, addr, value, align) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_smin(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Smin, addr, value, align) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_umax(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Umax, addr, value, align) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_umin(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    value: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe { emit_atomic_rmw(builder, AtomicRmwOp::Umin, addr, value, align) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_atomic_cas(
-    builder: *mut CraneliftBuilder,
-    addr: CraneliftValue,
-    expected: CraneliftValue,
-    desired: CraneliftValue,
-    align: u8,
-) -> CraneliftValue {
-    unsafe {
-        let ty = builder_ref(builder)
-            .func
-            .dfg
-            .value_type(Value::from_u32(expected));
-
-        builder_mut(builder)
-            .ins()
-            .atomic_cas(
-                mem_flags_for_align(align, ty.bytes() as u8),
-                Value::from_u32(addr),
-                Value::from_u32(expected),
-                Value::from_u32(desired),
-            )
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_br(
-    builder: *mut CraneliftBuilder,
-    block: CraneliftBlock,
-    values: *const CraneliftValue,
-    num_values: usize,
-) {
-    unsafe {
-        let args = block_args(values, num_values);
-        builder_mut(builder)
-            .ins()
-            .jump(Block::from_u32(block), args.iter());
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_brif(
-    builder: *mut CraneliftBuilder,
-    cond: CraneliftValue,
-    block_true: CraneliftBlock,
-    block_false: CraneliftBlock,
-    true_values: *const CraneliftValue,
-    num_trues: usize,
-    false_values: *const CraneliftValue,
-    num_falses: usize,
-) {
-    unsafe {
-        let true_vals = block_args(true_values, num_trues);
-        let false_vals = block_args(false_values, num_falses);
-        builder_mut(builder).ins().brif(
-            Value::from_u32(cond),
-            Block::from_u32(block_true),
-            true_vals.iter(),
-            Block::from_u32(block_false),
-            false_vals.iter(),
-        );
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_br_table(
-    builder: *mut CraneliftBuilder,
-    index: CraneliftValue,
-    default_block: CraneliftBlock,
-    blocks: *const CraneliftBlock,
-    num_blocks: usize,
-) {
-    unsafe {
-        let builder = builder_mut(builder);
-        let table: Vec<BlockCall> = std::slice::from_raw_parts(blocks, num_blocks)
-            .iter()
-            .map(|block| builder.func.dfg.block_call(Block::from_u32(*block), &[]))
-            .collect();
-        let default = builder
-            .func
-            .dfg
-            .block_call(Block::from_u32(default_block), &[]);
-        let jump_table = builder.create_jump_table(JumpTableData::new(default, &table));
-        builder.ins().br_table(Value::from_u32(index), jump_table);
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_block_param(
-    builder: *mut CraneliftBuilder,
-    block: CraneliftBlock,
-    index: usize,
-) -> CraneliftValue {
-    unsafe { builder_ref(builder).block_params(Block::from_u32(block))[index].as_u32() }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_global_addr(
-    builder: *mut CraneliftBuilder,
-    module: *mut CraneliftModule,
-    global: CraneliftGlobal,
-) -> CraneliftValue {
-    unsafe {
-        let module = &mut *module;
-        let pointer_type = module
-            .module
-            .as_ref()
-            .unwrap()
-            .target_config()
-            .pointer_type();
-        let gv = module
-            .module
-            .as_mut()
-            .unwrap()
-            .declare_data_in_func(DataId::from_u32(global), builder_mut(builder).func);
-        builder_mut(builder)
-            .ins()
-            .symbol_value(pointer_type, gv)
-            .as_u32()
-    }
-}
-
-#[inline]
-unsafe fn emit_binop<F>(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-    emit: F,
-) -> CraneliftValue
-where
-    F: FnOnce(&mut CraneliftBuilder, Value, Value) -> Value,
-{
-    emit(
-        unsafe { builder_mut(builder) },
-        Value::from_u32(lhs),
-        Value::from_u32(rhs),
-    )
-    .as_u32()
-}
-
-#[inline]
-unsafe fn emit_binop_overflow<F>(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-    overflow: *mut CraneliftValue,
-    emit: F,
-) -> CraneliftValue
-where
-    F: FnOnce(&mut CraneliftBuilder, Value, Value) -> (Value, Value),
-{
-    let (sum, overflow_value) = emit(
-        unsafe { builder_mut(builder) },
-        Value::from_u32(lhs),
-        Value::from_u32(rhs),
-    );
-    unsafe {
-        *overflow = overflow_value.as_u32();
-    }
-    sum.as_u32()
-}
-
-#[inline]
-unsafe fn emit_binop_imm<F>(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-    emit: F,
-) -> CraneliftValue
-where
-    F: FnOnce(&mut CraneliftBuilder, Value, i64) -> Value,
-{
-    emit(unsafe { builder_mut(builder) }, Value::from_u32(lhs), imm).as_u32()
-}
-
-#[inline]
-unsafe fn emit_unary_typed_op<F>(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    target_type: CraneliftType,
-    emit: F,
-) -> CraneliftValue
-where
-    F: FnOnce(&mut CraneliftBuilder, Type, Value) -> Value,
-{
-    emit(
-        unsafe { builder_mut(builder) },
-        target_type.into(),
-        Value::from_u32(val),
-    )
-    .as_u32()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_iadd(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().iadd(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_iadd_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().iadd_imm_s(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_band_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().band_imm_s(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_bor_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().bor_imm_s(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_bxor_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().bxor_imm_s(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_ishl_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().ishl_imm_s(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_ushr_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().ushr_imm_s(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_sshr_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().sshr_imm_s(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_rotl_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().rotl_imm_s(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_rotr_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().rotr_imm_s(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_sdiv_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().sdiv_imm_s(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_srem_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().srem_imm_s(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_udiv_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().udiv_imm_u(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_urem_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().urem_imm_u(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_sadd_overflow(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-    overflow: *mut CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        emit_binop_overflow(builder, lhs, rhs, overflow, |b, l, r| {
-            b.ins().sadd_overflow(l, r)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_uadd_overflow(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-    overflow: *mut CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        emit_binop_overflow(builder, lhs, rhs, overflow, |b, l, r| {
-            b.ins().uadd_overflow(l, r)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_ssub_overflow(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-    overflow: *mut CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        emit_binop_overflow(builder, lhs, rhs, overflow, |b, l, r| {
-            b.ins().ssub_overflow(l, r)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_usub_overflow(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-    overflow: *mut CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        emit_binop_overflow(builder, lhs, rhs, overflow, |b, l, r| {
-            b.ins().usub_overflow(l, r)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_smul_overflow(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-    overflow: *mut CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        emit_binop_overflow(builder, lhs, rhs, overflow, |b, l, r| {
-            b.ins().smul_overflow(l, r)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_umul_overflow(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-    overflow: *mut CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        emit_binop_overflow(builder, lhs, rhs, overflow, |b, l, r| {
-            b.ins().umul_overflow(l, r)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_isub(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().isub(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_swiden_low(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .swiden_low(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_uwiden_low(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .uwiden_low(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_scalar_to_vector(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    target_type: CraneliftType,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .scalar_to_vector(target_type.into(), Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_iabs(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .iabs(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_ineg(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .ineg(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_imul(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().imul(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_imul_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_binop_imm(builder, lhs, imm, |b, l, i| b.ins().imul_imm_s(l, i)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_sdiv(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().sdiv(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_udiv(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().udiv(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_srem(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().srem(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_urem(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().urem(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_smax(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().smax(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_smin(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().smin(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_umax(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().umax(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_umin(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().umin(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_band(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().band(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_bnot(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .bnot(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_clz(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .clz(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_ctz(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .ctz(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_popcnt(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .popcnt(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_bswap(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .bswap(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_bitrev(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .bitrev(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_rotl(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    amount: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .rotl(Value::from_u32(val), Value::from_u32(amount))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_rotr(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    amount: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .rotr(Value::from_u32(val), Value::from_u32(amount))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_bor(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().bor(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_bxor(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().bxor(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_ishl(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().ishl(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_ushr(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().ushr(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_sshr(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().sshr(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fabs(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .fabs(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fceil(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .ceil(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_ffloor(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .floor(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_ftrunc(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .trunc(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fnearest(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .nearest(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_sqrt(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .sqrt(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fneg(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .fneg(Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fadd(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().fadd(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fsub(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().fsub(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fmul(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().fmul(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fdiv(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().fdiv(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fma(
-    builder: *mut CraneliftBuilder,
-    value: CraneliftValue,
-    mul: CraneliftValue,
-    add: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .fma(
-                Value::from_u32(value),
-                Value::from_u32(mul),
-                Value::from_u32(add),
-            )
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcopysign(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().fcopysign(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fmax(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().fmax(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fmin(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_binop(builder, lhs, rhs, |b, l, r| b.ins().fmin(l, r)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_ireduce(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    target_type: CraneliftType,
-) -> CraneliftValue {
-    unsafe {
-        let v = Value::from_u32(val);
-        let target_ty = target_type.into();
-        if builder_ref(builder).func.dfg.value_type(v) == target_ty {
-            return val;
-        }
-        builder_mut(builder).ins().ireduce(target_ty, v).as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_uextend(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    target_type: CraneliftType,
-) -> CraneliftValue {
-    unsafe {
-        let v = Value::from_u32(val);
-        let target_ty = target_type.into();
-        if builder_ref(builder).func.dfg.value_type(v) == target_ty {
-            return val;
-        }
-        builder_mut(builder).ins().uextend(target_ty, v).as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_splat(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    target_type: CraneliftType,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .splat(target_type.into(), Value::from_u32(val))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_extractlane(
-    builder: *mut CraneliftBuilder,
-    vector: CraneliftValue,
-    lane: u8,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .extractlane(Value::from_u32(vector), lane)
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_insertlane(
-    builder: *mut CraneliftBuilder,
-    vector: CraneliftValue,
-    value: CraneliftValue,
-    lane: u8,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .insertlane(Value::from_u32(vector), Value::from_u32(value), lane)
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_shuffle(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-    mask: *const u8,
-) -> CraneliftValue {
-    unsafe {
-        let lhs = Value::from_u32(lhs);
-        let ty = builder_ref(builder).func.dfg.value_type(lhs);
-        let data = std::slice::from_raw_parts(mask, ty.bytes() as usize);
-        let mask = builder_mut(builder).func.dfg.immediates.push(data.into());
-        builder_mut(builder)
-            .ins()
-            .shuffle(lhs, Value::from_u32(rhs), mask)
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_sextend(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    target_type: CraneliftType,
-) -> CraneliftValue {
-    unsafe {
-        let v = Value::from_u32(val);
-        let target_ty = target_type.into();
-        if builder_ref(builder).func.dfg.value_type(v) == target_ty {
-            return val;
-        }
-        builder_mut(builder).ins().sextend(target_ty, v).as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_select(
-    builder: *mut CraneliftBuilder,
-    cond: CraneliftValue,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .select(
-                Value::from_u32(cond),
-                Value::from_u32(lhs),
-                Value::from_u32(rhs),
-            )
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_bitselect(
-    builder: *mut CraneliftBuilder,
-    cond: CraneliftValue,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .bitselect(
-                Value::from_u32(cond),
-                Value::from_u32(lhs),
-                Value::from_u32(rhs),
-            )
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_typeof(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-) -> CraneliftType {
-    unsafe {
-        let v = Value::from_u32(val);
-        let vtype = builder_ref(builder).func.dfg.value_type(v);
-        match vtype {
-            types::I8 => CraneliftType::I8,
-            types::I16 => CraneliftType::I16,
-            types::I32 => CraneliftType::I32,
-            types::I64 => CraneliftType::I64,
-            types::I128 => CraneliftType::I128,
-            types::F32 => CraneliftType::F32,
-            types::F64 => CraneliftType::F64,
-            types::I8X2 => CraneliftType::I8X2,
-            types::I8X4 => CraneliftType::I8X4,
-            types::I16X2 => CraneliftType::I16X2,
-            types::F16X2 => CraneliftType::F16X2,
-            types::I8X8 => CraneliftType::I8X8,
-            types::I16X4 => CraneliftType::I16X4,
-            types::I32X2 => CraneliftType::I32X2,
-            types::F16X4 => CraneliftType::F16X4,
-            types::F32X2 => CraneliftType::F32X2,
-            types::I8X16 => CraneliftType::I8X16,
-            types::I16X8 => CraneliftType::I16X8,
-            types::I32X4 => CraneliftType::I32X4,
-            types::I64X2 => CraneliftType::I64X2,
-            types::F16X8 => CraneliftType::F16X8,
-            types::F32X4 => CraneliftType::F32X4,
-            types::F64X2 => CraneliftType::F64X2,
-            types::I8X32 => CraneliftType::I8X32,
-            types::I16X16 => CraneliftType::I16X16,
-            types::I32X8 => CraneliftType::I32X8,
-            types::I64X4 => CraneliftType::I64X4,
-            types::I128X2 => CraneliftType::I128X2,
-            types::F16X16 => CraneliftType::F16X16,
-            types::F32X8 => CraneliftType::F32X8,
-            types::F64X4 => CraneliftType::F64X4,
-            types::F128X2 => CraneliftType::F128X2,
-            types::I8X64 => CraneliftType::I8X64,
-            types::I16X32 => CraneliftType::I16X32,
-            types::I32X16 => CraneliftType::I32X16,
-            types::I64X8 => CraneliftType::I64X8,
-            types::I128X4 => CraneliftType::I128X4,
-            types::F16X32 => CraneliftType::F16X32,
-            types::F32X16 => CraneliftType::F32X16,
-            types::F64X8 => CraneliftType::F64X8,
-            types::F128X4 => CraneliftType::F128X4,
-            _ => CraneliftType::I64,
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcvt_to_sint(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    target_type: CraneliftType,
-) -> CraneliftValue {
-    unsafe {
-        emit_unary_typed_op(builder, val, target_type, |b, t, v| {
-            b.ins().fcvt_to_sint(t, v)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcvt_to_uint(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    target_type: CraneliftType,
-) -> CraneliftValue {
-    unsafe {
-        emit_unary_typed_op(builder, val, target_type, |b, t, v| {
-            b.ins().fcvt_to_uint(t, v)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcvt_from_sint(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    target_type: CraneliftType,
-) -> CraneliftValue {
-    unsafe {
-        emit_unary_typed_op(builder, val, target_type, |b, t, v| {
-            b.ins().fcvt_from_sint(t, v)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcvt_from_uint(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    target_type: CraneliftType,
-) -> CraneliftValue {
-    unsafe {
-        emit_unary_typed_op(builder, val, target_type, |b, t, v| {
-            b.ins().fcvt_from_uint(t, v)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fpromote(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    target_type: CraneliftType,
-) -> CraneliftValue {
-    unsafe { emit_unary_typed_op(builder, val, target_type, |b, t, v| b.ins().fpromote(t, v)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fdemote(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
-    target_type: CraneliftType,
-) -> CraneliftValue {
-    unsafe { emit_unary_typed_op(builder, val, target_type, |b, t, v| b.ins().fdemote(t, v)) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_finalize(builder: *mut CraneliftBuilder, module: *mut CraneliftModule) {
-    unsafe {
-        let mut builder = *Box::from_raw(builder);
-        builder.seal_all_blocks();
-        let config = (*module).module.as_ref().unwrap().target_config();
-        builder.finalize(config);
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_write_ir(module: *const CraneliftModule, path: *const c_char) -> bool {
-    unsafe {
-        let path_str = CStr::from_ptr(path).to_string_lossy().into_owned();
-        let module = &*module;
-        std::fs::write(path_str, module.dump.as_ref().unwrap()).is_ok()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_write_obj(
-    module: *mut CraneliftModule,
-    output_path: *const c_char,
-) -> bool {
-    unsafe {
-        let path = CStr::from_ptr(output_path).to_string_lossy().into_owned();
-        let module = &mut *module;
-
-        if let Some(obj_module) = module.module.take() {
-            let triple = obj_module.isa().triple().clone();
-            let exact_global_names = std::mem::take(&mut module.exact_global_names);
-            let exact_function_names = std::mem::take(&mut module.exact_function_names);
-            let mut product = obj_module.finish();
-            for (data_id, name) in exact_global_names {
-                let symbol = product.data_symbol(data_id);
-                product.object.symbol_mut(symbol).name = name;
-            }
-            for (func_id, name) in exact_function_names {
-                let symbol = product.function_symbol(func_id);
-                product.object.symbol_mut(symbol).name = name;
-            }
-            if let Some(info) = macho_build_version(&triple) {
-                product.object.set_macho_build_version(info);
-            }
-
-            let obj = product.emit().unwrap();
-            std::fs::write(path, obj).is_ok()
-        } else {
-            false
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_declare_function(
-    module: *mut CraneliftModule,
-    sig: *mut CraneliftSignature,
-    name: *const c_char,
-    linkage: CraneliftLinkage,
-) -> CraneliftFunction {
-    unsafe {
-        let signature = *Box::from_raw(sig);
-
-        let module = &mut *module;
-        let func_name = CStr::from_ptr(name).to_string_lossy().into_owned();
-        let func = module
-            .module
-            .as_mut()
-            .unwrap()
-            .declare_function(&func_name, linkage.into(), &signature)
-            .unwrap();
-
-        if !module
-            .exact_function_names
-            .iter()
-            .any(|(func_id, _)| *func_id == func)
-        {
-            module
-                .exact_function_names
-                .push((func, func_name.as_bytes().to_vec()));
-        }
-
-        func.as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_define_function(module: *mut CraneliftModule, func: CraneliftFunction) {
-    unsafe {
-        let module = &mut *module;
-        let obj_module = module.module.as_mut().unwrap();
-        obj_module
-            .define_function(FuncId::from_u32(func), &mut module.context)
-            .unwrap();
-
-        if let Some(dump) = &mut module.dump {
-            if !dump.is_empty() {
-                dump.push_str("\n\n");
-            }
-            dump.push_str(&format!("{}", module.context.func.display()));
-        }
-
-        obj_module.clear_context(&mut module.context);
-    }
+    let ctx = unsafe { &mut *ctx };
+    ctx.define_zeroinit(size)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_define_function_bytes(
-    module: *mut CraneliftModule,
+pub unsafe extern "C" fn cranelift_data_description_define(
+    ctx: *mut DataDescription,
     bytes: *const u8,
     num_bytes: usize,
-    relocs: *const CraneliftFunctionReloc,
-    num_relocs: usize,
-) -> CraneliftFunction {
-    unsafe {
-        let module = (*module).module.as_mut().unwrap();
-        let signature = module.make_signature();
-        let func = module.declare_anonymous_function(&signature).unwrap();
-        let bytes = std::slice::from_raw_parts(bytes, num_bytes);
-        let relocs: Vec<_> = std::slice::from_raw_parts(relocs, num_relocs)
-            .iter()
-            .map(|reloc| ModuleReloc {
-                offset: reloc.offset,
-                kind: match reloc.kind {
-                    CraneliftRelocKind::X86CallPLTRel4 => Reloc::X86CallPLTRel4,
-                },
-                name: ModuleRelocTarget::user(0, reloc.function),
-                addend: reloc.addend,
-            })
-            .collect();
-
-        module
-            .define_function_bytes(func, 1, bytes, &relocs)
-            .unwrap();
-
-        func.as_u32()
-    }
+) {
+    let ctx = unsafe { &mut *ctx };
+    unsafe { ctx.define(slice(bytes, num_bytes).into()) }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_declare_global(
-    module: *mut CraneliftModule,
-    name: *const c_char,
-    linkage: CraneliftLinkage,
-    readonly: bool,
-) -> CraneliftGlobal {
-    unsafe {
-        let module = &mut *module;
-        let name_str = CStr::from_ptr(name).to_string_lossy().into_owned();
-
-        let linkage: Linkage = linkage.into();
-        let data_id = module
-            .module
-            .as_mut()
-            .unwrap()
-            .declare_data(&name_str, linkage, !readonly, false)
-            .unwrap();
-
-        if !module
-            .exact_global_names
-            .iter()
-            .any(|(id, _)| *id == data_id)
-        {
-            module
-                .exact_global_names
-                .push((data_id, name_str.as_bytes().to_vec()));
-        }
-
-        data_id.as_u32()
-    }
+pub unsafe extern "C" fn cranelift_data_description_set_align(
+    ctx: *mut DataDescription,
+    align: u64,
+) {
+    let ctx = unsafe { &mut *ctx };
+    ctx.set_align(align)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_data_create(num_bytes: usize, alignment: usize) -> *mut CraneliftData {
-    let mut desc = cranelift_module::DataDescription::new();
-    desc.set_align(alignment as u64);
+pub unsafe extern "C" fn cranelift_data_description_write_function_addr(
+    ctx: *mut DataDescription,
+    offset: u32,
+    func_ref: CraneliftFuncRef,
+) {
+    let ctx = unsafe { &mut *ctx };
+    ctx.write_function_addr(offset, FuncRef::from_u32(func_ref))
+}
 
-    Box::into_raw(Box::new(CraneliftData {
-        desc,
-        contents: vec![0u8; num_bytes],
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_data_description_write_data_addr(
+    ctx: *mut DataDescription,
+    offset: u32,
+    global_value: CraneliftGlobalValue,
+    addend: i64,
+) {
+    let ctx = unsafe { &mut *ctx };
+    ctx.write_data_addr(offset, GlobalValue::from_u32(global_value), addend)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_function_builder_context_new() -> *mut FunctionBuilderContext {
+    Box::into_raw(Box::new(FunctionBuilderContext::new()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_function_builder_context_dispose(
+    ctx: *mut FunctionBuilderContext,
+) {
+    drop(unsafe { Box::from_raw(ctx) });
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_function_builder_new(
+    func: *mut Function,
+    context: *mut FunctionBuilderContext,
+) -> *mut FunctionBuilder<'static> {
+    Box::into_raw(Box::new(unsafe {
+        FunctionBuilder::new(&mut *func, &mut *context)
     }))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_data_write(
-    data: *mut CraneliftData,
-    offset: usize,
-    bytes: *const u8,
-    num_bytes: usize,
+pub unsafe extern "C" fn cranelift_create_block(
+    ctx: *mut FunctionBuilder<'static>,
+) -> CraneliftBlock {
+    let ctx = unsafe { &mut *ctx };
+    ctx.create_block().as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_switch_to_block(
+    ctx: *mut FunctionBuilder<'static>,
+    block: CraneliftBlock,
 ) {
-    if num_bytes == 0 {
-        return;
-    }
-
-    unsafe {
-        let data = &mut *data;
-        let end = offset.checked_add(num_bytes).unwrap();
-        let src = std::slice::from_raw_parts(bytes, num_bytes);
-        data.contents[offset..end].copy_from_slice(src);
-    }
+    let ctx = unsafe { &mut *ctx };
+    ctx.switch_to_block(Block::from_u32(block))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_data_write_global_addr(
-    module: *mut CraneliftModule,
-    data: *mut CraneliftData,
-    offset: usize,
-    global: CraneliftGlobal,
-    addend: i64,
+pub unsafe extern "C" fn cranelift_function_builder_seal_all_blocks(
+    ctx: *mut FunctionBuilder<'static>,
 ) {
-    unsafe {
-        let module = &mut *module;
-        let data = &mut *data;
-
-        let module_obj = module.module.as_mut().unwrap();
-        let gv = module_obj.declare_data_in_data(DataId::from_u32(global), &mut data.desc);
-        data.desc.write_data_addr(offset as u32, gv, addend);
-    }
+    let ctx = unsafe { &mut *ctx };
+    ctx.seal_all_blocks()
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_data_write_function_addr(
-    module: *mut CraneliftModule,
-    data: *mut CraneliftData,
-    offset: usize,
-    func: CraneliftFunction,
+pub unsafe extern "C" fn cranelift_create_jump_table(
+    ctx: *mut FunctionBuilder<'static>,
+    default_block: CraneliftBlock,
+    blocks: *const CraneliftBlock,
+    num_blocks: usize,
+) -> CraneliftJumpTable {
+    let ctx = unsafe { &mut *ctx };
+    let default = ctx.func.dfg.block_call(Block::from_u32(default_block), &[]);
+    let table: Vec<_> = unsafe { slice(blocks, num_blocks) }
+        .iter()
+        .map(|block| ctx.func.dfg.block_call(Block::from_u32(*block), &[]))
+        .collect();
+    ctx.create_jump_table(JumpTableData::new(default, &table))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_create_sized_stack_slot(
+    ctx: *mut FunctionBuilder<'static>,
+    size: u32,
+    align_shift: u8,
+) -> CraneliftStackSlot {
+    let ctx = unsafe { &mut *ctx };
+    let data = StackSlotData::new(StackSlotKind::ExplicitSlot, size, align_shift);
+    ctx.create_sized_stack_slot(data).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_create_dynamic_stack_slot(
+    ctx: *mut FunctionBuilder<'static>,
+    dynamic_type: CraneliftDynamicType,
+) -> CraneliftDynamicStackSlot {
+    let ctx = unsafe { &mut *ctx };
+    let dynamic_type = DynamicType::from_u32(dynamic_type);
+    let data = DynamicStackSlotData::new(StackSlotKind::ExplicitDynamicSlot, dynamic_type);
+    ctx.create_dynamic_stack_slot(data).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_import_signature(
+    ctx: *mut FunctionBuilder<'static>,
+    signature: *mut Signature,
+) -> CraneliftSigRef {
+    let ctx = unsafe { &mut *ctx };
+    let signature = unsafe { Box::from_raw(signature) };
+    ctx.import_signature(*signature).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_import_function(
+    ctx: *mut FunctionBuilder<'static>,
+    name: CraneliftUserExternalNameRef,
+    signature: CraneliftSigRef,
+    colocated: bool,
+) -> CraneliftFuncRef {
+    let ctx = unsafe { &mut *ctx };
+    let data = ExtFuncData {
+        name: ExternalName::user(UserExternalNameRef::from_u32(name)),
+        signature: SigRef::from_u32(signature),
+        colocated,
+        patchable: false,
+    };
+    ctx.import_function(data).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_create_global_value_dyn_scale_target_const(
+    ctx: *mut FunctionBuilder<'static>,
+    vector_type: CraneliftType,
+) -> CraneliftGlobalValue {
+    let ctx = unsafe { &mut *ctx };
+    let data = GlobalValueData::DynScaleTargetConst {
+        vector_type: vector_type.into(),
+    };
+    ctx.create_global_value(data).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_append_block_params_for_function_params(
+    ctx: *mut FunctionBuilder<'static>,
+    block: CraneliftBlock,
 ) {
-    unsafe {
-        let module = &mut *module;
-        let data = &mut *data;
-
-        let module_obj = module.module.as_mut().unwrap();
-        let fv = module_obj.declare_func_in_data(FuncId::from_u32(func), &mut data.desc);
-        data.desc.write_function_addr(offset as u32, fv);
-    }
+    let ctx = unsafe { &mut *ctx };
+    ctx.append_block_params_for_function_params(Block::from_u32(block))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_global_init(
-    module: *mut CraneliftModule,
-    global: CraneliftGlobal,
-    data: *mut CraneliftData,
+pub unsafe extern "C" fn cranelift_function_builder_finalize(
+    ctx: *mut FunctionBuilder<'static>,
+    config: *const TargetFrontendConfig,
 ) {
-    unsafe {
-        let module = &mut *module;
-        let data = *Box::from_raw(data);
-
-        let mut desc = data.desc;
-        desc.define(data.contents.into_boxed_slice());
-
-        module
-            .module
-            .as_mut()
-            .unwrap()
-            .define_data(DataId::from_u32(global), &desc)
-            .unwrap();
-    }
+    let ctx = unsafe { Box::from_raw(ctx) };
+    ctx.finalize(unsafe { *config });
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_function_addr(
-    builder: *mut CraneliftBuilder,
-    module: *mut CraneliftModule,
-    func: CraneliftFunction,
+pub unsafe extern "C" fn cranelift_block_param(
+    ctx: *mut FunctionBuilder<'static>,
+    block: CraneliftBlock,
+    index: usize,
 ) -> CraneliftValue {
-    unsafe {
-        let module = &mut *module;
-        let module_obj = module.module.as_mut().unwrap();
-        let func_ref =
-            module_obj.declare_func_in_func(FuncId::from_u32(func), builder_mut(builder).func);
-        builder_mut(builder)
-            .ins()
-            .func_addr(types::I64, func_ref)
-            .as_u32()
-    }
+    let ctx = unsafe { &mut *ctx };
+    ctx.block_params(Block::from_u32(block))[index].as_u32()
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cranelift_call(
-    builder: *mut CraneliftBuilder,
-    module: *mut CraneliftModule,
-    func: CraneliftFunction,
-    args: *const CraneliftValue,
-    arg_count: usize,
-    results: *mut CraneliftValue,
-) -> usize {
-    unsafe {
-        let module = &mut *module;
-        let arg_slice = std::slice::from_raw_parts(args, arg_count);
-        let module_obj = module.module.as_mut().unwrap();
-        let func_ref =
-            module_obj.declare_func_in_func(FuncId::from_u32(func), builder_mut(builder).func);
-        builder_mut(builder).func.dfg.ext_funcs[func_ref].colocated = true;
-        let arg_values: Vec<Value> = arg_slice.iter().map(|&a| Value::from_u32(a)).collect();
-        let call = builder_mut(builder).ins().call(func_ref, &arg_values);
-        let result_values = builder_ref(builder).func.dfg.inst_results(call);
-        let len = result_values.len();
-        for i in 0..len {
-            *results.add(i) = result_values[i].as_u32();
-        }
-        len
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_call_with_signature(
-    builder: *mut CraneliftBuilder,
-    sig: *mut CraneliftSignature,
-    func: CraneliftFunction,
-    args: *const CraneliftValue,
-    arg_count: usize,
-    results: *mut CraneliftValue,
-) -> usize {
-    unsafe {
-        let arg_slice = std::slice::from_raw_parts(args, arg_count);
-        let signature = *Box::from_raw(sig);
-        let sig_ref = builder_mut(builder).import_signature(signature);
-        let name_ref = builder_mut(builder)
-            .func
-            .declare_imported_user_function(UserExternalName {
-                namespace: 0,
-                index: func,
-            });
-
-        let func_ref = builder_mut(builder).import_function(ExtFuncData {
-            name: ExternalName::user(name_ref),
-            signature: sig_ref,
-            colocated: true,
-            patchable: false,
-        });
-
-        let arg_values: Vec<Value> = arg_slice.iter().map(|&a| Value::from_u32(a)).collect();
-        let call = builder_mut(builder).ins().call(func_ref, &arg_values);
-        let result_values = builder_ref(builder).func.dfg.inst_results(call);
-        let len = result_values.len();
-        for i in 0..len {
-            *results.add(i) = result_values[i].as_u32();
-        }
-        len
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_call_indirect(
-    builder: *mut CraneliftBuilder,
-    sig: *mut CraneliftSignature,
-    func_addr: CraneliftValue,
-    args: *const CraneliftValue,
-    arg_count: usize,
-    results: *mut CraneliftValue,
-) -> usize {
-    unsafe {
-        let arg_slice = std::slice::from_raw_parts(args, arg_count);
-
-        let signature = *Box::from_raw(sig);
-        let sig_ref = builder_mut(builder).import_signature(signature);
-
-        let addr = Value::from_u32(func_addr);
-        let arg_values: Vec<Value> = arg_slice.iter().map(|&a| Value::from_u32(a)).collect();
-        let call = builder_mut(builder)
-            .ins()
-            .call_indirect(sig_ref, addr, &arg_values);
-        let result_values = builder_ref(builder).func.dfg.inst_results(call);
-        let len = result_values.len();
-        for i in 0..len {
-            *results.add(i) = result_values[i].as_u32();
-        }
-        len
-    }
-}
-
-#[inline]
-unsafe fn emit_fcmp(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-    cc: FloatCC,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .fcmp(cc, Value::from_u32(lhs), Value::from_u32(rhs))
-            .as_u32()
-    }
-}
-
-#[inline]
-unsafe fn emit_icmp(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-    cc: IntCC,
-) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .icmp(cc, Value::from_u32(lhs), Value::from_u32(rhs))
-            .as_u32()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_eq(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::Equal) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_ne(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::OrderedNotEqual) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_gt(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::GreaterThan) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_ge(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::GreaterThanOrEqual) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_lt(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::LessThan) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_le(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::LessThanOrEqual) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_ueq(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::UnorderedOrEqual) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_une(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::NotEqual) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_ord(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::Ordered) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_uno(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::Unordered) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_ugt(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::UnorderedOrGreaterThan) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_uge(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::UnorderedOrGreaterThanOrEqual) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_ult(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::UnorderedOrLessThan) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_fcmp_ule(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_fcmp(builder, lhs, rhs, FloatCC::UnorderedOrLessThanOrEqual) }
-}
-
-#[inline]
-unsafe fn emit_icmp_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-    cc: IntCC,
-    signed: bool,
-) -> CraneliftValue {
-    unsafe {
-        let builder = builder_mut(builder);
-        let lhs = Value::from_u32(lhs);
-        if signed {
-            builder.ins().icmp_imm_s(cc, lhs, imm).as_u32()
-        } else {
-            builder.ins().icmp_imm_u(cc, lhs, imm).as_u32()
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_eq_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::Equal, true) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_ne_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::NotEqual, true) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_sgt_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::SignedGreaterThan, true) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_sge_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::SignedGreaterThanOrEqual, true) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_slt_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::SignedLessThan, true) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_sle_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::SignedLessThanOrEqual, true) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_ugt_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::UnsignedGreaterThan, false) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_uge_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::UnsignedGreaterThanOrEqual, false) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_ult_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::UnsignedLessThan, false) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_ule_imm(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    imm: i64,
-) -> CraneliftValue {
-    unsafe { emit_icmp_imm(builder, lhs, imm, IntCC::UnsignedLessThanOrEqual, false) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_eq(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_icmp(builder, lhs, rhs, IntCC::Equal) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_ne(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_icmp(builder, lhs, rhs, IntCC::NotEqual) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_sgt(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_icmp(builder, lhs, rhs, IntCC::SignedGreaterThan) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_sge(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_icmp(builder, lhs, rhs, IntCC::SignedGreaterThanOrEqual) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_slt(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_icmp(builder, lhs, rhs, IntCC::SignedLessThan) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_sle(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_icmp(builder, lhs, rhs, IntCC::SignedLessThanOrEqual) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_ugt(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_icmp(builder, lhs, rhs, IntCC::UnsignedGreaterThan) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_uge(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_icmp(builder, lhs, rhs, IntCC::UnsignedGreaterThanOrEqual) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_ult(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_icmp(builder, lhs, rhs, IntCC::UnsignedLessThan) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_icmp_ule(
-    builder: *mut CraneliftBuilder,
-    lhs: CraneliftValue,
-    rhs: CraneliftValue,
-) -> CraneliftValue {
-    unsafe { emit_icmp(builder, lhs, rhs, IntCC::UnsignedLessThanOrEqual) }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn cranelift_bitcast(
-    builder: *mut CraneliftBuilder,
-    val: CraneliftValue,
+pub unsafe extern "C" fn cranelift_append_block_param(
+    ctx: *mut FunctionBuilder<'static>,
+    block: CraneliftBlock,
     ty: CraneliftType,
 ) -> CraneliftValue {
-    unsafe {
-        builder_mut(builder)
-            .ins()
-            .bitcast(
-                ty.into(),
-                MemFlagsData::new().with_endianness(Endianness::Little),
-                Value::from_u32(val),
-            )
-            .as_u32()
-    }
+    let ctx = unsafe { &mut *ctx };
+    ctx.append_block_param(Block::from_u32(block), ty.into())
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_inst_result(
+    ctx: *mut FunctionBuilder<'static>,
+    inst: CraneliftInst,
+    index: usize,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.inst_results(Inst::from_u32(inst))[index].as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_declare_imported_user_function(
+    ctx: *mut FunctionBuilder<'static>,
+    namespace: u32,
+    index: u32,
+) -> CraneliftUserExternalNameRef {
+    let ctx = unsafe { &mut *ctx };
+    let name = UserExternalName { namespace, index };
+    ctx.func.declare_imported_user_function(name).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ext_func_set_colocated(
+    ctx: *mut FunctionBuilder<'static>,
+    func_ref: CraneliftFuncRef,
+    colocated: bool,
+) {
+    let ctx = unsafe { &mut *ctx };
+    ctx.func.dfg.ext_funcs[FuncRef::from_u32(func_ref)].colocated = colocated;
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_constants_insert(
+    ctx: *mut FunctionBuilder<'static>,
+    bytes: *const u8,
+    num_bytes: usize,
+) -> CraneliftConstant {
+    let data = ConstantData::from(unsafe { slice(bytes, num_bytes) });
+    let ctx = unsafe { &mut *ctx };
+    ctx.func.dfg.constants.insert(data).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_immediates_push(
+    ctx: *mut FunctionBuilder<'static>,
+    bytes: *const u8,
+    num_bytes: usize,
+) -> CraneliftImmediate {
+    let data = ConstantData::from(unsafe { slice(bytes, num_bytes) });
+    let ctx = unsafe { &mut *ctx };
+    ctx.func.dfg.immediates.push(data).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_mem_flags_new(
+    ctx: *mut FunctionBuilder<'static>,
+) -> CraneliftMemFlags {
+    let ctx = unsafe { &mut *ctx };
+    let flags = MemFlagsData::new();
+    ctx.func.dfg.mem_flags.insert(flags).unwrap().as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_mem_flags_with_aligned(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    aligned: bool,
+) -> CraneliftMemFlags {
+    let ctx = unsafe { &mut *ctx };
+    let set = &mut ctx.func.dfg.mem_flags;
+    let flags = set[MemFlags::from_u32(flags)].with_aligned(aligned);
+    set.insert(flags).unwrap().as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_mem_flags_with_endianness(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    endianness: CraneliftEndianness,
+) -> CraneliftMemFlags {
+    let ctx = unsafe { &mut *ctx };
+    let set = &mut ctx.func.dfg.mem_flags;
+    let flags = set[MemFlags::from_u32(flags)].with_endianness(endianness.into());
+    set.insert(flags).unwrap().as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_make_dynamic_ty(
+    ctx: *mut FunctionBuilder<'static>,
+    base_vector_ty: CraneliftType,
+    dynamic_scale: CraneliftGlobalValue,
+) -> CraneliftDynamicType {
+    let data = DynamicTypeData::new(base_vector_ty.into(), GlobalValue::from_u32(dynamic_scale));
+    let ctx = unsafe { &mut *ctx };
+    ctx.func.dfg.make_dynamic_ty(data).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_jump(
+    ctx: *mut FunctionBuilder<'static>,
+    block: CraneliftBlock,
+    args: *const CraneliftValue,
+    num_args: usize,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let args = unsafe { block_args(args, num_args) };
+    ctx.ins().jump(Block::from_u32(block), &args).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_brif(
+    ctx: *mut FunctionBuilder<'static>,
+    c: CraneliftValue,
+    block_then: CraneliftBlock,
+    then_args: *const CraneliftValue,
+    num_then_args: usize,
+    block_else: CraneliftBlock,
+    else_args: *const CraneliftValue,
+    num_else_args: usize,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let then_args = unsafe { block_args(then_args, num_then_args) };
+    let else_args = unsafe { block_args(else_args, num_else_args) };
+    ctx.ins()
+        .brif(
+            Value::from_u32(c),
+            Block::from_u32(block_then),
+            &then_args,
+            Block::from_u32(block_else),
+            &else_args,
+        )
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_br_table(
+    ctx: *mut FunctionBuilder<'static>,
+    index: CraneliftValue,
+    jump_table: CraneliftJumpTable,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let jump_table = JumpTable::from_u32(jump_table);
+    ctx.ins()
+        .br_table(Value::from_u32(index), jump_table)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_debugtrap(ctx: *mut FunctionBuilder<'static>) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().debugtrap().as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_trap(
+    ctx: *mut FunctionBuilder<'static>,
+    code: u8,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .trap(TrapCode::from_raw(NonZeroU8::new(code).unwrap()))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_trapz(
+    ctx: *mut FunctionBuilder<'static>,
+    c: CraneliftValue,
+    code: u8,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .trapz(
+            Value::from_u32(c),
+            TrapCode::from_raw(NonZeroU8::new(code).unwrap()),
+        )
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_trapnz(
+    ctx: *mut FunctionBuilder<'static>,
+    c: CraneliftValue,
+    code: u8,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .trapnz(
+            Value::from_u32(c),
+            TrapCode::from_raw(NonZeroU8::new(code).unwrap()),
+        )
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_return(
+    ctx: *mut FunctionBuilder<'static>,
+    rvals: *const CraneliftValue,
+    num_rvals: usize,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let rvals = unsafe { values(rvals, num_rvals) };
+    ctx.ins().return_(&rvals).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_call(
+    ctx: *mut FunctionBuilder<'static>,
+    func_ref: CraneliftFuncRef,
+    args: *const CraneliftValue,
+    num_args: usize,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let args = unsafe { values(args, num_args) };
+    ctx.ins().call(FuncRef::from_u32(func_ref), &args).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_call_indirect(
+    ctx: *mut FunctionBuilder<'static>,
+    signature: CraneliftSigRef,
+    callee: CraneliftValue,
+    args: *const CraneliftValue,
+    num_args: usize,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let args = unsafe { values(args, num_args) };
+    let (signature, callee) = (SigRef::from_u32(signature), Value::from_u32(callee));
+    ctx.ins().call_indirect(signature, callee, &args).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_return_call(
+    ctx: *mut FunctionBuilder<'static>,
+    func_ref: CraneliftFuncRef,
+    args: *const CraneliftValue,
+    num_args: usize,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let args = unsafe { values(args, num_args) };
+    ctx.ins()
+        .return_call(FuncRef::from_u32(func_ref), &args)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_return_call_indirect(
+    ctx: *mut FunctionBuilder<'static>,
+    signature: CraneliftSigRef,
+    callee: CraneliftValue,
+    args: *const CraneliftValue,
+    num_args: usize,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let args = unsafe { values(args, num_args) };
+    ctx.ins()
+        .return_call_indirect(SigRef::from_u32(signature), Value::from_u32(callee), &args)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_func_addr(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    func_ref: CraneliftFuncRef,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let func_ref = FuncRef::from_u32(func_ref);
+    ctx.ins().func_addr(ty.into(), func_ref).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_try_call(
+    ctx: *mut FunctionBuilder<'static>,
+    func_ref: CraneliftFuncRef,
+    args: *const CraneliftValue,
+    num_args: usize,
+    exception_table: CraneliftExceptionTable,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let args = unsafe { values(args, num_args) };
+    ctx.ins()
+        .try_call(
+            FuncRef::from_u32(func_ref),
+            &args,
+            ExceptionTable::from_u32(exception_table),
+        )
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_try_call_indirect(
+    ctx: *mut FunctionBuilder<'static>,
+    callee: CraneliftValue,
+    args: *const CraneliftValue,
+    num_args: usize,
+    exception_table: CraneliftExceptionTable,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let args = unsafe { values(args, num_args) };
+    ctx.ins()
+        .try_call_indirect(
+            Value::from_u32(callee),
+            &args,
+            ExceptionTable::from_u32(exception_table),
+        )
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_interrupt_poll(
+    ctx: *mut FunctionBuilder<'static>,
+    load_ptr: CraneliftValue,
+    context: CraneliftValue,
+    code: u8,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .interrupt_poll(
+            Value::from_u32(load_ptr),
+            Value::from_u32(context),
+            TrapCode::from_raw(NonZeroU8::new(code).unwrap()),
+        )
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_splat(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().splat(ty.into(), Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_swizzle(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .swizzle(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_x86_pshufb(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .x86_pshufb(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_insertlane(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+    idx: u8,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (x, y) = (Value::from_u32(x), Value::from_u32(y));
+    ctx.ins().insertlane(x, y, idx).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_extractlane(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    idx: u8,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().extractlane(Value::from_u32(x), idx).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_smin(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .smin(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_umin(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .umin(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_smax(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .smax(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_umax(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .umax(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_avg_round(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .avg_round(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uadd_sat(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .uadd_sat(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sadd_sat(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .sadd_sat(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_usub_sat(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .usub_sat(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ssub_sat(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .ssub_sat(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_load(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .load(ty.into(), flags, Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_store(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    x: CraneliftValue,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .store(flags, Value::from_u32(x), Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uload8(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .uload8(ty.into(), flags, Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sload8(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .sload8(ty.into(), flags, Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_istore8(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    x: CraneliftValue,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .istore8(flags, Value::from_u32(x), Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uload16(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .uload16(ty.into(), flags, Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sload16(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .sload16(ty.into(), flags, Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_istore16(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    x: CraneliftValue,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .istore16(flags, Value::from_u32(x), Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uload32(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .uload32(flags, Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sload32(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .sload32(flags, Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_istore32(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    x: CraneliftValue,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .istore32(flags, Value::from_u32(x), Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_stack_switch(
+    ctx: *mut FunctionBuilder<'static>,
+    store_context_ptr: CraneliftValue,
+    load_context_ptr: CraneliftValue,
+    in_payload0: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .stack_switch(
+            Value::from_u32(store_context_ptr),
+            Value::from_u32(load_context_ptr),
+            Value::from_u32(in_payload0),
+        )
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uload8x8(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .uload8x8(flags, Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sload8x8(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .sload8x8(flags, Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uload16x4(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .uload16x4(flags, Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sload16x4(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .sload16x4(flags, Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uload32x2(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .uload32x2(flags, Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sload32x2(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .sload32x2(flags, Value::from_u32(p), offset)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_stack_addr(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    slot: CraneliftStackSlot,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let slot = StackSlot::from_u32(slot);
+    ctx.ins().stack_addr(ty.into(), slot, offset).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_dynamic_stack_addr(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    slot: CraneliftDynamicStackSlot,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .dynamic_stack_addr(ty.into(), DynamicStackSlot::from_u32(slot))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_symbol_value(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    global_value: CraneliftGlobalValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let global_value = GlobalValue::from_u32(global_value);
+    ctx.ins().symbol_value(ty.into(), global_value).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_tls_value(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    global_value: CraneliftGlobalValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .tls_value(ty.into(), GlobalValue::from_u32(global_value))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_get_pinned_reg(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().get_pinned_reg(ty.into()).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_set_pinned_reg(
+    ctx: *mut FunctionBuilder<'static>,
+    addr: CraneliftValue,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().set_pinned_reg(Value::from_u32(addr)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_get_frame_pointer(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().get_frame_pointer(ty.into()).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_get_stack_pointer(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().get_stack_pointer(ty.into()).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_get_return_address(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().get_return_address(ty.into()).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_get_exception_handler_address(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    block: CraneliftBlock,
+    index: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .get_exception_handler_address(ty.into(), Block::from_u32(block), index)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_iconst(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    n: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().iconst(ty.into(), n).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_f16const(
+    ctx: *mut FunctionBuilder<'static>,
+    n: u16,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().f16const(Ieee16::with_bits(n)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_f32const(
+    ctx: *mut FunctionBuilder<'static>,
+    n: f32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().f32const(n).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_f64const(
+    ctx: *mut FunctionBuilder<'static>,
+    n: f64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().f64const(n).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_f128const(
+    ctx: *mut FunctionBuilder<'static>,
+    constant: CraneliftConstant,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().f128const(Constant::from_u32(constant)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_vconst(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    constant: CraneliftConstant,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .vconst(ty.into(), Constant::from_u32(constant))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_shuffle(
+    ctx: *mut FunctionBuilder<'static>,
+    a: CraneliftValue,
+    b: CraneliftValue,
+    mask: CraneliftImmediate,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (a, b) = (Value::from_u32(a), Value::from_u32(b));
+    ctx.ins().shuffle(a, b, Immediate::from_u32(mask)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_nop(ctx: *mut FunctionBuilder<'static>) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().nop().as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_select(
+    ctx: *mut FunctionBuilder<'static>,
+    c: CraneliftValue,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (c, x, y) = (Value::from_u32(c), Value::from_u32(x), Value::from_u32(y));
+    ctx.ins().select(c, x, y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_select_spectre_guard(
+    ctx: *mut FunctionBuilder<'static>,
+    c: CraneliftValue,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .select_spectre_guard(Value::from_u32(c), Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bitselect(
+    ctx: *mut FunctionBuilder<'static>,
+    c: CraneliftValue,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (c, x, y) = (Value::from_u32(c), Value::from_u32(x), Value::from_u32(y));
+    ctx.ins().bitselect(c, x, y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_blendv(
+    ctx: *mut FunctionBuilder<'static>,
+    c: CraneliftValue,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .blendv(Value::from_u32(c), Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_vany_true(
+    ctx: *mut FunctionBuilder<'static>,
+    a: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().vany_true(Value::from_u32(a)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_vall_true(
+    ctx: *mut FunctionBuilder<'static>,
+    a: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().vall_true(Value::from_u32(a)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_vhigh_bits(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    a: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().vhigh_bits(ty.into(), Value::from_u32(a)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_icmp(
+    ctx: *mut FunctionBuilder<'static>,
+    cond: CraneliftIntCC,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (x, y) = (Value::from_u32(x), Value::from_u32(y));
+    ctx.ins().icmp(IntCC::from(cond), x, y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_icmp_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    cond: CraneliftIntCC,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .icmp_imm_s(IntCC::from(cond), Value::from_u32(x), y)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_icmp_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    cond: CraneliftIntCC,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .icmp_imm_u(IntCC::from(cond), Value::from_u32(x), y)
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_iadd(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .iadd(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_iadd_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().iadd_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_iadd_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().iadd_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_isub(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .isub(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ineg(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().ineg(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_iabs(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().iabs(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_imul(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .imul(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_imul_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().imul_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_imul_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().imul_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_umulhi(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .umulhi(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_smulhi(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .smulhi(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sqmul_round_sat(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .sqmul_round_sat(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_x86_pmulhrsw(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .x86_pmulhrsw(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_udiv(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .udiv(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_udiv_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().udiv_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_udiv_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().udiv_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sdiv(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .sdiv(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sdiv_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().sdiv_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sdiv_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().sdiv_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_urem(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .urem(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_urem_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().urem_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_urem_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().urem_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_srem(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .srem(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_srem_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().srem_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_srem_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().srem_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sadd_overflow_cin(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+    c_in: CraneliftValue,
+    c_out: *mut CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (a, b) = ctx.ins().sadd_overflow_cin(
+        Value::from_u32(x),
+        Value::from_u32(y),
+        Value::from_u32(c_in),
+    );
+    unsafe { *c_out = b.as_u32() };
+    a.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uadd_overflow_cin(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+    c_in: CraneliftValue,
+    c_out: *mut CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (a, b) = ctx.ins().uadd_overflow_cin(
+        Value::from_u32(x),
+        Value::from_u32(y),
+        Value::from_u32(c_in),
+    );
+    unsafe { *c_out = b.as_u32() };
+    a.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uadd_overflow(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+    of: *mut CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (a, c) = ctx
+        .ins()
+        .uadd_overflow(Value::from_u32(x), Value::from_u32(y));
+    unsafe { *of = c.as_u32() };
+    a.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sadd_overflow(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+    of: *mut CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (a, c) = ctx
+        .ins()
+        .sadd_overflow(Value::from_u32(x), Value::from_u32(y));
+    unsafe { *of = c.as_u32() };
+    a.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_usub_overflow(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+    of: *mut CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (a, c) = ctx
+        .ins()
+        .usub_overflow(Value::from_u32(x), Value::from_u32(y));
+    unsafe { *of = c.as_u32() };
+    a.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ssub_overflow(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+    of: *mut CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (a, c) = ctx
+        .ins()
+        .ssub_overflow(Value::from_u32(x), Value::from_u32(y));
+    unsafe { *of = c.as_u32() };
+    a.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_umul_overflow(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+    of: *mut CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (a, c) = ctx
+        .ins()
+        .umul_overflow(Value::from_u32(x), Value::from_u32(y));
+    unsafe { *of = c.as_u32() };
+    a.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_smul_overflow(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+    of: *mut CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (a, c) = ctx
+        .ins()
+        .smul_overflow(Value::from_u32(x), Value::from_u32(y));
+    unsafe { *of = c.as_u32() };
+    a.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uadd_overflow_trap(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+    code: u8,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .uadd_overflow_trap(
+            Value::from_u32(x),
+            Value::from_u32(y),
+            TrapCode::from_raw(NonZeroU8::new(code).unwrap()),
+        )
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ssub_overflow_bin(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+    b_in: CraneliftValue,
+    b_out: *mut CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (a, b) = ctx.ins().ssub_overflow_bin(
+        Value::from_u32(x),
+        Value::from_u32(y),
+        Value::from_u32(b_in),
+    );
+    unsafe { *b_out = b.as_u32() };
+    a.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_usub_overflow_bin(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+    b_in: CraneliftValue,
+    b_out: *mut CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (a, b) = ctx.ins().usub_overflow_bin(
+        Value::from_u32(x),
+        Value::from_u32(y),
+        Value::from_u32(b_in),
+    );
+    unsafe { *b_out = b.as_u32() };
+    a.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_band(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .band(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_band_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().band_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_band_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().band_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bor(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .bor(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bor_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().bor_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bor_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().bor_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bxor(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .bxor(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bxor_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().bxor_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bxor_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().bxor_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bnot(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().bnot(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_rotl(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .rotl(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_rotl_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().rotl_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_rotl_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().rotl_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_rotr(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .rotr(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_rotr_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().rotr_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_rotr_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().rotr_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ishl(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .ishl(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ishl_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().ishl_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ishl_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().ishl_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ushr(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .ushr(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ushr_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().ushr_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ushr_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().ushr_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sshr(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .sshr(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sshr_imm_s(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().sshr_imm_s(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sshr_imm_u(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: i64,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().sshr_imm_u(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bitrev(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().bitrev(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_clz(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().clz(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_cls(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().cls(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ctz(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().ctz(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bswap(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().bswap(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_popcnt(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().popcnt(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fcmp(
+    ctx: *mut FunctionBuilder<'static>,
+    cond: CraneliftFloatCC,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (x, y) = (Value::from_u32(x), Value::from_u32(y));
+    ctx.ins().fcmp(FloatCC::from(cond), x, y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fadd(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .fadd(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fsub(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .fsub(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fmul(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .fmul(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fdiv(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .fdiv(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sqrt(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().sqrt(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fma(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+    z: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (x, y, z) = (Value::from_u32(x), Value::from_u32(y), Value::from_u32(z));
+    ctx.ins().fma(x, y, z).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fneg(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().fneg(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fabs(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().fabs(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fcopysign(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .fcopysign(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fmin(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .fmin(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fmax(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .fmax(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ceil(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().ceil(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_floor(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().floor(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_trunc(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().trunc(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_nearest(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().nearest(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bitcast(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    flags: CraneliftMemFlags,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .bitcast(ty.into(), flags, Value::from_u32(x))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_scalar_to_vector(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    s: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .scalar_to_vector(ty.into(), Value::from_u32(s))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bmask(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().bmask(ty.into(), Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_ireduce(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().ireduce(ty.into(), Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_snarrow(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .snarrow(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_unarrow(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .unarrow(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uunarrow(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .uunarrow(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_swiden_low(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().swiden_low(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_swiden_high(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().swiden_high(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uwiden_low(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().uwiden_low(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uwiden_high(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().uwiden_high(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_iadd_pairwise(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .iadd_pairwise(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_x86_pmaddubsw(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .x86_pmaddubsw(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_uextend(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().uextend(ty.into(), Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sextend(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().sextend(ty.into(), Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fpromote(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().fpromote(ty.into(), Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fdemote(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().fdemote(ty.into(), Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fvdemote(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().fvdemote(Value::from_u32(x)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fvpromote_low(
+    ctx: *mut FunctionBuilder<'static>,
+    a: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().fvpromote_low(Value::from_u32(a)).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fcvt_to_uint(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .fcvt_to_uint(ty.into(), Value::from_u32(x))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fcvt_to_sint(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .fcvt_to_sint(ty.into(), Value::from_u32(x))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fcvt_to_uint_sat(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .fcvt_to_uint_sat(ty.into(), Value::from_u32(x))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fcvt_to_sint_sat(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .fcvt_to_sint_sat(ty.into(), Value::from_u32(x))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_x86_cvtt2dq(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .x86_cvtt2dq(ty.into(), Value::from_u32(x))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fcvt_from_uint(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .fcvt_from_uint(ty.into(), Value::from_u32(x))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fcvt_from_sint(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .fcvt_from_sint(ty.into(), Value::from_u32(x))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_isplit(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    hi: *mut CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let (a, b) = ctx.ins().isplit(Value::from_u32(x));
+    unsafe { *hi = b.as_u32() };
+    a.as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_iconcat(
+    ctx: *mut FunctionBuilder<'static>,
+    lo: CraneliftValue,
+    hi: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .iconcat(Value::from_u32(lo), Value::from_u32(hi))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_atomic_rmw(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    flags: CraneliftMemFlags,
+    op: CraneliftAtomicRmwOp,
+    p: CraneliftValue,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    let (p, x) = (Value::from_u32(p), Value::from_u32(x));
+    ctx.ins().atomic_rmw(ty.into(), flags, op, p, x).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_atomic_cas(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+    e: CraneliftValue,
+    x: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    let (p, e, x) = (Value::from_u32(p), Value::from_u32(e), Value::from_u32(x));
+    ctx.ins().atomic_cas(flags, p, e, x).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_atomic_load(
+    ctx: *mut FunctionBuilder<'static>,
+    ty: CraneliftType,
+    flags: CraneliftMemFlags,
+    p: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .atomic_load(ty.into(), flags, Value::from_u32(p))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_atomic_store(
+    ctx: *mut FunctionBuilder<'static>,
+    flags: CraneliftMemFlags,
+    x: CraneliftValue,
+    p: CraneliftValue,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    let flags = ctx.func.dfg.mem_flags[MemFlags::from_u32(flags)];
+    ctx.ins()
+        .atomic_store(flags, Value::from_u32(x), Value::from_u32(p))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_fence(ctx: *mut FunctionBuilder<'static>) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().fence().as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_extract_vector(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: u8,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().extract_vector(Value::from_u32(x), y).as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_sequence_point(
+    ctx: *mut FunctionBuilder<'static>,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins().sequence_point().as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_stack_load(
+    ctx: *mut FunctionBuilder<'static>,
+    pointer_type: CraneliftType,
+    ty: CraneliftType,
+    slot: CraneliftStackSlot,
+    offset: i32,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .stack_load(
+            pointer_type.into(),
+            ty.into(),
+            StackSlot::from_u32(slot),
+            offset,
+        )
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_stack_store(
+    ctx: *mut FunctionBuilder<'static>,
+    pointer_type: CraneliftType,
+    x: CraneliftValue,
+    slot: CraneliftStackSlot,
+    offset: i32,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .stack_store(
+            pointer_type.into(),
+            Value::from_u32(x),
+            StackSlot::from_u32(slot),
+            offset,
+        )
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_dynamic_stack_load(
+    ctx: *mut FunctionBuilder<'static>,
+    pointer_type: CraneliftType,
+    ty: CraneliftType,
+    slot: CraneliftDynamicStackSlot,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .dynamic_stack_load(
+            pointer_type.into(),
+            ty.into(),
+            DynamicStackSlot::from_u32(slot),
+        )
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_dynamic_stack_store(
+    ctx: *mut FunctionBuilder<'static>,
+    pointer_type: CraneliftType,
+    x: CraneliftValue,
+    slot: CraneliftDynamicStackSlot,
+) -> CraneliftInst {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .dynamic_stack_store(
+            pointer_type.into(),
+            Value::from_u32(x),
+            DynamicStackSlot::from_u32(slot),
+        )
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_band_not(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .band_not(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bor_not(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .bor_not(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cranelift_bxor_not(
+    ctx: *mut FunctionBuilder<'static>,
+    x: CraneliftValue,
+    y: CraneliftValue,
+) -> CraneliftValue {
+    let ctx = unsafe { &mut *ctx };
+    ctx.ins()
+        .bxor_not(Value::from_u32(x), Value::from_u32(y))
+        .as_u32()
 }
