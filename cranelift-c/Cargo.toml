@@ -5,11 +5,10 @@ edition = "2024"
 
 [lib]
 name = "cranelift"
-crate-type = ["cdylib", "staticlib"]
+crate-type = ["cdylib"]
 
 [dependencies]
 cranelift = "0.138.0"
-target-lexicon = "0.13.5"
 cranelift-module = "0.138.0"
 cranelift-object = "0.138.0"
 cranelift-codegen = { version = "0.138.0", features = ["x86", "arm64"] }
