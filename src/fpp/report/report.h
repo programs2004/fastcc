@@ -67,6 +67,6 @@ void report_cli_error(struct report *ctx, const char *exec, const char *fmt, ...
 
 void report_cli_warning(struct report *ctx, const char *exec, const char *fmt, ...);
 
-[[noreturn]] void report_fatal_error(struct report *ctx, const char *fmt, ...);
+[[noreturn]] void report_fatal_error(const char *fmt, ...);
 
 #endif
