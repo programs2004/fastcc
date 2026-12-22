@@ -186,6 +186,16 @@ struct mpf mpf_nans(bool sign, struct mpf_type type, struct mpi payload)
     return mpf_nan_payload(sign, true, type, payload);
 }
 
+f32 mpf_to_f32(struct mpf n)
+{
+    n = mpf_convert(n, mpf_f32);
+
+    f32 result;
+    mpf_memcpy(&result, n);
+
+    return result;
+}
+
 f64 mpf_to_f64(struct mpf n)
 {
     n = mpf_convert(n, mpf_f64);

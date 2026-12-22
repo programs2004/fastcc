@@ -32,6 +32,8 @@ struct mpf mpf_nan(bool sign, struct mpf_type type, struct mpi payload);
 
 struct mpf mpf_nans(bool sign, struct mpf_type type, struct mpi payload);
 
+f32 mpf_to_f32(struct mpf n);
+
 f64 mpf_to_f64(struct mpf n);
 
 struct mpf f64_to_mpf(f64 n, struct mpf_type type);

@@ -577,7 +577,7 @@ static CraneliftValue cl_emit_fconst(struct CLBuilder *ctx, struct LirFConstInst
     }
 
     case LIR_TYPE_F32:
-        return cranelift_f32const(ctx->builder, mpf_to_f64(inst->value));
+        return cranelift_f32const(ctx->builder, mpf_to_f32(inst->value));
 
     case LIR_TYPE_F64:
         return cranelift_f64const(ctx->builder, mpf_to_f64(inst->value));
