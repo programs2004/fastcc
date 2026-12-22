@@ -349,11 +349,6 @@ struct VariadicUsage {
     u64 stack_bytes;
 };
 
-static void variadic_usage_add_stack(struct VariadicUsage *usage, u64 size)
-{
-    usage->stack_bytes = ALIGN(usage->stack_bytes, size) + size;
-}
-
 static void variadic_usage_add(struct CLModule *ctx, struct VariadicUsage *usage, struct LirType *lir_type)
 {
     struct target *target = ctx->module->target;
@@ -385,7 +380,7 @@ static void variadic_usage_add(struct CLModule *ctx, struct VariadicUsage *usage
     if (!target_apple_aarch64(target))
         size = max(size, u64(8));
 
-    variadic_usage_add_stack(usage, size);
+    usage->stack_bytes = ALIGN(usage->stack_bytes, size) + size;
 }
 
 static void variadic_usage_add_param(struct CLModule *ctx, struct VariadicUsage *usage, struct LirSignatureParam *param)
@@ -419,20 +414,36 @@ static struct VariadicUsage variadic_usage(struct CLModule *ctx, struct LirSigna
     return usage;
 }
 
-static struct VariadicUsage call_variadic_usage(struct CLModule *ctx, struct LirSignature *signature)
+static void variadic_padding(struct CLModule *ctx, struct LirSignature *signature, size_t *pad_gp, size_t *pad_fp)
 {
+    // note: non-apple definitions receive all remaining registers for va_start.
+    struct target *target = ctx->module->target;
+    bool gp_used = !target_apple_aarch64(target);
+    bool fp_used = !target_apple_aarch64(target);
+
     size_t index = 0;
-    struct VariadicUsage usage = {0};
+    struct VariadicUsage usage = {};
 
     struct LirSignatureParam *it;
     list_for_each_entry (it, &signature->params, node) {
-        if (index++ == signature->num_fixed)
-            break;
+        if (index++ < signature->num_fixed) {
+            variadic_usage_add_param(ctx, &usage, it);
+            continue;
+        }
 
-        variadic_usage_add_param(ctx, &usage, it);
+        // note: apple calls only need to exhaust classes used by stack-bound arguments.
+        if (it->kind == LIR_ABI_BYVAL)
+            continue;
+
+        CraneliftType type = cl_builtin_type(ctx, it->type);
+        if (cl_type_is_int(type))
+            gp_used = true;
+        else
+            fp_used = true;
     }
 
-    return usage;
+    *pad_gp = gp_used ? target->num_gpregs - usage.gp_used : 0;
+    *pad_fp = fp_used ? target->num_fpregs - usage.fp_used : 0;
 }
 
 static CraneliftArgumentExtension cl_argument_extension(enum LirAbiKind kind)
@@ -489,13 +500,13 @@ static CraneliftSignature *signature_create(struct CLModule *ctx, struct LirSign
 static void signature_add_variadic_padding(struct CLModule *ctx, CraneliftSignature *new,
                                            struct LirSignature *signature)
 {
-    struct target *target = ctx->module->target;
-    struct VariadicUsage usage = call_variadic_usage(ctx, signature);
+    size_t pad_gp, pad_fp;
+    variadic_padding(ctx, signature, &pad_gp, &pad_fp);
 
-    for (size_t i = usage.gp_used; i < target->num_gpregs; i++)
+    for (size_t i = 0; i < pad_gp; i++)
         cranelift_signature_add_param(new, CRANELIFT_TYPE_I64, CRANELIFT_ARGUMENT_EXTENSION_NONE);
 
-    for (size_t i = usage.fp_used; i < target->num_fpregs; i++)
+    for (size_t i = 0; i < pad_fp; i++)
         cranelift_signature_add_param(new, CRANELIFT_TYPE_F64, CRANELIFT_ARGUMENT_EXTENSION_NONE);
 }
 
@@ -658,13 +669,9 @@ static CraneliftValue *cl_call_values_apple_aarch64(struct CLBuilder *ctx, struc
         return cl_values(ctx, args, num_args);
     }
 
-    struct CLModule *module = ctx->module;
-    struct target *target = module->module->target;
-    struct VariadicUsage usage = call_variadic_usage(module, signature);
-
-    size_t gp_padding = target->num_gpregs - usage.gp_used;
-    size_t fp_padding = target->num_fpregs - usage.fp_used;
-    *count = gp_padding + fp_padding + num_args;
+    size_t pad_gp, pad_fp;
+    variadic_padding(ctx->module, signature, &pad_gp, &pad_fp);
+    *count = pad_gp + pad_fp + num_args;
 
     size_t index = 0;
     CraneliftValue *argv = arena_bump(&ctx->arena, *count * sizeof(CraneliftValue));
@@ -672,18 +679,18 @@ static CraneliftValue *cl_call_values_apple_aarch64(struct CLBuilder *ctx, struc
     for (size_t i = 0; i < signature->num_fixed; i++)
         argv[index++] = cl_value(ctx, *args++);
 
-    for (size_t i = 0; i < gp_padding; i++) {
+    for (size_t i = 0; i < pad_gp; i++) {
         argv[index++] = cranelift_iconst(ctx->builder, CRANELIFT_TYPE_I64, 0);
     }
 
-    for (size_t i = 0; i < fp_padding; i++) {
+    for (size_t i = 0; i < pad_fp; i++) {
         argv[index++] = cranelift_f64const(ctx->builder, 0);
     }
 
     for (size_t i = signature->num_fixed; i < num_args; i++) {
         struct LirValue *arg = *args++;
         CraneliftValue value = cl_value(ctx, arg);
-        if (cl_builtin_type(module, arg->type) == CRANELIFT_TYPE_I32) {
+        if (cl_builtin_type(ctx->module, arg->type) == CRANELIFT_TYPE_I32) {
             value = cranelift_uextend(ctx->builder, CRANELIFT_TYPE_I64, value);
         }
 
