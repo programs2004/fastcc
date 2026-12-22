@@ -3227,6 +3227,19 @@ static struct LirValue *lirgen_emit_powi(struct Lirgen *ctx, struct BinaryInst *
     return result;
 }
 
+static struct LirgenValues *lirgen_emit_ptrmask(struct Lirgen *ctx, struct PtrMaskInst *inst)
+{
+    struct LirgenValues *addr = lirgen_values(ctx, inst->addr);
+    struct LirgenValues *mask = lirgen_values(ctx, inst->mask);
+
+    struct LirgenValues *values = lirgen_values_new(ctx, addr->count);
+    for (size_t i = 0; i < addr->count; i++) {
+        values->values[i] = lir_emit_band(&ctx->builder, addr->values[i], mask->values[i]);
+    }
+
+    return values;
+}
+
 static struct LirValue *lirgen_emit_reduce_add(struct Lirgen *ctx, struct UnaryInst *inst)
 {
     u32 count = mir_type_lanes(inst->value->type);
@@ -4746,22 +4759,13 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         return values;
     }
 
-    case MIR_INST_INTTOPTR:
+    case MIR_INST_IREDUCE:
     case MIR_INST_PTRTOINT: {
-        auto derived = container_of(inst, struct CastInst, inst);
-        struct LirType *type = lirgen_type(ctx, derived->type);
-        struct LirValue *value = lirgen_zext(ctx, derived->value->type, lirgen_value(ctx, derived->value));
-        struct LirValue *result = lirgen_integral_cast(ctx, value, type);
-        return lirgen_single(ctx, result);
-    }
-
-    case MIR_INST_IREDUCE: {
         auto derived = container_of(inst, struct CastInst, inst);
         struct LirgenShape src = lirgen_shape(ctx, derived->value->type);
         struct LirgenShape dst = lirgen_shape(ctx, derived->type);
         struct LirgenValues *values = lirgen_values(ctx, derived->value);
-        values = lirgen_zext_resize(ctx, values, src, dst, mir_type_lanes(derived->type));
-        return values;
+        return lirgen_zext_resize(ctx, values, src, dst, mir_type_lanes(derived->type));
     }
 
     case MIR_INST_IS_CONSTANT: {
@@ -4929,10 +4933,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
 
     case MIR_INST_PTRMASK: {
         auto derived = container_of(inst, struct PtrMaskInst, inst);
-        struct LirValue *addr = lirgen_value(ctx, derived->addr);
-        struct LirValue *mask = lirgen_value(ctx, derived->mask);
-        struct LirValue *result = lir_emit_band(&ctx->builder, addr, mask);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_ptrmask(ctx, derived);
     }
 
     case MIR_INST_REDUCE_ADD: {
@@ -5210,6 +5211,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         return lirgen_emit_udiv(ctx, derived);
     }
 
+    case MIR_INST_INTTOPTR:
     case MIR_INST_UEXTEND: {
         auto derived = container_of(inst, struct CastInst, inst);
         struct LirgenShape src = lirgen_shape(ctx, derived->value->type);
