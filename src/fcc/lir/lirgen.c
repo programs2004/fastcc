@@ -125,7 +125,10 @@ static struct LirType *lirgen_integer_type(u32 size)
     if (size <= 64)
         return lir_type_i64();
 
-    return lir_type_i128();
+    if (size <= 128)
+        return lir_type_i128();
+
+    report_fatal_error("LirGen does not support i%u (maximum integer width is 128 bits)", size);
 }
 
 static struct LirType *lirgen_scalar_type(struct MirType *type)
