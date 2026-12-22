@@ -1380,17 +1380,21 @@ static struct LirgenValues *lirgen_emit_bor(struct Lirgen *ctx, struct BinaryIns
     return values;
 }
 
-static struct LirValue *lirgen_emit_bswap(struct Lirgen *ctx, struct UnaryInst *inst)
+static struct LirgenValues *lirgen_emit_bswap(struct Lirgen *ctx, struct UnaryInst *inst)
 {
-    struct LirValue *result = lir_emit_bswap(&ctx->builder, lirgen_value(ctx, inst->value));
-    u64 size = lir_type_sizeof(result->type) * 8;
+    u32 count = mir_type_lanes(inst->value->type);
+    u64 bits = mir_type_bitsof(mir_type_lane(inst->value->type));
 
-    auto type = container_of(inst->value->type, struct MirIntegerType, type);
-    if (type->size != size) {
-        result = lir_emit_ushr_imm(&ctx->builder, result, u64_to_mpi(size - type->size));
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    u64 size = lir_type_sizeof(shape.elem) * 8;
+
+    struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
+    for (u32 i = 0; i < count; i++) {
+        lanes[i] = lir_emit_bswap(&ctx->builder, lanes[i]);
+        lanes[i] = lir_emit_ushr_imm(&ctx->builder, lanes[i], u64_to_mpi(size - bits));
     }
 
-    return result;
+    return lirgen_from_lanes(ctx, shape, lanes, count);
 }
 
 static struct LirgenValues *lirgen_emit_bxor(struct Lirgen *ctx, struct BinaryInst *derived)
@@ -4234,8 +4238,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
 
     case MIR_INST_BSWAP: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirValue *result = lirgen_emit_bswap(ctx, derived);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_bswap(ctx, derived);
     }
 
     case MIR_INST_BXOR: {
