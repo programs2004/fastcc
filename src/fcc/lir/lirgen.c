@@ -3520,24 +3520,43 @@ static struct LirgenValues *lirgen_emit_shuffle_vector(struct Lirgen *ctx, struc
     return lirgen_from_lanes(ctx, dst, lanes, inst->count);
 }
 
-static void lirgen_emit_sincos_libcall(struct Lirgen *ctx, const char *name, struct UnaryInst *inst,
-                                       struct LirValue *results[])
+static struct LirgenValues *lirgen_from_lane_pair(struct Lirgen *ctx, struct LirgenShape shape,
+                                                  struct LirValue *first[], struct LirValue *second[], u32 count)
 {
-    struct LirValue *arg = lirgen_value(ctx, inst->value);
-    struct LirType *type = arg->type;
+    struct LirgenValues *lhs = lirgen_from_lanes(ctx, shape, first, count);
+    struct LirgenValues *rhs = lirgen_from_lanes(ctx, shape, second, count);
+
+    struct LirgenValues *values = lirgen_values_new(ctx, lhs->count + rhs->count);
+    memcpy(values->values, lhs->values, lhs->count * sizeof(struct LirValue *));
+    memcpy(&values->values[lhs->count], rhs->values, rhs->count * sizeof(struct LirValue *));
+    return values;
+}
+
+static struct LirgenValues *lirgen_emit_sincos_libcall(struct Lirgen *ctx, const char *name, struct UnaryInst *inst)
+{
+    struct LirgenShape shape = lirgen_shape(ctx, inst->value->type);
+    struct LirType *type = shape.elem;
 
     u64 size = lir_type_sizeof(type);
     u64 alignment = lir_type_alignof(type);
+    const char *symbol = lirgen_math_name(ctx, name, type);
 
     struct LirValue *sin = lir_emit_alloca(&ctx->builder, size, alignment);
     struct LirValue *cos = lir_emit_alloca(&ctx->builder, size, alignment);
 
-    struct LirValue *args[] = {arg, sin, cos};
-    const char *symbol = lirgen_math_name(ctx, name, type);
-    lirgen_emit_libcall(ctx, symbol, nullptr, 0, args, 3, nullptr);
+    u32 count = mir_type_lanes(inst->value->type);
+    struct LirValue **sines = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), shape.lanes, count);
 
-    results[0] = lir_emit_load(&ctx->builder, type, sin, alignment);
-    results[1] = lir_emit_load(&ctx->builder, type, cos, alignment);
+    struct LirValue **cosines = arena_bump(&ctx->arena, count * sizeof(struct LirValue *));
+    for (u32 i = 0; i < count; i++) {
+        struct LirValue *args[] = {sines[i], sin, cos};
+        lirgen_emit_libcall(ctx, symbol, nullptr, 0, args, 3, nullptr);
+
+        sines[i] = lir_emit_load(&ctx->builder, type, sin, alignment);
+        cosines[i] = lir_emit_load(&ctx->builder, type, cos, alignment);
+    }
+
+    return lirgen_from_lane_pair(ctx, shape, sines, cosines, count);
 }
 
 static struct LirgenValues *lirgen_emit_smax(struct Lirgen *ctx, struct BinaryInst *derived)
@@ -4784,20 +4803,25 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
 
     case MIR_INST_MODF: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirgenValues *values = lirgen_values_new(ctx, 2);
-        struct LirValue *arg = lirgen_value(ctx, derived->value);
-        struct LirType *type = arg->type;
+        u32 count = mir_type_lanes(derived->value->type);
+
+        struct LirgenShape shape = lirgen_shape(ctx, derived->value->type);
+        struct LirType *type = shape.elem;
 
         u64 size = lir_type_sizeof(type);
         u64 alignment = lir_type_alignof(type);
-        struct LirValue *integral = lir_emit_alloca(&ctx->builder, size, alignment);
-
-        struct LirValue *args[] = {arg, integral};
         const char *symbol = lirgen_math_name(ctx, "modf", type);
-        lirgen_emit_libcall(ctx, symbol, type, 1, args, 2, &values->values[0]);
 
-        values->values[1] = lir_emit_load(&ctx->builder, type, integral, alignment);
-        return values;
+        struct LirValue *integral = lir_emit_alloca(&ctx->builder, size, alignment);
+        struct LirValue **fractions = lirgen_lanes(ctx, lirgen_values(ctx, derived->value), shape.lanes, count);
+
+        struct LirValue **integers = arena_bump(&ctx->arena, count * sizeof(struct LirValue *));
+        for (u32 i = 0; i < count; i++) {
+            lirgen_emit_libcall(ctx, symbol, type, 1, (struct LirValue *[]){fractions[i], integral}, 2, &fractions[i]);
+            integers[i] = lir_emit_load(&ctx->builder, type, integral, alignment);
+        }
+
+        return lirgen_from_lane_pair(ctx, shape, fractions, integers, count);
     }
 
     case MIR_INST_NEARBYINT:
@@ -5008,24 +5032,20 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
 
     case MIR_INST_SINCOS: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirgenValues *values = lirgen_values_new(ctx, 2);
-        struct MirType *type = derived->value->type;
+        struct MirType *type = mir_type_lane(derived->value->type);
         const char *name = target_darwin(ctx->module->target) && (type == mir_type_f32() || type == mir_type_f64())
                                ? "__sincos"
                                : "sincos";
-        lirgen_emit_sincos_libcall(ctx, name, derived, values->values);
-        return values;
+        return lirgen_emit_sincos_libcall(ctx, name, derived);
     }
 
     case MIR_INST_SINCOSPI: {
         auto derived = container_of(inst, struct UnaryInst, inst);
-        struct LirgenValues *values = lirgen_values_new(ctx, 2);
-        struct MirType *type = derived->value->type;
+        struct MirType *type = mir_type_lane(derived->value->type);
         const char *name = target_darwin(ctx->module->target) && (type == mir_type_f32() || type == mir_type_f64())
                                ? "__sincospi"
                                : "sincospi";
-        lirgen_emit_sincos_libcall(ctx, name, derived, values->values);
-        return values;
+        return lirgen_emit_sincos_libcall(ctx, name, derived);
     }
 
     case MIR_INST_SINH: {
