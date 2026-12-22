@@ -874,7 +874,15 @@ static CraneliftValue cl_address(struct CLBuilder *ctx, struct LirValue *value, 
             break;
 
         auto iconst = container_of(iadd->rhs->inst, struct LirIConstInst, inst);
-        *offset += mpi_to_u64(iconst->value);
+        s64 imm = mpi_to_u64(iconst->value);
+        if (imm != s32(imm))
+            break;
+
+        s64 sum = *offset + imm;
+        if (sum != s32(sum))
+            break;
+
+        *offset = sum;
         value = iadd->lhs;
     }
 
