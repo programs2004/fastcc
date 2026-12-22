@@ -2183,6 +2183,24 @@ static struct LirgenValues *lirgen_emit_fma(struct Lirgen *ctx, struct FMulAddIn
     return values;
 }
 
+static struct LirgenValues *lirgen_emit_fmuladd(struct Lirgen *ctx, struct FMulAddInst *inst)
+{
+    if (mir_type_lane(inst->a->type) != mir_type_f128())
+        return lirgen_emit_fma(ctx, inst);
+
+    struct LirgenValues *a = lirgen_values(ctx, inst->a);
+    struct LirgenValues *b = lirgen_values(ctx, inst->b);
+    struct LirgenValues *c = lirgen_values(ctx, inst->c);
+
+    struct LirgenValues *values = lirgen_values_new(ctx, a->count);
+    for (size_t i = 0; i < a->count; i++) {
+        struct LirValue *product = lir_emit_fmul(&ctx->builder, a->values[i], b->values[i]);
+        values->values[i] = lir_emit_fadd(&ctx->builder, product, c->values[i]);
+    }
+
+    return values;
+}
+
 static struct LirgenValues *lirgen_emit_fmaximum(struct Lirgen *ctx, struct BinaryInst *derived)
 {
     struct LirgenValues *lhs = lirgen_values(ctx, derived->lhs);
@@ -4466,8 +4484,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         return lirgen_emit_floor(ctx, derived);
     }
 
-    case MIR_INST_FMA:
-    case MIR_INST_FMULADD: {
+    case MIR_INST_FMA: {
         auto derived = container_of(inst, struct FMulAddInst, inst);
         return lirgen_emit_fma(ctx, derived);
     }
@@ -4497,6 +4514,11 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     case MIR_INST_FMUL: {
         auto derived = container_of(inst, struct BinaryInst, inst);
         return lirgen_emit_fmul(ctx, derived);
+    }
+
+    case MIR_INST_FMULADD: {
+        auto derived = container_of(inst, struct FMulAddInst, inst);
+        return lirgen_emit_fmuladd(ctx, derived);
     }
 
     case MIR_INST_FNEG: {
