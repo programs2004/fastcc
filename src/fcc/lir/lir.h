@@ -66,6 +66,8 @@ struct LirVectorType {
     struct LirType *elem;
 };
 
+struct LirType *lir_type_lane(struct LirType *type);
+
 struct LirVectorType *lir_type_vector(struct LirModule *ctx, struct LirType *elem, u32 count);
 
 enum LirAbiKind {
@@ -234,6 +236,7 @@ struct LirInst {
         LIR_INST_BAND,
         LIR_INST_BITCAST,
         LIR_INST_BITREV,
+        LIR_INST_BITSELECT,
         LIR_INST_BNOT,
         LIR_INST_BOR,
         LIR_INST_BR_TABLE,
@@ -292,6 +295,7 @@ struct LirInst {
         LIR_INST_ICMP_UGT,
         LIR_INST_ICMP_ULE,
         LIR_INST_ICMP_ULT,
+        LIR_INST_ICONCAT,
         LIR_INST_ICONST,
         LIR_INST_IMUL,
         LIR_INST_INEG,
@@ -309,19 +313,23 @@ struct LirInst {
         LIR_INST_ROTL,
         LIR_INST_ROTR,
         LIR_INST_SADD_OVERFLOW,
+        LIR_INST_SCALAR_TO_VECTOR,
         LIR_INST_SDIV,
         LIR_INST_SELECT,
         LIR_INST_SEQUENCE_POINT,
         LIR_INST_SEXTEND,
+        LIR_INST_SHUFFLE,
         LIR_INST_SMAX,
         LIR_INST_SMIN,
         LIR_INST_SMUL_OVERFLOW,
+        LIR_INST_SMULHI,
         LIR_INST_SPLAT,
         LIR_INST_SQRT,
         LIR_INST_SREM,
         LIR_INST_SSHR,
         LIR_INST_SSUB_OVERFLOW,
         LIR_INST_STORE,
+        LIR_INST_SWIDEN_LOW,
         LIR_INST_SYMBOL_VALUE,
         LIR_INST_TRAP,
         LIR_INST_TRUNC,
@@ -331,9 +339,11 @@ struct LirInst {
         LIR_INST_UMAX,
         LIR_INST_UMIN,
         LIR_INST_UMUL_OVERFLOW,
+        LIR_INST_UMULHI,
         LIR_INST_UREM,
         LIR_INST_USHR,
         LIR_INST_USUB_OVERFLOW,
+        LIR_INST_UWIDEN_LOW,
         LIR_INST_VA_START,
         LIR_INST_VCONST,
     } kind;
@@ -452,6 +462,8 @@ struct LirValue *lir_emit_splat(struct LirBuilder *ctx, struct LirValue *value, 
 
 struct LirValue *lir_emit_bitcast(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
 
+struct LirValue *lir_emit_scalar_to_vector(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
 struct LirValue *lir_emit_ireduce(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
 
 struct LirValue *lir_emit_uextend(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
@@ -539,6 +551,10 @@ struct LirValue *lir_emit_isub(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_imul(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+struct LirValue *lir_emit_umulhi(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
+struct LirValue *lir_emit_smulhi(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+
 struct LirValue *lir_emit_udiv(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
 struct LirValue *lir_emit_sdiv(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
@@ -623,6 +639,8 @@ struct LirValue *lir_emit_fmin(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_fmax(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
+struct LirValue *lir_emit_iconcat(struct LirBuilder *ctx, struct LirValue *lo, struct LirValue *hi);
+
 struct LirLoadInst {
     union {
         struct LirInst;
@@ -702,6 +720,19 @@ struct LirVConstInst {
 
 struct LirValue *lir_emit_vconst(struct LirBuilder *ctx, struct LirType *type, const unsigned char bytes[]);
 
+struct LirShuffleInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    u8 mask[16];
+    struct LirValue *a;
+    struct LirValue *b;
+};
+
+struct LirValue *lir_emit_shuffle(struct LirBuilder *ctx, struct LirValue *a, struct LirValue *b, const u8 mask[16]);
+
 struct LirSelectInst {
     union {
         struct LirInst;
@@ -715,6 +746,9 @@ struct LirSelectInst {
 
 struct LirValue *lir_emit_select(struct LirBuilder *ctx, struct LirValue *cond, struct LirValue *then_value,
                                  struct LirValue *else_value);
+
+struct LirValue *lir_emit_bitselect(struct LirBuilder *ctx, struct LirValue *mask, struct LirValue *then_value,
+                                    struct LirValue *else_value);
 
 struct LirUnaryInst {
     union {
@@ -754,6 +788,10 @@ struct LirValue *lir_emit_floor(struct LirBuilder *ctx, struct LirValue *value);
 struct LirValue *lir_emit_trunc(struct LirBuilder *ctx, struct LirValue *value);
 
 struct LirValue *lir_emit_nearest(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_swiden_low(struct LirBuilder *ctx, struct LirValue *value);
+
+struct LirValue *lir_emit_uwiden_low(struct LirBuilder *ctx, struct LirValue *value);
 
 struct LirFMulAddInst {
     union {
@@ -1105,7 +1143,7 @@ static inline struct LirValue *lir_emit_rotl_imm(struct LirBuilder *ctx, struct 
     if (!mpi_usign(imm))
         return value;
 
-    struct LirValue *amount = lir_emit_iconst(ctx, value->type, imm);
+    struct LirValue *amount = lir_emit_iconst(ctx, lir_type_lane(value->type), imm);
     return lir_emit_rotl(ctx, value, amount);
 }
 
@@ -1114,7 +1152,7 @@ static inline struct LirValue *lir_emit_rotr_imm(struct LirBuilder *ctx, struct 
     if (!mpi_usign(imm))
         return value;
 
-    struct LirValue *amount = lir_emit_iconst(ctx, value->type, imm);
+    struct LirValue *amount = lir_emit_iconst(ctx, lir_type_lane(value->type), imm);
     return lir_emit_rotr(ctx, value, amount);
 }
 
@@ -1123,7 +1161,7 @@ static inline struct LirValue *lir_emit_ishl_imm(struct LirBuilder *ctx, struct 
     if (!mpi_usign(imm))
         return lhs;
 
-    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    struct LirValue *rhs = lir_emit_iconst(ctx, lir_type_lane(lhs->type), imm);
     return lir_emit_ishl(ctx, lhs, rhs);
 }
 
@@ -1132,7 +1170,7 @@ static inline struct LirValue *lir_emit_ushr_imm(struct LirBuilder *ctx, struct 
     if (!mpi_usign(imm))
         return lhs;
 
-    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    struct LirValue *rhs = lir_emit_iconst(ctx, lir_type_lane(lhs->type), imm);
     return lir_emit_ushr(ctx, lhs, rhs);
 }
 
@@ -1141,7 +1179,7 @@ static inline struct LirValue *lir_emit_sshr_imm(struct LirBuilder *ctx, struct 
     if (!mpi_usign(imm))
         return lhs;
 
-    struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
+    struct LirValue *rhs = lir_emit_iconst(ctx, lir_type_lane(lhs->type), imm);
     return lir_emit_sshr(ctx, lhs, rhs);
 }
 

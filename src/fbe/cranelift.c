@@ -565,19 +565,6 @@ static CraneliftSignature *function_signature_create(struct CLModule *ctx, struc
     return new;
 }
 
-static CraneliftValue cl_emit_iconst(struct CLBuilder *fn, struct LirIConstInst *inst)
-{
-    struct mpi value = inst->value;
-    CraneliftType cranelift_type = cl_builtin_type(fn->module, inst->type);
-    if (cranelift_type == CRANELIFT_TYPE_I128) {
-        CraneliftValue lo = cranelift_iconst(fn->builder, CRANELIFT_TYPE_I64, value.lo);
-        CraneliftValue hi = cranelift_iconst(fn->builder, CRANELIFT_TYPE_I64, value.hi);
-        return cranelift_iconcat(fn->builder, lo, hi);
-    }
-
-    return cranelift_iconst(fn->builder, cranelift_type, value.lo);
-}
-
 static CraneliftValue cl_emit_fconst(struct CLBuilder *ctx, struct LirFConstInst *inst)
 {
     switch (inst->type->kind) {
@@ -888,13 +875,6 @@ static CraneliftMemFlags cl_mem_flags(struct CLBuilder *ctx, bool aligned)
     return cranelift_mem_flags_with_aligned(ctx->builder, flags, aligned);
 }
 
-static CraneliftValue cl_bitcast(struct CLBuilder *ctx, CraneliftType type, CraneliftValue value)
-{
-    CraneliftMemFlags flags = cranelift_mem_flags_new(ctx->builder);
-    flags = cranelift_mem_flags_with_endianness(ctx->builder, flags, CRANELIFT_ENDIANNESS_LITTLE);
-    return cranelift_bitcast(ctx->builder, type, flags, value);
-}
-
 static void cl_emit_va_start_x86_64(struct CLBuilder *ctx, struct LirValue *ptr)
 {
     struct LirSignature *sig = ctx->function->signature;
@@ -1137,199 +1117,6 @@ static CraneliftValue cl_emit_atomic_rmw(struct CLBuilder *ctx, struct LirAtomic
     return cranelift_atomic_rmw(ctx->builder, type, flags, op, addr, value);
 }
 
-static CraneliftValue cl_emit_bitrev(struct CLBuilder *ctx, struct LirUnaryInst *inst)
-{
-    CraneliftValue value = cl_value(ctx, inst->value);
-    if (inst->value->type->kind != LIR_TYPE_VECTOR)
-        return cranelift_bitrev(ctx->builder, value);
-
-    auto type = container_of(inst->value->type, struct LirVectorType, type);
-
-    CraneliftValue result = value;
-    for (u32 i = 0; i < type->count; i++) {
-        CraneliftValue lane = cranelift_extractlane(ctx->builder, value, i);
-        result = cranelift_insertlane(ctx->builder, result, cranelift_bitrev(ctx->builder, lane), i);
-    }
-
-    return result;
-}
-
-static CraneliftValue cl_emit_clz(struct CLBuilder *ctx, struct LirUnaryInst *inst)
-{
-    CraneliftValue value = cl_value(ctx, inst->value);
-    if (inst->value->type->kind != LIR_TYPE_VECTOR)
-        return cranelift_clz(ctx->builder, value);
-
-    auto type = container_of(inst->value->type, struct LirVectorType, type);
-
-    CraneliftValue result = value;
-    for (u32 i = 0; i < type->count; i++) {
-        CraneliftValue lane = cranelift_extractlane(ctx->builder, value, i);
-        result = cranelift_insertlane(ctx->builder, result, cranelift_clz(ctx->builder, lane), i);
-    }
-
-    return result;
-}
-
-static bool cl_shift_amount(struct CLBuilder *ctx, struct LirBinaryInst *inst, CraneliftValue *amount)
-{
-    struct LirValue *rhs = inst->rhs;
-    if (rhs->type->kind != LIR_TYPE_VECTOR) {
-        *amount = cl_value(ctx, rhs);
-        return true;
-    }
-
-    if (rhs->inst->kind != LIR_INST_VCONST)
-        return false;
-
-    auto derived = container_of(rhs->inst, struct LirVConstInst, inst);
-    auto type = container_of(rhs->type, struct LirVectorType, type);
-
-    u64 size = lir_type_sizeof(type->elem);
-    for (u32 i = 1; i < type->count; i++) {
-        if (memcmp(derived->bytes, derived->bytes + i * size, size))
-            return false;
-    }
-
-    *amount = cranelift_iconst(ctx->builder, CRANELIFT_TYPE_I8, derived->bytes[0]);
-    return true;
-}
-
-static CraneliftValue cl_emit_ishl(struct CLBuilder *ctx, struct LirBinaryInst *inst)
-{
-    CraneliftValue value = cl_value(ctx, inst->lhs);
-
-    CraneliftValue amount;
-    if (cl_shift_amount(ctx, inst, &amount))
-        return cranelift_ishl(ctx->builder, value, amount);
-
-    auto type = container_of(inst->lhs->type, struct LirVectorType, type);
-    CraneliftValue amounts = cl_value(ctx, inst->rhs);
-
-    CraneliftValue result = value;
-    for (u32 i = 0; i < type->count; i++) {
-        CraneliftValue lane = cranelift_extractlane(ctx->builder, value, i);
-        amount = cranelift_extractlane(ctx->builder, amounts, i);
-        result = cranelift_insertlane(ctx->builder, result, cranelift_ishl(ctx->builder, lane, amount), i);
-    }
-
-    return result;
-}
-
-static CraneliftValue cl_emit_ushr(struct CLBuilder *ctx, struct LirBinaryInst *inst)
-{
-    CraneliftValue value = cl_value(ctx, inst->lhs);
-
-    CraneliftValue amount;
-    if (cl_shift_amount(ctx, inst, &amount))
-        return cranelift_ushr(ctx->builder, value, amount);
-
-    auto type = container_of(inst->lhs->type, struct LirVectorType, type);
-    CraneliftValue amounts = cl_value(ctx, inst->rhs);
-
-    CraneliftValue result = value;
-    for (u32 i = 0; i < type->count; i++) {
-        CraneliftValue lane = cranelift_extractlane(ctx->builder, value, i);
-        amount = cranelift_extractlane(ctx->builder, amounts, i);
-        result = cranelift_insertlane(ctx->builder, result, cranelift_ushr(ctx->builder, lane, amount), i);
-    }
-
-    return result;
-}
-
-static CraneliftValue cl_emit_sshr(struct CLBuilder *ctx, struct LirBinaryInst *inst)
-{
-    CraneliftValue value = cl_value(ctx, inst->lhs);
-
-    CraneliftValue amount;
-    if (cl_shift_amount(ctx, inst, &amount))
-        return cranelift_sshr(ctx->builder, value, amount);
-
-    auto type = container_of(inst->lhs->type, struct LirVectorType, type);
-    CraneliftValue amounts = cl_value(ctx, inst->rhs);
-
-    CraneliftValue result = value;
-    for (u32 i = 0; i < type->count; i++) {
-        CraneliftValue lane = cranelift_extractlane(ctx->builder, value, i);
-        amount = cranelift_extractlane(ctx->builder, amounts, i);
-        result = cranelift_insertlane(ctx->builder, result, cranelift_sshr(ctx->builder, lane, amount), i);
-    }
-
-    return result;
-}
-
-static CraneliftValue cl_widen(struct CLBuilder *ctx, CraneliftValue value, struct LirType *type)
-{
-    auto vector = container_of(type, struct LirVectorType, type);
-
-    // note: a 64-bit vector is computed as the low half of a 128-bit one with twice the lanes.
-    struct LirVectorType *wide = lir_type_vector(ctx->module->module, vector->elem, vector->count * 2);
-
-    value = cl_bitcast(ctx, CRANELIFT_TYPE_I64, value);
-    value = cranelift_scalar_to_vector(ctx->builder, CRANELIFT_TYPE_I64X2, value);
-    return cl_bitcast(ctx, cl_vector_type(ctx->module, wide), value);
-}
-
-static CraneliftValue cl_emit_ireduce(struct CLBuilder *ctx, struct LirCastInst *inst)
-{
-    CraneliftValue value = cl_value(ctx, inst->value);
-    if (inst->type->kind != LIR_TYPE_VECTOR)
-        return cranelift_ireduce(ctx->builder, cl_builtin_type(ctx->module, inst->type), value);
-
-    // note: the even lanes of the vector seen with half as wide lanes are its truncated lanes.
-    auto type = container_of(inst->type, struct LirVectorType, type);
-    u64 size = lir_type_sizeof(type->elem);
-
-    u8 mask[16] = {};
-    for (u64 i = 0; i < type->count * size; i++) {
-        mask[i] = i / size * size * 2 + i % size;
-    }
-
-    CraneliftImmediate immediate = cranelift_immediates_push(ctx->builder, mask, sizeof mask);
-    value = cl_bitcast(ctx, CRANELIFT_TYPE_I8X16, value);
-    value = cranelift_shuffle(ctx->builder, value, value, immediate);
-
-    value = cl_bitcast(ctx, CRANELIFT_TYPE_I64X2, value);
-    value = cranelift_extractlane(ctx->builder, value, 0);
-
-    return cl_bitcast(ctx, cl_vector_type(ctx->module, type), value);
-}
-
-static CraneliftValue cl_emit_sextend(struct CLBuilder *ctx, struct LirCastInst *inst)
-{
-    CraneliftValue value = cl_value(ctx, inst->value);
-    if (inst->type->kind != LIR_TYPE_VECTOR)
-        return cranelift_sextend(ctx->builder, cl_builtin_type(ctx->module, inst->type), value);
-
-    return cranelift_swiden_low(ctx->builder, cl_widen(ctx, value, inst->value->type));
-}
-
-static CraneliftValue cl_emit_uextend(struct CLBuilder *ctx, struct LirCastInst *inst)
-{
-    CraneliftValue value = cl_value(ctx, inst->value);
-    if (inst->type->kind != LIR_TYPE_VECTOR)
-        return cranelift_uextend(ctx->builder, cl_builtin_type(ctx->module, inst->type), value);
-
-    return cranelift_uwiden_low(ctx->builder, cl_widen(ctx, value, inst->value->type));
-}
-
-static CraneliftValue cl_emit_select(struct CLBuilder *ctx, struct LirSelectInst *inst)
-{
-    CraneliftValue cond = cl_value(ctx, inst->cond);
-    CraneliftValue then_value = cl_value(ctx, inst->then_value);
-    CraneliftValue else_value = cl_value(ctx, inst->else_value);
-
-    if (inst->cond->type->kind != LIR_TYPE_VECTOR)
-        return cranelift_select(ctx->builder, cond, then_value, else_value);
-
-    struct LirType *type = inst->then_value->type;
-    if (!lir_type_equal(inst->cond->type, type)) {
-        cond = cl_bitcast(ctx, cl_builtin_type(ctx->module, type), cond);
-    }
-
-    return cranelift_bitselect(ctx->builder, cond, then_value, else_value);
-}
-
 static void cl_call_results(struct CLBuilder *ctx, struct LirInst *inst, struct LirSignature *signature,
                             CraneliftInst call)
 {
@@ -1422,14 +1209,27 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         auto derived = container_of(inst, struct LirCastInst, inst);
         CraneliftValue value = cl_value(ctx, derived->value);
         CraneliftType type = cl_builtin_type(ctx->module, derived->type);
-        CraneliftValue result = cl_bitcast(ctx, type, value);
+        CraneliftMemFlags flags = cranelift_mem_flags_new(ctx->builder);
+        flags = cranelift_mem_flags_with_endianness(ctx->builder, flags, CRANELIFT_ENDIANNESS_LITTLE);
+        CraneliftValue result = cranelift_bitcast(ctx->builder, type, flags, value);
         cl_result_put(ctx, inst, 0, result);
         break;
     }
 
     case LIR_INST_BITREV: {
         auto derived = container_of(inst, struct LirUnaryInst, inst);
-        CraneliftValue value = cl_emit_bitrev(ctx, derived);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        CraneliftValue result = cranelift_bitrev(ctx->builder, value);
+        cl_result_put(ctx, inst, 0, result);
+        break;
+    }
+
+    case LIR_INST_BITSELECT: {
+        auto derived = container_of(inst, struct LirSelectInst, inst);
+        CraneliftValue mask = cl_value(ctx, derived->cond);
+        CraneliftValue then_value = cl_value(ctx, derived->then_value);
+        CraneliftValue else_value = cl_value(ctx, derived->else_value);
+        CraneliftValue value = cranelift_bitselect(ctx->builder, mask, then_value, else_value);
         cl_result_put(ctx, inst, 0, value);
         break;
     }
@@ -1511,8 +1311,9 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
 
     case LIR_INST_CLZ: {
         auto derived = container_of(inst, struct LirUnaryInst, inst);
-        CraneliftValue value = cl_emit_clz(ctx, derived);
-        cl_result_put(ctx, inst, 0, value);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        CraneliftValue result = cranelift_clz(ctx->builder, value);
+        cl_result_put(ctx, inst, 0, result);
         break;
     }
 
@@ -1940,9 +1741,20 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
+    case LIR_INST_ICONCAT: {
+        auto derived = container_of(inst, struct LirBinaryInst, inst);
+        CraneliftValue lhs = cl_value(ctx, derived->lhs);
+        CraneliftValue rhs = cl_value(ctx, derived->rhs);
+        CraneliftValue result = cranelift_iconcat(ctx->builder, lhs, rhs);
+        cl_result_put(ctx, inst, 0, result);
+        break;
+    }
+
     case LIR_INST_ICONST: {
         auto derived = container_of(inst, struct LirIConstInst, inst);
-        cl_result_put(ctx, inst, 0, cl_emit_iconst(ctx, derived));
+        CraneliftType type = cl_builtin_type(ctx->module, derived->type);
+        CraneliftValue value = cranelift_iconst(ctx->builder, type, derived->value.lo);
+        cl_result_put(ctx, inst, 0, value);
         break;
     }
 
@@ -1974,15 +1786,19 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
 
     case LIR_INST_IREDUCE: {
         auto derived = container_of(inst, struct LirCastInst, inst);
-        CraneliftValue value = cl_emit_ireduce(ctx, derived);
-        cl_result_put(ctx, inst, 0, value);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        CraneliftType type = cl_builtin_type(ctx->module, derived->type);
+        CraneliftValue result = cranelift_ireduce(ctx->builder, type, value);
+        cl_result_put(ctx, inst, 0, result);
         break;
     }
 
     case LIR_INST_ISHL: {
         auto derived = container_of(inst, struct LirBinaryInst, inst);
-        CraneliftValue value = cl_emit_ishl(ctx, derived);
-        cl_result_put(ctx, inst, 0, value);
+        CraneliftValue lhs = cl_value(ctx, derived->lhs);
+        CraneliftValue rhs = cl_value(ctx, derived->rhs);
+        CraneliftValue result = cranelift_ishl(ctx->builder, lhs, rhs);
+        cl_result_put(ctx, inst, 0, result);
         break;
     }
 
@@ -2082,6 +1898,15 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
+    case LIR_INST_SCALAR_TO_VECTOR: {
+        auto derived = container_of(inst, struct LirCastInst, inst);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        CraneliftType type = cl_builtin_type(ctx->module, derived->type);
+        CraneliftValue result = cranelift_scalar_to_vector(ctx->builder, type, value);
+        cl_result_put(ctx, inst, 0, result);
+        break;
+    }
+
     case LIR_INST_SDIV: {
         auto derived = container_of(inst, struct LirBinaryInst, inst);
         CraneliftValue lhs = cl_value(ctx, derived->lhs);
@@ -2093,7 +1918,10 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
 
     case LIR_INST_SELECT: {
         auto derived = container_of(inst, struct LirSelectInst, inst);
-        CraneliftValue value = cl_emit_select(ctx, derived);
+        CraneliftValue cond = cl_value(ctx, derived->cond);
+        CraneliftValue then_value = cl_value(ctx, derived->then_value);
+        CraneliftValue else_value = cl_value(ctx, derived->else_value);
+        CraneliftValue value = cranelift_select(ctx->builder, cond, then_value, else_value);
         cl_result_put(ctx, inst, 0, value);
         break;
     }
@@ -2104,7 +1932,19 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
 
     case LIR_INST_SEXTEND: {
         auto derived = container_of(inst, struct LirCastInst, inst);
-        CraneliftValue value = cl_emit_sextend(ctx, derived);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        CraneliftType type = cl_builtin_type(ctx->module, derived->type);
+        CraneliftValue result = cranelift_sextend(ctx->builder, type, value);
+        cl_result_put(ctx, inst, 0, result);
+        break;
+    }
+
+    case LIR_INST_SHUFFLE: {
+        auto derived = container_of(inst, struct LirShuffleInst, inst);
+        CraneliftValue a = cl_value(ctx, derived->a);
+        CraneliftValue b = cl_value(ctx, derived->b);
+        CraneliftImmediate mask = cranelift_immediates_push(ctx->builder, derived->mask, sizeof derived->mask);
+        CraneliftValue value = cranelift_shuffle(ctx->builder, a, b, mask);
         cl_result_put(ctx, inst, 0, value);
         break;
     }
@@ -2140,6 +1980,15 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
+    case LIR_INST_SMULHI: {
+        auto derived = container_of(inst, struct LirBinaryInst, inst);
+        CraneliftValue lhs = cl_value(ctx, derived->lhs);
+        CraneliftValue rhs = cl_value(ctx, derived->rhs);
+        CraneliftValue result = cranelift_smulhi(ctx->builder, lhs, rhs);
+        cl_result_put(ctx, inst, 0, result);
+        break;
+    }
+
     case LIR_INST_SPLAT: {
         auto derived = container_of(inst, struct LirCastInst, inst);
         CraneliftValue value = cl_value(ctx, derived->value);
@@ -2168,8 +2017,10 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
 
     case LIR_INST_SSHR: {
         auto derived = container_of(inst, struct LirBinaryInst, inst);
-        CraneliftValue value = cl_emit_sshr(ctx, derived);
-        cl_result_put(ctx, inst, 0, value);
+        CraneliftValue lhs = cl_value(ctx, derived->lhs);
+        CraneliftValue rhs = cl_value(ctx, derived->rhs);
+        CraneliftValue result = cranelift_sshr(ctx->builder, lhs, rhs);
+        cl_result_put(ctx, inst, 0, result);
         break;
     }
 
@@ -2195,6 +2046,14 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         CraneliftValue src = cl_value(ctx, derived->src);
         CraneliftValue dst = cl_address(ctx, derived->dst, &offset);
         cranelift_store(ctx->builder, flags, src, dst, offset);
+        break;
+    }
+
+    case LIR_INST_SWIDEN_LOW: {
+        auto derived = container_of(inst, struct LirUnaryInst, inst);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        CraneliftValue result = cranelift_swiden_low(ctx->builder, value);
+        cl_result_put(ctx, inst, 0, result);
         break;
     }
 
@@ -2244,8 +2103,10 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
 
     case LIR_INST_UEXTEND: {
         auto derived = container_of(inst, struct LirCastInst, inst);
-        CraneliftValue value = cl_emit_uextend(ctx, derived);
-        cl_result_put(ctx, inst, 0, value);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        CraneliftType type = cl_builtin_type(ctx->module, derived->type);
+        CraneliftValue result = cranelift_uextend(ctx->builder, type, value);
+        cl_result_put(ctx, inst, 0, result);
         break;
     }
 
@@ -2280,6 +2141,15 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
+    case LIR_INST_UMULHI: {
+        auto derived = container_of(inst, struct LirBinaryInst, inst);
+        CraneliftValue lhs = cl_value(ctx, derived->lhs);
+        CraneliftValue rhs = cl_value(ctx, derived->rhs);
+        CraneliftValue result = cranelift_umulhi(ctx->builder, lhs, rhs);
+        cl_result_put(ctx, inst, 0, result);
+        break;
+    }
+
     case LIR_INST_UREM: {
         auto derived = container_of(inst, struct LirBinaryInst, inst);
         CraneliftValue lhs = cl_value(ctx, derived->lhs);
@@ -2291,8 +2161,10 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
 
     case LIR_INST_USHR: {
         auto derived = container_of(inst, struct LirBinaryInst, inst);
-        CraneliftValue value = cl_emit_ushr(ctx, derived);
-        cl_result_put(ctx, inst, 0, value);
+        CraneliftValue lhs = cl_value(ctx, derived->lhs);
+        CraneliftValue rhs = cl_value(ctx, derived->rhs);
+        CraneliftValue result = cranelift_ushr(ctx->builder, lhs, rhs);
+        cl_result_put(ctx, inst, 0, result);
         break;
     }
 
@@ -2306,6 +2178,14 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
 
         cl_result_put(ctx, inst, 0, result);
         cl_result_put(ctx, inst, 1, overflow);
+        break;
+    }
+
+    case LIR_INST_UWIDEN_LOW: {
+        auto derived = container_of(inst, struct LirUnaryInst, inst);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        CraneliftValue result = cranelift_uwiden_low(ctx->builder, value);
+        cl_result_put(ctx, inst, 0, result);
         break;
     }
 
