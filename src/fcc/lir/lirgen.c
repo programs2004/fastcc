@@ -2882,25 +2882,28 @@ static struct LirgenValues *lirgen_emit_load(struct Lirgen *ctx, struct LoadInst
     return lirgen_single(ctx, value);
 }
 
-static void lirgen_emit_memcpy_chunk(struct Lirgen *ctx, struct LirValue *dst, u64 dst_align, struct LirValue *src,
-                                     u64 src_align, u64 offset, u64 size)
+static bool lirgen_memory_is_small(u64 size)
 {
-    struct LirType *type = &lir_type_vector(ctx->module, lir_type_i8(), size)->type;
-
-    struct LirValue *src_address = lir_emit_iadd_imm(&ctx->builder, src, u64_to_mpi(offset));
-    struct LirValue *value = lir_emit_load(&ctx->builder, type, src_address, lirgen_alignment(src_align, offset));
-
-    struct LirValue *dst_address = lir_emit_iadd_imm(&ctx->builder, dst, u64_to_mpi(offset));
-    lir_emit_store(&ctx->builder, dst_address, value, lirgen_alignment(dst_align, offset));
+    return size / lirgen_alignment(8, size) <= 4;
 }
 
-static void lirgen_emit_memcpy_inline(struct Lirgen *ctx, struct LirValue *dst, u64 dst_align, struct LirValue *src,
-                                      u64 src_align, u64 size)
+static void lirgen_emit_memcpy_inline(struct Lirgen *ctx, struct LirValue *dst, struct LirValue *src, u64 align,
+                                      u64 size)
 {
-    u64 width = min(rounddown_pow_of_two(size), zu(16));
-    for (u64 i = 0; i < size; i += width) {
-        u64 offset = min(i, size - width);
-        lirgen_emit_memcpy_chunk(ctx, dst, dst_align, src, src_align, offset, width);
+    u64 access = lirgen_alignment(8, size);
+    struct LirType *type = lirgen_integer_type(access * 8);
+
+    u64 count = size / access;
+    struct LirValue **values = arena_bump(&ctx->arena, count * sizeof(struct LirValue *));
+
+    for (u64 i = 0; i < count; i++) {
+        struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, src, u64_to_mpi(i * access));
+        values[i] = lir_emit_load(&ctx->builder, type, address, lirgen_alignment(align, i * access));
+    }
+
+    for (u64 i = 0; i < count; i++) {
+        struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, dst, u64_to_mpi(i * access));
+        lir_emit_store(&ctx->builder, address, values[i], lirgen_alignment(align, i * access));
     }
 }
 
@@ -2913,43 +2916,22 @@ static void lirgen_emit_memcpy(struct Lirgen *ctx, struct MemCpyInst *inst)
     struct LirValue *src = lirgen_value(ctx, inst->src);
 
     if (inst->len->kind == MIR_VALUE_INTEGER) {
-        auto value = container_of(inst->len, struct MirIntegerValue, value);
-        u64 size = mpi_to_u64(value->number);
-        if (size <= 32 || inst->kind == MIR_INST_MEMCPY_INLINE) {
-            lirgen_emit_memcpy_inline(ctx, dst, inst->dst_alignment, src, inst->src_alignment, size);
+        auto derived = container_of(inst->len, struct MirIntegerValue, value);
+        u64 size = mpi_to_u64(derived->number);
+
+        if (lirgen_memory_is_small(size) || inst->kind == MIR_INST_MEMCPY_INLINE) {
+            u64 align = min(inst->dst_alignment, inst->src_alignment);
+            lirgen_emit_memcpy_inline(ctx, dst, src, align, size);
             return;
         }
     }
 
+    struct LirValue *len = lirgen_value(ctx, inst->len);
+    len = lirgen_zext(ctx, inst->len->type, len);
+    len = lirgen_integral_cast(ctx, len, lir_type_i64());
+
     struct LirValue *result;
-    struct LirValue *args[] = {dst, src, lirgen_value(ctx, inst->len)};
-    lirgen_emit_libcall(ctx, "memcpy", lir_type_i64(), 1, args, 3, &result);
-}
-
-static void lirgen_emit_memmove_inline(struct Lirgen *ctx, struct LirValue *dst, u64 dst_align, struct LirValue *src,
-                                       u64 src_align, u64 size)
-{
-    u64 lo = min(rounddown_pow_of_two(size), zu(16));
-    struct LirType *first_type = &lir_type_vector(ctx->module, lir_type_i8(), lo)->type;
-    struct LirValue *first = lir_emit_load(&ctx->builder, first_type, src, src_align);
-
-    if (size == lo) {
-        lir_emit_store(&ctx->builder, dst, first, dst_align);
-        return;
-    }
-
-    u64 hi = roundup_pow_of_two(size - lo);
-    u64 offset = size - hi;
-    struct LirType *last_type = &lir_type_vector(ctx->module, lir_type_i8(), hi)->type;
-
-    u64 tail_src_align = lirgen_alignment(src_align, offset);
-    struct LirValue *src_address = lir_emit_iadd_imm(&ctx->builder, src, u64_to_mpi(offset));
-    struct LirValue *last = lir_emit_load(&ctx->builder, last_type, src_address, tail_src_align);
-    lir_emit_store(&ctx->builder, dst, first, dst_align);
-
-    u64 tail_dst_align = lirgen_alignment(dst_align, offset);
-    struct LirValue *dst_address = lir_emit_iadd_imm(&ctx->builder, dst, u64_to_mpi(offset));
-    lir_emit_store(&ctx->builder, dst_address, last, tail_dst_align);
+    lirgen_emit_libcall(ctx, "memcpy", lir_type_i64(), 1, (struct LirValue *[]){dst, src, len}, 3, &result);
 }
 
 static void lirgen_emit_memmove(struct Lirgen *ctx, struct MemCpyInst *inst)
@@ -2961,50 +2943,45 @@ static void lirgen_emit_memmove(struct Lirgen *ctx, struct MemCpyInst *inst)
     struct LirValue *src = lirgen_value(ctx, inst->src);
 
     if (inst->len->kind == MIR_VALUE_INTEGER) {
-        auto value = container_of(inst->len, struct MirIntegerValue, value);
-        u64 size = mpi_to_u64(value->number);
-        if (size <= 32) {
-            lirgen_emit_memmove_inline(ctx, dst, inst->dst_alignment, src, inst->src_alignment, size);
+        auto derived = container_of(inst->len, struct MirIntegerValue, value);
+        u64 size = mpi_to_u64(derived->number);
+
+        if (lirgen_memory_is_small(size)) {
+            u64 align = min(inst->dst_alignment, inst->src_alignment);
+            lirgen_emit_memcpy_inline(ctx, dst, src, align, size);
             return;
         }
     }
 
+    struct LirValue *len = lirgen_value(ctx, inst->len);
+    len = lirgen_zext(ctx, inst->len->type, len);
+    len = lirgen_integral_cast(ctx, len, lir_type_i64());
+
     struct LirValue *result;
-    struct LirValue *args[] = {dst, src, lirgen_value(ctx, inst->len)};
-    lirgen_emit_libcall(ctx, "memmove", lir_type_i64(), 1, args, 3, &result);
+    lirgen_emit_libcall(ctx, "memmove", lir_type_i64(), 1, (struct LirValue *[]){dst, src, len}, 3, &result);
 }
 
-static void lirgen_emit_memset_inline(struct Lirgen *ctx, struct LirValue *dst, struct LirValue *val, u64 align,
+static void lirgen_emit_memset_inline(struct Lirgen *ctx, struct LirValue *dst, struct MirValue *val, u64 align,
                                       u64 size)
 {
-    u64 width = min(rounddown_pow_of_two(size), zu(16));
-    if (width == 16) {
-        struct LirType *type = &lir_type_vector(ctx->module, lir_type_i8(), 16)->type;
-        if (val->inst->kind == LIR_INST_ICONST) {
-            auto derived = container_of(val->inst, struct LirIConstInst, inst);
-            unsigned char bytes[16];
-            memset(bytes, mpi_to_u64(derived->value), sizeof bytes);
-            val = lir_emit_vconst(&ctx->builder, type, bytes);
-        } else {
-            val = lir_emit_splat(&ctx->builder, val, type);
-        }
+    u64 access = lirgen_alignment(8, size);
+    struct LirType *type = lirgen_integer_type(access * 8);
+    struct mpi splat = mpi_new(access * 8, 0x0101010101010101ULL, 0);
+
+    struct LirValue *value;
+    if (val->kind == MIR_VALUE_INTEGER) {
+        auto derived = container_of(val, struct MirIntegerValue, value);
+        u8 byte = mpi_to_u64(derived->number);
+        value = lir_emit_iconst(&ctx->builder, type, mpi_imul_imm_u(splat, byte));
     } else {
-        u64 mask = 0x0101010101010101ULL;
-        struct LirType *type = lirgen_integer_type(width * 8);
-        if (val->inst->kind == LIR_INST_ICONST) {
-            auto derived = container_of(val->inst, struct LirIConstInst, inst);
-            u8 value = mpi_to_u64(derived->value);
-            val = lir_emit_iconst(&ctx->builder, type, u64_to_mpi(value * mask));
-        } else {
-            val = lir_emit_uextend(&ctx->builder, val, type);
-            val = lir_emit_imul_imm(&ctx->builder, val, u64_to_mpi(mask));
-        }
+        struct LirValue *byte = lirgen_value(ctx, val);
+        value = lir_emit_uextend(&ctx->builder, byte, type);
+        value = lir_emit_imul_imm(&ctx->builder, value, splat);
     }
 
-    for (u64 i = 0; i < size; i += width) {
-        u64 offset = min(i, size - width);
+    for (u64 offset = 0; offset < size; offset += access) {
         struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, dst, u64_to_mpi(offset));
-        lir_emit_store(&ctx->builder, address, val, lirgen_alignment(align, offset));
+        lir_emit_store(&ctx->builder, address, value, lirgen_alignment(align, offset));
     }
 }
 
@@ -3014,23 +2991,26 @@ static void lirgen_emit_memset(struct Lirgen *ctx, struct MemSetInst *inst)
         return;
 
     struct LirValue *dst = lirgen_value(ctx, inst->dst);
-    struct LirValue *val = lirgen_value(ctx, inst->val);
-
     if (inst->len->kind == MIR_VALUE_INTEGER) {
         auto derived = container_of(inst->len, struct MirIntegerValue, value);
         u64 size = mpi_to_u64(derived->number);
-        if (size <= 32 || inst->kind == MIR_INST_MEMSET_INLINE) {
-            lirgen_emit_memset_inline(ctx, dst, val, inst->alignment, size);
+
+        bool small = inst->val->kind == MIR_VALUE_INTEGER && lirgen_memory_is_small(size);
+        if (small || inst->kind == MIR_INST_MEMSET_INLINE) {
+            lirgen_emit_memset_inline(ctx, dst, inst->val, inst->alignment, size);
             return;
         }
     }
 
+    struct LirValue *val = lirgen_value(ctx, inst->val);
     val = lir_emit_uextend(&ctx->builder, val, lir_type_i32());
+
     struct LirValue *len = lirgen_value(ctx, inst->len);
-    struct LirValue *args[] = {dst, val, len};
+    len = lirgen_zext(ctx, inst->len->type, len);
+    len = lirgen_integral_cast(ctx, len, lir_type_i64());
 
     struct LirValue *result;
-    lirgen_emit_libcall(ctx, "memset", lir_type_i64(), 1, args, 3, &result);
+    lirgen_emit_libcall(ctx, "memset", lir_type_i64(), 1, (struct LirValue *[]){dst, val, len}, 3, &result);
 }
 
 static struct LirgenValues *lirgen_emit_nearest(struct Lirgen *ctx, struct UnaryInst *inst)
@@ -5190,7 +5170,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         auto derived = container_of(inst, struct VACopyInst, inst);
         struct LirValue *dst = lirgen_value(ctx, derived->dst);
         struct LirValue *src = lirgen_value(ctx, derived->src);
-        lirgen_emit_memcpy_inline(ctx, dst, 8, src, 8, ctx->module->target->size_valist);
+        lirgen_emit_memcpy_inline(ctx, dst, src, 8, ctx->module->target->size_valist);
         return nullptr;
     }
 
