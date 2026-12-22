@@ -779,9 +779,10 @@ static CraneliftFuncRef cl_import_function(struct CLBuilder *ctx, CraneliftFuncI
     return cranelift_import_function(ctx->builder, name, sig_ref, true);
 }
 
-static CraneliftInst cl_call(struct CLBuilder *ctx, struct LirCallInst *inst, struct LirFunction *function)
+static CraneliftInst cl_call(struct CLBuilder *ctx, struct LirCallInst *inst)
 {
     struct CLModule *module = ctx->module;
+    struct LirFunction *function = inst->function;
     struct LirSignature *signature = inst->signature;
 
     size_t count;
@@ -807,7 +808,7 @@ static CraneliftInst cl_call(struct CLBuilder *ctx, struct LirCallInst *inst, st
     return cranelift_call(ctx->builder, func_ref, values, count);
 }
 
-static CraneliftInst cl_call_indirect(struct CLBuilder *ctx, struct LirCallInst *inst)
+static CraneliftInst cl_call_indirect(struct CLBuilder *ctx, struct LirCallIndirectInst *inst)
 {
     struct LirSignature *signature = inst->signature;
     CraneliftSignature *new = call_signature_create(ctx->module, signature);
@@ -1342,26 +1343,6 @@ static CraneliftValue cl_emit_uextend(struct CLBuilder *ctx, struct LirCastInst 
     return cranelift_uwiden_low(ctx->builder, cl_widen(ctx, value, inst->value->type));
 }
 
-static void cl_emit_call(struct CLBuilder *ctx, struct LirCallInst *inst)
-{
-    struct LirInst *callee = inst->callee->inst;
-    struct LirSignature *signature = inst->signature;
-
-    CraneliftInst call;
-    if (callee->kind == LIR_INST_FUNC_ADDR) {
-        auto value = container_of(callee, struct LirFuncAddrInst, inst);
-        call = cl_call(ctx, inst, value->function);
-    } else {
-        call = cl_call_indirect(ctx, inst);
-    }
-
-    size_t num_results = list_count_nodes(&signature->returns);
-    for (size_t i = 0; i < num_results; i++) {
-        CraneliftValue value = cranelift_inst_result(ctx->builder, call, i);
-        cl_result_put(ctx, &inst->inst, i, value);
-    }
-}
-
 static CraneliftValue cl_emit_select(struct CLBuilder *ctx, struct LirSelectInst *inst)
 {
     CraneliftValue cond = cl_value(ctx, inst->cond);
@@ -1377,6 +1358,16 @@ static CraneliftValue cl_emit_select(struct CLBuilder *ctx, struct LirSelectInst
     }
 
     return cranelift_bitselect(ctx->builder, cond, then_value, else_value);
+}
+
+static void cl_call_results(struct CLBuilder *ctx, struct LirInst *inst, struct LirSignature *signature,
+                            CraneliftInst call)
+{
+    size_t num_results = list_count_nodes(&signature->returns);
+    for (size_t i = 0; i < num_results; i++) {
+        CraneliftValue value = cranelift_inst_result(ctx->builder, call, i);
+        cl_result_put(ctx, inst, i, value);
+    }
 }
 
 static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
@@ -1503,9 +1494,17 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
+    case LIR_INST_CALL_INDIRECT: {
+        auto derived = container_of(inst, struct LirCallIndirectInst, inst);
+        CraneliftInst call = cl_call_indirect(ctx, derived);
+        cl_call_results(ctx, inst, derived->signature, call);
+        break;
+    }
+
     case LIR_INST_CALL: {
         auto derived = container_of(inst, struct LirCallInst, inst);
-        cl_emit_call(ctx, derived);
+        CraneliftInst call = cl_call(ctx, derived);
+        cl_call_results(ctx, inst, derived->signature, call);
         break;
     }
 

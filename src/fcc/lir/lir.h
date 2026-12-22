@@ -241,6 +241,7 @@ struct LirInst {
         LIR_INST_BRIF,
         LIR_INST_BSWAP,
         LIR_INST_BXOR,
+        LIR_INST_CALL_INDIRECT,
         LIR_INST_CALL,
         LIR_INST_CEIL,
         LIR_INST_CLZ,
@@ -417,12 +418,26 @@ struct LirCallInst {
     };
 
     struct LirSignature *signature;
+    struct LirFunction *function;
+    struct LirValue *args[];
+};
+
+struct LirInst *lir_emit_call(struct LirBuilder *ctx, struct LirSignature *signature, struct LirFunction *function,
+                              struct LirValue *args[], struct LirValue *results[]);
+
+struct LirCallIndirectInst {
+    union {
+        struct LirInst;
+        struct LirInst inst;
+    };
+
+    struct LirSignature *signature;
     struct LirValue *callee;
     struct LirValue *args[];
 };
 
-struct LirCallInst *lir_emit_call(struct LirBuilder *ctx, struct LirSignature *signature, struct LirValue *callee,
-                                  struct LirValue *args[], struct LirValue *results[]);
+struct LirInst *lir_emit_call_indirect(struct LirBuilder *ctx, struct LirSignature *signature, struct LirValue *callee,
+                                       struct LirValue *args[], struct LirValue *results[]);
 
 struct LirFuncAddrInst {
     union {
