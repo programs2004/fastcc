@@ -269,7 +269,9 @@ struct LirInst {
         LIR_INST_FCOPYSIGN,
         LIR_INST_FCVT_FROM_SINT,
         LIR_INST_FCVT_FROM_UINT,
+        LIR_INST_FCVT_TO_SINT_SAT,
         LIR_INST_FCVT_TO_SINT,
+        LIR_INST_FCVT_TO_UINT_SAT,
         LIR_INST_FCVT_TO_UINT,
         LIR_INST_FDEMOTE,
         LIR_INST_FDIV,
@@ -477,6 +479,10 @@ struct LirValue *lir_emit_fdemote(struct LirBuilder *ctx, struct LirValue *value
 struct LirValue *lir_emit_fcvt_to_uint(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
 
 struct LirValue *lir_emit_fcvt_to_sint(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirValue *lir_emit_fcvt_to_uint_sat(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+
+struct LirValue *lir_emit_fcvt_to_sint_sat(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
 
 struct LirValue *lir_emit_fcvt_from_uint(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
 

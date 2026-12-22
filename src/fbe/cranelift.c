@@ -1557,6 +1557,24 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
+    case LIR_INST_FCVT_TO_SINT_SAT: {
+        auto derived = container_of(inst, struct LirCastInst, inst);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        CraneliftType type = cl_builtin_type(ctx->module, derived->type);
+        CraneliftValue result = cranelift_fcvt_to_sint_sat(ctx->builder, type, value);
+        cl_result_put(ctx, inst, 0, result);
+        break;
+    }
+
+    case LIR_INST_FCVT_TO_UINT_SAT: {
+        auto derived = container_of(inst, struct LirCastInst, inst);
+        CraneliftValue value = cl_value(ctx, derived->value);
+        CraneliftType type = cl_builtin_type(ctx->module, derived->type);
+        CraneliftValue result = cranelift_fcvt_to_uint_sat(ctx->builder, type, value);
+        cl_result_put(ctx, inst, 0, result);
+        break;
+    }
+
     case LIR_INST_FDEMOTE: {
         auto derived = container_of(inst, struct LirCastInst, inst);
         CraneliftValue value = cl_value(ctx, derived->value);

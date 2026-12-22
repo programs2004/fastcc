@@ -2106,7 +2106,7 @@ static struct LirgenValues *lirgen_emit_fcvt_to_sint(struct Lirgen *ctx, struct 
 
     struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), src.lanes, count);
     for (u32 i = 0; i < count; i++) {
-        lanes[i] = lir_emit_fcvt_to_sint(&ctx->builder, lanes[i], dst.elem);
+        lanes[i] = lir_emit_fcvt_to_sint_sat(&ctx->builder, lanes[i], dst.elem);
     }
 
     return lirgen_from_lanes(ctx, dst, lanes, count);
@@ -2120,7 +2120,7 @@ static struct LirgenValues *lirgen_emit_fcvt_to_uint(struct Lirgen *ctx, struct 
 
     struct LirValue **lanes = lirgen_lanes(ctx, lirgen_values(ctx, inst->value), src.lanes, count);
     for (u32 i = 0; i < count; i++) {
-        lanes[i] = lir_emit_fcvt_to_uint(&ctx->builder, lanes[i], dst.elem);
+        lanes[i] = lir_emit_fcvt_to_uint_sat(&ctx->builder, lanes[i], dst.elem);
     }
 
     return lirgen_from_lanes(ctx, dst, lanes, count);
