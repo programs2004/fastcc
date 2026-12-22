@@ -633,18 +633,26 @@ static struct LirgenValues *lirgen_values(struct Lirgen *ctx, struct MirValue *s
                 if (elem->kind == MIR_VALUE_FLOAT) {
                     struct mpf number = container_of(elem, struct MirFloatValue, value)->number;
                     mpf_memcpy(bytes + lane * size, number);
-                    continue;
-                }
+                } else if (elem->kind == MIR_VALUE_INTEGER) {
+                    struct mpi number = container_of(elem, struct MirIntegerValue, value)->number;
+                    if (number.size == 1) {
+                        number = mpi_sextend(number, size * 8);
+                    }
 
-                struct mpi number = container_of(elem, struct MirIntegerValue, value)->number;
-                if (number.size == 1) {
-                    number = mpi_sextend(number, size * 8);
+                    mpi_memcpy(bytes + lane * size, number);
                 }
-
-                mpi_memcpy(bytes + lane * size, number);
             }
 
             new->values[i] = lir_emit_vconst(&ctx->builder, type, bytes);
+
+            // note: addresses of globals and functions are not constant bytes, so they are inserted afterwards.
+            for (u32 lane = 0; lane < count; lane++) {
+                struct MirValue *elem = derived->elems[first + lane];
+                if (elem->kind == MIR_VALUE_GLOBAL || elem->kind == MIR_VALUE_FUNCTION) {
+                    struct LirValue *address = lirgen_values(ctx, elem)->values[0];
+                    new->values[i] = lir_emit_insertlane(&ctx->builder, new->values[i], address, lane);
+                }
+            }
         }
 
         return new;
@@ -718,15 +726,24 @@ static void lirgen_data(struct Lirgen *ctx, struct LirData *data, size_t offset,
             u64 position = offset * 8 + i * bits;
             struct MirValue *elem = derived->elems[i];
 
-            if (elem->kind == MIR_VALUE_FLOAT) {
-                struct mpf number = container_of(elem, struct MirFloatValue, value)->number;
-                mpf_memcpy(data->bytes + position / 8, number);
-            } else if (bits >= 8) {
-                struct mpi number = container_of(elem, struct MirIntegerValue, value)->number;
-                mpi_memcpy(data->bytes + position / 8, number);
-            } else {
-                struct mpi number = container_of(elem, struct MirIntegerValue, value)->number;
-                data->bytes[position / 8] |= mpi_to_u64(number) << position % 8;
+            if (elem->kind != MIR_VALUE_INTEGER || bits % 8 == 0) {
+                lirgen_data(ctx, data, position / 8, elem);
+                continue;
+            }
+
+            // note: a lane of a non-byte width may start inside a byte and spill into the next ones.
+            struct mpi number = container_of(elem, struct MirIntegerValue, value)->number;
+
+            u64 done = 0;
+            while (done < bits) {
+                u64 bit = position + done;
+                u64 count = min(8 - bit % 8, bits - done);
+
+                struct mpi rest = mpi_ushr_imm_u(number, done);
+                u64 part = mpi_to_u64(rest) & ((1u << count) - 1);
+
+                data->bytes[bit / 8] |= part << bit % 8;
+                done += count;
             }
         }
 
