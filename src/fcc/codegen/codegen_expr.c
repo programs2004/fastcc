@@ -5181,7 +5181,7 @@ static struct HirValue codegen_builtin_hip_atomic_load(struct codegen *ctx, stru
     // todo: aggregate values need to be copied through memory, which the atomic codegen does not support yet.
     struct QualType *pointee = GetPointeeType(arg1->type->base);
     if (IsAggregateType(type_canonical(pointee->base)))
-        report_fatal_error(ctx->ast->report, "atomic operation on non-scalar type '%T' is not supported", pointee);
+        report_fatal_error("atomic operation on non-scalar type '%T' is not supported", pointee);
 
     struct HirValue ptr = codegen_expr(ctx, arg1);
     struct HirValue order = codegen_expr(ctx, arg2);
@@ -5204,7 +5204,7 @@ static struct HirValue codegen_builtin_hip_atomic_store(struct codegen *ctx, str
     // todo: aggregate values need to be copied through memory, which the atomic codegen does not support yet.
     struct QualType *pointee = GetPointeeType(arg1->type->base);
     if (IsAggregateType(type_canonical(pointee->base)))
-        report_fatal_error(ctx->ast->report, "atomic operation on non-scalar type '%T' is not supported", pointee);
+        report_fatal_error("atomic operation on non-scalar type '%T' is not supported", pointee);
 
     struct HirValue ptr = codegen_expr(ctx, arg1);
     struct HirValue order = codegen_expr(ctx, arg3);
@@ -5225,7 +5225,7 @@ static struct HirValue codegen_builtin_hip_atomic_exchange(struct codegen *ctx, 
     // todo: aggregate values need to be copied through memory, which the atomic codegen does not support yet.
     struct QualType *pointee = GetPointeeType(arg1->type->base);
     if (IsAggregateType(type_canonical(pointee->base)))
-        report_fatal_error(ctx->ast->report, "atomic operation on non-scalar type '%T' is not supported", pointee);
+        report_fatal_error("atomic operation on non-scalar type '%T' is not supported", pointee);
 
     struct HirValue ptr = codegen_expr(ctx, arg1);
     struct HirValue order = codegen_expr(ctx, arg3);
@@ -5252,7 +5252,7 @@ static struct HirValue codegen_builtin_hip_atomic_compare_exchange(struct codege
     // todo: aggregate values need to be copied through memory, which the atomic codegen does not support yet.
     struct QualType *pointee = GetPointeeType(arg1->type->base);
     if (IsAggregateType(type_canonical(pointee->base)))
-        report_fatal_error(ctx->ast->report, "atomic operation on non-scalar type '%T' is not supported", pointee);
+        report_fatal_error("atomic operation on non-scalar type '%T' is not supported", pointee);
 
     struct HirValue ptr = codegen_expr(ctx, arg1);
     struct HirValue order = codegen_expr(ctx, arg4);

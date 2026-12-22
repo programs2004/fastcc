@@ -15,7 +15,6 @@
 
 struct CLModule {
     struct arena arena;
-    struct report *report;
     struct LirModule *module;
 
     CraneliftContext *context;
@@ -78,7 +77,6 @@ static void cl_module_init(struct CLModule *ctx, struct LirModule *module, struc
     arena_init(&ctx->arena);
 
     ctx->module = module;
-    ctx->report = &driver->report;
     ctx->dump = driver->asm_only ? fopen(path, "w") : nullptr;
 
 #ifndef NDEBUG
@@ -210,7 +208,7 @@ static CraneliftType cl_vector_type(struct CLModule *ctx, struct LirVectorType *
 {
     switch (type->elem->kind) {
     case LIR_TYPE_F16:
-        report_fatal_error(ctx->report, "cranelift backend does not support '_Float16'");
+        report_fatal_error("cranelift backend does not support '_Float16'");
 
     case LIR_TYPE_F32:
         switch (type->count) {
@@ -231,7 +229,7 @@ static CraneliftType cl_vector_type(struct CLModule *ctx, struct LirVectorType *
         }
 
     case LIR_TYPE_F128:
-        report_fatal_error(ctx->report, "cranelift backend does not support '__float128'");
+        report_fatal_error("cranelift backend does not support '__float128'");
 
     case LIR_TYPE_I8:
         switch (type->count) {
@@ -302,7 +300,7 @@ static CraneliftType cl_builtin_type(struct CLModule *ctx, struct LirType *type)
 {
     switch (type->kind) {
     case LIR_TYPE_F16:
-        report_fatal_error(ctx->report, "cranelift backend does not support '_Float16'");
+        report_fatal_error("cranelift backend does not support '_Float16'");
 
     case LIR_TYPE_F32:
         return CRANELIFT_TYPE_F32;
@@ -311,10 +309,10 @@ static CraneliftType cl_builtin_type(struct CLModule *ctx, struct LirType *type)
         return CRANELIFT_TYPE_F64;
 
     case LIR_TYPE_F80:
-        report_fatal_error(ctx->report, "cranelift backend does not support 'long double'");
+        report_fatal_error("cranelift backend does not support 'long double'");
 
     case LIR_TYPE_F128:
-        report_fatal_error(ctx->report, "cranelift backend does not support '__float128'");
+        report_fatal_error("cranelift backend does not support '__float128'");
 
     case LIR_TYPE_I8:
         return CRANELIFT_TYPE_I8;
@@ -1707,7 +1705,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
     }
 
     case LIR_INST_ALLOCA_DYNAMIC:
-        report_fatal_error(ctx->module->report, "cranelift backend does not support dynamic stack allocation");
+        report_fatal_error("cranelift backend does not support dynamic stack allocation");
 
     case LIR_INST_ALLOCA: {
         auto derived = container_of(inst, struct LirAllocaInst, inst);
