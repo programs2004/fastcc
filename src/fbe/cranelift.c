@@ -208,7 +208,16 @@ static CraneliftType cl_vector_type(struct CLModule *ctx, struct LirVectorType *
 {
     switch (type->elem->kind) {
     case LIR_TYPE_F16:
-        report_fatal_error("cranelift backend does not support '_Float16'");
+        switch (type->count) {
+        case 2:
+            return CRANELIFT_TYPE_F16X2;
+        case 4:
+            return CRANELIFT_TYPE_F16X4;
+        case 8:
+            return CRANELIFT_TYPE_F16X8;
+        default:
+            unreachable();
+        }
 
     case LIR_TYPE_F32:
         switch (type->count) {
@@ -228,13 +237,8 @@ static CraneliftType cl_vector_type(struct CLModule *ctx, struct LirVectorType *
             unreachable();
         }
 
-    case LIR_TYPE_F128:
-        report_fatal_error("cranelift backend does not support '__float128'");
-
     case LIR_TYPE_I8:
         switch (type->count) {
-        case 1:
-            return CRANELIFT_TYPE_I8;
         case 2:
             return CRANELIFT_TYPE_I8X2;
         case 4:
@@ -300,7 +304,7 @@ static CraneliftType cl_builtin_type(struct CLModule *ctx, struct LirType *type)
 {
     switch (type->kind) {
     case LIR_TYPE_F16:
-        report_fatal_error("cranelift backend does not support '_Float16'");
+        return CRANELIFT_TYPE_F16;
 
     case LIR_TYPE_F32:
         return CRANELIFT_TYPE_F32;
@@ -308,11 +312,8 @@ static CraneliftType cl_builtin_type(struct CLModule *ctx, struct LirType *type)
     case LIR_TYPE_F64:
         return CRANELIFT_TYPE_F64;
 
-    case LIR_TYPE_F80:
-        report_fatal_error("cranelift backend does not support 'long double'");
-
     case LIR_TYPE_F128:
-        report_fatal_error("cranelift backend does not support '__float128'");
+        return CRANELIFT_TYPE_F128;
 
     case LIR_TYPE_I8:
         return CRANELIFT_TYPE_I8;
@@ -577,16 +578,31 @@ static CraneliftValue cl_emit_iconst(struct CLBuilder *fn, struct LirIConstInst 
     return cranelift_iconst(fn->builder, cranelift_type, value.lo);
 }
 
-static CraneliftValue cl_emit_fconst(struct CLBuilder *fn, struct LirFConstInst *inst)
+static CraneliftValue cl_emit_fconst(struct CLBuilder *ctx, struct LirFConstInst *inst)
 {
-    f64 value = mpf_to_f64(inst->value);
-    if (cl_builtin_type(fn->module, inst->type) == CRANELIFT_TYPE_F32)
-        return cranelift_f32const(fn->builder, value);
+    switch (inst->type->kind) {
+    case LIR_TYPE_F16: {
+        struct mpi bits = mpf_to_mpi(inst->value);
+        return cranelift_f16const(ctx->builder, mpi_to_u64(bits));
+    }
 
-    if (cl_builtin_type(fn->module, inst->type) == CRANELIFT_TYPE_F64)
-        return cranelift_f64const(fn->builder, value);
+    case LIR_TYPE_F32:
+        return cranelift_f32const(ctx->builder, mpf_to_f64(inst->value));
 
-    unreachable();
+    case LIR_TYPE_F64:
+        return cranelift_f64const(ctx->builder, mpf_to_f64(inst->value));
+
+    case LIR_TYPE_F128: {
+        u8 bytes[16];
+        mpf_memcpy(bytes, inst->value);
+
+        CraneliftConstant constant = cranelift_constants_insert(ctx->builder, bytes, sizeof bytes);
+        return cranelift_f128const(ctx->builder, constant);
+    }
+
+    default:
+        unreachable();
+    }
 }
 
 static CraneliftValue *cl_values(struct CLBuilder *ctx, struct LirValue *args[], size_t count)

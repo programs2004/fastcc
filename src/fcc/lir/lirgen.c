@@ -1,6 +1,7 @@
 #include "lirgen.h"
 
 #include "printf.h"
+#include "report.h"
 #include "target.h"
 
 #include "linux/align.h"
@@ -100,20 +101,26 @@ static struct LirType *lirgen_scalar_type(struct MirType *type)
     case MIR_TYPE_PTR:
     case MIR_TYPE_FUNCTION:
         return lir_type_i64();
+
     case MIR_TYPE_F16:
         return lir_type_f16();
+
     case MIR_TYPE_F32:
         return lir_type_f32();
+
     case MIR_TYPE_F64:
         return lir_type_f64();
+
     case MIR_TYPE_F80:
-        return lir_type_f80();
+        report_fatal_error("cranelift backend does not support 'long double'");
     case MIR_TYPE_F128:
         return lir_type_f128();
+
     case MIR_TYPE_INTEGER: {
         auto derived = container_of(type, struct MirIntegerType, type);
         return lirgen_integer_type(derived->size);
     }
+
     default:
         unreachable();
     }
@@ -334,14 +341,16 @@ static struct LirValue *lirgen_zero(struct Lirgen *ctx, struct LirType *type)
     switch (type->kind) {
     case LIR_TYPE_F16:
         return lir_emit_fconst(&ctx->builder, type, f64_to_mpf(0.0, mpf_f16));
+
     case LIR_TYPE_F32:
         return lir_emit_fconst(&ctx->builder, type, f64_to_mpf(0.0, mpf_f32));
+
     case LIR_TYPE_F64:
         return lir_emit_fconst(&ctx->builder, type, f64_to_mpf(0.0, mpf_f64));
-    case LIR_TYPE_F80:
-        return lir_emit_fconst(&ctx->builder, type, f64_to_mpf(0.0, mpf_f80));
+
     case LIR_TYPE_F128:
         return lir_emit_fconst(&ctx->builder, type, f64_to_mpf(0.0, mpf_f128));
+
     default: {
         u64 bits = lir_type_sizeof(lir_type_lane(type)) * 8;
         return lirgen_iconst(ctx, type, mpi_umin_new(bits));
@@ -844,8 +853,6 @@ static const char *lirgen_math_name(struct Lirgen *ctx, const char *name, struct
         return fcc_aprintf(&ctx->arena, "%sf", name);
     case LIR_TYPE_F64:
         return name;
-    case LIR_TYPE_F80:
-        return fcc_aprintf(&ctx->arena, "%sl", name);
     case LIR_TYPE_F128:
         return fcc_aprintf(&ctx->arena, "%sf128", name);
     default:
@@ -1427,8 +1434,10 @@ static struct LirgenValues *lirgen_emit_call(struct Lirgen *ctx, struct CallInst
 static struct mpf_type lirgen_float_format(struct LirType *type)
 {
     static constexpr struct mpf_type formats[] = {
-        [LIR_TYPE_F16] = mpf_f16, [LIR_TYPE_F32] = mpf_f32,   [LIR_TYPE_F64] = mpf_f64,
-        [LIR_TYPE_F80] = mpf_f80, [LIR_TYPE_F128] = mpf_f128,
+        [LIR_TYPE_F16] = mpf_f16,
+        [LIR_TYPE_F32] = mpf_f32,
+        [LIR_TYPE_F64] = mpf_f64,
+        [LIR_TYPE_F128] = mpf_f128,
     };
 
     return formats[type->kind];
@@ -2601,49 +2610,30 @@ static struct LirValue *lirgen_is_fp_class(struct Lirgen *ctx, struct LirValue *
 
     struct mpf_type format = lirgen_float_format(value->type);
     struct LirType *type = lirgen_integer_type(format.exponents + format.mantissas);
+    struct LirValue *bits = lir_emit_bitcast(&ctx->builder, value, type);
 
     struct mpi one = mpi_new(lir_type_sizeof(type) * 8, 1, 0);
     struct mpi sign = mpi_ishl_imm_u(one, format.exponents + format.mantissas - 1);
     struct mpi normal = mpi_ishl_imm_u(one, format.mantissas - 1);
     struct mpi infinity = mpi_isub(sign, normal);
     struct mpi quiet = mpi_iadd(infinity, mpi_ushr_imm_u(normal, 1));
-
-    struct LirValue *bits;
-    if (value->type->kind == LIR_TYPE_F80) {
-        u64 align = lir_type_alignof(value->type);
-        struct LirValue *slot = lir_emit_alloca(&ctx->builder, lir_type_sizeof(value->type), align);
-        lir_emit_store(&ctx->builder, slot, value, align);
-
-        struct LirValue *fraction = lir_emit_load(&ctx->builder, lir_type_i64(), slot, align);
-        struct mpi fraction_mask = mpi_umax_new(63);
-        fraction = lir_emit_band_imm(&ctx->builder, fraction, fraction_mask);
-        fraction = lir_emit_uextend(&ctx->builder, fraction, type);
-
-        struct LirValue *address = lir_emit_iadd_imm(&ctx->builder, slot, u64_to_mpi(8));
-        struct LirValue *exponent = lir_emit_load(&ctx->builder, lir_type_i16(), address, 8);
-        exponent = lir_emit_uextend(&ctx->builder, exponent, type);
-        exponent = lir_emit_ishl_imm(&ctx->builder, exponent, u64_to_mpi(63));
-        bits = lir_emit_bor(&ctx->builder, fraction, exponent);
-    } else {
-        bits = lir_emit_bitcast(&ctx->builder, value, type);
-    }
-
     struct mpi zero = mpi_umin_new(one.size);
-    struct mpi last_normal = mpi_isub_imm_u(infinity, 1);
-    if (mask == MPF_FPCLASS_FINITE)
-        return lirgen_emit_fpclass_range(ctx, bits, sign, zero, last_normal, mask, nullptr);
+    struct mpi max_normal = mpi_isub_imm_u(infinity, 1);
 
-    struct mpi first_snan = mpi_iadd_imm_u(infinity, 1);
-    struct mpi last_snan = mpi_isub_imm_u(quiet, 1);
-    struct mpi last_nan = mpi_isub_imm_u(sign, 1);
-    struct mpi last_subnormal = mpi_isub_imm_u(normal, 1);
+    if (mask == MPF_FPCLASS_FINITE)
+        return lirgen_emit_fpclass_range(ctx, bits, sign, zero, max_normal, mask, nullptr);
+
+    struct mpi min_snan = mpi_iadd_imm_u(infinity, 1);
+    struct mpi max_snan = mpi_isub_imm_u(quiet, 1);
+    struct mpi max_nan = mpi_isub_imm_u(sign, 1);
+    struct mpi max_subnormal = mpi_isub_imm_u(normal, 1);
 
     struct LirValue *result = nullptr;
-    result = lirgen_emit_fpclass_range(ctx, bits, sign, first_snan, last_snan, mask & MPF_FPCLASS_SNAN, result);
-    result = lirgen_emit_fpclass_range(ctx, bits, sign, quiet, last_nan, mask & MPF_FPCLASS_QNAN, result);
+    result = lirgen_emit_fpclass_range(ctx, bits, sign, min_snan, max_snan, mask & MPF_FPCLASS_SNAN, result);
+    result = lirgen_emit_fpclass_range(ctx, bits, sign, quiet, max_nan, mask & MPF_FPCLASS_QNAN, result);
     result = lirgen_emit_fpclass_range(ctx, bits, sign, infinity, infinity, mask & MPF_FPCLASS_INF, result);
-    result = lirgen_emit_fpclass_range(ctx, bits, sign, normal, last_normal, mask & MPF_FPCLASS_NORMAL, result);
-    result = lirgen_emit_fpclass_range(ctx, bits, sign, one, last_subnormal, mask & MPF_FPCLASS_SUBNORMAL, result);
+    result = lirgen_emit_fpclass_range(ctx, bits, sign, normal, max_normal, mask & MPF_FPCLASS_NORMAL, result);
+    result = lirgen_emit_fpclass_range(ctx, bits, sign, one, max_subnormal, mask & MPF_FPCLASS_SUBNORMAL, result);
     return lirgen_emit_fpclass_range(ctx, bits, sign, zero, zero, mask & MPF_FPCLASS_ZERO, result);
 }
 
@@ -3020,9 +3010,6 @@ static struct LirValue *lirgen_emit_powi(struct Lirgen *ctx, struct BinaryInst *
         break;
     case LIR_TYPE_F64:
         symbol = "__powidf2";
-        break;
-    case LIR_TYPE_F80:
-        symbol = "__powixf2";
         break;
     case LIR_TYPE_F128:
         symbol = "__powitf2";
