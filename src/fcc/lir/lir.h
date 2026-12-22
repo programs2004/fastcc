@@ -220,23 +220,23 @@ struct LirInst {
     enum LirInstKind {
         LIR_INST_ALLOCA_DYNAMIC,
         LIR_INST_ALLOCA,
-        LIR_INST_ATOMIC_ADD,
-        LIR_INST_ATOMIC_AND,
-        LIR_INST_ATOMIC_NAND,
-        LIR_INST_ATOMIC_OR,
-        LIR_INST_ATOMIC_SMAX,
-        LIR_INST_ATOMIC_SMIN,
-        LIR_INST_ATOMIC_SUB,
-        LIR_INST_ATOMIC_UMAX,
-        LIR_INST_ATOMIC_UMIN,
-        LIR_INST_ATOMIC_XCHG,
-        LIR_INST_ATOMIC_XOR,
+        LIR_INST_ATOMIC_CAS,
+        LIR_INST_ATOMIC_RMW_ADD,
+        LIR_INST_ATOMIC_RMW_AND,
+        LIR_INST_ATOMIC_RMW_NAND,
+        LIR_INST_ATOMIC_RMW_OR,
+        LIR_INST_ATOMIC_RMW_SMAX,
+        LIR_INST_ATOMIC_RMW_SMIN,
+        LIR_INST_ATOMIC_RMW_SUB,
+        LIR_INST_ATOMIC_RMW_UMAX,
+        LIR_INST_ATOMIC_RMW_UMIN,
+        LIR_INST_ATOMIC_RMW_XCHG,
+        LIR_INST_ATOMIC_RMW_XOR,
         LIR_INST_BAND,
         LIR_INST_BITCAST,
         LIR_INST_BITREV,
         LIR_INST_BNOT,
         LIR_INST_BOR,
-        LIR_INST_BR,
         LIR_INST_BR_TABLE,
         LIR_INST_BRIF,
         LIR_INST_BSWAP,
@@ -244,16 +244,16 @@ struct LirInst {
         LIR_INST_CALL,
         LIR_INST_CEIL,
         LIR_INST_CLZ,
-        LIR_INST_CMPXCHG,
         LIR_INST_CTZ,
         LIR_INST_EXTRACTLANE,
         LIR_INST_FABS,
         LIR_INST_FADD,
-        LIR_INST_FCMP_OEQ,
-        LIR_INST_FCMP_OGE,
-        LIR_INST_FCMP_OGT,
-        LIR_INST_FCMP_OLE,
-        LIR_INST_FCMP_OLT,
+        LIR_INST_FCMP_EQ,
+        LIR_INST_FCMP_GE,
+        LIR_INST_FCMP_GT,
+        LIR_INST_FCMP_LE,
+        LIR_INST_FCMP_LT,
+        LIR_INST_FCMP_NE,
         LIR_INST_FCMP_ONE,
         LIR_INST_FCMP_ORD,
         LIR_INST_FCMP_UEQ,
@@ -261,7 +261,6 @@ struct LirInst {
         LIR_INST_FCMP_UGT,
         LIR_INST_FCMP_ULE,
         LIR_INST_FCMP_ULT,
-        LIR_INST_FCMP_UNE,
         LIR_INST_FCMP_UNO,
         LIR_INST_FCONST,
         LIR_INST_FCOPYSIGN,
@@ -275,14 +274,13 @@ struct LirInst {
         LIR_INST_FENCE,
         LIR_INST_FLOOR,
         LIR_INST_FMA,
-        LIR_INST_FMAXIMUM,
-        LIR_INST_FMINIMUM,
+        LIR_INST_FMAX,
+        LIR_INST_FMIN,
         LIR_INST_FMUL,
         LIR_INST_FNEG,
         LIR_INST_FPROMOTE,
         LIR_INST_FSUB,
-        LIR_INST_FUNCTION_ADDR,
-        LIR_INST_GLOBAL_ADDR,
+        LIR_INST_FUNC_ADDR,
         LIR_INST_IABS,
         LIR_INST_IADD,
         LIR_INST_ICMP_EQ,
@@ -302,16 +300,15 @@ struct LirInst {
         LIR_INST_IREDUCE,
         LIR_INST_ISHL,
         LIR_INST_ISUB,
+        LIR_INST_JUMP,
         LIR_INST_LOAD,
-        LIR_INST_NEARBYINT,
+        LIR_INST_NEAREST,
         LIR_INST_PARAM,
         LIR_INST_PHI,
         LIR_INST_POPCNT,
         LIR_INST_RETURN,
-        LIR_INST_RINT,
         LIR_INST_ROTL,
         LIR_INST_ROTR,
-        LIR_INST_ROUNDEVEN,
         LIR_INST_SADD_OVERFLOW,
         LIR_INST_SDIV,
         LIR_INST_SELECT,
@@ -325,6 +322,8 @@ struct LirInst {
         LIR_INST_SSHR,
         LIR_INST_SSUB_OVERFLOW,
         LIR_INST_STORE,
+        LIR_INST_SYMBOL_VALUE,
+        LIR_INST_TRAP,
         LIR_INST_TRUNC,
         LIR_INST_UADD_OVERFLOW,
         LIR_INST_UDIV,
@@ -332,7 +331,6 @@ struct LirInst {
         LIR_INST_UMAX,
         LIR_INST_UMIN,
         LIR_INST_UMUL_OVERFLOW,
-        LIR_INST_UNREACHABLE,
         LIR_INST_UREM,
         LIR_INST_USHR,
         LIR_INST_USUB_OVERFLOW,
@@ -354,13 +352,13 @@ struct LirInst {
 
 void lir_set_ordering(struct LirInst *inst, enum LirAtomicOrdering ordering);
 
-struct LirInst *lir_emit_unreachable(struct LirBuilder *ctx);
+struct LirInst *lir_emit_trap(struct LirBuilder *ctx);
 
 struct LirInst *lir_emit_fence(struct LirBuilder *ctx, enum LirAtomicOrdering ordering);
 
 struct LirInst *lir_emit_fence_singlethread(struct LirBuilder *ctx, enum LirAtomicOrdering ordering);
 
-struct LirBrInst {
+struct LirJumpInst {
     union {
         struct LirInst;
         struct LirInst inst;
@@ -369,7 +367,7 @@ struct LirBrInst {
     struct LirBlock *block;
 };
 
-struct LirInst *lir_emit_br(struct LirBuilder *ctx, struct LirBlock *block);
+struct LirInst *lir_emit_jump(struct LirBuilder *ctx, struct LirBlock *block);
 
 struct LirBrIfInst {
     union {
@@ -426,7 +424,7 @@ struct LirCallInst {
 struct LirCallInst *lir_emit_call(struct LirBuilder *ctx, struct LirSignature *signature, struct LirValue *callee,
                                   struct LirValue *args[], struct LirValue *results[]);
 
-struct LirFunctionAddrInst {
+struct LirFuncAddrInst {
     union {
         struct LirInst;
         struct LirInst inst;
@@ -435,7 +433,7 @@ struct LirFunctionAddrInst {
     struct LirFunction *function;
 };
 
-struct LirValue *lir_emit_function_addr(struct LirBuilder *ctx, struct LirFunction *function);
+struct LirValue *lir_emit_func_addr(struct LirBuilder *ctx, struct LirFunction *function);
 
 struct LirCastInst {
     union {
@@ -584,21 +582,21 @@ struct LirValue *lir_emit_fcmp_ord(struct LirBuilder *ctx, struct LirValue *lhs,
 
 struct LirValue *lir_emit_fcmp_uno(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
-struct LirValue *lir_emit_fcmp_oeq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+struct LirValue *lir_emit_fcmp_eq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
-struct LirValue *lir_emit_fcmp_une(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+struct LirValue *lir_emit_fcmp_ne(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
 struct LirValue *lir_emit_fcmp_one(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
 struct LirValue *lir_emit_fcmp_ueq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
-struct LirValue *lir_emit_fcmp_olt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+struct LirValue *lir_emit_fcmp_lt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
-struct LirValue *lir_emit_fcmp_ole(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+struct LirValue *lir_emit_fcmp_le(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
-struct LirValue *lir_emit_fcmp_ogt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+struct LirValue *lir_emit_fcmp_gt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
-struct LirValue *lir_emit_fcmp_oge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+struct LirValue *lir_emit_fcmp_ge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
 struct LirValue *lir_emit_fcmp_ult(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
@@ -618,9 +616,9 @@ struct LirValue *lir_emit_fdiv(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_fcopysign(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
-struct LirValue *lir_emit_fminimum(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+struct LirValue *lir_emit_fmin(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
-struct LirValue *lir_emit_fmaximum(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
+struct LirValue *lir_emit_fmax(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
 struct LirLoadInst {
     union {
@@ -648,7 +646,7 @@ struct LirStoreInst {
 
 struct LirInst *lir_emit_store(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src, u64 alignment);
 
-struct LirGlobalAddrInst {
+struct LirSymbolValueInst {
     union {
         struct LirInst;
         struct LirInst inst;
@@ -657,7 +655,7 @@ struct LirGlobalAddrInst {
     struct LirGlobal *global;
 };
 
-struct LirValue *lir_emit_global_addr(struct LirBuilder *ctx, struct LirGlobal *global);
+struct LirValue *lir_emit_symbol_value(struct LirBuilder *ctx, struct LirGlobal *global);
 
 struct LirIConstInst {
     union {
@@ -746,11 +744,7 @@ struct LirValue *lir_emit_floor(struct LirBuilder *ctx, struct LirValue *value);
 
 struct LirValue *lir_emit_trunc(struct LirBuilder *ctx, struct LirValue *value);
 
-struct LirValue *lir_emit_roundeven(struct LirBuilder *ctx, struct LirValue *value);
-
-struct LirValue *lir_emit_rint(struct LirBuilder *ctx, struct LirValue *value);
-
-struct LirValue *lir_emit_nearbyint(struct LirBuilder *ctx, struct LirValue *value);
+struct LirValue *lir_emit_nearest(struct LirBuilder *ctx, struct LirValue *value);
 
 struct LirFMulAddInst {
     union {
@@ -776,40 +770,40 @@ struct LirAtomicRMWInst {
     struct LirValue *value;
 };
 
-struct LirValue *lir_emit_atomic_add(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                     u64 alignment, enum LirAtomicOrdering ordering);
+struct LirValue *lir_emit_atomic_rmw_add(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                         u64 alignment, enum LirAtomicOrdering ordering);
 
-struct LirValue *lir_emit_atomic_sub(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                     u64 alignment, enum LirAtomicOrdering ordering);
+struct LirValue *lir_emit_atomic_rmw_sub(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                         u64 alignment, enum LirAtomicOrdering ordering);
 
-struct LirValue *lir_emit_atomic_and(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                     u64 alignment, enum LirAtomicOrdering ordering);
+struct LirValue *lir_emit_atomic_rmw_and(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                         u64 alignment, enum LirAtomicOrdering ordering);
 
-struct LirValue *lir_emit_atomic_nand(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                      u64 alignment, enum LirAtomicOrdering ordering);
+struct LirValue *lir_emit_atomic_rmw_nand(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                          u64 alignment, enum LirAtomicOrdering ordering);
 
-struct LirValue *lir_emit_atomic_or(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                    u64 alignment, enum LirAtomicOrdering ordering);
+struct LirValue *lir_emit_atomic_rmw_or(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                        u64 alignment, enum LirAtomicOrdering ordering);
 
-struct LirValue *lir_emit_atomic_xor(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                     u64 alignment, enum LirAtomicOrdering ordering);
+struct LirValue *lir_emit_atomic_rmw_xor(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                         u64 alignment, enum LirAtomicOrdering ordering);
 
-struct LirValue *lir_emit_atomic_xchg(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                      u64 alignment, enum LirAtomicOrdering ordering);
+struct LirValue *lir_emit_atomic_rmw_xchg(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                          u64 alignment, enum LirAtomicOrdering ordering);
 
-struct LirValue *lir_emit_atomic_umin(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                      u64 alignment, enum LirAtomicOrdering ordering);
+struct LirValue *lir_emit_atomic_rmw_umin(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                          u64 alignment, enum LirAtomicOrdering ordering);
 
-struct LirValue *lir_emit_atomic_umax(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                      u64 alignment, enum LirAtomicOrdering ordering);
+struct LirValue *lir_emit_atomic_rmw_umax(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                          u64 alignment, enum LirAtomicOrdering ordering);
 
-struct LirValue *lir_emit_atomic_smin(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                      u64 alignment, enum LirAtomicOrdering ordering);
+struct LirValue *lir_emit_atomic_rmw_smin(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                          u64 alignment, enum LirAtomicOrdering ordering);
 
-struct LirValue *lir_emit_atomic_smax(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                      u64 alignment, enum LirAtomicOrdering ordering);
+struct LirValue *lir_emit_atomic_rmw_smax(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
+                                          u64 alignment, enum LirAtomicOrdering ordering);
 
-struct LirCmpXchgInst {
+struct LirAtomicCasInst {
     union {
         struct LirInst;
         struct LirInst inst;
@@ -822,9 +816,9 @@ struct LirCmpXchgInst {
     enum LirAtomicOrdering failure;
 };
 
-struct LirValue *lir_emit_cmpxchg(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *expected,
-                                  struct LirValue *desired, u64 alignment, enum LirAtomicOrdering success,
-                                  enum LirAtomicOrdering failure);
+struct LirValue *lir_emit_atomic_cas(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *expected,
+                                     struct LirValue *desired, u64 alignment, enum LirAtomicOrdering success,
+                                     enum LirAtomicOrdering failure);
 
 struct LirAllocaInst {
     union {
@@ -1156,16 +1150,16 @@ static inline struct LirValue *lir_emit_fcmp_uno_imm(struct LirBuilder *ctx, str
     return lir_emit_fcmp_uno(ctx, lhs, rhs);
 }
 
-static inline struct LirValue *lir_emit_fcmp_oeq_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+static inline struct LirValue *lir_emit_fcmp_eq_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
 {
     struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
-    return lir_emit_fcmp_oeq(ctx, lhs, rhs);
+    return lir_emit_fcmp_eq(ctx, lhs, rhs);
 }
 
-static inline struct LirValue *lir_emit_fcmp_une_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+static inline struct LirValue *lir_emit_fcmp_ne_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
 {
     struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
-    return lir_emit_fcmp_une(ctx, lhs, rhs);
+    return lir_emit_fcmp_ne(ctx, lhs, rhs);
 }
 
 static inline struct LirValue *lir_emit_fcmp_one_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
@@ -1180,28 +1174,28 @@ static inline struct LirValue *lir_emit_fcmp_ueq_imm(struct LirBuilder *ctx, str
     return lir_emit_fcmp_ueq(ctx, lhs, rhs);
 }
 
-static inline struct LirValue *lir_emit_fcmp_olt_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+static inline struct LirValue *lir_emit_fcmp_lt_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
 {
     struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
-    return lir_emit_fcmp_olt(ctx, lhs, rhs);
+    return lir_emit_fcmp_lt(ctx, lhs, rhs);
 }
 
-static inline struct LirValue *lir_emit_fcmp_ole_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+static inline struct LirValue *lir_emit_fcmp_le_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
 {
     struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
-    return lir_emit_fcmp_ole(ctx, lhs, rhs);
+    return lir_emit_fcmp_le(ctx, lhs, rhs);
 }
 
-static inline struct LirValue *lir_emit_fcmp_ogt_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+static inline struct LirValue *lir_emit_fcmp_gt_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
 {
     struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
-    return lir_emit_fcmp_ogt(ctx, lhs, rhs);
+    return lir_emit_fcmp_gt(ctx, lhs, rhs);
 }
 
-static inline struct LirValue *lir_emit_fcmp_oge_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+static inline struct LirValue *lir_emit_fcmp_ge_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
 {
     struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
-    return lir_emit_fcmp_oge(ctx, lhs, rhs);
+    return lir_emit_fcmp_ge(ctx, lhs, rhs);
 }
 
 static inline struct LirValue *lir_emit_fcmp_ult_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
@@ -1258,16 +1252,16 @@ static inline struct LirValue *lir_emit_fcopysign_imm(struct LirBuilder *ctx, st
     return lir_emit_fcopysign(ctx, lhs, rhs);
 }
 
-static inline struct LirValue *lir_emit_fminimum_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+static inline struct LirValue *lir_emit_fmin_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
 {
     struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
-    return lir_emit_fminimum(ctx, lhs, rhs);
+    return lir_emit_fmin(ctx, lhs, rhs);
 }
 
-static inline struct LirValue *lir_emit_fmaximum_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
+static inline struct LirValue *lir_emit_fmax_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpf imm)
 {
     struct LirValue *rhs = lir_emit_fconst(ctx, lhs->type, imm);
-    return lir_emit_fmaximum(ctx, lhs, rhs);
+    return lir_emit_fmax(ctx, lhs, rhs);
 }
 
 #endif
