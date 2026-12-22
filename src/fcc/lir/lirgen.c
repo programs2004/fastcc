@@ -5206,19 +5206,69 @@ static void lirgen_emit_param(struct Lirgen *ctx, struct MirParamValue *param, s
     lirgen_put(ctx, param, values);
 }
 
-static void lirgen_emit_phi_incomings(struct Lirgen *ctx, struct PhiInst *phi)
+static bool lirgen_block_branches_to(struct LirBlock *block, struct LirBlock *target)
 {
+    auto terminator = list_last_entry(&block->insts, struct LirInst, node);
+    switch (terminator->kind) {
+    case LIR_INST_JUMP: {
+        auto derived = container_of(terminator, struct LirJumpInst, inst);
+        return derived->block == target;
+    }
+
+    case LIR_INST_BRIF: {
+        auto derived = container_of(terminator, struct LirBrIfInst, inst);
+        return derived->then_block == target || derived->else_block == target;
+    }
+
+    case LIR_INST_BR_TABLE: {
+        auto derived = container_of(terminator, struct LirBrTableInst, inst);
+        if (derived->else_block == target)
+            return true;
+
+        for (size_t i = 0; i < derived->count; i++) {
+            if (derived->blocks[i] == target)
+                return true;
+        }
+
+        return false;
+    }
+
+    default:
+        return false;
+    }
+}
+
+static void lirgen_emit_phi_incomings(struct Lirgen *ctx, struct MirFunction *function, struct MirBlock *block,
+                                      struct PhiInst *phi)
+{
+    struct LirBlock *target = lirgen_get(ctx, block);
     struct LirgenValues *results = lirgen_get(ctx, &phi->inst);
 
     struct MirPhiIncoming *it;
     list_for_each_entry (it, &phi->incomings, node) {
         auto terminator = list_last_entry(&it->block->insts, struct MirInst, node);
+
         struct LirBlock *pred = lirgen_get(ctx, terminator);
         ctx->builder.insert = pred->insts.prev;
 
+        // note: lowering a terminator can split it into several blocks that branch to the same successor,
+        //       so every one of them becomes a predecessor of the phi.
+
+        struct list_head *end = &ctx->builder.function->blocks;
+        if (!list_is_last(&it->block->node, &function->blocks)) {
+            auto next = list_next_entry(it->block, node);
+            struct LirBlock *block = lirgen_get(ctx, next);
+            end = &block->node;
+        }
+
         struct LirgenValues *values = lirgen_values(ctx, it->value);
-        for (size_t i = 0; i < results->count; i++) {
-            lir_phi_add_incoming(&ctx->builder, results->values[i], pred, values->values[i]);
+        list_for_each_entry_from (pred, end, node) {
+            if (!lirgen_block_branches_to(pred, target))
+                continue;
+
+            for (size_t i = 0; i < results->count; i++) {
+                lir_phi_add_incoming(&ctx->builder, results->values[i], pred, values->values[i]);
+            }
         }
     }
 }
@@ -5248,18 +5298,20 @@ static void lirgen_function(struct Lirgen *ctx, struct MirFunction *function)
 
     list_for_each_entry (block, &function->blocks, node) {
         lir_builder_switch(&ctx->builder, lirgen_get(ctx, block));
+        auto terminator = list_last_entry(&block->insts, struct MirInst, node);
 
         struct MirInst *inst;
         list_for_each_entry (inst, &block->insts, node) {
+            if (inst == terminator) {
+                auto start = container_of(ctx->builder.insert, struct LirBlock, insts);
+                lirgen_put(ctx, terminator, start);
+            }
+
             struct LirgenValues *values = lirgen_inst(ctx, inst);
             if (values) {
                 lirgen_put(ctx, inst, values);
             }
         }
-
-        auto terminator = list_last_entry(&block->insts, struct MirInst, node);
-        auto last = container_of(ctx->builder.insert, struct LirBlock, insts);
-        lirgen_put(ctx, terminator, last);
     }
 
     list_for_each_entry (block, &function->blocks, node) {
@@ -5269,7 +5321,7 @@ static void lirgen_function(struct Lirgen *ctx, struct MirFunction *function)
                 break;
 
             auto phi = container_of(inst, struct PhiInst, inst);
-            lirgen_emit_phi_incomings(ctx, phi);
+            lirgen_emit_phi_incomings(ctx, function, block, phi);
         }
     }
 }

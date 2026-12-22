@@ -842,14 +842,23 @@ static CraneliftInst cl_call_indirect(struct CLBuilder *ctx, struct LirCallIndir
 
 static void cl_emit_br_table(struct CLBuilder *ctx, struct LirBrTableInst *inst)
 {
+    size_t *num_args = arena_bump(&ctx->arena, inst->count * sizeof(size_t));
+    const CraneliftValue **args = arena_bump(&ctx->arena, inst->count * sizeof(CraneliftValue *));
+
     CraneliftBlock *blocks = arena_bump(&ctx->arena, inst->count * sizeof(CraneliftBlock));
     for (size_t i = 0; i < inst->count; i++) {
         blocks[i] = cl_block(ctx, inst->blocks[i]);
+        args[i] = cl_block_arguments(ctx, inst->blocks[i], &num_args[i]);
     }
+
+    size_t num_default_args;
+    CraneliftValue *default_args = cl_block_arguments(ctx, inst->else_block, &num_default_args);
 
     CraneliftValue index = cl_value(ctx, inst->index);
     CraneliftBlock else_block = cl_block(ctx, inst->else_block);
-    CraneliftJumpTable jump_table = cranelift_create_jump_table(ctx->builder, else_block, blocks, inst->count);
+    CraneliftJumpTable jump_table = cranelift_create_jump_table(ctx->builder, else_block, default_args,
+                                                                num_default_args, blocks, args, num_args, inst->count);
+
     cranelift_br_table(ctx->builder, index, jump_table);
 }
 
