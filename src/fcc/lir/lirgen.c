@@ -2448,21 +2448,26 @@ static struct LirValue *lirgen_emit_gep(struct Lirgen *ctx, struct GetElementPtr
             continue;
         }
 
+        u64 size;
         if (i > 0 && mir_type_is_array(type)) {
-            auto array = container_of(type, struct MirArrayType, type);
-            type = array->elem;
+            type = container_of(type, struct MirArrayType, type)->elem;
+            size = mir_type_sizeof(type);
+        } else if (i > 0 && mir_type_is_vector(type)) {
+            // note: the lanes of a vector have no padding between them.
+            type = container_of(type, struct MirVectorType, type)->elem;
+            size = DIV_ROUND_UP(mir_type_bitsof(type), 8);
+        } else {
+            size = mir_type_sizeof(type);
         }
 
-        u64 size = mir_type_sizeof(type);
         if (!size || mir_value_is_zero(index))
             continue;
 
         if (index->kind == MIR_VALUE_INTEGER) {
-            auto iconst = container_of(index, struct MirIntegerValue, value);
-
-            struct mpi offset = iconst->number;
-            if (offset.size < 64)
+            struct mpi offset = container_of(index, struct MirIntegerValue, value)->number;
+            if (offset.size < 64) {
                 offset = mpi_sextend(offset, 64);
+            }
 
             u64 bytes = mpi_to_u64(offset) * size;
             ptr = lir_emit_iadd_imm(&ctx->builder, ptr, u64_to_mpi(bytes));
