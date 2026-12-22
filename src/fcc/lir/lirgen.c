@@ -832,17 +832,14 @@ static void lirgen_uadd_overflow(struct Lirgen *ctx, struct MirType *type, struc
     struct LirValue *a = lirgen_zext(ctx, type, lhs);
     struct LirValue *b = lirgen_zext(ctx, type, rhs);
 
-    u64 bits = mir_type_bitsof(type);
-    if (bits == lir_type_sizeof(a->type) * 8) {
+    if (mir_type_bitsof(type) == lir_type_sizeof(a->type) * 8) {
         lir_emit_uadd_overflow(&ctx->builder, a, b, values);
         return;
     }
 
     struct LirValue *sum = lir_emit_iadd(&ctx->builder, a, b);
     values[0] = sum;
-
-    struct LirValue *carry = lir_emit_ushr_imm(&ctx->builder, sum, u64_to_mpi(bits));
-    values[1] = lir_emit_ireduce(&ctx->builder, carry, lir_type_i8());
+    values[1] = lir_emit_icmp_ne(&ctx->builder, sum, lirgen_zext(ctx, type, sum));
 }
 
 static void lirgen_usub_overflow(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs, struct LirValue *rhs,
@@ -1029,22 +1026,20 @@ static struct LirValue *lirgen_mask_select(struct Lirgen *ctx, struct LirValue *
 
 static struct LirValue *lirgen_fmaximumnum(struct Lirgen *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirValue *a = lir_emit_fcmp_uno(&ctx->builder, lhs, lhs);
-    struct LirValue *b = lir_emit_fcmp_uno(&ctx->builder, rhs, rhs);
-
-    struct LirValue *result = lir_emit_fmax(&ctx->builder, lhs, rhs);
-    result = lirgen_mask_select(ctx, a, rhs, result);
-    return lirgen_mask_select(ctx, b, lhs, result);
+    struct LirValue *nan = lir_emit_fcmp_uno(&ctx->builder, lhs, lhs);
+    lhs = lirgen_mask_select(ctx, nan, rhs, lhs);
+    nan = lir_emit_fcmp_uno(&ctx->builder, rhs, rhs);
+    rhs = lirgen_mask_select(ctx, nan, lhs, rhs);
+    return lir_emit_fmax(&ctx->builder, lhs, rhs);
 }
 
 static struct LirValue *lirgen_fminimumnum(struct Lirgen *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirValue *a = lir_emit_fcmp_uno(&ctx->builder, lhs, lhs);
-    struct LirValue *b = lir_emit_fcmp_uno(&ctx->builder, rhs, rhs);
-
-    struct LirValue *result = lir_emit_fmin(&ctx->builder, lhs, rhs);
-    result = lirgen_mask_select(ctx, a, rhs, result);
-    return lirgen_mask_select(ctx, b, lhs, result);
+    struct LirValue *nan = lir_emit_fcmp_uno(&ctx->builder, lhs, lhs);
+    lhs = lirgen_mask_select(ctx, nan, rhs, lhs);
+    nan = lir_emit_fcmp_uno(&ctx->builder, rhs, rhs);
+    rhs = lirgen_mask_select(ctx, nan, lhs, rhs);
+    return lir_emit_fmin(&ctx->builder, lhs, rhs);
 }
 
 static struct LirgenValues *lirgen_emit_band(struct Lirgen *ctx, struct BinaryInst *derived)
@@ -3568,13 +3563,6 @@ static void lirgen_emit_smul_overflow(struct Lirgen *ctx, struct BinaryInst *ins
     struct LirValue *b = lirgen_sext(ctx, inst->rhs->type, lirgen_value(ctx, inst->rhs));
 
     auto type = container_of(inst->lhs->type, struct MirIntegerType, type);
-    if (type->size * 2 <= lir_type_sizeof(a->type) * 8) {
-        struct LirValue *mul = lir_emit_imul(&ctx->builder, a, b);
-        values[0] = mul;
-        values[1] = lir_emit_icmp_ne(&ctx->builder, mul, lirgen_sext(ctx, inst->lhs->type, mul));
-        return;
-    }
-
     if (a->type != lir_type_i128()) {
         lir_emit_smul_overflow(&ctx->builder, a, b, values);
     } else {
@@ -3883,14 +3871,6 @@ static void lirgen_emit_umul_overflow(struct Lirgen *ctx, struct BinaryInst *ins
     struct LirValue *b = lirgen_zext(ctx, inst->rhs->type, lirgen_value(ctx, inst->rhs));
 
     auto type = container_of(inst->lhs->type, struct MirIntegerType, type);
-    if (type->size * 2 <= lir_type_sizeof(a->type) * 8) {
-        struct LirValue *mul = lir_emit_imul(&ctx->builder, a, b);
-        struct LirValue *mulhi = lir_emit_ushr_imm(&ctx->builder, mul, u64_to_mpi(type->size));
-        values[0] = mul;
-        values[1] = lir_emit_icmp_ne(&ctx->builder, mulhi, lirgen_zero(ctx, a->type));
-        return;
-    }
-
     if (a->type != lir_type_i128()) {
         lir_emit_umul_overflow(&ctx->builder, a, b, values);
     } else {
