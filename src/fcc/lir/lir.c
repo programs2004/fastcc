@@ -531,6 +531,16 @@ struct LirValue *lir_emit_fcvt_to_sint(struct LirBuilder *ctx, struct LirValue *
     return lir_cast(ctx, LIR_INST_FCVT_TO_SINT, value, type);
 }
 
+struct LirValue *lir_emit_fcvt_to_uint_sat(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+{
+    return lir_cast(ctx, LIR_INST_FCVT_TO_UINT_SAT, value, type);
+}
+
+struct LirValue *lir_emit_fcvt_to_sint_sat(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+{
+    return lir_cast(ctx, LIR_INST_FCVT_TO_SINT_SAT, value, type);
+}
+
 struct LirValue *lir_emit_fcvt_from_uint(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
 {
     return lir_cast(ctx, LIR_INST_FCVT_FROM_UINT, value, type);
