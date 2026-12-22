@@ -1119,37 +1119,37 @@ static CraneliftValue cl_emit_atomic_rmw(struct CLBuilder *ctx, struct LirAtomic
 {
     CraneliftAtomicRmwOp op;
     switch (inst->kind) {
-    case LIR_INST_ATOMIC_XCHG:
+    case LIR_INST_ATOMIC_RMW_XCHG:
         op = CRANELIFT_ATOMIC_RMW_OP_XCHG;
         break;
-    case LIR_INST_ATOMIC_ADD:
+    case LIR_INST_ATOMIC_RMW_ADD:
         op = CRANELIFT_ATOMIC_RMW_OP_ADD;
         break;
-    case LIR_INST_ATOMIC_SUB:
+    case LIR_INST_ATOMIC_RMW_SUB:
         op = CRANELIFT_ATOMIC_RMW_OP_SUB;
         break;
-    case LIR_INST_ATOMIC_AND:
+    case LIR_INST_ATOMIC_RMW_AND:
         op = CRANELIFT_ATOMIC_RMW_OP_AND;
         break;
-    case LIR_INST_ATOMIC_NAND:
+    case LIR_INST_ATOMIC_RMW_NAND:
         op = CRANELIFT_ATOMIC_RMW_OP_NAND;
         break;
-    case LIR_INST_ATOMIC_OR:
+    case LIR_INST_ATOMIC_RMW_OR:
         op = CRANELIFT_ATOMIC_RMW_OP_OR;
         break;
-    case LIR_INST_ATOMIC_XOR:
+    case LIR_INST_ATOMIC_RMW_XOR:
         op = CRANELIFT_ATOMIC_RMW_OP_XOR;
         break;
-    case LIR_INST_ATOMIC_SMAX:
+    case LIR_INST_ATOMIC_RMW_SMAX:
         op = CRANELIFT_ATOMIC_RMW_OP_SMAX;
         break;
-    case LIR_INST_ATOMIC_SMIN:
+    case LIR_INST_ATOMIC_RMW_SMIN:
         op = CRANELIFT_ATOMIC_RMW_OP_SMIN;
         break;
-    case LIR_INST_ATOMIC_UMAX:
+    case LIR_INST_ATOMIC_RMW_UMAX:
         op = CRANELIFT_ATOMIC_RMW_OP_UMAX;
         break;
-    case LIR_INST_ATOMIC_UMIN:
+    case LIR_INST_ATOMIC_RMW_UMIN:
         op = CRANELIFT_ATOMIC_RMW_OP_UMIN;
         break;
     default:
@@ -1348,8 +1348,8 @@ static void cl_emit_call(struct CLBuilder *ctx, struct LirCallInst *inst)
     struct LirSignature *signature = inst->signature;
 
     CraneliftInst call;
-    if (callee->kind == LIR_INST_FUNCTION_ADDR) {
-        auto value = container_of(callee, struct LirFunctionAddrInst, inst);
+    if (callee->kind == LIR_INST_FUNC_ADDR) {
+        auto value = container_of(callee, struct LirFuncAddrInst, inst);
         call = cl_call(ctx, inst, value->function);
     } else {
         call = cl_call_indirect(ctx, inst);
@@ -1394,8 +1394,8 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_CMPXCHG: {
-        auto derived = container_of(inst, struct LirCmpXchgInst, inst);
+    case LIR_INST_ATOMIC_CAS: {
+        auto derived = container_of(inst, struct LirAtomicCasInst, inst);
         CraneliftValue addr = cl_value(ctx, derived->addr);
         CraneliftValue expected = cl_value(ctx, derived->expected);
         CraneliftValue desired = cl_value(ctx, derived->desired);
@@ -1408,17 +1408,17 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_ATOMIC_ADD:
-    case LIR_INST_ATOMIC_AND:
-    case LIR_INST_ATOMIC_NAND:
-    case LIR_INST_ATOMIC_OR:
-    case LIR_INST_ATOMIC_SMAX:
-    case LIR_INST_ATOMIC_SMIN:
-    case LIR_INST_ATOMIC_SUB:
-    case LIR_INST_ATOMIC_UMAX:
-    case LIR_INST_ATOMIC_UMIN:
-    case LIR_INST_ATOMIC_XCHG:
-    case LIR_INST_ATOMIC_XOR: {
+    case LIR_INST_ATOMIC_RMW_ADD:
+    case LIR_INST_ATOMIC_RMW_AND:
+    case LIR_INST_ATOMIC_RMW_NAND:
+    case LIR_INST_ATOMIC_RMW_OR:
+    case LIR_INST_ATOMIC_RMW_SMAX:
+    case LIR_INST_ATOMIC_RMW_SMIN:
+    case LIR_INST_ATOMIC_RMW_SUB:
+    case LIR_INST_ATOMIC_RMW_UMAX:
+    case LIR_INST_ATOMIC_RMW_UMIN:
+    case LIR_INST_ATOMIC_RMW_XCHG:
+    case LIR_INST_ATOMIC_RMW_XOR: {
         auto derived = container_of(inst, struct LirAtomicRMWInst, inst);
         CraneliftValue value = cl_emit_atomic_rmw(ctx, derived);
         cl_result_put(ctx, inst, 0, value);
@@ -1557,7 +1557,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_FCMP_OEQ: {
+    case LIR_INST_FCMP_EQ: {
         auto derived = container_of(inst, struct LirBinaryInst, inst);
         CraneliftValue lhs = cl_value(ctx, derived->lhs);
         CraneliftValue rhs = cl_value(ctx, derived->rhs);
@@ -1566,7 +1566,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_FCMP_OGE: {
+    case LIR_INST_FCMP_GE: {
         auto derived = container_of(inst, struct LirBinaryInst, inst);
         CraneliftValue lhs = cl_value(ctx, derived->lhs);
         CraneliftValue rhs = cl_value(ctx, derived->rhs);
@@ -1575,7 +1575,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_FCMP_OGT: {
+    case LIR_INST_FCMP_GT: {
         auto derived = container_of(inst, struct LirBinaryInst, inst);
         CraneliftValue lhs = cl_value(ctx, derived->lhs);
         CraneliftValue rhs = cl_value(ctx, derived->rhs);
@@ -1584,7 +1584,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_FCMP_OLE: {
+    case LIR_INST_FCMP_LE: {
         auto derived = container_of(inst, struct LirBinaryInst, inst);
         CraneliftValue lhs = cl_value(ctx, derived->lhs);
         CraneliftValue rhs = cl_value(ctx, derived->rhs);
@@ -1593,7 +1593,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_FCMP_OLT: {
+    case LIR_INST_FCMP_LT: {
         auto derived = container_of(inst, struct LirBinaryInst, inst);
         CraneliftValue lhs = cl_value(ctx, derived->lhs);
         CraneliftValue rhs = cl_value(ctx, derived->rhs);
@@ -1602,7 +1602,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_FCMP_UNE: {
+    case LIR_INST_FCMP_NE: {
         auto derived = container_of(inst, struct LirBinaryInst, inst);
         CraneliftValue lhs = cl_value(ctx, derived->lhs);
         CraneliftValue rhs = cl_value(ctx, derived->rhs);
@@ -1778,7 +1778,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_FMAXIMUM: {
+    case LIR_INST_FMAX: {
         auto derived = container_of(inst, struct LirBinaryInst, inst);
         CraneliftValue lhs = cl_value(ctx, derived->lhs);
         CraneliftValue rhs = cl_value(ctx, derived->rhs);
@@ -1787,7 +1787,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_FMINIMUM: {
+    case LIR_INST_FMIN: {
         auto derived = container_of(inst, struct LirBinaryInst, inst);
         CraneliftValue lhs = cl_value(ctx, derived->lhs);
         CraneliftValue rhs = cl_value(ctx, derived->rhs);
@@ -1831,8 +1831,8 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_FUNCTION_ADDR: {
-        auto derived = container_of(inst, struct LirFunctionAddrInst, inst);
+    case LIR_INST_FUNC_ADDR: {
+        auto derived = container_of(inst, struct LirFuncAddrInst, inst);
         struct CLModule *module = ctx->module;
         CraneliftFuncId function = cl_symbol_get(module, &derived->function->symbol);
         CraneliftFuncRef func_ref =
@@ -2004,8 +2004,8 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_BR: {
-        auto derived = container_of(inst, struct LirBrInst, inst);
+    case LIR_INST_JUMP: {
+        auto derived = container_of(inst, struct LirJumpInst, inst);
         size_t num_values;
         CraneliftValue *values = cl_block_arguments(ctx, derived->block, &num_values);
         cranelift_jump(ctx->builder, cl_block(ctx, derived->block), values, num_values);
@@ -2019,9 +2019,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_NEARBYINT:
-    case LIR_INST_RINT:
-    case LIR_INST_ROUNDEVEN: {
+    case LIR_INST_NEAREST: {
         auto derived = container_of(inst, struct LirUnaryInst, inst);
         CraneliftValue value = cl_value(ctx, derived->value);
         CraneliftValue result = cranelift_nearest(ctx->builder, value);
@@ -2193,8 +2191,8 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_GLOBAL_ADDR: {
-        auto derived = container_of(inst, struct LirGlobalAddrInst, inst);
+    case LIR_INST_SYMBOL_VALUE: {
+        auto derived = container_of(inst, struct LirSymbolValueInst, inst);
         struct CLModule *module = ctx->module;
         CraneliftDataId data = cl_symbol_get(module, &derived->global->symbol);
         CraneliftGlobalValue global = cranelift_object_module_declare_data_in_func(module->object, data, ctx->builder);
@@ -2203,7 +2201,7 @@ static void cl_emit_inst(struct CLBuilder *ctx, struct LirInst *inst)
         break;
     }
 
-    case LIR_INST_UNREACHABLE:
+    case LIR_INST_TRAP:
         cranelift_trap(ctx->builder, 1);
         break;
 
