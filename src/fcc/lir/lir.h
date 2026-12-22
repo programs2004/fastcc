@@ -23,7 +23,6 @@ struct LirType {
         LIR_TYPE_F16,
         LIR_TYPE_F32,
         LIR_TYPE_F64,
-        LIR_TYPE_F80,
         LIR_TYPE_I128,
         LIR_TYPE_I16,
         LIR_TYPE_I32,
@@ -48,8 +47,6 @@ struct LirType *lir_type_f16(void);
 struct LirType *lir_type_f32(void);
 
 struct LirType *lir_type_f64(void);
-
-struct LirType *lir_type_f80(void);
 
 struct LirType *lir_type_f128(void);
 

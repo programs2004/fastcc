@@ -66,12 +66,6 @@ struct LirType *lir_type_f64(void)
     return &ty_f64;
 }
 
-struct LirType *lir_type_f80(void)
-{
-    static struct LirType ty_f80 = {.kind = LIR_TYPE_F80};
-    return &ty_f80;
-}
-
 struct LirType *lir_type_f128(void)
 {
     static struct LirType ty_f128 = {.kind = LIR_TYPE_F128};
@@ -97,7 +91,6 @@ u64 lir_type_sizeof(struct LirType *type)
         return 8;
 
     case LIR_TYPE_I128:
-    case LIR_TYPE_F80:
     case LIR_TYPE_F128:
         return 16;
 
@@ -130,7 +123,6 @@ u64 lir_type_alignof(struct LirType *type)
         return 8;
 
     case LIR_TYPE_I128:
-    case LIR_TYPE_F80:
     case LIR_TYPE_F128:
         return 16;
 
@@ -147,16 +139,13 @@ bool lir_type_equal(struct LirType *a, struct LirType *b)
     if (a->kind != b->kind)
         return false;
 
-    switch (a->kind) {
-    case LIR_TYPE_VECTOR: {
+    if (a->kind == LIR_TYPE_VECTOR) {
         auto t1 = container_of(a, struct LirVectorType, type);
         auto t2 = container_of(b, struct LirVectorType, type);
         return t1->count == t2->count && lir_type_equal(t1->elem, t2->elem);
     }
 
-    default:
-        return true;
-    }
+    return true;
 }
 
 struct LirVectorType *lir_type_vector(struct LirModule *ctx, struct LirType *elem, u32 count)
@@ -597,8 +586,6 @@ static struct LirType *lir_compare_type(struct LirBuilder *ctx, struct LirType *
         return &lir_type_vector(ctx->module, lir_type_i32(), vector->count)->type;
     case LIR_TYPE_F64:
         return &lir_type_vector(ctx->module, lir_type_i64(), vector->count)->type;
-    case LIR_TYPE_F128:
-        return &lir_type_vector(ctx->module, lir_type_i128(), vector->count)->type;
     default:
         return type;
     }
