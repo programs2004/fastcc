@@ -510,7 +510,7 @@ void report_cli_warning(struct report *ctx, const char *exec, const char *fmt, .
     fcc_fprintf(stderr, "\n");
 }
 
-[[noreturn]] void report_fatal_error(struct report *ctx, const char *fmt, ...)
+[[noreturn]] void report_fatal_error(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap);

@@ -67,7 +67,7 @@ void llvm_emit(struct MirModule *ctx, struct driver *driver, const char *path)
     llvm_emit_function llvm_emit_impl = llvm_load();
     if (!llvm_emit_impl) {
         const char *error = dlerror();
-        report_fatal_error(&driver->report, "failed to load LLVM backend: %s", error ? error : "unknown error");
+        report_fatal_error("failed to load LLVM backend: %s", error ? error : "unknown error");
     }
 
     llvm_emit_impl(ctx, driver, path);
@@ -78,7 +78,7 @@ void cranelift_emit(struct LirModule *ctx, struct driver *driver, const char *pa
     cranelift_emit_function cranelift_emit_impl = cranelift_load();
     if (!cranelift_emit_impl) {
         const char *error = dlerror();
-        report_fatal_error(&driver->report, "failed to load cranelift backend: %s", error ? error : "unknown error");
+        report_fatal_error("failed to load cranelift backend: %s", error ? error : "unknown error");
     }
 
     cranelift_emit_impl(ctx, driver, path);
