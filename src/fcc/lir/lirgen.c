@@ -5180,10 +5180,18 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     case MIR_INST_VA_ARG: {
         auto derived = container_of(inst, struct VAArgInst, inst);
         u64 size = ALIGN(mir_type_sizeof(derived->type), 8);
-        struct LirValue *ptr = lirgen_value(ctx, derived->addr);
-        struct LirValue *stack = lir_emit_load(&ctx->builder, lir_type_i64(), ptr, 8);
+
+        struct LirValue *addr = lirgen_value(ctx, derived->addr);
+        struct LirValue *stack = lir_emit_load(&ctx->builder, lir_type_i64(), addr, 8);
+
+        if (derived->alignment > 8) {
+            stack = lir_emit_iadd_imm(&ctx->builder, stack, u64_to_mpi(derived->alignment - 1));
+            stack = lir_emit_band_imm(&ctx->builder, stack, u64_to_mpi(-derived->alignment));
+        }
+
         struct LirValue *next = lir_emit_iadd_imm(&ctx->builder, stack, u64_to_mpi(size));
-        lir_emit_store(&ctx->builder, ptr, next, 8);
+        lir_emit_store(&ctx->builder, addr, next, 8);
+
         return lirgen_load_values(ctx, derived->type, stack, derived->alignment);
     }
 
