@@ -148,6 +148,19 @@ bool lir_type_equal(struct LirType *a, struct LirType *b)
     return true;
 }
 
+static bool lir_type_is_vector(struct LirType *type)
+{
+    return type->kind == LIR_TYPE_VECTOR;
+}
+
+struct LirType *lir_type_lane(struct LirType *type)
+{
+    if (!lir_type_is_vector(type))
+        return type;
+
+    return container_of(type, struct LirVectorType, type)->elem;
+}
+
 struct LirVectorType *lir_type_vector(struct LirModule *ctx, struct LirType *elem, u32 count)
 {
     struct LirVectorType *new = arena_bump(&ctx->arena, sizeof *new);
@@ -469,6 +482,11 @@ struct LirValue *lir_emit_bitcast(struct LirBuilder *ctx, struct LirValue *value
     return lir_cast(ctx, LIR_INST_BITCAST, value, type);
 }
 
+struct LirValue *lir_emit_scalar_to_vector(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+{
+    return lir_cast(ctx, LIR_INST_SCALAR_TO_VECTOR, value, type);
+}
+
 struct LirValue *lir_emit_ireduce(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
 {
     if (lir_type_equal(value->type, type))
@@ -654,6 +672,16 @@ struct LirValue *lir_emit_isub(struct LirBuilder *ctx, struct LirValue *lhs, str
 struct LirValue *lir_emit_imul(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
     return lir_binary(ctx, LIR_INST_IMUL, lhs->type, lhs, rhs);
+}
+
+struct LirValue *lir_emit_umulhi(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
+{
+    return lir_binary(ctx, LIR_INST_UMULHI, lhs->type, lhs, rhs);
+}
+
+struct LirValue *lir_emit_smulhi(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
+{
+    return lir_binary(ctx, LIR_INST_SMULHI, lhs->type, lhs, rhs);
 }
 
 struct LirValue *lir_emit_udiv(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
@@ -869,6 +897,22 @@ struct LirValue *lir_emit_fmax(struct LirBuilder *ctx, struct LirValue *lhs, str
     return lir_binary(ctx, LIR_INST_FMAX, lhs->type, lhs, rhs);
 }
 
+struct LirValue *lir_emit_iconcat(struct LirBuilder *ctx, struct LirValue *lo, struct LirValue *hi)
+{
+    struct LirType *type;
+    if (lo->type == lir_type_i8()) {
+        type = lir_type_i16();
+    } else if (lo->type == lir_type_i16()) {
+        type = lir_type_i32();
+    } else if (lo->type == lir_type_i32()) {
+        type = lir_type_i64();
+    } else {
+        type = lir_type_i128();
+    }
+
+    return lir_binary(ctx, LIR_INST_ICONCAT, type, lo, hi);
+}
+
 struct LirValue *lir_emit_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *addr, u64 alignment)
 {
     struct LirLoadInst *new = arena_bump(&ctx->module->arena, sizeof *new);
@@ -918,13 +962,27 @@ struct LirValue *lir_emit_symbol_value(struct LirBuilder *ctx, struct LirGlobal 
     return lir_value_new(ctx->module, &new->inst, lir_type_i64(), 0);
 }
 
-struct LirValue *lir_emit_iconst(struct LirBuilder *ctx, struct LirType *type, struct mpi value)
+static struct LirValue *lir_single_iconst(struct LirBuilder *ctx, struct LirType *type, struct mpi value)
 {
     struct LirIConstInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, &new->inst, LIR_INST_ICONST);
     new->type = type;
     new->value = value;
     return lir_value_new(ctx->module, &new->inst, type, 0);
+}
+
+struct LirValue *lir_emit_iconst(struct LirBuilder *ctx, struct LirType *type, struct mpi value)
+{
+    if (type == lir_type_i128()) {
+        struct LirValue *lo = lir_single_iconst(ctx, lir_type_i64(), u64_to_mpi(value.lo));
+        if (value.hi == 0)
+            return lir_emit_uextend(ctx, lo, type);
+
+        struct LirValue *hi = lir_single_iconst(ctx, lir_type_i64(), u64_to_mpi(value.hi));
+        return lir_emit_iconcat(ctx, lo, hi);
+    }
+
+    return lir_single_iconst(ctx, type, value);
 }
 
 struct LirValue *lir_emit_fconst(struct LirBuilder *ctx, struct LirType *type, struct mpf value)
@@ -946,12 +1004,33 @@ struct LirValue *lir_emit_vconst(struct LirBuilder *ctx, struct LirType *type, c
     return lir_value_new(ctx->module, &new->inst, type, 0);
 }
 
+struct LirValue *lir_emit_shuffle(struct LirBuilder *ctx, struct LirValue *a, struct LirValue *b, const u8 mask[16])
+{
+    struct LirShuffleInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    lir_inst_init(ctx, &new->inst, LIR_INST_SHUFFLE);
+    new->a = a;
+    new->b = b;
+    memcpy(new->mask, mask, sizeof new->mask);
+    return lir_value_new(ctx->module, &new->inst, a->type, 0);
+}
+
 struct LirValue *lir_emit_select(struct LirBuilder *ctx, struct LirValue *cond, struct LirValue *then_value,
                                  struct LirValue *else_value)
 {
     struct LirSelectInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, &new->inst, LIR_INST_SELECT);
     new->cond = cond;
+    new->then_value = then_value;
+    new->else_value = else_value;
+    return lir_value_new(ctx->module, &new->inst, then_value->type, 0);
+}
+
+struct LirValue *lir_emit_bitselect(struct LirBuilder *ctx, struct LirValue *mask, struct LirValue *then_value,
+                                    struct LirValue *else_value)
+{
+    struct LirSelectInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    lir_inst_init(ctx, &new->inst, LIR_INST_BITSELECT);
+    new->cond = mask;
     new->then_value = then_value;
     new->else_value = else_value;
     return lir_value_new(ctx->module, &new->inst, then_value->type, 0);
@@ -1038,6 +1117,41 @@ struct LirValue *lir_emit_trunc(struct LirBuilder *ctx, struct LirValue *value)
 struct LirValue *lir_emit_nearest(struct LirBuilder *ctx, struct LirValue *value)
 {
     return lir_unary(ctx, LIR_INST_NEAREST, value);
+}
+
+static struct LirValue *lir_widen(struct LirBuilder *ctx, enum LirInstKind kind, struct LirValue *value)
+{
+    auto derived = container_of(value->type, struct LirVectorType, type);
+
+    struct LirType *type;
+    if (derived->elem == lir_type_i8()) {
+        type = lir_type_i16();
+    } else if (derived->elem == lir_type_i16()) {
+        type = lir_type_i32();
+    } else {
+        type = lir_type_i64();
+    }
+
+    struct LirUnaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    lir_inst_init(ctx, &new->inst, kind);
+    new->value = value;
+
+    if (derived->count > 2) {
+        struct LirVectorType *result = lir_type_vector(ctx->module, type, derived->count / 2);
+        type = &result->type;
+    }
+
+    return lir_value_new(ctx->module, &new->inst, type, 0);
+}
+
+struct LirValue *lir_emit_swiden_low(struct LirBuilder *ctx, struct LirValue *value)
+{
+    return lir_widen(ctx, LIR_INST_SWIDEN_LOW, value);
+}
+
+struct LirValue *lir_emit_uwiden_low(struct LirBuilder *ctx, struct LirValue *value)
+{
+    return lir_widen(ctx, LIR_INST_UWIDEN_LOW, value);
 }
 
 struct LirValue *lir_emit_fma(struct LirBuilder *ctx, struct LirValue *a, struct LirValue *b, struct LirValue *c)
