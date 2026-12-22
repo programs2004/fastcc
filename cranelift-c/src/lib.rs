@@ -1021,14 +1021,29 @@ pub unsafe extern "C" fn cranelift_function_builder_seal_all_blocks(
 pub unsafe extern "C" fn cranelift_create_jump_table(
     ctx: *mut FunctionBuilder<'static>,
     default_block: CraneliftBlock,
+    default_args: *const CraneliftValue,
+    num_default_args: usize,
     blocks: *const CraneliftBlock,
+    args: *const *const CraneliftValue,
+    num_args: *const usize,
     num_blocks: usize,
 ) -> CraneliftJumpTable {
     let ctx = unsafe { &mut *ctx };
-    let default = ctx.func.dfg.block_call(Block::from_u32(default_block), &[]);
-    let table: Vec<_> = unsafe { slice(blocks, num_blocks) }
-        .iter()
-        .map(|block| ctx.func.dfg.block_call(Block::from_u32(*block), &[]))
+    let default_args = unsafe { block_args(default_args, num_default_args) };
+    let default = ctx
+        .func
+        .dfg
+        .block_call(Block::from_u32(default_block), &default_args);
+    let blocks = unsafe { slice(blocks, num_blocks) };
+    let args = unsafe { slice(args, num_blocks) };
+    let num_args = unsafe { slice(num_args, num_blocks) };
+    let table: Vec<_> = (0..num_blocks)
+        .map(|i| {
+            let block_args = unsafe { block_args(args[i], num_args[i]) };
+            ctx.func
+                .dfg
+                .block_call(Block::from_u32(blocks[i]), &block_args)
+        })
         .collect();
     ctx.create_jump_table(JumpTableData::new(default, &table))
         .as_u32()

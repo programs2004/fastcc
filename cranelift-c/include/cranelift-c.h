@@ -381,7 +381,9 @@ void cranelift_switch_to_block(CraneliftFunctionBuilder *ctx, CraneliftBlock blo
 void cranelift_function_builder_seal_all_blocks(CraneliftFunctionBuilder *ctx);
 
 CraneliftJumpTable cranelift_create_jump_table(CraneliftFunctionBuilder *ctx, CraneliftBlock default_block,
-                                               const CraneliftBlock blocks[], size_t num_blocks);
+                                               const CraneliftValue default_args[], size_t num_default_args,
+                                               const CraneliftBlock blocks[], const CraneliftValue *const args[],
+                                               const size_t num_args[], size_t num_blocks);
 
 CraneliftStackSlot cranelift_create_sized_stack_slot(CraneliftFunctionBuilder *ctx, u32 size, u8 align_shift);
 
