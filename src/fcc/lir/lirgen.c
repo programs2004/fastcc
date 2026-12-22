@@ -2295,22 +2295,23 @@ static struct LirValue *lirgen_funnel_left(struct Lirgen *ctx, struct MirType *t
     return lir_emit_bor(&ctx->builder, a, b);
 }
 
-static struct LirgenValues *lirgen_emit_fshl(struct Lirgen *ctx, struct FunnelShiftInst *inst)
+static struct LirgenValues *lirgen_emit_fshl(struct Lirgen *ctx, struct MirValue *first, struct MirValue *second,
+                                             struct MirValue *amount)
 {
-    u32 count = mir_type_lanes(inst->lhs->type);
-    struct MirType *type = mir_type_lane(inst->lhs->type);
-    struct LirgenShape shape = lirgen_shape(ctx, inst->lhs->type);
+    u32 count = mir_type_lanes(first->type);
+    struct MirType *type = mir_type_lane(first->type);
+    struct LirgenShape shape = lirgen_shape(ctx, first->type);
 
-    struct LirValue **lhs = lirgen_lanes(ctx, lirgen_values(ctx, inst->lhs), shape.lanes, count);
-    struct LirValue **amount = lirgen_lanes(ctx, lirgen_values(ctx, inst->amount), shape.lanes, count);
+    struct LirValue **lhs = lirgen_lanes(ctx, lirgen_values(ctx, first), shape.lanes, count);
+    struct LirValue **shift = lirgen_lanes(ctx, lirgen_values(ctx, amount), shape.lanes, count);
 
     struct LirValue **rhs = lhs;
-    if (inst->rhs != inst->lhs) {
-        rhs = lirgen_lanes(ctx, lirgen_values(ctx, inst->rhs), shape.lanes, count);
+    if (second != first) {
+        rhs = lirgen_lanes(ctx, lirgen_values(ctx, second), shape.lanes, count);
     }
 
     for (u32 i = 0; i < count; i++) {
-        lhs[i] = lirgen_funnel_left(ctx, type, lhs[i], rhs[i], amount[i]);
+        lhs[i] = lirgen_funnel_left(ctx, type, lhs[i], rhs[i], shift[i]);
     }
 
     return lirgen_from_lanes(ctx, shape, lhs, count);
@@ -2341,22 +2342,23 @@ static struct LirValue *lirgen_funnel_right(struct Lirgen *ctx, struct MirType *
     return lir_emit_bor(&ctx->builder, a, b);
 }
 
-static struct LirgenValues *lirgen_emit_fshr(struct Lirgen *ctx, struct FunnelShiftInst *inst)
+static struct LirgenValues *lirgen_emit_fshr(struct Lirgen *ctx, struct MirValue *first, struct MirValue *second,
+                                             struct MirValue *amount)
 {
-    u32 count = mir_type_lanes(inst->lhs->type);
-    struct MirType *type = mir_type_lane(inst->lhs->type);
-    struct LirgenShape shape = lirgen_shape(ctx, inst->lhs->type);
+    u32 count = mir_type_lanes(first->type);
+    struct MirType *type = mir_type_lane(first->type);
+    struct LirgenShape shape = lirgen_shape(ctx, first->type);
 
-    struct LirValue **lhs = lirgen_lanes(ctx, lirgen_values(ctx, inst->lhs), shape.lanes, count);
-    struct LirValue **amount = lirgen_lanes(ctx, lirgen_values(ctx, inst->amount), shape.lanes, count);
+    struct LirValue **lhs = lirgen_lanes(ctx, lirgen_values(ctx, first), shape.lanes, count);
+    struct LirValue **shift = lirgen_lanes(ctx, lirgen_values(ctx, amount), shape.lanes, count);
 
     struct LirValue **rhs = lhs;
-    if (inst->rhs != inst->lhs) {
-        rhs = lirgen_lanes(ctx, lirgen_values(ctx, inst->rhs), shape.lanes, count);
+    if (second != first) {
+        rhs = lirgen_lanes(ctx, lirgen_values(ctx, second), shape.lanes, count);
     }
 
     for (u32 i = 0; i < count; i++) {
-        lhs[i] = lirgen_funnel_right(ctx, type, lhs[i], rhs[i], amount[i]);
+        lhs[i] = lirgen_funnel_right(ctx, type, lhs[i], rhs[i], shift[i]);
     }
 
     return lirgen_from_lanes(ctx, shape, lhs, count);
@@ -4528,12 +4530,12 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
 
     case MIR_INST_FSHL: {
         auto derived = container_of(inst, struct FunnelShiftInst, inst);
-        return lirgen_emit_fshl(ctx, derived);
+        return lirgen_emit_fshl(ctx, derived->lhs, derived->rhs, derived->amount);
     }
 
     case MIR_INST_FSHR: {
         auto derived = container_of(inst, struct FunnelShiftInst, inst);
-        return lirgen_emit_fshr(ctx, derived);
+        return lirgen_emit_fshr(ctx, derived->lhs, derived->rhs, derived->amount);
     }
 
     case MIR_INST_FSUB: {
@@ -4915,18 +4917,12 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
 
     case MIR_INST_ROTL: {
         auto derived = container_of(inst, struct BinaryInst, inst);
-        struct LirValue *value = lirgen_value(ctx, derived->lhs);
-        struct LirValue *amount = lirgen_value(ctx, derived->rhs);
-        struct LirValue *result = lirgen_funnel_left(ctx, derived->lhs->type, value, value, amount);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_fshl(ctx, derived->lhs, derived->lhs, derived->rhs);
     }
 
     case MIR_INST_ROTR: {
         auto derived = container_of(inst, struct BinaryInst, inst);
-        struct LirValue *value = lirgen_value(ctx, derived->lhs);
-        struct LirValue *amount = lirgen_value(ctx, derived->rhs);
-        struct LirValue *result = lirgen_funnel_right(ctx, derived->lhs->type, value, value, amount);
-        return lirgen_single(ctx, result);
+        return lirgen_emit_fshr(ctx, derived->lhs, derived->lhs, derived->rhs);
     }
 
     case MIR_INST_ROUND: {
