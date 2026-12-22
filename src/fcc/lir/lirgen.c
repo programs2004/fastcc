@@ -2915,11 +2915,11 @@ static struct LirgenValues *lirgen_emit_ldexp(struct Lirgen *ctx, struct BinaryI
     return lirgen_from_lanes(ctx, lhs_shape, lhs_lanes, count);
 }
 
-static struct LirValue *lirgen_emit_math_to_int(struct Lirgen *ctx, const char *name, struct CastInst *inst)
+static struct LirValue *lirgen_emit_math_to_int(struct Lirgen *ctx, const char *name, struct LirValue *arg,
+                                                struct LirType *type)
 {
-    struct LirValue *arg = lirgen_value(ctx, inst->value);
-    struct LirType *type = lirgen_type(ctx, inst->type);
-    return lirgen_emit_math_call(ctx, name, type, &arg, 1);
+    struct LirValue *result = lirgen_emit_math_call(ctx, name, lir_type_i64(), &arg, 1);
+    return lirgen_integral_cast(ctx, result, type);
 }
 
 static struct LirgenValues *lirgen_emit_load(struct Lirgen *ctx, struct LoadInst *inst)
@@ -2934,6 +2934,34 @@ static struct LirgenValues *lirgen_emit_load(struct Lirgen *ctx, struct LoadInst
 
     struct LirValue *value = lir_emit_bitcast(&ctx->builder, bits, type);
     return lirgen_single(ctx, value);
+}
+
+static struct LirValue *lirgen_emit_lrint(struct Lirgen *ctx, const char *name, struct CastInst *inst)
+{
+    struct LirValue *arg = lirgen_value(ctx, inst->value);
+    struct LirType *type = lirgen_type(ctx, inst->type);
+
+    // note: the library function returns 64 bits, so a wider result rounds the value before converting it.
+    if (lir_type_sizeof(type) > 8) {
+        struct LirValue *value = lir_emit_nearest(&ctx->builder, arg);
+        return lir_emit_fcvt_to_sint_sat(&ctx->builder, value, type);
+    }
+
+    return lirgen_emit_math_to_int(ctx, name, arg, type);
+}
+
+static struct LirValue *lirgen_emit_lround(struct Lirgen *ctx, const char *name, struct CastInst *inst)
+{
+    struct LirValue *arg = lirgen_value(ctx, inst->value);
+    struct LirType *type = lirgen_type(ctx, inst->type);
+
+    // note: the library function returns 64 bits, so a wider result rounds the value before converting it.
+    if (lir_type_sizeof(type) > 8) {
+        struct LirValue *value = lirgen_emit_math_call(ctx, "round", arg->type, &arg, 1);
+        return lir_emit_fcvt_to_sint_sat(&ctx->builder, value, type);
+    }
+
+    return lirgen_emit_math_to_int(ctx, name, arg, type);
 }
 
 static bool lirgen_memory_is_small(u64 size)
@@ -4766,13 +4794,13 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
 
     case MIR_INST_LLRINT: {
         auto derived = container_of(inst, struct CastInst, inst);
-        struct LirValue *result = lirgen_emit_math_to_int(ctx, "llrint", derived);
+        struct LirValue *result = lirgen_emit_lrint(ctx, "llrint", derived);
         return lirgen_single(ctx, result);
     }
 
     case MIR_INST_LLROUND: {
         auto derived = container_of(inst, struct CastInst, inst);
-        struct LirValue *result = lirgen_emit_math_to_int(ctx, "llround", derived);
+        struct LirValue *result = lirgen_emit_lround(ctx, "llround", derived);
         return lirgen_single(ctx, result);
     }
 
@@ -4798,13 +4826,13 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
 
     case MIR_INST_LRINT: {
         auto derived = container_of(inst, struct CastInst, inst);
-        struct LirValue *result = lirgen_emit_math_to_int(ctx, "lrint", derived);
+        struct LirValue *result = lirgen_emit_lrint(ctx, "lrint", derived);
         return lirgen_single(ctx, result);
     }
 
     case MIR_INST_LROUND: {
         auto derived = container_of(inst, struct CastInst, inst);
-        struct LirValue *result = lirgen_emit_math_to_int(ctx, "lround", derived);
+        struct LirValue *result = lirgen_emit_lround(ctx, "lround", derived);
         return lirgen_single(ctx, result);
     }
 
