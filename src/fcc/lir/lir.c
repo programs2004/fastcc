@@ -342,13 +342,7 @@ void lir_builder_switch(struct LirBuilder *ctx, struct LirBlock *block)
 static void lir_inst_init(struct LirBuilder *ctx, struct LirInst *new, enum LirInstKind kind)
 {
     new->kind = kind;
-    new->ordering = LIR_ATOMIC_NONE;
     list_add_tail(&new->node, ctx->insert);
-}
-
-void lir_set_ordering(struct LirInst *inst, enum LirAtomicOrdering ordering)
-{
-    inst->ordering = ordering;
 }
 
 struct LirInst *lir_emit_trap(struct LirBuilder *ctx)
@@ -358,19 +352,17 @@ struct LirInst *lir_emit_trap(struct LirBuilder *ctx)
     return new;
 }
 
-struct LirInst *lir_emit_fence(struct LirBuilder *ctx, enum LirAtomicOrdering ordering)
+struct LirInst *lir_emit_fence(struct LirBuilder *ctx)
 {
     struct LirInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, new, LIR_INST_FENCE);
-    new->ordering = ordering;
     return new;
 }
 
-struct LirInst *lir_emit_fence_singlethread(struct LirBuilder *ctx, enum LirAtomicOrdering ordering)
+struct LirInst *lir_emit_sequence_point(struct LirBuilder *ctx)
 {
     struct LirInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    lir_inst_init(ctx, new, LIR_INST_FENCE_SINGLETHREAD);
-    new->ordering = ordering;
+    lir_inst_init(ctx, new, LIR_INST_SEQUENCE_POINT);
     return new;
 }
 
@@ -900,10 +892,31 @@ struct LirValue *lir_emit_load(struct LirBuilder *ctx, struct LirType *type, str
     return lir_value_new(ctx->module, &new->inst, type, 0);
 }
 
+struct LirValue *lir_emit_atomic_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *addr,
+                                      u64 alignment)
+{
+    struct LirLoadInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    lir_inst_init(ctx, &new->inst, LIR_INST_ATOMIC_LOAD);
+    new->addr = addr;
+    new->type = type;
+    new->alignment = alignment;
+    return lir_value_new(ctx->module, &new->inst, type, 0);
+}
+
 struct LirInst *lir_emit_store(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src, u64 alignment)
 {
     struct LirStoreInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, &new->inst, LIR_INST_STORE);
+    new->dst = dst;
+    new->src = src;
+    new->alignment = alignment;
+    return &new->inst;
+}
+
+struct LirInst *lir_emit_atomic_store(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src, u64 alignment)
+{
+    struct LirStoreInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    lir_inst_init(ctx, &new->inst, LIR_INST_ATOMIC_STORE);
     new->dst = dst;
     new->src = src;
     new->alignment = alignment;
@@ -1051,86 +1064,84 @@ struct LirValue *lir_emit_fma(struct LirBuilder *ctx, struct LirValue *a, struct
 }
 
 static struct LirValue *lir_atomic_rmw(struct LirBuilder *ctx, enum LirInstKind kind, struct LirValue *addr,
-                                       struct LirValue *value, u64 alignment, enum LirAtomicOrdering ordering)
+                                       struct LirValue *value, u64 alignment)
 {
     struct LirAtomicRMWInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, &new->inst, kind);
     new->addr = addr;
     new->value = value;
-    new->ordering = ordering;
     new->alignment = alignment;
     return lir_value_new(ctx->module, &new->inst, value->type, 0);
 }
 
 struct LirValue *lir_emit_atomic_rmw_add(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                         u64 alignment, enum LirAtomicOrdering ordering)
+                                         u64 alignment)
 {
-    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_ADD, addr, value, alignment, ordering);
+    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_ADD, addr, value, alignment);
 }
 
 struct LirValue *lir_emit_atomic_rmw_sub(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                         u64 alignment, enum LirAtomicOrdering ordering)
+                                         u64 alignment)
 {
-    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_SUB, addr, value, alignment, ordering);
+    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_SUB, addr, value, alignment);
 }
 
 struct LirValue *lir_emit_atomic_rmw_and(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                         u64 alignment, enum LirAtomicOrdering ordering)
+                                         u64 alignment)
 {
-    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_AND, addr, value, alignment, ordering);
+    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_AND, addr, value, alignment);
 }
 
 struct LirValue *lir_emit_atomic_rmw_nand(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                          u64 alignment, enum LirAtomicOrdering ordering)
+                                          u64 alignment)
 {
-    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_NAND, addr, value, alignment, ordering);
+    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_NAND, addr, value, alignment);
 }
 
 struct LirValue *lir_emit_atomic_rmw_or(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                        u64 alignment, enum LirAtomicOrdering ordering)
+                                        u64 alignment)
 {
-    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_OR, addr, value, alignment, ordering);
+    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_OR, addr, value, alignment);
 }
 
 struct LirValue *lir_emit_atomic_rmw_xor(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                         u64 alignment, enum LirAtomicOrdering ordering)
+                                         u64 alignment)
 {
-    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_XOR, addr, value, alignment, ordering);
+    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_XOR, addr, value, alignment);
 }
 
 struct LirValue *lir_emit_atomic_rmw_xchg(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                          u64 alignment, enum LirAtomicOrdering ordering)
+                                          u64 alignment)
 {
-    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_XCHG, addr, value, alignment, ordering);
+    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_XCHG, addr, value, alignment);
 }
 
 struct LirValue *lir_emit_atomic_rmw_umin(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                          u64 alignment, enum LirAtomicOrdering ordering)
+                                          u64 alignment)
 {
-    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_UMIN, addr, value, alignment, ordering);
+    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_UMIN, addr, value, alignment);
 }
 
 struct LirValue *lir_emit_atomic_rmw_umax(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                          u64 alignment, enum LirAtomicOrdering ordering)
+                                          u64 alignment)
 {
-    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_UMAX, addr, value, alignment, ordering);
+    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_UMAX, addr, value, alignment);
 }
 
 struct LirValue *lir_emit_atomic_rmw_smin(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                          u64 alignment, enum LirAtomicOrdering ordering)
+                                          u64 alignment)
 {
-    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_SMIN, addr, value, alignment, ordering);
+    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_SMIN, addr, value, alignment);
 }
 
 struct LirValue *lir_emit_atomic_rmw_smax(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
-                                          u64 alignment, enum LirAtomicOrdering ordering)
+                                          u64 alignment)
 {
-    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_SMAX, addr, value, alignment, ordering);
+    return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_SMAX, addr, value, alignment);
 }
 
 struct LirValue *lir_emit_atomic_cas(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *expected,
-                                     struct LirValue *desired, u64 alignment, enum LirAtomicOrdering success,
-                                     enum LirAtomicOrdering failure)
+                                     struct LirValue *desired, u64 alignment)
 {
     struct LirAtomicCasInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, &new->inst, LIR_INST_ATOMIC_CAS);
@@ -1138,8 +1149,6 @@ struct LirValue *lir_emit_atomic_cas(struct LirBuilder *ctx, struct LirValue *ad
     new->desired = desired;
     new->expected = expected;
     new->alignment = alignment;
-    new->failure = failure;
-    new->ordering = success;
     return lir_value_new(ctx->module, &new->inst, expected->type, 0);
 }
 
