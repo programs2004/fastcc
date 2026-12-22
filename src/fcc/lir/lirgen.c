@@ -889,8 +889,7 @@ static void lirgen_emit_libcall(struct Lirgen *ctx, const char *name, struct Lir
                                 struct LirValue *args[], size_t num_args, struct LirValue *results[])
 {
     struct LirFunction *function = lirgen_libcall(ctx, name, return_ty, num_returns, args, num_args);
-    struct LirValue *callee = lir_emit_func_addr(&ctx->builder, function);
-    lir_emit_call(&ctx->builder, function->signature, callee, args, results);
+    lir_emit_call(&ctx->builder, function->signature, function, args, results);
 }
 
 static void lirgen_insert(struct Lirgen *ctx, struct LirgenValues *values, u32 lanes, u32 index, struct LirValue *value)
@@ -1442,8 +1441,14 @@ static struct LirgenValues *lirgen_emit_call(struct Lirgen *ctx, struct CallInst
     size_t num_returns = list_count_nodes(&signature->returns);
     struct LirgenValues *results = lirgen_values_new(ctx, num_returns);
 
-    struct LirValue *callee = lirgen_value(ctx, inst->callee);
-    lir_emit_call(&ctx->builder, signature, callee, args, results->values);
+    auto callee = container_of(inst->callee, struct MirFunctionValue, value);
+    if (inst->callee->kind == MIR_VALUE_FUNCTION && inst->callee->type == callee->function->symbol->type) {
+        struct LirFunction *function = lirgen_get(ctx, callee->function);
+        lir_emit_call(&ctx->builder, signature, function, args, results->values);
+    } else {
+        struct LirValue *callee = lirgen_value(ctx, inst->callee);
+        lir_emit_call_indirect(&ctx->builder, signature, callee, args, results->values);
+    }
 
     struct MirType *return_ty = type->result.type;
     if (return_ty) {

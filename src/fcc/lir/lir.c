@@ -416,26 +416,45 @@ struct LirInst *lir_emit_return(struct LirBuilder *ctx, struct LirValue *values[
     return &new->inst;
 }
 
-struct LirCallInst *lir_emit_call(struct LirBuilder *ctx, struct LirSignature *signature, struct LirValue *callee,
-                                  struct LirValue *args[], struct LirValue *results[])
+static void lir_call_results(struct LirBuilder *ctx, struct LirInst *inst, struct LirSignature *signature,
+                             struct LirValue *results[])
 {
-    size_t num_args = list_count_nodes(&signature->params);
-    struct LirCallInst *new = arena_bump(&ctx->module->arena, struct_size(new, args, num_args));
-    lir_inst_init(ctx, &new->inst, LIR_INST_CALL);
-
-    new->callee = callee;
-    new->signature = signature;
-
     size_t index = 0;
-    memcpy(new->args, args, num_args * sizeof(struct LirValue *));
-
     struct LirSignatureReturn *it;
     list_for_each_entry (it, &signature->returns, node) {
-        results[index] = lir_value_new(ctx->module, &new->inst, it->type, index);
+        results[index] = lir_value_new(ctx->module, inst, it->type, index);
         index++;
     }
+}
 
-    return new;
+struct LirInst *lir_emit_call(struct LirBuilder *ctx, struct LirSignature *signature, struct LirFunction *function,
+                              struct LirValue *args[], struct LirValue *results[])
+{
+    size_t num_args = list_count_nodes(&signature->params);
+
+    struct LirCallInst *new = arena_bump(&ctx->module->arena, struct_size(new, args, num_args));
+    lir_inst_init(ctx, &new->inst, LIR_INST_CALL);
+    new->function = function;
+    new->signature = signature;
+    memcpy(new->args, args, num_args * sizeof(struct LirValue *));
+
+    lir_call_results(ctx, &new->inst, signature, results);
+    return &new->inst;
+}
+
+struct LirInst *lir_emit_call_indirect(struct LirBuilder *ctx, struct LirSignature *signature, struct LirValue *callee,
+                                       struct LirValue *args[], struct LirValue *results[])
+{
+    size_t num_args = list_count_nodes(&signature->params);
+
+    struct LirCallIndirectInst *new = arena_bump(&ctx->module->arena, struct_size(new, args, num_args));
+    lir_inst_init(ctx, &new->inst, LIR_INST_CALL_INDIRECT);
+    new->callee = callee;
+    new->signature = signature;
+    memcpy(new->args, args, num_args * sizeof(struct LirValue *));
+
+    lir_call_results(ctx, &new->inst, signature, results);
+    return &new->inst;
 }
 
 struct LirValue *lir_emit_func_addr(struct LirBuilder *ctx, struct LirFunction *function)
