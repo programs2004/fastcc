@@ -514,6 +514,16 @@ static struct LirSignature *lirgen_signature(struct Lirgen *ctx, struct MirFunct
     return new;
 }
 
+static struct mpi lirgen_integer_constant(struct MirValue *value)
+{
+    u64 bits = mir_type_bitsof(value->type);
+    if (bits > 128)
+        report_fatal_error("LirGen cannot represent integer constants wider than 128 bits");
+
+    struct mpi number = container_of(value, struct MirIntegerValue, value)->number;
+    return mpi_new(bits, number.lo, number.hi);
+}
+
 static struct LirgenValues *lirgen_values(struct Lirgen *ctx, struct MirValue *source)
 {
     switch (source->kind) {
@@ -539,9 +549,9 @@ static struct LirgenValues *lirgen_values(struct Lirgen *ctx, struct MirValue *s
     }
 
     case MIR_VALUE_INTEGER: {
-        auto derived = container_of(source, struct MirIntegerValue, value);
+        struct mpi number = lirgen_integer_constant(source);
         struct LirType *type = lirgen_type(ctx, source->type);
-        struct LirValue *value = lir_emit_iconst(&ctx->builder, type, derived->number);
+        struct LirValue *value = lir_emit_iconst(&ctx->builder, type, number);
         return lirgen_single(ctx, value);
     }
 
@@ -637,7 +647,7 @@ static struct LirgenValues *lirgen_values(struct Lirgen *ctx, struct MirValue *s
                     struct mpf number = container_of(elem, struct MirFloatValue, value)->number;
                     mpf_memcpy(bytes + lane * size, number);
                 } else if (elem->kind == MIR_VALUE_INTEGER) {
-                    struct mpi number = container_of(elem, struct MirIntegerValue, value)->number;
+                    struct mpi number = lirgen_integer_constant(elem);
                     if (number.size == 1) {
                         number = mpi_sextend(number, size * 8);
                     }
@@ -679,8 +689,8 @@ static void lirgen_data(struct Lirgen *ctx, struct LirData *data, size_t offset,
         break;
 
     case MIR_VALUE_INTEGER: {
-        auto derived = container_of(value, struct MirIntegerValue, value);
-        mpi_memcpy(data->bytes + offset, derived->number);
+        struct mpi number = lirgen_integer_constant(value);
+        mpi_memcpy(data->bytes + offset, number);
         break;
     }
 
@@ -735,7 +745,7 @@ static void lirgen_data(struct Lirgen *ctx, struct LirData *data, size_t offset,
             }
 
             // note: a lane of a non-byte width may start inside a byte and spill into the next ones.
-            struct mpi number = container_of(elem, struct MirIntegerValue, value)->number;
+            struct mpi number = lirgen_integer_constant(elem);
 
             u64 done = 0;
             while (done < bits) {
@@ -1663,8 +1673,8 @@ static bool lirgen_comptime_lane(struct MirValue *index, u32 count, u32 *lane)
 
     // note: an out-of-range index yields poison, so any lane in range is a valid result.
     if (index->kind == MIR_VALUE_INTEGER) {
-        auto derived = container_of(index, struct MirIntegerValue, value);
-        *lane = mpi_to_u64(derived->number) % count;
+        struct mpi value = lirgen_integer_constant(index);
+        *lane = mpi_to_u64(value) % count;
         return true;
     }
 
@@ -2490,9 +2500,9 @@ static struct LirValue *lirgen_emit_gep(struct Lirgen *ctx, struct GetElementPtr
         struct MirValue *index = inst->indices[i];
         if (i > 0 && mir_type_is_struct(type)) {
             auto record = container_of(type, struct MirStructType, type);
-            auto value = container_of(index, struct MirIntegerValue, value);
+            struct mpi value = lirgen_integer_constant(index);
 
-            size_t field = mpi_to_u64(value->number);
+            size_t field = mpi_to_u64(value);
             u64 offset = lirgen_field_offset(record, field);
 
             ptr = lir_emit_iadd_imm(&ctx->builder, ptr, u64_to_mpi(offset));
@@ -2516,7 +2526,7 @@ static struct LirValue *lirgen_emit_gep(struct Lirgen *ctx, struct GetElementPtr
             continue;
 
         if (index->kind == MIR_VALUE_INTEGER) {
-            struct mpi offset = container_of(index, struct MirIntegerValue, value)->number;
+            struct mpi offset = lirgen_integer_constant(index);
             if (offset.size < 64) {
                 offset = mpi_sextend(offset, 64);
             }
@@ -3018,8 +3028,8 @@ static void lirgen_emit_memcpy(struct Lirgen *ctx, struct MemCpyInst *inst)
     struct LirValue *src = lirgen_value(ctx, inst->src);
 
     if (inst->len->kind == MIR_VALUE_INTEGER) {
-        auto derived = container_of(inst->len, struct MirIntegerValue, value);
-        u64 size = mpi_to_u64(derived->number);
+        struct mpi value = lirgen_integer_constant(inst->len);
+        u64 size = mpi_to_u64(value);
 
         if (lirgen_memory_is_small(size) || inst->kind == MIR_INST_MEMCPY_INLINE) {
             u64 align = min(inst->dst_alignment, inst->src_alignment);
@@ -3045,8 +3055,8 @@ static void lirgen_emit_memmove(struct Lirgen *ctx, struct MemCpyInst *inst)
     struct LirValue *src = lirgen_value(ctx, inst->src);
 
     if (inst->len->kind == MIR_VALUE_INTEGER) {
-        auto derived = container_of(inst->len, struct MirIntegerValue, value);
-        u64 size = mpi_to_u64(derived->number);
+        struct mpi value = lirgen_integer_constant(inst->len);
+        u64 size = mpi_to_u64(value);
 
         if (lirgen_memory_is_small(size)) {
             u64 align = min(inst->dst_alignment, inst->src_alignment);
@@ -3094,8 +3104,8 @@ static void lirgen_emit_memset(struct Lirgen *ctx, struct MemSetInst *inst)
 
     struct LirValue *dst = lirgen_value(ctx, inst->dst);
     if (inst->len->kind == MIR_VALUE_INTEGER) {
-        auto derived = container_of(inst->len, struct MirIntegerValue, value);
-        u64 size = mpi_to_u64(derived->number);
+        struct mpi value = lirgen_integer_constant(inst->len);
+        u64 size = mpi_to_u64(value);
 
         bool small = inst->val->kind == MIR_VALUE_INTEGER && lirgen_memory_is_small(size);
         if (small || inst->kind == MIR_INST_MEMSET_INLINE) {
