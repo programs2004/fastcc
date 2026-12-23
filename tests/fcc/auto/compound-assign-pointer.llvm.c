@@ -32,3 +32,39 @@ bool add_byte_pointer_to_bool(bool flag, char *pointer)
 {
     return flag += pointer;
 }
+
+typedef int (*function)(int);
+
+void *add_void(void *pointer, int offset)
+{
+    return pointer + offset;
+}
+
+void *sub_void(void *pointer, long offset)
+{
+    return pointer - offset;
+}
+
+void *compound_void(void *pointer, int offset)
+{
+    pointer += offset;
+    pointer -= offset;
+    pointer++;
+    return --pointer;
+}
+
+function add_function(function pointer, int offset)
+{
+    return pointer + offset;
+}
+
+int call_next_function(function pointer)
+{
+    pointer++;
+    return pointer(1);
+}
+
+void *atomic_void(_Atomic(void *) *pointer)
+{
+    return (*pointer)++;
+}

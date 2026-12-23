@@ -4054,7 +4054,10 @@ struct HirValue hir_emit_int_to_ptr(struct HirBuilder *ctx, struct HirValue valu
     struct HirType *intptr = hir_type_is_signed(from) ? hir_type_i64() : hir_type_u64();
     value = hir_emit_integral(ctx, value, intptr);
 
-    return hir_value(mir_emit_inttoptr(&ctx->builder, value.real), type);
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+
+    struct MirValue *inst = mir_emit_inttoptr(&ctx->builder, value.real);
+    return hir_value(mir_emit_bitcast(&ctx->builder, inst, hir_type_convert(module, type)), type);
 }
 
 struct HirValue hir_emit_ptr_to_int(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
@@ -4209,6 +4212,9 @@ struct HirValue hir_emit_bool_to_int(struct HirBuilder *ctx, struct HirValue val
     struct HirType *src = hir_scalar_type(value.type);
     struct HirType *dst = hir_scalar_type(type);
     assert(hir_type_is_bool(src) && hir_type_is_integer(dst));
+
+    if (src->size == dst->size)
+        return hir_value(value.real, type);
 
     struct MirType *mir_type = hir_type_convert(module, type);
     return hir_value(mir_emit_uextend(&ctx->builder, value.real, mir_type), type);

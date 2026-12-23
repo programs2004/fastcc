@@ -26,3 +26,20 @@ int *unsigned_value(unsigned value)
 {
     return (int *)value;
 }
+
+typedef int (*function)(int);
+
+function function_value(long value)
+{
+    return (function)value;
+}
+
+int call_function_value(long value)
+{
+    return ((function)value)(1);
+}
+
+function function_select(int cond, long value, function other)
+{
+    return cond ? (function)value : other;
+}
