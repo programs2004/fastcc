@@ -24,6 +24,9 @@ static struct HirValue codegen_iconst(struct codegen *ctx, struct Type *type, st
     if (IsBoolType(type))
         return hir_emit_bool(ctx->module, mpi_to_u64(value));
 
+    if (IsPointerType(type))
+        return hir_emit_pointer(ctx->module, codegen_type(ctx, type), value);
+
     return hir_emit_integer(ctx->module, codegen_type(ctx, type), value);
 }
 

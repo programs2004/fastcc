@@ -266,6 +266,8 @@ struct HirValue hir_emit_poison(struct HirModule *ctx, struct HirType *type);
 
 struct HirValue hir_emit_bool(struct HirModule *ctx, bool value);
 
+struct HirValue hir_emit_pointer(struct HirModule *ctx, struct HirType *type, struct mpi value);
+
 struct HirValue hir_emit_integer(struct HirModule *ctx, struct HirType *type, struct mpi value);
 
 struct HirValue hir_emit_float(struct HirModule *ctx, struct HirType *type, struct mpf value);
