@@ -189,7 +189,7 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
         struct ExprConstant *constant = expr_evaluate(ctx->ast, var->expr);
 
         if (IsZeroConstant(constant)) {
-            struct HirValue val = hir_emit_integer(ctx->module, hir_type_i8(), u64_to_mpi(0));
+            struct HirValue val = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
             struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
             hir_emit_memset(&ctx->builder, dst, val, len);
             return;

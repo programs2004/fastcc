@@ -1368,3 +1368,43 @@ float8 elementwise_ldexp_float8_short8(float8 value, short8 exp)
 {
     return __builtin_elementwise_ldexp(value, exp);
 }
+
+ext_bool8 negate_bool(ext_bool8 a)
+{
+    return -a;
+}
+
+ext_bool8 max_bool(ext_bool8 a, ext_bool8 b)
+{
+    return __builtin_elementwise_max(a, b);
+}
+
+ext_bool8 min_bool(ext_bool8 a, ext_bool8 b)
+{
+    return __builtin_elementwise_min(a, b);
+}
+
+ext_bool8 sub_sat_bool(ext_bool8 a, ext_bool8 b)
+{
+    return __builtin_elementwise_sub_sat(a, b);
+}
+
+ext_bool8 popcount_bool(ext_bool8 a)
+{
+    return __builtin_elementwise_popcount(a);
+}
+
+ext_bool8 bitreverse_bool(ext_bool8 a)
+{
+    return __builtin_elementwise_bitreverse(a);
+}
+
+ext_bool8 fshl_bool(ext_bool8 a, ext_bool8 b, ext_bool8 c)
+{
+    return __builtin_elementwise_fshl(a, b, c);
+}
+
+ext_bool8 fshr_bool(ext_bool8 a, ext_bool8 b, ext_bool8 c)
+{
+    return __builtin_elementwise_fshr(a, b, c);
+}
