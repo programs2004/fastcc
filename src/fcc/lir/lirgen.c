@@ -2784,6 +2784,61 @@ static struct LirValue *lirgen_emit_fpclass_range(struct Lirgen *ctx, struct Lir
     return result ? lir_emit_bor(&ctx->builder, result, match) : match;
 }
 
+static bool lirgen_is_constant(struct MirValue *value)
+{
+    switch (value->kind) {
+    case MIR_VALUE_POISON:
+    case MIR_VALUE_UNDEF:
+        return false;
+
+    case MIR_VALUE_FLOAT:
+    case MIR_VALUE_INTEGER:
+        return true;
+
+    case MIR_VALUE_ARRAY: {
+        auto derived = container_of(value, struct MirArrayValue, value);
+        size_t count = container_of(value->type, struct MirArrayType, type)->count;
+
+        for (size_t i = 0; i < count; i++) {
+            if (!lirgen_is_constant(derived->elems[i]))
+                return false;
+        }
+
+        return true;
+    }
+
+    case MIR_VALUE_STRUCT: {
+        auto derived = container_of(value, struct MirStructValue, value);
+        size_t count = container_of(value->type, struct MirStructType, type)->count;
+
+        for (size_t i = 0; i < count; i++) {
+            if (!lirgen_is_constant(derived->fields[i]))
+                return false;
+        }
+
+        return true;
+    }
+
+    case MIR_VALUE_VECTOR: {
+        auto derived = container_of(value, struct MirVectorValue, value);
+        size_t count = container_of(value->type, struct MirVectorType, type)->count;
+
+        for (size_t i = 0; i < count; i++) {
+            if (!lirgen_is_constant(derived->elems[i]))
+                return false;
+        }
+
+        return true;
+    }
+
+    case MIR_VALUE_GLOBAL:
+    case MIR_VALUE_FUNCTION:
+    case MIR_VALUE_INST:
+    case MIR_VALUE_PARAM:
+        return false;
+    }
+}
+
 static struct LirValue *lirgen_is_fp_class(struct Lirgen *ctx, struct LirValue *value, u32 mask)
 {
     if (!mask || mask == 0x3ff)
@@ -3135,6 +3190,46 @@ static struct LirgenValues *lirgen_emit_nearest(struct Lirgen *ctx, struct Unary
     }
 
     return values;
+}
+
+static struct mpi lirgen_object_size(struct ObjectSizeInst *inst)
+{
+    struct mpi zero = mpi_umin_new(64);
+    struct mpi unknown = inst->min ? zero : mpi_umax_new(64);
+
+    switch (inst->addr->kind) {
+    case MIR_VALUE_POISON:
+    case MIR_VALUE_UNDEF:
+        return zero;
+
+    case MIR_VALUE_INTEGER:
+        return inst->null_unknown || !mir_value_is_zero(inst->addr) ? unknown : zero;
+
+    case MIR_VALUE_GLOBAL: {
+        auto derived = container_of(inst->addr, struct MirGlobalValue, value);
+        struct MirSymbol *symbol = derived->global->symbol;
+
+        // note: the type of an object defined elsewhere is only a lower bound of its size,
+        //       which is not enough for the maximum size and for the dynamic size.
+        if (symbol->linkage == MIR_LINKAGE_IMPORT && (!inst->min || inst->dynamic))
+            return unknown;
+
+        if (derived->offset < 0)
+            return inst->dynamic ? zero : unknown;
+
+        u64 size = mir_type_sizeof(symbol->type);
+        u64 offset = min(size, u64(derived->offset));
+        return u64_to_mpi(size - offset);
+    }
+
+    case MIR_VALUE_FUNCTION:
+    case MIR_VALUE_INST:
+    case MIR_VALUE_PARAM:
+        return unknown;
+
+    default:
+        unreachable();
+    }
 }
 
 static struct LirValue *lirgen_pdep(struct Lirgen *ctx, struct MirType *type, struct LirValue *value,
@@ -4799,8 +4894,9 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     }
 
     case MIR_INST_IS_CONSTANT: {
-        // todo: legalize constant detection instead of always returning false.
-        struct LirValue *result = lirgen_zero(ctx, lir_type_i8());
+        auto derived = container_of(inst, struct UnaryInst, inst);
+        bool constant = lirgen_is_constant(derived->value);
+        struct LirValue *result = lir_emit_iconst(&ctx->builder, lir_type_i8(), mpi_new(8, constant, 0));
         return lirgen_single(ctx, result);
     }
 
@@ -4924,9 +5020,8 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
 
     case MIR_INST_OBJECT_SIZE: {
         auto derived = container_of(inst, struct ObjectSizeInst, inst);
-        // todo: legalize static and dynamic object sizes instead of always returning the unknown-size value.
-        struct LirValue *result =
-            lir_emit_iconst(&ctx->builder, lir_type_i64(), derived->min ? mpi_umin_new(64) : mpi_umax_new(64));
+        struct mpi size = lirgen_object_size(derived);
+        struct LirValue *result = lir_emit_iconst(&ctx->builder, lir_type_i64(), size);
         return lirgen_single(ctx, result);
     }
 
