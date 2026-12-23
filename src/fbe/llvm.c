@@ -736,26 +736,6 @@ static LLVMValueRef llvm_emit_load(struct LLVMBuilder *ctx, struct LoadInst *ins
     return value;
 }
 
-static LLVMGEPNoWrapFlags llvm_gep_flags(enum MirInstKind kind)
-{
-    switch (kind) {
-    case MIR_INST_GETELEMENTPTR_NUW:
-        return LLVMGEPFlagInBounds | LLVMGEPFlagNUW;
-    case MIR_INST_GETELEMENTPTR:
-        return LLVMGEPFlagInBounds;
-    default:
-        unreachable();
-    }
-}
-
-static LLVMValueRef llvm_build_getelementptr(struct LLVMBuilder *ctx, struct MirType *type, struct MirValue *ptr,
-                                             LLVMValueRef indices[], unsigned num_indices, LLVMGEPNoWrapFlags flags)
-{
-    LLVMTypeRef llvm_ty = llvm_type(ctx->module, type);
-    LLVMValueRef addr = llvm_value(ctx->module, ptr);
-    return LLVMBuildGEPWithNoWrapFlags(ctx->builder, llvm_ty, addr, indices, num_indices, "", flags);
-}
-
 static LLVMValueRef llvm_emit_getelementptr(struct LLVMBuilder *ctx, struct GetElementPtrInst *inst)
 {
     LLVMValueRef *indices = arena_bump(&ctx->arena, inst->count * sizeof(LLVMValueRef));
@@ -763,7 +743,9 @@ static LLVMValueRef llvm_emit_getelementptr(struct LLVMBuilder *ctx, struct GetE
         indices[i] = llvm_value(ctx->module, inst->indices[i]);
     }
 
-    return llvm_build_getelementptr(ctx, inst->type, inst->addr, indices, inst->count, llvm_gep_flags(inst->kind));
+    LLVMTypeRef type = llvm_type(ctx->module, inst->type);
+    LLVMValueRef addr = llvm_value(ctx->module, inst->addr);
+    return LLVMBuildInBoundsGEP2(ctx->builder, type, addr, indices, inst->count, "");
 }
 
 static LLVMValueRef llvm_emit_extract_element(struct LLVMBuilder *ctx, struct ExtractElementInst *inst)
@@ -821,8 +803,6 @@ static LLVMValueRef llvm_emit_unary(struct LLVMBuilder *ctx, struct UnaryInst *i
         return LLVMBuildFNeg(ctx->builder, value, "");
     case MIR_INST_INEG:
         return LLVMBuildNeg(ctx->builder, value, "");
-    case MIR_INST_INEG_NSW:
-        return LLVMBuildNSWNeg(ctx->builder, value, "");
     default:
         unreachable();
     }
@@ -1197,13 +1177,6 @@ static LLVMValueRef llvm_emit_reduce_fadd(struct LLVMBuilder *ctx, struct Binary
     return llvm_build_intrinsic(ctx, "llvm.vector.reduce.fadd", &type, 1, args, 2);
 }
 
-static LLVMValueRef llvm_emit_reduce_fadd_reassoc(struct LLVMBuilder *ctx, struct BinaryInst *inst)
-{
-    LLVMValueRef result = llvm_emit_reduce_fadd(ctx, inst);
-    LLVMSetFastMathFlags(result, LLVMFastMathAllowReassoc);
-    return result;
-}
-
 static LLVMValueRef llvm_emit_is_constant(struct LLVMBuilder *ctx, struct UnaryInst *inst)
 {
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
@@ -1344,22 +1317,12 @@ static LLVMValueRef llvm_emit_binary(struct LLVMBuilder *ctx, struct BinaryInst 
         return llvm_emit_ldexp(ctx, inst);
     case MIR_INST_IADD:
         return LLVMBuildBinOp(ctx->builder, LLVMAdd, lhs, rhs, "");
-    case MIR_INST_IADD_NSW:
-        return LLVMBuildNSWAdd(ctx->builder, lhs, rhs, "");
     case MIR_INST_ISUB:
         return LLVMBuildBinOp(ctx->builder, LLVMSub, lhs, rhs, "");
-    case MIR_INST_ISUB_NUW:
-        return LLVMBuildNUWSub(ctx->builder, lhs, rhs, "");
-    case MIR_INST_ISUB_NSW:
-        return LLVMBuildNSWSub(ctx->builder, lhs, rhs, "");
     case MIR_INST_IMUL:
         return LLVMBuildBinOp(ctx->builder, LLVMMul, lhs, rhs, "");
-    case MIR_INST_IMUL_NSW:
-        return LLVMBuildNSWMul(ctx->builder, lhs, rhs, "");
     case MIR_INST_SDIV:
         return LLVMBuildBinOp(ctx->builder, LLVMSDiv, lhs, rhs, "");
-    case MIR_INST_SDIV_EXACT:
-        return LLVMBuildExactSDiv(ctx->builder, lhs, rhs, "");
     case MIR_INST_UDIV:
         return LLVMBuildBinOp(ctx->builder, LLVMUDiv, lhs, rhs, "");
     case MIR_INST_SREM:
@@ -1859,8 +1822,7 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
         return llvm_emit_va_arg(ctx, derived);
     }
 
-    case MIR_INST_GETELEMENTPTR:
-    case MIR_INST_GETELEMENTPTR_NUW: {
+    case MIR_INST_GETELEMENTPTR: {
         auto derived = container_of(inst, struct GetElementPtrInst, inst);
         return llvm_emit_getelementptr(ctx, derived);
     }
@@ -1922,14 +1884,9 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
     case MIR_INST_POWI:
     case MIR_INST_LDEXP:
     case MIR_INST_IADD:
-    case MIR_INST_IADD_NSW:
     case MIR_INST_ISUB:
-    case MIR_INST_ISUB_NUW:
-    case MIR_INST_ISUB_NSW:
     case MIR_INST_IMUL:
-    case MIR_INST_IMUL_NSW:
     case MIR_INST_SDIV:
-    case MIR_INST_SDIV_EXACT:
     case MIR_INST_UDIV:
     case MIR_INST_SREM:
     case MIR_INST_UREM:
@@ -2053,11 +2010,6 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
         return llvm_emit_reduce_fadd(ctx, derived);
     }
 
-    case MIR_INST_REDUCE_FADD_REASSOC: {
-        auto derived = container_of(inst, struct BinaryInst, inst);
-        return llvm_emit_reduce_fadd_reassoc(ctx, derived);
-    }
-
     case MIR_INST_IS_CONSTANT: {
         auto derived = container_of(inst, struct UnaryInst, inst);
         return llvm_emit_is_constant(ctx, derived);
@@ -2075,7 +2027,6 @@ static LLVMValueRef llvm_emit_inst(struct LLVMBuilder *ctx, struct MirInst *inst
 
     case MIR_INST_FNEG:
     case MIR_INST_INEG:
-    case MIR_INST_INEG_NSW:
     case MIR_INST_BNOT: {
         auto derived = container_of(inst, struct UnaryInst, inst);
         return llvm_emit_unary(ctx, derived);
@@ -2372,11 +2323,6 @@ static void llvm_declare_globals(struct LLVMModule *ctx, struct MirModule *modul
         LLVMSetAlignment(global, it->alignment);
         LLVMSetLinkage(global, llvm_linkage(symbol->linkage));
         LLVMSetGlobalConstant(global, it->constant);
-
-        if (it->unnamed_addr) {
-            LLVMSetLinkage(global, LLVMPrivateLinkage);
-            LLVMSetUnnamedAddress(global, LLVMGlobalUnnamedAddr);
-        }
     }
 }
 

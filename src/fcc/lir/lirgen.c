@@ -4777,7 +4777,6 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         return lirgen_emit_fsub(ctx, derived);
     }
 
-    case MIR_INST_GETELEMENTPTR_NUW:
     case MIR_INST_GETELEMENTPTR: {
         auto derived = container_of(inst, struct GetElementPtrInst, inst);
         struct LirValue *result = lirgen_emit_gep(ctx, derived);
@@ -4789,7 +4788,6 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         return lirgen_emit_iabs(ctx, derived);
     }
 
-    case MIR_INST_IADD_NSW:
     case MIR_INST_IADD: {
         auto derived = container_of(inst, struct BinaryInst, inst);
         return lirgen_emit_iadd(ctx, derived);
@@ -4845,13 +4843,11 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         return lirgen_emit_icmp_ult(ctx, derived);
     }
 
-    case MIR_INST_IMUL_NSW:
     case MIR_INST_IMUL: {
         auto derived = container_of(inst, struct BinaryInst, inst);
         return lirgen_emit_imul(ctx, derived);
     }
 
-    case MIR_INST_INEG_NSW:
     case MIR_INST_INEG: {
         auto derived = container_of(inst, struct UnaryInst, inst);
         return lirgen_emit_ineg(ctx, derived);
@@ -4902,8 +4898,6 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         return lirgen_emit_ishl(ctx, derived);
     }
 
-    case MIR_INST_ISUB_NSW:
-    case MIR_INST_ISUB_NUW:
     case MIR_INST_ISUB: {
         auto derived = container_of(inst, struct BinaryInst, inst);
         return lirgen_emit_isub(ctx, derived);
@@ -5065,7 +5059,6 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         return lirgen_single(ctx, result);
     }
 
-    case MIR_INST_REDUCE_FADD_REASSOC:
     case MIR_INST_REDUCE_FADD: {
         auto derived = container_of(inst, struct BinaryInst, inst);
         struct LirValue *result = lirgen_emit_reduce_fadd(ctx, derived);
@@ -5174,7 +5167,6 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         return lirgen_emit_sadd_sat(ctx, derived);
     }
 
-    case MIR_INST_SDIV_EXACT:
     case MIR_INST_SDIV: {
         auto derived = container_of(inst, struct BinaryInst, inst);
         return lirgen_emit_sdiv(ctx, derived);

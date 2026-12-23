@@ -290,7 +290,7 @@ struct HirGlobal {
 struct HirValue hir_emit_global(struct HirModule *ctx, struct HirGlobal *global, s64 offset);
 
 struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, struct HirType *type, struct HirValue init,
-                                    enum MirLinkageKind linkage, bool constant, bool unnamed_addr, bool mangling);
+                                    enum MirLinkageKind linkage, bool constant, bool mangling);
 
 struct HirFunction {
     struct HirValue result;
@@ -517,8 +517,6 @@ struct HirValue hir_emit_reduce_fmaximum(struct HirBuilder *ctx, struct HirValue
 struct HirValue hir_emit_reduce_fminimum(struct HirBuilder *ctx, struct HirValue vec);
 
 struct HirValue hir_emit_reduce_fadd(struct HirBuilder *ctx, struct HirValue start, struct HirValue vec);
-
-struct HirValue hir_emit_reduce_fadd_reassoc(struct HirBuilder *ctx, struct HirValue start, struct HirValue vec);
 
 struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value);
 
