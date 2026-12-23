@@ -90,7 +90,7 @@ struct HirGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
             init = codegen_constexpr(ctx, def->expr);
 
         bool constant = codegen_is_constant_storage(ctx, def->type);
-        global = hir_module_global(ctx->module, name, type, init, linkage, constant, false, is_asm_label);
+        global = hir_module_global(ctx->module, name, type, init, linkage, constant, is_asm_label);
         codegen_put_global(ctx, &def->decl, global);
     }
 

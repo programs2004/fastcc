@@ -865,8 +865,7 @@ static struct HirValue codegen_array_address(struct codegen *ctx, struct Expr *e
         return hir_emit_global(ctx->module, entry->global, offset);
 
     struct HirValue init = codegen_constant_as(ctx, constant, canon);
-    struct HirGlobal *global =
-        hir_module_global(ctx->module, ".str", init.type, init, MIR_LINKAGE_LOCAL, true, true, false);
+    struct HirGlobal *global = hir_module_global(ctx->module, ".str", init.type, init, MIR_LINKAGE_LOCAL, true, false);
 
     if (entry) {
         entry->global = global;
@@ -6396,7 +6395,7 @@ static struct HirValue codegen_builtin_reduce_assoc_fadd(struct codegen *ctx, st
         start = codegen_expr(ctx, arg2);
     }
 
-    return hir_emit_reduce_fadd_reassoc(&ctx->builder, start, value);
+    return hir_emit_reduce_fadd(&ctx->builder, start, value);
 }
 
 static struct HirValue codegen_builtin_signbit(struct codegen *ctx, struct CallExpr *expr)

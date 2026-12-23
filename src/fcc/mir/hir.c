@@ -1401,7 +1401,7 @@ static const char *hir_unique_symbol(struct HirModule *ctx, const char *symbol)
 }
 
 struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, struct HirType *type, struct HirValue init,
-                                    enum MirLinkageKind linkage, bool constant, bool unnamed_addr, bool mangling)
+                                    enum MirLinkageKind linkage, bool constant, bool mangling)
 {
     if (linkage == MIR_LINKAGE_LOCAL) {
         name = hir_unique_symbol(ctx, name);
@@ -1419,7 +1419,7 @@ struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, str
 
     struct HirGlobal *new = arena_bump(&ctx->arena, sizeof *new);
     new->type = type;
-    new->global = mir_module_global(&ctx->module, symbol, value, type->alignment, constant, unnamed_addr);
+    new->global = mir_module_global(&ctx->module, symbol, value, type->alignment, constant);
 
     return new;
 }
@@ -1543,7 +1543,7 @@ static struct HirValue function_coerce_struct_addr(struct HirBuilder *ctx, struc
     };
 
     auto struct_ty = container_of(mir_type, struct MirStructType, type);
-    struct MirValue *gep = mir_emit_getelementptr_nuw(&ctx->builder, &struct_ty->type, addr.real, indices, 2);
+    struct MirValue *gep = mir_emit_getelementptr(&ctx->builder, &struct_ty->type, addr.real, indices, 2);
 
     addr = hir_value(gep, hir_type_pointer(module, field_ty));
     return function_coerce_struct_addr(ctx, addr, size);
@@ -2894,7 +2894,7 @@ static bool eval_constant_global(struct MirValue *value, struct MirGlobal **glob
     }
 
     struct MirInst *inst = mir_emit_inst(value);
-    if (!inst || (inst->kind != MIR_INST_GETELEMENTPTR && inst->kind != MIR_INST_GETELEMENTPTR_NUW))
+    if (!inst || inst->kind != MIR_INST_GETELEMENTPTR)
         return false;
 
     auto gep = container_of(inst, struct GetElementPtrInst, inst);
@@ -3032,7 +3032,7 @@ struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr
         mir_emit_integer(&module->module, mir_type_i32(), u64_to_mpi(indexes[index])),
     };
 
-    struct MirValue *inst = mir_emit_getelementptr_nuw(&ctx->builder, &struct_ty->type, addr.real, indices, 2);
+    struct MirValue *inst = mir_emit_getelementptr(&ctx->builder, &struct_ty->type, addr.real, indices, 2);
     return hir_value(inst, hir_type_pointer(module, type));
 }
 
@@ -3078,7 +3078,7 @@ struct HirValue hir_emit_complex_real_ptr(struct HirBuilder *ctx, struct HirValu
 
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     struct MirType *type = hir_type_convert(module, pointer->pointee);
-    struct MirValue *part = mir_emit_getelementptr_nuw(&ctx->builder, type, addr.real, indices, 2);
+    struct MirValue *part = mir_emit_getelementptr(&ctx->builder, type, addr.real, indices, 2);
 
     auto complex = container_of(pointer->pointee, struct HirComplexType, type);
     return hir_value(part, hir_type_pointer(module, complex->elem));
@@ -3099,7 +3099,7 @@ struct HirValue hir_emit_complex_imag_ptr(struct HirBuilder *ctx, struct HirValu
 
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     struct MirType *type = hir_type_convert(module, pointer->pointee);
-    struct MirValue *part = mir_emit_getelementptr_nuw(&ctx->builder, type, addr.real, indices, 2);
+    struct MirValue *part = mir_emit_getelementptr(&ctx->builder, type, addr.real, indices, 2);
 
     auto complex = container_of(pointer->pointee, struct HirComplexType, type);
     return hir_value(part, hir_type_pointer(module, complex->elem));
@@ -3631,18 +3631,6 @@ struct HirValue hir_emit_reduce_fadd(struct HirBuilder *ctx, struct HirValue sta
     return hir_value(mir_emit_reduce_fadd(&ctx->builder, start.real, vec.real), start.type);
 }
 
-struct HirValue hir_emit_reduce_fadd_reassoc(struct HirBuilder *ctx, struct HirValue start, struct HirValue vec)
-{
-    struct HirType *lane = hir_type_scalar(vec.type);
-    if (!hir_type_is_vector(vec.type) || !hir_type_is_floating(lane))
-        report_fatal_error("HIR 'reduce_fadd_reassoc' requires a floating-point vector operand");
-
-    if (!hir_type_equal(start.type, lane))
-        report_fatal_error("HIR 'reduce_fadd_reassoc' requires a start value of the vector element type");
-
-    return hir_value(mir_emit_reduce_fadd_reassoc(&ctx->builder, start.real, vec.real), start.type);
-}
-
 struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value)
 {
     struct HirType *lane = hir_type_scalar(value.type);
@@ -3654,14 +3642,8 @@ struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value)
         struct HirValue real = hir_emit_complex_real(ctx, value);
         struct HirValue imag = hir_emit_complex_imag(ctx, value);
 
-        if (!hir_type_is_signed(real.type)) {
-            real = hir_emit_minus(ctx, real);
-            imag = hir_emit_minus(ctx, imag);
-        } else {
-            real = hir_value(mir_emit_ineg(&ctx->builder, real.real), real.type);
-            imag = hir_value(mir_emit_ineg(&ctx->builder, imag.real), imag.type);
-        }
-
+        real = hir_emit_minus(ctx, real);
+        imag = hir_emit_minus(ctx, imag);
         return hir_emit_complex_create(ctx, real, imag);
     }
 
@@ -3670,8 +3652,6 @@ struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value)
     struct MirValue *inst;
     if (hir_type_is_floating(elem))
         inst = mir_emit_fneg(&ctx->builder, value.real);
-    else if (hir_type_is_signed(elem))
-        inst = mir_emit_ineg_nsw(&ctx->builder, value.real);
     else
         inst = mir_emit_ineg(&ctx->builder, value.real);
 
@@ -3689,11 +3669,7 @@ struct HirValue hir_emit_not(struct HirBuilder *ctx, struct HirValue value)
         struct HirValue real = hir_emit_complex_real(ctx, value);
         struct HirValue imag = hir_emit_complex_imag(ctx, value);
 
-        if (hir_type_is_signed(imag.type))
-            imag = hir_value(mir_emit_ineg(&ctx->builder, imag.real), imag.type);
-        else
-            imag = hir_emit_minus(ctx, imag);
-
+        imag = hir_emit_minus(ctx, imag);
         return hir_emit_complex_create(ctx, real, imag);
     }
 
@@ -3719,7 +3695,7 @@ struct HirValue hir_emit_clrsb(struct HirBuilder *ctx, struct HirValue value)
     struct HirValue inverted = hir_emit_xor_imm(ctx, value, u64_to_mpi(-1));
     struct HirValue magnitude = hir_emit_select(ctx, negative, inverted, value);
     struct HirValue count = hir_emit_clz(ctx, magnitude, false);
-    return hir_value(mir_emit_isub_nuw_imm(&ctx->builder, count.real, u64_to_mpi(1)), value.type);
+    return hir_value(mir_emit_isub_imm(&ctx->builder, count.real, u64_to_mpi(1)), value.type);
 }
 
 struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value)
@@ -4197,8 +4173,6 @@ struct HirValue hir_emit_add(struct HirBuilder *ctx, struct HirValue lhs, struct
     if (hir_type_is_floating(elem)) {
         struct MirValue *fmuladd = try_emit_fmuladd(ctx, lhs.real, rhs.real, false);
         inst = fmuladd ?: mir_emit_fadd(&ctx->builder, lhs.real, rhs.real);
-    } else if (hir_type_is_signed(elem)) {
-        inst = mir_emit_iadd_nsw(&ctx->builder, lhs.real, rhs.real);
     } else {
         inst = mir_emit_iadd(&ctx->builder, lhs.real, rhs.real);
     }
@@ -4240,8 +4214,6 @@ struct HirValue hir_emit_sub(struct HirBuilder *ctx, struct HirValue lhs, struct
     if (hir_type_is_floating(elem)) {
         struct MirValue *fmuladd = try_emit_fmuladd(ctx, lhs.real, rhs.real, true);
         inst = fmuladd ?: mir_emit_fsub(&ctx->builder, lhs.real, rhs.real);
-    } else if (hir_type_is_signed(elem)) {
-        inst = mir_emit_isub_nsw(&ctx->builder, lhs.real, rhs.real);
     } else {
         inst = mir_emit_isub(&ctx->builder, lhs.real, rhs.real);
     }
@@ -4378,8 +4350,6 @@ struct HirValue hir_emit_mul(struct HirBuilder *ctx, struct HirValue lhs, struct
     struct MirValue *inst;
     if (hir_type_is_floating(elem))
         inst = mir_emit_fmul(&ctx->builder, lhs.real, rhs.real);
-    else if (hir_type_is_signed(elem))
-        inst = mir_emit_imul_nsw(&ctx->builder, lhs.real, rhs.real);
     else
         inst = mir_emit_imul(&ctx->builder, lhs.real, rhs.real);
 
