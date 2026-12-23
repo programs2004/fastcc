@@ -67,3 +67,41 @@ int c23_va_start_named(int count, ...)
     __builtin_va_end(ap);
     return count + value;
 }
+
+struct floats {
+    float x, y, z;
+};
+
+struct longs {
+    long values[4];
+};
+
+int va_arg_parameter(__builtin_va_list ap)
+{
+    return __builtin_va_arg(ap, int);
+}
+
+struct floats va_arg_parameter_floats(__builtin_va_list ap)
+{
+    return __builtin_va_arg(ap, struct floats);
+}
+
+struct longs va_arg_parameter_longs(__builtin_va_list ap)
+{
+    return __builtin_va_arg(ap, struct longs);
+}
+
+double va_copy_parameter(__builtin_va_list ap)
+{
+    __builtin_va_list copy;
+    __builtin_va_copy(copy, ap);
+    double value = __builtin_va_arg(copy, double);
+    __builtin_va_end(copy);
+    __builtin_va_end(ap);
+    return value;
+}
+
+long va_arg_pointer(__builtin_va_list *ap)
+{
+    return __builtin_va_arg(*ap, long);
+}

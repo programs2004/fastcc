@@ -3,6 +3,7 @@
 #include "aarch64.h"
 #include "abi.h"
 #include "printf.h"
+#include "report.h"
 #include "target.h"
 #include "x86_64.h"
 
@@ -247,6 +248,125 @@ static bool hir_type_is_signed(struct HirType *type)
         return false;
 
     return container_of(type, struct HirIntegerType, type)->IsSigned;
+}
+
+static struct HirType *hir_type_scalar(struct HirType *type)
+{
+    if (!hir_type_is_vector(type))
+        return type;
+
+    return container_of(type, struct HirVectorType, type)->elem;
+}
+
+static struct HirType *hir_type_pointee(struct HirType *type)
+{
+    if (!hir_type_is_pointer(type))
+        return nullptr;
+
+    return container_of(type, struct HirPointerType, type)->pointee;
+}
+
+static bool hir_type_is_integral(struct HirType *type)
+{
+    struct HirType *lane = hir_type_scalar(type);
+    return hir_type_is_integer(lane) || (hir_type_is_vector(type) && hir_type_is_bool(lane));
+}
+
+static bool hir_type_is_object(struct HirType *type)
+{
+    return !hir_type_is_void(type) && !hir_type_is_function(type);
+}
+
+static bool hir_type_is_struct(struct HirType *type)
+{
+    return hir_type_is_record(type) && !container_of(type, struct HirRecordType, type)->IsUnion;
+}
+
+static bool hir_type_is_int_complex(struct HirType *type)
+{
+    return hir_type_is_complex(type) && hir_type_is_integer(container_of(type, struct HirComplexType, type)->elem);
+}
+
+static bool hir_type_is_float_complex(struct HirType *type)
+{
+    return hir_type_is_complex(type) && hir_type_is_floating(container_of(type, struct HirComplexType, type)->elem);
+}
+
+static bool hir_type_equal(struct HirType *a, struct HirType *b)
+{
+    if (a == b)
+        return true;
+
+    if (a->kind != b->kind)
+        return false;
+
+    switch (a->kind) {
+    case HIR_TYPE_INTEGER: {
+        auto t1 = container_of(a, struct HirIntegerType, type);
+        auto t2 = container_of(b, struct HirIntegerType, type);
+        return t1->size == t2->size && t1->IsSigned == t2->IsSigned;
+    }
+
+    case HIR_TYPE_COMPLEX: {
+        auto t1 = container_of(a, struct HirComplexType, type);
+        auto t2 = container_of(b, struct HirComplexType, type);
+        return hir_type_equal(t1->elem, t2->elem);
+    }
+
+    case HIR_TYPE_ARRAY: {
+        auto t1 = container_of(a, struct HirArrayType, type);
+        auto t2 = container_of(b, struct HirArrayType, type);
+        return t1->count == t2->count && hir_type_equal(t1->elem, t2->elem);
+    }
+
+    case HIR_TYPE_VECTOR: {
+        auto t1 = container_of(a, struct HirVectorType, type);
+        auto t2 = container_of(b, struct HirVectorType, type);
+        return t1->count == t2->count && hir_type_equal(t1->elem, t2->elem);
+    }
+
+    case HIR_TYPE_RECORD: {
+        auto t1 = container_of(a, struct HirRecordType, type);
+        auto t2 = container_of(b, struct HirRecordType, type);
+
+        size_t count = list_count_nodes(&t1->fields);
+        if (t1->IsUnion != t2->IsUnion || t1->size != t2->size || count != list_count_nodes(&t2->fields))
+            return false;
+
+        auto other = list_first_entry(&t2->fields, struct HirFieldInfo, node);
+
+        struct HirFieldInfo *it;
+        list_for_each_entry (it, &t1->fields, node) {
+            if (it->offset != other->offset || it->size != other->size || it->IsBitField != other->IsBitField)
+                return false;
+
+            if (!hir_type_equal(it->type, other->type))
+                return false;
+
+            other = list_next_entry(other, node);
+        }
+
+        return true;
+    }
+
+    case HIR_TYPE_FUNCTION: {
+        auto t1 = container_of(a, struct HirFunctionType, type);
+        auto t2 = container_of(b, struct HirFunctionType, type);
+
+        if (t1->variadic != t2->variadic || t1->count != t2->count || !hir_type_equal(t1->result, t2->result))
+            return false;
+
+        for (size_t i = 0; i < t1->count; i++) {
+            if (!hir_type_equal(t1->params[i], t2->params[i]))
+                return false;
+        }
+
+        return true;
+    }
+
+    default:
+        return true;
+    }
 }
 
 static struct BitFieldInfo *hir_union_bitfield(struct HirModule *ctx, struct HirRecordType *type,
@@ -885,16 +1005,25 @@ static struct MirValue *hir_zero_value(struct HirModule *ctx, struct MirType *ty
 
 struct HirValue hir_emit_zero(struct HirModule *ctx, struct HirType *type)
 {
+    if (!hir_type_is_object(type))
+        report_fatal_error("HIR 'zero' requires an object type");
+
     return hir_value(hir_zero_value(ctx, hir_type_convert(ctx, type)), type);
 }
 
 struct HirValue hir_emit_undef(struct HirModule *ctx, struct HirType *type)
 {
+    if (!hir_type_is_object(type))
+        report_fatal_error("HIR 'undef' requires an object type");
+
     return hir_value(mir_emit_undef(&ctx->module, hir_type_convert(ctx, type)), type);
 }
 
 struct HirValue hir_emit_poison(struct HirModule *ctx, struct HirType *type)
 {
+    if (!hir_type_is_object(type))
+        report_fatal_error("HIR 'poison' requires an object type");
+
     return hir_value(mir_emit_poison(&ctx->module, hir_type_convert(ctx, type)), type);
 }
 
@@ -905,11 +1034,17 @@ struct HirValue hir_emit_bool(struct HirModule *ctx, bool value)
 
 struct HirValue hir_emit_integer(struct HirModule *ctx, struct HirType *type, struct mpi value)
 {
+    if (!hir_type_is_bool_or_integer(type))
+        report_fatal_error("HIR 'integer' requires a bool or scalar integer type");
+
     return hir_value(mir_emit_integer(&ctx->module, hir_type_convert(ctx, type), value), type);
 }
 
 struct HirValue hir_emit_float(struct HirModule *ctx, struct HirType *type, struct mpf value)
 {
+    if (!hir_type_is_floating(type))
+        report_fatal_error("HIR 'float' requires a scalar floating-point type");
+
     switch (type->kind) {
     case HIR_TYPE_F16:
         value = mpf_convert(value, mpf_f16);
@@ -935,6 +1070,12 @@ struct HirValue hir_emit_float(struct HirModule *ctx, struct HirType *type, stru
 
 struct HirValue hir_emit_complex(struct HirModule *ctx, struct HirValue real, struct HirValue imag)
 {
+    if (!hir_type_is_integer(real.type) && !hir_type_is_floating(real.type))
+        report_fatal_error("HIR 'complex' requires integer or floating-point parts");
+
+    if (!hir_type_equal(real.type, imag.type))
+        report_fatal_error("HIR 'complex' requires parts of the same type");
+
     struct HirType *type = hir_type_complex(ctx, real.type);
     auto record = container_of(hir_type_convert(ctx, type), struct MirStructType, type);
     struct MirValue *fields[] = {real.real, imag.real};
@@ -983,8 +1124,19 @@ static struct MirValue *mir_storage_value(struct HirModule *ctx, struct HirType 
 
 struct HirValue hir_emit_array(struct HirModule *ctx, struct HirType *type, struct HirValue elems[], size_t count)
 {
+    if (!hir_type_is_array(type))
+        report_fatal_error("HIR 'array' requires an array type");
+
     auto array_ty = container_of(type, struct HirArrayType, type);
     size_t num_elems = array_ty->count;
+
+    if (count > num_elems)
+        report_fatal_error("HIR 'array' requires no more elements than the array type");
+
+    for (size_t i = 0; i < count; i++) {
+        if (!hir_type_equal(elems[i].type, array_ty->elem))
+            report_fatal_error("HIR 'array' requires elements of the array element type");
+    }
 
     struct MirValue **values = hir_values_convert(ctx, elems, count);
     for (size_t i = 0; i < count; i++)
@@ -1079,10 +1231,34 @@ static void struct_constant_add_padding(struct HirModule *ctx, struct MirType *t
     values[(*index)++] = hir_zero_value(ctx, type);
 }
 
+static bool hir_member_accepts(struct HirType *member, struct HirType *type)
+{
+    if (!hir_type_is_array(member) || !hir_type_is_array(type))
+        return hir_type_equal(member, type);
+
+    auto t1 = container_of(member, struct HirArrayType, type);
+    auto t2 = container_of(type, struct HirArrayType, type);
+    return (t1->count == 0 || t1->count == t2->count) && hir_type_equal(t1->elem, t2->elem);
+}
+
 struct HirValue hir_emit_union(struct HirModule *ctx, struct HirType *type, struct HirValue value)
 {
+    if (!hir_type_is_record(type) || hir_type_is_struct(type))
+        report_fatal_error("HIR 'union' requires a union type");
+
     auto record_ty = container_of(type, struct HirRecordType, type);
-    assert(record_ty->IsUnion);
+    bool has_member = false;
+
+    struct HirFieldInfo *it;
+    list_for_each_entry (it, &record_ty->fields, node) {
+        if (hir_member_accepts(it->type, value.type)) {
+            has_member = true;
+            break;
+        }
+    }
+
+    if (!has_member)
+        report_fatal_error("HIR 'union' requires a value of a member type");
 
     struct MirValue *fields[2] = {mir_storage_value(ctx, value.type, value.real)};
 
@@ -1092,7 +1268,7 @@ struct HirValue hir_emit_union(struct HirModule *ctx, struct HirType *type, stru
     size_t num_fields = 1;
     struct MirType *types[2] = {fields[0]->type};
 
-    struct_constant_add_padding(ctx, types, fields, &num_fields, record_size - field_size);
+    struct_constant_add_padding(ctx, types, fields, &num_fields, max(record_size, field_size) - field_size);
 
     struct MirStructType *struct_ty = mir_type_struct(&ctx->module, types, num_fields, false);
     return hir_value(mir_emit_struct(&ctx->module, struct_ty, fields), type);
@@ -1100,8 +1276,10 @@ struct HirValue hir_emit_union(struct HirModule *ctx, struct HirType *type, stru
 
 struct HirValue hir_emit_struct(struct HirModule *ctx, struct HirType *type, struct HirValue fields[])
 {
+    if (!hir_type_is_struct(type))
+        report_fatal_error("HIR 'struct' requires a struct type");
+
     auto record = container_of(type, struct HirRecordType, type);
-    assert(!record->IsUnion);
 
     size_t *indexes;
     auto struct_ty = type_convert_struct(ctx, record, &indexes);
@@ -1117,6 +1295,9 @@ struct HirValue hir_emit_struct(struct HirModule *ctx, struct HirType *type, str
 
     struct HirFieldInfo *it;
     list_for_each_entry (it, &record->fields, node) {
+        if (!hir_member_accepts(it->type, fields[hir_index].type))
+            report_fatal_error("HIR 'struct' requires values of the field types");
+
         size_t mir_index = indexes[hir_index];
         struct MirValue *field = fields[hir_index++].real;
         if (!it->IsBitField) {
@@ -1157,6 +1338,15 @@ struct HirValue hir_emit_struct(struct HirModule *ctx, struct HirType *type, str
 
 struct HirValue hir_emit_vector(struct HirModule *ctx, struct HirType *type, struct HirValue elems[])
 {
+    if (!hir_type_is_vector(type))
+        report_fatal_error("HIR 'vector' requires a vector type");
+
+    auto derived = container_of(type, struct HirVectorType, type);
+    for (u32 i = 0; i < derived->count; i++) {
+        if (!hir_type_equal(elems[i].type, derived->elem))
+            report_fatal_error("HIR 'vector' requires elements of the vector element type");
+    }
+
     auto vector = container_of(hir_type_convert(ctx, type), struct MirVectorType, type);
     struct MirValue **values = hir_values_convert(ctx, elems, vector->count);
     return hir_value(mir_emit_vector(&ctx->module, vector, values), type);
@@ -1892,6 +2082,9 @@ struct MirInst *hir_emit_unreachable(struct HirBuilder *ctx)
 
 struct HirValue hir_emit_alloca(struct HirBuilder *ctx, struct HirType *type)
 {
+    if (!hir_type_is_object(type))
+        report_fatal_error("HIR 'alloca' requires an object type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct MirValue *inst = mir_emit_alloca(&ctx->builder, hir_memory_type(module, type), type->alignment);
     return hir_value(inst, hir_type_pointer(module, type));
@@ -1900,6 +2093,12 @@ struct HirValue hir_emit_alloca(struct HirBuilder *ctx, struct HirType *type)
 struct HirValue hir_emit_alloca_dynamic(struct HirBuilder *ctx, struct HirType *type, struct HirValue count,
                                         u64 alignment)
 {
+    if (!hir_type_is_object(type))
+        report_fatal_error("HIR 'alloca_dynamic' requires an object type");
+
+    if (!hir_type_equal(count.type, hir_type_u64()))
+        report_fatal_error("HIR 'alloca_dynamic' requires a u64 count");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct MirType *memory = hir_memory_type(module, type);
     struct MirValue *inst = mir_emit_alloca_dynamic(&ctx->builder, memory, count.real, alignment);
@@ -1908,6 +2107,9 @@ struct HirValue hir_emit_alloca_dynamic(struct HirBuilder *ctx, struct HirType *
 
 struct HirValue hir_emit_get_bitfield(struct HirBuilder *ctx, struct HirValue addr, struct BitFieldInfo *field)
 {
+    if (!hir_type_is_pointer(addr.type))
+        report_fatal_error("HIR 'get_bitfield' requires a pointer");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
 
     addr = hir_emit_bitcast(ctx, addr, hir_type_pointer(module, field->storage));
@@ -1936,14 +2138,17 @@ struct HirValue hir_emit_get_bitfield(struct HirBuilder *ctx, struct HirValue ad
 
 struct HirValue hir_emit_load(struct HirBuilder *ctx, struct HirValue addr)
 {
-    auto type = container_of(addr.type, struct HirPointerType, type);
-    if (hir_type_is_complex(type->pointee)) {
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_is_object(pointee))
+        report_fatal_error("HIR 'load' requires a pointer to an object type");
+
+    if (hir_type_is_complex(pointee)) {
         struct HirValue real = hir_emit_load(ctx, hir_emit_complex_real_ptr(ctx, addr));
         struct HirValue imag = hir_emit_load(ctx, hir_emit_complex_imag_ptr(ctx, addr));
         return hir_emit_complex_create(ctx, real, imag);
     }
 
-    return emit_load(ctx, addr, type->pointee);
+    return emit_load(ctx, addr, pointee);
 }
 
 static void call_store_aggregate_coercion(struct HirBuilder *ctx, struct HirValue result, struct HirValue value,
@@ -2023,6 +2228,10 @@ static struct MirInst *call_store_value(struct HirBuilder *ctx, struct HirValue 
 
 struct MirInst *hir_emit_store(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src)
 {
+    struct HirType *pointee = hir_type_pointee(dst.type);
+    if (!pointee || !hir_type_is_object(pointee) || !hir_type_equal(pointee, src.type))
+        report_fatal_error("HIR 'store' requires a pointer to the object type of the value");
+
     if (src.imag)
         return emit_complex_store(ctx, dst, src);
 
@@ -2038,6 +2247,13 @@ struct MirInst *hir_emit_store(struct HirBuilder *ctx, struct HirValue dst, stru
 struct HirValue hir_emit_atomic_xchg(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                      enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type) && !hir_type_is_floating(value.type) && !hir_type_is_pointer(value.type))
+        report_fatal_error("HIR 'atomic_xchg' requires a scalar integer, floating-point or pointer value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_xchg' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
     return hir_value(mir_emit_atomic_xchg(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
@@ -2046,6 +2262,13 @@ struct HirValue hir_emit_atomic_xchg(struct HirBuilder *ctx, struct HirValue add
 struct HirValue hir_emit_atomic_fetch_and(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                           enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type))
+        report_fatal_error("HIR 'atomic_fetch_and' requires a scalar integer value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_and' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
     return hir_value(mir_emit_atomic_and(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
@@ -2054,6 +2277,13 @@ struct HirValue hir_emit_atomic_fetch_and(struct HirBuilder *ctx, struct HirValu
 struct HirValue hir_emit_atomic_fetch_nand(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                            enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type))
+        report_fatal_error("HIR 'atomic_fetch_nand' requires a scalar integer value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_nand' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
     return hir_value(mir_emit_atomic_nand(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
@@ -2062,6 +2292,13 @@ struct HirValue hir_emit_atomic_fetch_nand(struct HirBuilder *ctx, struct HirVal
 struct HirValue hir_emit_atomic_fetch_or(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                          enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type))
+        report_fatal_error("HIR 'atomic_fetch_or' requires a scalar integer value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_or' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
     return hir_value(mir_emit_atomic_or(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
@@ -2070,6 +2307,13 @@ struct HirValue hir_emit_atomic_fetch_or(struct HirBuilder *ctx, struct HirValue
 struct HirValue hir_emit_atomic_fetch_xor(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                           enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type))
+        report_fatal_error("HIR 'atomic_fetch_xor' requires a scalar integer value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_xor' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
     return hir_value(mir_emit_atomic_xor(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
@@ -2078,6 +2322,13 @@ struct HirValue hir_emit_atomic_fetch_xor(struct HirBuilder *ctx, struct HirValu
 struct HirValue hir_emit_atomic_fetch_fminimum(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                                enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'atomic_fetch_fminimum' requires a scalar floating-point value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_fminimum' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
     return hir_value(mir_emit_atomic_fminimum(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
@@ -2086,6 +2337,13 @@ struct HirValue hir_emit_atomic_fetch_fminimum(struct HirBuilder *ctx, struct Hi
 struct HirValue hir_emit_atomic_fetch_fmaximum(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                                enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'atomic_fetch_fmaximum' requires a scalar floating-point value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_fmaximum' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
     return hir_value(mir_emit_atomic_fmaximum(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
@@ -2094,6 +2352,13 @@ struct HirValue hir_emit_atomic_fetch_fmaximum(struct HirBuilder *ctx, struct Hi
 struct HirValue hir_emit_atomic_fetch_fminimum_num(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                                    enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'atomic_fetch_fminimum_num' requires a scalar floating-point value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_fminimum_num' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
     return hir_value(mir_emit_atomic_fminimumnum(&ctx->builder, addr.real, value.real, alignment, ordering),
@@ -2103,6 +2368,13 @@ struct HirValue hir_emit_atomic_fetch_fminimum_num(struct HirBuilder *ctx, struc
 struct HirValue hir_emit_atomic_fetch_fmaximum_num(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                                    enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'atomic_fetch_fmaximum_num' requires a scalar floating-point value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_fmaximum_num' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
     return hir_value(mir_emit_atomic_fmaximumnum(&ctx->builder, addr.real, value.real, alignment, ordering),
@@ -2112,6 +2384,13 @@ struct HirValue hir_emit_atomic_fetch_fmaximum_num(struct HirBuilder *ctx, struc
 struct HirValue hir_emit_atomic_fetch_uinc(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                            enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type))
+        report_fatal_error("HIR 'atomic_fetch_uinc' requires a scalar integer value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_uinc' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
     return hir_value(mir_emit_atomic_uinc_wrap(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
@@ -2120,6 +2399,13 @@ struct HirValue hir_emit_atomic_fetch_uinc(struct HirBuilder *ctx, struct HirVal
 struct HirValue hir_emit_atomic_fetch_udec(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                            enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type))
+        report_fatal_error("HIR 'atomic_fetch_udec' requires a scalar integer value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_udec' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
     return hir_value(mir_emit_atomic_udec_wrap(&ctx->builder, addr.real, value.real, alignment, ordering), value.type);
@@ -2128,6 +2414,13 @@ struct HirValue hir_emit_atomic_fetch_udec(struct HirBuilder *ctx, struct HirVal
 struct HirValue hir_emit_atomic_fetch_add(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                           enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type) && !hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'atomic_fetch_add' requires a scalar integer or floating-point value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_add' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
 
@@ -2144,6 +2437,13 @@ struct HirValue hir_emit_atomic_fetch_add(struct HirBuilder *ctx, struct HirValu
 struct HirValue hir_emit_atomic_fetch_sub(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                           enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type) && !hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'atomic_fetch_sub' requires a scalar integer or floating-point value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_sub' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
 
@@ -2160,6 +2460,13 @@ struct HirValue hir_emit_atomic_fetch_sub(struct HirBuilder *ctx, struct HirValu
 struct HirValue hir_emit_atomic_fetch_max(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                           enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type) && !hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'atomic_fetch_max' requires a scalar integer or floating-point value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_max' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
 
@@ -2178,6 +2485,13 @@ struct HirValue hir_emit_atomic_fetch_max(struct HirBuilder *ctx, struct HirValu
 struct HirValue hir_emit_atomic_fetch_min(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                           enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type) && !hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'atomic_fetch_min' requires a scalar integer or floating-point value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_fetch_min' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
 
@@ -2196,6 +2510,13 @@ struct HirValue hir_emit_atomic_fetch_min(struct HirBuilder *ctx, struct HirValu
 struct HirValue hir_emit_atomic_add_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                           enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type) && !hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'atomic_add_fetch' requires a scalar integer or floating-point value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_add_fetch' requires a pointer to the value type");
+
     struct HirValue old = hir_emit_atomic_fetch_add(ctx, addr, value, ordering);
 
     struct MirValue *result;
@@ -2211,6 +2532,13 @@ struct HirValue hir_emit_atomic_add_fetch(struct HirBuilder *ctx, struct HirValu
 struct HirValue hir_emit_atomic_sub_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                           enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type) && !hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'atomic_sub_fetch' requires a scalar integer or floating-point value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_sub_fetch' requires a pointer to the value type");
+
     struct HirValue old = hir_emit_atomic_fetch_sub(ctx, addr, value, ordering);
 
     struct MirValue *result;
@@ -2226,6 +2554,13 @@ struct HirValue hir_emit_atomic_sub_fetch(struct HirBuilder *ctx, struct HirValu
 struct HirValue hir_emit_atomic_and_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                           enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type))
+        report_fatal_error("HIR 'atomic_and_fetch' requires a scalar integer value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_and_fetch' requires a pointer to the value type");
+
     struct HirValue old = hir_emit_atomic_fetch_and(ctx, addr, value, ordering);
     return hir_value(mir_emit_band(&ctx->builder, old.real, value.real), value.type);
 }
@@ -2233,6 +2568,13 @@ struct HirValue hir_emit_atomic_and_fetch(struct HirBuilder *ctx, struct HirValu
 struct HirValue hir_emit_atomic_or_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                          enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type))
+        report_fatal_error("HIR 'atomic_or_fetch' requires a scalar integer value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_or_fetch' requires a pointer to the value type");
+
     struct HirValue old = hir_emit_atomic_fetch_or(ctx, addr, value, ordering);
     return hir_value(mir_emit_bor(&ctx->builder, old.real, value.real), value.type);
 }
@@ -2240,6 +2582,13 @@ struct HirValue hir_emit_atomic_or_fetch(struct HirBuilder *ctx, struct HirValue
 struct HirValue hir_emit_atomic_xor_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                           enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type))
+        report_fatal_error("HIR 'atomic_xor_fetch' requires a scalar integer value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_xor_fetch' requires a pointer to the value type");
+
     struct HirValue old = hir_emit_atomic_fetch_xor(ctx, addr, value, ordering);
     return hir_value(mir_emit_bxor(&ctx->builder, old.real, value.real), value.type);
 }
@@ -2247,6 +2596,13 @@ struct HirValue hir_emit_atomic_xor_fetch(struct HirBuilder *ctx, struct HirValu
 struct HirValue hir_emit_atomic_nand_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                            enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type))
+        report_fatal_error("HIR 'atomic_nand_fetch' requires a scalar integer value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_nand_fetch' requires a pointer to the value type");
+
     struct HirValue old = hir_emit_atomic_fetch_nand(ctx, addr, value, ordering);
     struct MirValue *result = mir_emit_band(&ctx->builder, old.real, value.real);
     return hir_value(mir_emit_bnot(&ctx->builder, result), value.type);
@@ -2255,6 +2611,13 @@ struct HirValue hir_emit_atomic_nand_fetch(struct HirBuilder *ctx, struct HirVal
 struct HirValue hir_emit_atomic_max_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                           enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type) && !hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'atomic_max_fetch' requires a scalar integer or floating-point value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_max_fetch' requires a pointer to the value type");
+
     struct HirValue old = hir_emit_atomic_fetch_max(ctx, addr, value, ordering);
 
     if (hir_type_is_floating(value.type))
@@ -2273,6 +2636,13 @@ struct HirValue hir_emit_atomic_max_fetch(struct HirBuilder *ctx, struct HirValu
 struct HirValue hir_emit_atomic_min_fetch(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                           enum MirAtomicOrdering ordering)
 {
+    if (!hir_type_is_integer(value.type) && !hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'atomic_min_fetch' requires a scalar integer or floating-point value");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'atomic_min_fetch' requires a pointer to the value type");
+
     struct HirValue old = hir_emit_atomic_fetch_min(ctx, addr, value, ordering);
 
     if (hir_type_is_floating(value.type))
@@ -2300,6 +2670,16 @@ struct HirValue hir_emit_atomic_cmpxchg(struct HirBuilder *ctx, struct HirValue 
                                         struct HirValue desired, enum MirAtomicOrdering success_ordering,
                                         enum MirAtomicOrdering failure_ordering, struct HirValue *success)
 {
+    if (!hir_type_is_integer(expected.type) && !hir_type_is_pointer(expected.type))
+        report_fatal_error("HIR 'atomic_cmpxchg' requires a scalar integer or pointer value");
+
+    if (!hir_type_equal(expected.type, desired.type))
+        report_fatal_error("HIR 'atomic_cmpxchg' requires values of the same type");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, expected.type))
+        report_fatal_error("HIR 'atomic_cmpxchg' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
     struct MirValue *pair = mir_emit_cmpxchg(&ctx->builder, addr.real, expected.real, desired.real, alignment,
@@ -2311,6 +2691,16 @@ struct HirValue hir_emit_atomic_cmpxchg_weak(struct HirBuilder *ctx, struct HirV
                                              struct HirValue desired, enum MirAtomicOrdering success_ordering,
                                              enum MirAtomicOrdering failure_ordering, struct HirValue *success)
 {
+    if (!hir_type_is_integer(expected.type) && !hir_type_is_pointer(expected.type))
+        report_fatal_error("HIR 'atomic_cmpxchg_weak' requires a scalar integer or pointer value");
+
+    if (!hir_type_equal(expected.type, desired.type))
+        report_fatal_error("HIR 'atomic_cmpxchg_weak' requires values of the same type");
+
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_equal(pointee, expected.type))
+        report_fatal_error("HIR 'atomic_cmpxchg_weak' requires a pointer to the value type");
+
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
     struct MirValue *pair = mir_emit_cmpxchg_weak(&ctx->builder, addr.real, expected.real, desired.real, alignment,
@@ -2321,6 +2711,10 @@ struct HirValue hir_emit_atomic_cmpxchg_weak(struct HirBuilder *ctx, struct HirV
 struct HirValue hir_emit_atomic_test_and_set(struct HirBuilder *ctx, struct HirValue addr,
                                              enum MirAtomicOrdering ordering)
 {
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_is_integer(pointee) || pointee->size != 8)
+        report_fatal_error("HIR 'atomic_test_and_set' requires a pointer to an 8-bit integer");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
@@ -2332,6 +2726,10 @@ struct HirValue hir_emit_atomic_test_and_set(struct HirBuilder *ctx, struct HirV
 
 struct MirInst *hir_emit_atomic_clear(struct HirBuilder *ctx, struct HirValue addr, enum MirAtomicOrdering ordering)
 {
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_is_integer(pointee) || pointee->size != 8)
+        report_fatal_error("HIR 'atomic_clear' requires a pointer to an 8-bit integer");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     u64 alignment = pointer->pointee->alignment;
@@ -2345,6 +2743,12 @@ struct MirInst *hir_emit_atomic_clear(struct HirBuilder *ctx, struct HirValue ad
 struct HirValue hir_emit_set_bitfield(struct HirBuilder *ctx, struct HirValue addr, struct HirValue value,
                                       struct BitFieldInfo *field)
 {
+    if (!hir_type_is_pointer(addr.type))
+        report_fatal_error("HIR 'set_bitfield' requires a pointer");
+
+    if (!hir_type_equal(value.type, field->type))
+        report_fatal_error("HIR 'set_bitfield' requires a value of the bit-field type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     addr = hir_emit_bitcast(ctx, addr, hir_type_pointer(module, field->storage));
 
@@ -2391,6 +2795,12 @@ struct HirValue hir_emit_set_bitfield(struct HirBuilder *ctx, struct HirValue ad
 
 struct MirInst *hir_emit_memcpy(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, struct HirValue len)
 {
+    if (!hir_type_is_pointer(dst.type) || !hir_type_is_pointer(src.type))
+        report_fatal_error("HIR 'memcpy' requires pointer operands");
+
+    if (!hir_type_is_integer(len.type))
+        report_fatal_error("HIR 'memcpy' requires a scalar integer length");
+
     auto to = container_of(dst.type, struct HirPointerType, type);
     auto from = container_of(src.type, struct HirPointerType, type);
     return mir_emit_memcpy(&ctx->builder, dst.real, to->pointee->alignment, src.real, from->pointee->alignment,
@@ -2399,6 +2809,9 @@ struct MirInst *hir_emit_memcpy(struct HirBuilder *ctx, struct HirValue dst, str
 
 struct MirInst *hir_emit_memcpy_inline(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, u64 len)
 {
+    if (!hir_type_is_pointer(dst.type) || !hir_type_is_pointer(src.type))
+        report_fatal_error("HIR 'memcpy_inline' requires pointer operands");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto to = container_of(dst.type, struct HirPointerType, type);
     auto from = container_of(src.type, struct HirPointerType, type);
@@ -2410,6 +2823,12 @@ struct MirInst *hir_emit_memcpy_inline(struct HirBuilder *ctx, struct HirValue d
 
 struct MirInst *hir_emit_memmove(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, struct HirValue len)
 {
+    if (!hir_type_is_pointer(dst.type) || !hir_type_is_pointer(src.type))
+        report_fatal_error("HIR 'memmove' requires pointer operands");
+
+    if (!hir_type_is_integer(len.type))
+        report_fatal_error("HIR 'memmove' requires a scalar integer length");
+
     auto to = container_of(dst.type, struct HirPointerType, type);
     auto from = container_of(src.type, struct HirPointerType, type);
     return mir_emit_memmove(&ctx->builder, dst.real, to->pointee->alignment, src.real, from->pointee->alignment,
@@ -2418,12 +2837,27 @@ struct MirInst *hir_emit_memmove(struct HirBuilder *ctx, struct HirValue dst, st
 
 struct MirInst *hir_emit_memset(struct HirBuilder *ctx, struct HirValue dst, struct HirValue val, struct HirValue len)
 {
+    if (!hir_type_is_pointer(dst.type))
+        report_fatal_error("HIR 'memset' requires a pointer");
+
+    if (!hir_type_equal(val.type, hir_type_u8()))
+        report_fatal_error("HIR 'memset' requires a u8 value");
+
+    if (!hir_type_is_integer(len.type))
+        report_fatal_error("HIR 'memset' requires a scalar integer length");
+
     auto to = container_of(dst.type, struct HirPointerType, type);
     return mir_emit_memset(&ctx->builder, dst.real, val.real, len.real, to->pointee->alignment);
 }
 
 struct MirInst *hir_emit_memset_inline(struct HirBuilder *ctx, struct HirValue dst, struct HirValue val, u64 len)
 {
+    if (!hir_type_is_pointer(dst.type))
+        report_fatal_error("HIR 'memset_inline' requires a pointer");
+
+    if (!hir_type_equal(val.type, hir_type_u8()))
+        report_fatal_error("HIR 'memset_inline' requires a u8 value");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto to = container_of(dst.type, struct HirPointerType, type);
 
@@ -2497,6 +2931,13 @@ static struct HirValue hir_emit_ptradd(struct HirBuilder *ctx, struct HirType *t
 
 struct HirValue hir_emit_ptr_stride(struct HirBuilder *ctx, struct HirValue addr, struct HirValue index)
 {
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_is_object(pointee))
+        report_fatal_error("HIR 'ptr_stride' requires a pointer to an object type");
+
+    if (!hir_type_is_integer(index.type))
+        report_fatal_error("HIR 'ptr_stride' requires a scalar integer index");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirType *type = container_of(addr.type, struct HirPointerType, type)->pointee;
 
@@ -2514,6 +2955,13 @@ struct HirValue hir_emit_ptr_stride(struct HirBuilder *ctx, struct HirValue addr
 
 struct HirValue hir_emit_get_element(struct HirBuilder *ctx, struct HirValue addr, struct HirValue index)
 {
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_is_array(pointee))
+        report_fatal_error("HIR 'get_element' requires a pointer to an array");
+
+    if (!hir_type_is_integer(index.type))
+        report_fatal_error("HIR 'get_element' requires a scalar integer index");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
 
     auto pointer = container_of(addr.type, struct HirPointerType, type);
@@ -2538,10 +2986,16 @@ struct HirValue hir_emit_get_element(struct HirBuilder *ctx, struct HirValue add
 
 struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr, size_t index)
 {
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_is_record(pointee))
+        report_fatal_error("HIR 'get_member' requires a pointer to a struct or union");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
 
     auto pointer = container_of(addr.type, struct HirPointerType, type);
     auto record = container_of(pointer->pointee, struct HirRecordType, type);
+    if (index >= list_count_nodes(&record->fields))
+        report_fatal_error("HIR 'get_member' requires an index within the fields");
 
     struct HirFieldInfo *field = type_field_at(record, index);
     struct BitFieldInfo *bitfield = hir_type_bitfield(module, &record->type, index);
@@ -2576,6 +3030,9 @@ struct HirValue hir_emit_get_member(struct HirBuilder *ctx, struct HirValue addr
 
 struct HirValue hir_emit_complex_real(struct HirBuilder *ctx, struct HirValue value)
 {
+    if (!hir_type_is_complex(value.type))
+        report_fatal_error("HIR 'complex_real' requires a complex operand");
+
     auto complex = container_of(value.type, struct HirComplexType, type);
 
     struct MirValue *real = value.real;
@@ -2587,6 +3044,9 @@ struct HirValue hir_emit_complex_real(struct HirBuilder *ctx, struct HirValue va
 
 struct HirValue hir_emit_complex_imag(struct HirBuilder *ctx, struct HirValue value)
 {
+    if (!hir_type_is_complex(value.type))
+        report_fatal_error("HIR 'complex_imag' requires a complex operand");
+
     auto complex = container_of(value.type, struct HirComplexType, type);
 
     struct MirValue *imag = value.imag;
@@ -2598,6 +3058,10 @@ struct HirValue hir_emit_complex_imag(struct HirBuilder *ctx, struct HirValue va
 
 struct HirValue hir_emit_complex_real_ptr(struct HirBuilder *ctx, struct HirValue addr)
 {
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_is_complex(pointee))
+        report_fatal_error("HIR 'complex_real_ptr' requires a pointer to a complex type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct MirValue *indices[] = {
         mir_emit_integer(&module->module, mir_type_i32(), u64_to_mpi(0)),
@@ -2614,6 +3078,10 @@ struct HirValue hir_emit_complex_real_ptr(struct HirBuilder *ctx, struct HirValu
 
 struct HirValue hir_emit_complex_imag_ptr(struct HirBuilder *ctx, struct HirValue addr)
 {
+    struct HirType *pointee = hir_type_pointee(addr.type);
+    if (!pointee || !hir_type_is_complex(pointee))
+        report_fatal_error("HIR 'complex_imag_ptr' requires a pointer to a complex type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
 
     struct MirValue *indices[] = {
@@ -2631,6 +3099,12 @@ struct HirValue hir_emit_complex_imag_ptr(struct HirBuilder *ctx, struct HirValu
 
 struct HirValue hir_emit_complex_create(struct HirBuilder *ctx, struct HirValue real, struct HirValue imag)
 {
+    if (!hir_type_is_integer(real.type) && !hir_type_is_floating(real.type))
+        report_fatal_error("HIR 'complex_create' requires integer or floating-point parts");
+
+    if (!hir_type_equal(real.type, imag.type))
+        report_fatal_error("HIR 'complex_create' requires parts of the same type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirType *type = hir_type_complex(module, real.type);
     return (struct HirValue){.type = type, .real = real.real, .imag = imag.real};
@@ -2638,31 +3112,55 @@ struct HirValue hir_emit_complex_create(struct HirBuilder *ctx, struct HirValue 
 
 struct HirValue hir_emit_ptrmask(struct HirBuilder *ctx, struct HirValue addr, struct HirValue mask)
 {
+    if (!hir_type_is_pointer(addr.type))
+        report_fatal_error("HIR 'ptrmask' requires a pointer");
+
+    if (!hir_type_is_integer(mask.type) || mask.type->size != 64)
+        report_fatal_error("HIR 'ptrmask' requires a 64-bit integer mask");
+
     return hir_value(mir_emit_ptrmask(&ctx->builder, addr.real, mask.real), addr.type);
 }
 
 struct HirValue hir_emit_object_size(struct HirBuilder *ctx, struct HirValue addr, bool min, bool dynamic)
 {
+    if (!hir_type_is_pointer(addr.type))
+        report_fatal_error("HIR 'object_size' requires a pointer");
+
     return hir_value(mir_emit_object_size(&ctx->builder, addr.real, min, true, dynamic), hir_type_u64());
 }
 
 struct MirInst *hir_emit_va_start(struct HirBuilder *ctx, struct HirValue addr)
 {
+    if (!hir_type_is_pointer(addr.type))
+        report_fatal_error("HIR 'va_start' requires a pointer");
+
     return mir_emit_va_start(&ctx->builder, addr.real);
 }
 
 struct MirInst *hir_emit_va_end(struct HirBuilder *ctx, struct HirValue addr)
 {
+    if (!hir_type_is_pointer(addr.type))
+        report_fatal_error("HIR 'va_end' requires a pointer");
+
     return mir_emit_va_end(&ctx->builder, addr.real);
 }
 
 struct MirInst *hir_emit_va_copy(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src)
 {
+    if (!hir_type_is_pointer(dst.type) || !hir_type_is_pointer(src.type))
+        report_fatal_error("HIR 'va_copy' requires pointer operands");
+
     return mir_emit_va_copy(&ctx->builder, dst.real, src.real);
 }
 
 struct HirValue hir_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type)
 {
+    if (!hir_type_is_pointer(addr.type))
+        report_fatal_error("HIR 'va_arg' requires a pointer");
+
+    if (!hir_type_is_object(type))
+        report_fatal_error("HIR 'va_arg' requires an object type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
 
     struct HirValue result;
@@ -2697,10 +3195,16 @@ static u32 hir_member_index(struct HirValue record, struct HirFieldInfo *field)
 
 struct HirValue hir_emit_extract_member(struct HirBuilder *ctx, struct HirValue record, u32 index)
 {
+    if (!hir_type_is_struct(record.type))
+        report_fatal_error("HIR 'extract_member' requires a struct operand");
+
     auto type = container_of(record.type, struct HirRecordType, type);
+    if (index >= list_count_nodes(&type->fields))
+        report_fatal_error("HIR 'extract_member' requires an index within the fields");
 
     struct HirFieldInfo *field = type_field_at(type, index);
-    assert(!type->IsUnion && !field->IsBitField);
+    if (field->IsBitField)
+        report_fatal_error("HIR 'extract_member' requires a field that is not a bit-field");
 
     struct MirValue *value = mir_emit_extract_member(&ctx->builder, record.real, hir_member_index(record, field));
     if (hir_type_is_bool(field->type) && value->type != mir_type_i1()) {
@@ -2720,10 +3224,19 @@ struct HirValue hir_emit_extract_member(struct HirBuilder *ctx, struct HirValue 
 
 struct HirValue hir_emit_insert_member(struct HirBuilder *ctx, struct HirValue record, struct HirValue value, u32 index)
 {
+    if (!hir_type_is_struct(record.type))
+        report_fatal_error("HIR 'insert_member' requires a struct operand");
+
     auto type = container_of(record.type, struct HirRecordType, type);
+    if (index >= list_count_nodes(&type->fields))
+        report_fatal_error("HIR 'insert_member' requires an index within the fields");
 
     struct HirFieldInfo *field = type_field_at(type, index);
-    assert(!type->IsUnion && !field->IsBitField);
+    if (field->IsBitField)
+        report_fatal_error("HIR 'insert_member' requires a field that is not a bit-field");
+
+    if (!hir_type_equal(value.type, field->type))
+        report_fatal_error("HIR 'insert_member' requires a value of the field type");
 
     u32 member_index = hir_member_index(record, field);
     auto struct_ty = container_of(record.real->type, struct MirStructType, type);
@@ -2749,8 +3262,25 @@ static struct HirValue hir_vec_cmp(struct HirBuilder *ctx, struct MirValue *valu
     return hir_value(mir_emit_sextend(&ctx->builder, value, conv), type);
 }
 
+static bool hir_type_same_shape(struct HirType *a, struct HirType *b)
+{
+    if (!hir_type_is_vector(a) || !hir_type_is_vector(b))
+        return hir_type_is_vector(a) == hir_type_is_vector(b);
+
+    auto t1 = container_of(a, struct HirVectorType, type);
+    auto t2 = container_of(b, struct HirVectorType, type);
+    return t1->count == t2->count;
+}
+
 struct HirValue hir_emit_vec_eq(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirType *type)
 {
+    if (!hir_type_is_vector(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'vec_eq' requires vector operands of the same type");
+
+    struct HirType *lane = hir_type_scalar(type);
+    if (!hir_type_is_bool_or_integer(lane) || !hir_type_same_shape(lhs.type, type))
+        report_fatal_error("HIR 'vec_eq' requires a bool or integer vector type with the same number of lanes");
+
     auto vector = container_of(lhs.type, struct HirVectorType, type);
 
     struct MirValue *result;
@@ -2764,6 +3294,13 @@ struct HirValue hir_emit_vec_eq(struct HirBuilder *ctx, struct HirValue lhs, str
 
 struct HirValue hir_emit_vec_ne(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirType *type)
 {
+    if (!hir_type_is_vector(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'vec_ne' requires vector operands of the same type");
+
+    struct HirType *lane = hir_type_scalar(type);
+    if (!hir_type_is_bool_or_integer(lane) || !hir_type_same_shape(lhs.type, type))
+        report_fatal_error("HIR 'vec_ne' requires a bool or integer vector type with the same number of lanes");
+
     auto vector = container_of(lhs.type, struct HirVectorType, type);
 
     struct MirValue *result;
@@ -2777,6 +3314,13 @@ struct HirValue hir_emit_vec_ne(struct HirBuilder *ctx, struct HirValue lhs, str
 
 struct HirValue hir_emit_vec_lt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirType *type)
 {
+    if (!hir_type_is_vector(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'vec_lt' requires vector operands of the same type");
+
+    struct HirType *lane = hir_type_scalar(type);
+    if (!hir_type_is_bool_or_integer(lane) || !hir_type_same_shape(lhs.type, type))
+        report_fatal_error("HIR 'vec_lt' requires a bool or integer vector type with the same number of lanes");
+
     auto vector = container_of(lhs.type, struct HirVectorType, type);
 
     struct MirValue *result;
@@ -2792,6 +3336,13 @@ struct HirValue hir_emit_vec_lt(struct HirBuilder *ctx, struct HirValue lhs, str
 
 struct HirValue hir_emit_vec_le(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirType *type)
 {
+    if (!hir_type_is_vector(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'vec_le' requires vector operands of the same type");
+
+    struct HirType *lane = hir_type_scalar(type);
+    if (!hir_type_is_bool_or_integer(lane) || !hir_type_same_shape(lhs.type, type))
+        report_fatal_error("HIR 'vec_le' requires a bool or integer vector type with the same number of lanes");
+
     auto vector = container_of(lhs.type, struct HirVectorType, type);
 
     struct MirValue *result;
@@ -2807,6 +3358,13 @@ struct HirValue hir_emit_vec_le(struct HirBuilder *ctx, struct HirValue lhs, str
 
 struct HirValue hir_emit_vec_gt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirType *type)
 {
+    if (!hir_type_is_vector(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'vec_gt' requires vector operands of the same type");
+
+    struct HirType *lane = hir_type_scalar(type);
+    if (!hir_type_is_bool_or_integer(lane) || !hir_type_same_shape(lhs.type, type))
+        report_fatal_error("HIR 'vec_gt' requires a bool or integer vector type with the same number of lanes");
+
     auto vector = container_of(lhs.type, struct HirVectorType, type);
 
     struct MirValue *result;
@@ -2822,6 +3380,13 @@ struct HirValue hir_emit_vec_gt(struct HirBuilder *ctx, struct HirValue lhs, str
 
 struct HirValue hir_emit_vec_ge(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirType *type)
 {
+    if (!hir_type_is_vector(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'vec_ge' requires vector operands of the same type");
+
+    struct HirType *lane = hir_type_scalar(type);
+    if (!hir_type_is_bool_or_integer(lane) || !hir_type_same_shape(lhs.type, type))
+        report_fatal_error("HIR 'vec_ge' requires a bool or integer vector type with the same number of lanes");
+
     auto vector = container_of(lhs.type, struct HirVectorType, type);
 
     struct MirValue *result;
@@ -2837,6 +3402,9 @@ struct HirValue hir_emit_vec_ge(struct HirBuilder *ctx, struct HirValue lhs, str
 
 struct HirValue hir_emit_vec_extract(struct HirBuilder *ctx, struct HirValue vec, struct HirValue index)
 {
+    if (!hir_type_is_vector(vec.type) || !hir_type_is_integer(index.type))
+        report_fatal_error("HIR 'vec_extract' requires a vector operand and a scalar integer index");
+
     auto vector = container_of(vec.type, struct HirVectorType, type);
     return hir_value(mir_emit_extract_element(&ctx->builder, vec.real, index.real), vector->elem);
 }
@@ -2844,11 +3412,22 @@ struct HirValue hir_emit_vec_extract(struct HirBuilder *ctx, struct HirValue vec
 struct HirValue hir_emit_vec_insert(struct HirBuilder *ctx, struct HirValue vec, struct HirValue value,
                                     struct HirValue index)
 {
+    if (!hir_type_is_vector(vec.type) || !hir_type_is_integer(index.type))
+        report_fatal_error("HIR 'vec_insert' requires a vector operand and a scalar integer index");
+
+    struct HirType *lane = hir_type_scalar(vec.type);
+    if (!hir_type_equal(value.type, lane))
+        report_fatal_error("HIR 'vec_insert' requires a value of the vector element type");
+
     return hir_value(mir_emit_insert_element(&ctx->builder, vec.real, value.real, index.real), vec.type);
 }
 
 struct HirValue hir_emit_vec_splat(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
+    struct HirType *lane = hir_type_scalar(type);
+    if (!hir_type_is_vector(type) || !hir_type_equal(value.type, lane))
+        report_fatal_error("HIR 'vec_splat' requires a vector type whose element type is the value type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto vector = container_of(type, struct HirVectorType, type);
 
@@ -2865,6 +3444,9 @@ struct HirValue hir_emit_vec_splat(struct HirBuilder *ctx, struct HirValue value
 struct HirValue hir_emit_vec_shuffle(struct HirBuilder *ctx, struct HirValue vec1, struct HirValue vec2, s32 indices[],
                                      u32 count)
 {
+    if (!hir_type_is_vector(vec1.type) || !hir_type_equal(vec1.type, vec2.type))
+        report_fatal_error("HIR 'vec_shuffle' requires vector operands of the same type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto vector = container_of(vec1.type, struct HirVectorType, type);
 
@@ -2874,6 +3456,11 @@ struct HirValue hir_emit_vec_shuffle(struct HirBuilder *ctx, struct HirValue vec
 
 struct HirValue hir_emit_vec_shuffle_dynamic(struct HirBuilder *ctx, struct HirValue vec, struct HirValue indices)
 {
+    struct HirType *lane = hir_type_scalar(indices.type);
+    if (!hir_type_is_vector(vec.type) || !hir_type_is_integer(lane) || !hir_type_same_shape(vec.type, indices.type))
+        report_fatal_error(
+            "HIR 'vec_shuffle_dynamic' requires a vector operand and an integer vector of indices with the same number of lanes");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto vector = container_of(vec.type, struct HirVectorType, type);
     auto mask = container_of(indices.type, struct HirVectorType, type);
@@ -2903,6 +3490,14 @@ struct HirValue hir_emit_vec_shuffle_dynamic(struct HirBuilder *ctx, struct HirV
 struct HirValue hir_emit_vec_ternary(struct HirBuilder *ctx, struct HirValue cond, struct HirValue lhs,
                                      struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(cond.type);
+    if (!hir_type_is_vector(cond.type) || !hir_type_is_bool_or_integer(lane))
+        report_fatal_error("HIR 'vec_ternary' requires a bool or integer vector condition");
+
+    if (!hir_type_equal(lhs.type, rhs.type) || !hir_type_same_shape(cond.type, lhs.type))
+        report_fatal_error(
+            "HIR 'vec_ternary' requires vector values of the same type with the same number of lanes as the condition");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto vector = container_of(cond.type, struct HirVectorType, type);
 
@@ -2915,42 +3510,57 @@ struct HirValue hir_emit_vec_ternary(struct HirBuilder *ctx, struct HirValue con
     return hir_value(mir_emit_select(&ctx->builder, mask, lhs.real, rhs.real), lhs.type);
 }
 
-static struct HirType *hir_scalar_type(struct HirType *type)
-{
-    if (!hir_type_is_vector(type))
-        return type;
-
-    return container_of(type, struct HirVectorType, type)->elem;
-}
-
 struct HirValue hir_emit_reduce_add(struct HirBuilder *ctx, struct HirValue vec)
 {
-    return hir_value(mir_emit_reduce_add(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+    struct HirType *lane = hir_type_scalar(vec.type);
+    if (!hir_type_is_vector(vec.type) || !hir_type_is_bool_or_integer(lane))
+        report_fatal_error("HIR 'reduce_add' requires a bool or integer vector operand");
+
+    return hir_value(mir_emit_reduce_add(&ctx->builder, vec.real), hir_type_scalar(vec.type));
 }
 
 struct HirValue hir_emit_reduce_mul(struct HirBuilder *ctx, struct HirValue vec)
 {
-    return hir_value(mir_emit_reduce_mul(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+    struct HirType *lane = hir_type_scalar(vec.type);
+    if (!hir_type_is_vector(vec.type) || !hir_type_is_bool_or_integer(lane))
+        report_fatal_error("HIR 'reduce_mul' requires a bool or integer vector operand");
+
+    return hir_value(mir_emit_reduce_mul(&ctx->builder, vec.real), hir_type_scalar(vec.type));
 }
 
 struct HirValue hir_emit_reduce_and(struct HirBuilder *ctx, struct HirValue vec)
 {
-    return hir_value(mir_emit_reduce_and(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+    struct HirType *lane = hir_type_scalar(vec.type);
+    if (!hir_type_is_vector(vec.type) || !hir_type_is_bool_or_integer(lane))
+        report_fatal_error("HIR 'reduce_and' requires a bool or integer vector operand");
+
+    return hir_value(mir_emit_reduce_and(&ctx->builder, vec.real), hir_type_scalar(vec.type));
 }
 
 struct HirValue hir_emit_reduce_or(struct HirBuilder *ctx, struct HirValue vec)
 {
-    return hir_value(mir_emit_reduce_or(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+    struct HirType *lane = hir_type_scalar(vec.type);
+    if (!hir_type_is_vector(vec.type) || !hir_type_is_bool_or_integer(lane))
+        report_fatal_error("HIR 'reduce_or' requires a bool or integer vector operand");
+
+    return hir_value(mir_emit_reduce_or(&ctx->builder, vec.real), hir_type_scalar(vec.type));
 }
 
 struct HirValue hir_emit_reduce_xor(struct HirBuilder *ctx, struct HirValue vec)
 {
-    return hir_value(mir_emit_reduce_xor(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+    struct HirType *lane = hir_type_scalar(vec.type);
+    if (!hir_type_is_vector(vec.type) || !hir_type_is_bool_or_integer(lane))
+        report_fatal_error("HIR 'reduce_xor' requires a bool or integer vector operand");
+
+    return hir_value(mir_emit_reduce_xor(&ctx->builder, vec.real), hir_type_scalar(vec.type));
 }
 
 struct HirValue hir_emit_reduce_max(struct HirBuilder *ctx, struct HirValue vec)
 {
-    struct HirType *type = hir_scalar_type(vec.type);
+    if (!hir_type_is_vector(vec.type))
+        report_fatal_error("HIR 'reduce_max' requires a vector operand");
+
+    struct HirType *type = hir_type_scalar(vec.type);
 
     struct MirValue *inst;
     if (hir_type_is_floating(type)) {
@@ -2966,7 +3576,10 @@ struct HirValue hir_emit_reduce_max(struct HirBuilder *ctx, struct HirValue vec)
 
 struct HirValue hir_emit_reduce_min(struct HirBuilder *ctx, struct HirValue vec)
 {
-    struct HirType *type = hir_scalar_type(vec.type);
+    if (!hir_type_is_vector(vec.type))
+        report_fatal_error("HIR 'reduce_min' requires a vector operand");
+
+    struct HirType *type = hir_type_scalar(vec.type);
 
     struct MirValue *inst;
     if (hir_type_is_floating(type)) {
@@ -2982,26 +3595,52 @@ struct HirValue hir_emit_reduce_min(struct HirBuilder *ctx, struct HirValue vec)
 
 struct HirValue hir_emit_reduce_fmaximum(struct HirBuilder *ctx, struct HirValue vec)
 {
-    return hir_value(mir_emit_reduce_fmaximum(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+    struct HirType *lane = hir_type_scalar(vec.type);
+    if (!hir_type_is_vector(vec.type) || !hir_type_is_floating(lane))
+        report_fatal_error("HIR 'reduce_fmaximum' requires a floating-point vector operand");
+
+    return hir_value(mir_emit_reduce_fmaximum(&ctx->builder, vec.real), hir_type_scalar(vec.type));
 }
 
 struct HirValue hir_emit_reduce_fminimum(struct HirBuilder *ctx, struct HirValue vec)
 {
-    return hir_value(mir_emit_reduce_fminimum(&ctx->builder, vec.real), hir_scalar_type(vec.type));
+    struct HirType *lane = hir_type_scalar(vec.type);
+    if (!hir_type_is_vector(vec.type) || !hir_type_is_floating(lane))
+        report_fatal_error("HIR 'reduce_fminimum' requires a floating-point vector operand");
+
+    return hir_value(mir_emit_reduce_fminimum(&ctx->builder, vec.real), hir_type_scalar(vec.type));
 }
 
 struct HirValue hir_emit_reduce_fadd(struct HirBuilder *ctx, struct HirValue start, struct HirValue vec)
 {
+    struct HirType *lane = hir_type_scalar(vec.type);
+    if (!hir_type_is_vector(vec.type) || !hir_type_is_floating(lane))
+        report_fatal_error("HIR 'reduce_fadd' requires a floating-point vector operand");
+
+    if (!hir_type_equal(start.type, lane))
+        report_fatal_error("HIR 'reduce_fadd' requires a start value of the vector element type");
+
     return hir_value(mir_emit_reduce_fadd(&ctx->builder, start.real, vec.real), start.type);
 }
 
 struct HirValue hir_emit_reduce_fadd_reassoc(struct HirBuilder *ctx, struct HirValue start, struct HirValue vec)
 {
+    struct HirType *lane = hir_type_scalar(vec.type);
+    if (!hir_type_is_vector(vec.type) || !hir_type_is_floating(lane))
+        report_fatal_error("HIR 'reduce_fadd_reassoc' requires a floating-point vector operand");
+
+    if (!hir_type_equal(start.type, lane))
+        report_fatal_error("HIR 'reduce_fadd_reassoc' requires a start value of the vector element type");
+
     return hir_value(mir_emit_reduce_fadd_reassoc(&ctx->builder, start.real, vec.real), start.type);
 }
 
 struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_integral(value.type) && !hir_type_is_floating(lane) && !hir_type_is_complex(lane))
+        report_fatal_error("HIR 'minus' requires an integer, floating-point, vector or complex operand");
+
     struct HirType *type = value.type;
     if (hir_type_is_complex(type)) {
         struct HirValue real = hir_emit_complex_real(ctx, value);
@@ -3018,7 +3657,7 @@ struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value)
         return hir_emit_complex_create(ctx, real, imag);
     }
 
-    struct HirType *elem = hir_scalar_type(type);
+    struct HirType *elem = hir_type_scalar(type);
 
     struct MirValue *inst;
     if (hir_type_is_floating(elem))
@@ -3033,6 +3672,10 @@ struct HirValue hir_emit_minus(struct HirBuilder *ctx, struct HirValue value)
 
 struct HirValue hir_emit_not(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_bool_or_integer(lane) && !hir_type_is_complex(lane))
+        report_fatal_error("HIR 'not' requires a bool, integer, vector of those or complex operand");
+
     struct HirType *type = value.type;
     if (hir_type_is_complex(type)) {
         struct HirValue real = hir_emit_complex_real(ctx, value);
@@ -3051,11 +3694,17 @@ struct HirValue hir_emit_not(struct HirBuilder *ctx, struct HirValue value)
 
 struct HirValue hir_emit_popcnt(struct HirBuilder *ctx, struct HirValue value)
 {
+    if (!hir_type_is_integral(value.type))
+        report_fatal_error("HIR 'popcnt' requires an integer, bool vector or integer vector operand");
+
     return hir_value(mir_emit_popcnt(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_clrsb(struct HirBuilder *ctx, struct HirValue value)
 {
+    if (!hir_type_is_signed(value.type))
+        report_fatal_error("HIR 'clrsb' requires a scalar signed integer operand");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirValue zero = hir_emit_zero(module, value.type);
     struct HirValue negative = hir_emit_lt(ctx, value, zero);
@@ -3067,6 +3716,9 @@ struct HirValue hir_emit_clrsb(struct HirBuilder *ctx, struct HirValue value)
 
 struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value)
 {
+    if (!hir_type_is_integer(value.type))
+        report_fatal_error("HIR 'ffs' requires a scalar integer operand");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
 
     if (mir_value_is_zero(value.real))
@@ -3084,82 +3736,143 @@ struct HirValue hir_emit_ffs(struct HirBuilder *ctx, struct HirValue value)
 
 struct HirValue hir_emit_parity(struct HirBuilder *ctx, struct HirValue value)
 {
+    if (!hir_type_is_integer(value.type))
+        report_fatal_error("HIR 'parity' requires a scalar integer operand");
+
     struct HirValue popcount = hir_emit_popcnt(ctx, value);
     return hir_emit_and_imm(ctx, popcount, u64_to_mpi(1));
 }
 
 struct HirValue hir_emit_bswap(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_integer(lane) || lane->size % 16 != 0)
+        report_fatal_error("HIR 'bswap' requires an integer or integer vector operand whose width is a multiple of 16");
+
     return hir_value(mir_emit_bswap(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_bitrev(struct HirBuilder *ctx, struct HirValue value)
 {
+    if (!hir_type_is_integral(value.type))
+        report_fatal_error("HIR 'bitrev' requires an integer, bool vector or integer vector operand");
+
     return hir_value(mir_emit_bitrev(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_is_constant(struct HirBuilder *ctx, struct HirValue value)
 {
+    if (!hir_type_is_object(value.type))
+        report_fatal_error("HIR 'is_constant' requires a value of an object type");
+
     return hir_value(mir_emit_is_constant(&ctx->builder, hir_value_convert(ctx, value)), hir_type_bool());
 }
 
 struct HirValue hir_emit_fabs(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'fabs' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_fabs(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_floor(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'floor' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_floor(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_ceil(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'ceil' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_ceil(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_sin(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'sin' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_sin(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_cos(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'cos' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_cos(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_tan(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'tan' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_tan(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_asin(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'asin' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_asin(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_acos(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'acos' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_acos(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_atan(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'atan' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_atan(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_sinh(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'sinh' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_sinh(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_cosh(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'cosh' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_cosh(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_tanh(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'tanh' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_tanh(&ctx->builder, value.real), value.type);
 }
 
@@ -3173,92 +3886,165 @@ static struct HirValue hir_emit_sincos_result(struct HirBuilder *ctx, struct Hir
 
 struct HirValue hir_emit_sincos(struct HirBuilder *ctx, struct HirValue value, struct HirValue *cos)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'sincos' requires a floating-point or floating-point vector operand");
+
     struct MirValue *result = mir_emit_sincos(&ctx->builder, value.real);
     return hir_emit_sincos_result(ctx, value, cos, result);
 }
 
 struct HirValue hir_emit_sincospi(struct HirBuilder *ctx, struct HirValue value, struct HirValue *cos)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'sincospi' requires a floating-point or floating-point vector operand");
+
     struct MirValue *result = mir_emit_sincospi(&ctx->builder, value.real);
     return hir_emit_sincos_result(ctx, value, cos, result);
 }
 
 struct HirValue hir_emit_exp(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'exp' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_exp(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_exp2(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'exp2' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_exp2(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_exp10(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'exp10' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_exp10(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_log(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'log' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_log(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_log2(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'log2' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_log2(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_log10(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'log10' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_log10(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_sqrt(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'sqrt' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_sqrt(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_trunc(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'trunc' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_trunc(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_round(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'round' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_round(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_roundeven(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'roundeven' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_roundeven(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_rint(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'rint' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_rint(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_nearbyint(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'nearbyint' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_nearbyint(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_canonicalize(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'canonicalize' requires a floating-point or floating-point vector operand");
+
     return hir_value(mir_emit_canonicalize(&ctx->builder, value.real), value.type);
 }
 
 struct HirValue hir_emit_frexp(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp)
 {
+    if (!hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'frexp' requires a scalar floating-point operand");
+
+    struct HirType *pointee = hir_type_pointee(exp.type);
+    if (!pointee || !hir_type_is_integer(pointee) || pointee->size != 32)
+        report_fatal_error("HIR 'frexp' requires a pointer to a 32-bit integer for the exponent");
+
     struct MirValue *result = mir_emit_frexp(&ctx->builder, value.real);
-    struct HirType *type = container_of(exp.type, struct HirPointerType, type)->pointee;
-    struct HirValue exponent = hir_value(mir_emit_extract_member(&ctx->builder, result, 1), type);
+    struct HirValue exponent = hir_value(mir_emit_extract_member(&ctx->builder, result, 1), pointee);
     hir_emit_store(ctx, exp, exponent);
     return hir_value(mir_emit_extract_member(&ctx->builder, result, 0), value.type);
 }
 
 struct HirValue hir_emit_modf(struct HirBuilder *ctx, struct HirValue value, struct HirValue iptr)
 {
+    if (!hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'modf' requires a scalar floating-point operand");
+
+    struct HirType *pointee = hir_type_pointee(iptr.type);
+    if (!pointee || !hir_type_equal(pointee, value.type))
+        report_fatal_error("HIR 'modf' requires a pointer to the operand type for the integral part");
+
     struct MirValue *result = mir_emit_modf(&ctx->builder, value.real);
     struct HirValue fraction = hir_value(mir_emit_extract_member(&ctx->builder, result, 0), value.type);
     struct HirValue integral = hir_value(mir_emit_extract_member(&ctx->builder, result, 1), value.type);
@@ -3268,21 +4054,35 @@ struct HirValue hir_emit_modf(struct HirBuilder *ctx, struct HirValue value, str
 
 struct HirValue hir_emit_abs(struct HirBuilder *ctx, struct HirValue value, bool poison)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_integer(lane))
+        report_fatal_error("HIR 'abs' requires an integer or integer vector operand");
+
     return hir_value(mir_emit_iabs(&ctx->builder, value.real, poison), value.type);
 }
 
 struct HirValue hir_emit_clz(struct HirBuilder *ctx, struct HirValue value, bool is_zero_poison)
 {
+    if (!hir_type_is_integral(value.type))
+        report_fatal_error("HIR 'clz' requires an integer, bool vector or integer vector operand");
+
     return hir_value(mir_emit_clz(&ctx->builder, value.real, is_zero_poison), value.type);
 }
 
 struct HirValue hir_emit_ctz(struct HirBuilder *ctx, struct HirValue value, bool is_zero_poison)
 {
+    if (!hir_type_is_integral(value.type))
+        report_fatal_error("HIR 'ctz' requires an integer, bool vector or integer vector operand");
+
     return hir_value(mir_emit_ctz(&ctx->builder, value.real, is_zero_poison), value.type);
 }
 
 struct HirValue hir_emit_is_fp_class(struct HirBuilder *ctx, struct HirValue value, u32 mask)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'is_fp_class' requires a floating-point or floating-point vector operand");
+
     struct HirType *type = hir_type_bool();
     if (hir_type_is_vector(value.type)) {
         auto module = container_of(ctx->builder.module, struct HirModule, module);
@@ -3355,6 +4155,15 @@ static struct MirValue *try_emit_fmuladd(struct HirBuilder *ctx, struct MirValue
 
 struct HirValue hir_emit_add(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_bool(lhs.type) && !hir_type_is_integer(lane) && !hir_type_is_floating(lane) &&
+        !hir_type_is_complex(lane))
+        report_fatal_error(
+            "HIR 'add' requires bool, integer, floating-point, integer or floating-point vector or complex operands");
+
+    if (!hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'add' requires operands of the same type");
+
     struct HirType *type = lhs.type;
     if (hir_type_is_complex(type)) {
         struct HirValue a = hir_emit_complex_real(ctx, lhs);
@@ -3374,7 +4183,7 @@ struct HirValue hir_emit_add(struct HirBuilder *ctx, struct HirValue lhs, struct
         return hir_emit_complex_create(ctx, real, imag);
     }
 
-    struct HirType *elem = hir_scalar_type(type);
+    struct HirType *elem = hir_type_scalar(type);
 
     struct MirValue *inst;
     if (hir_type_is_floating(elem)) {
@@ -3391,6 +4200,13 @@ struct HirValue hir_emit_add(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 struct HirValue hir_emit_sub(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_integer(lane) && !hir_type_is_floating(lane) && !hir_type_is_complex(lane))
+        report_fatal_error("HIR 'sub' requires integer, floating-point, vector of those or complex operands");
+
+    if (!hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'sub' requires operands of the same type");
+
     struct HirType *type = lhs.type;
     if (hir_type_is_complex(type)) {
         struct HirValue a = hir_emit_complex_real(ctx, lhs);
@@ -3410,7 +4226,7 @@ struct HirValue hir_emit_sub(struct HirBuilder *ctx, struct HirValue lhs, struct
         return hir_emit_complex_create(ctx, real, imag);
     }
 
-    struct HirType *elem = hir_scalar_type(type);
+    struct HirType *elem = hir_type_scalar(type);
 
     struct MirValue *inst;
     if (hir_type_is_floating(elem)) {
@@ -3536,6 +4352,13 @@ static struct HirValue emit_complex_imul(struct HirBuilder *ctx, struct HirValue
 
 struct HirValue hir_emit_mul(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *elem = hir_type_scalar(lhs.type);
+    if (!hir_type_is_integer(elem) && !hir_type_is_floating(elem) && !hir_type_is_complex(elem))
+        report_fatal_error("HIR 'mul' requires integer, floating-point, vector of those or complex operands");
+
+    if (!hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'mul' requires operands of the same type");
+
     if (hir_type_is_complex(lhs.type)) {
         auto complex = container_of(lhs.type, struct HirComplexType, type);
         if (hir_type_is_floating(complex->elem))
@@ -3543,8 +4366,6 @@ struct HirValue hir_emit_mul(struct HirBuilder *ctx, struct HirValue lhs, struct
         else
             return emit_complex_imul(ctx, lhs, rhs);
     }
-
-    struct HirType *elem = hir_scalar_type(lhs.type);
 
     struct MirValue *inst;
     if (hir_type_is_floating(elem))
@@ -3592,6 +4413,13 @@ static struct HirValue emit_complex_idiv(struct HirBuilder *ctx, struct HirValue
 
 struct HirValue hir_emit_div(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *elem = hir_type_scalar(lhs.type);
+    if (!hir_type_is_integer(elem) && !hir_type_is_floating(elem) && !hir_type_is_complex(elem))
+        report_fatal_error("HIR 'div' requires integer, floating-point, vector of those or complex operands");
+
+    if (!hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'div' requires operands of the same type");
+
     if (hir_type_is_complex(lhs.type)) {
         auto complex = container_of(lhs.type, struct HirComplexType, type);
         if (hir_type_is_floating(complex->elem))
@@ -3599,8 +4427,6 @@ struct HirValue hir_emit_div(struct HirBuilder *ctx, struct HirValue lhs, struct
         else
             return emit_complex_idiv(ctx, lhs, rhs);
     }
-
-    struct HirType *elem = hir_scalar_type(lhs.type);
 
     struct MirValue *inst;
     if (hir_type_is_floating(elem))
@@ -3615,7 +4441,9 @@ struct HirValue hir_emit_div(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 struct HirValue hir_emit_rem(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    struct HirType *elem = hir_scalar_type(lhs.type);
+    struct HirType *elem = hir_type_scalar(lhs.type);
+    if (!hir_type_is_integer(elem) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'rem' requires integer or integer vector operands of the same type");
 
     struct MirValue *inst;
     if (hir_type_is_signed(elem))
@@ -3628,7 +4456,9 @@ struct HirValue hir_emit_rem(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 struct HirValue hir_emit_add_sat(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    struct HirType *type = hir_scalar_type(lhs.type);
+    struct HirType *type = hir_type_scalar(lhs.type);
+    if (!hir_type_is_integral(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'add_sat' requires integer, bool vector or integer vector operands of the same type");
 
     struct MirValue *inst;
     if (hir_type_is_signed(type)) {
@@ -3642,7 +4472,9 @@ struct HirValue hir_emit_add_sat(struct HirBuilder *ctx, struct HirValue lhs, st
 
 struct HirValue hir_emit_sub_sat(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    struct HirType *type = hir_scalar_type(lhs.type);
+    struct HirType *type = hir_type_scalar(lhs.type);
+    if (!hir_type_is_integral(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'sub_sat' requires integer, bool vector or integer vector operands of the same type");
 
     struct MirValue *inst;
     if (hir_type_is_signed(type)) {
@@ -3673,6 +4505,9 @@ static struct HirValue hir_overflow_result(struct HirBuilder *ctx, struct MirVal
 
 struct HirValue hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    if ((!hir_type_is_bool(lhs.type) && !hir_type_is_integer(lhs.type)) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'add_overflow' requires bool or scalar integer operands of the same type");
+
     struct MirValue *inst;
     if (hir_type_is_signed(lhs.type)) {
         inst = mir_emit_sadd_overflow(&ctx->builder, lhs.real, rhs.real);
@@ -3685,6 +4520,9 @@ struct HirValue hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue lh
 
 struct HirValue hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    if ((!hir_type_is_bool(lhs.type) && !hir_type_is_integer(lhs.type)) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'sub_overflow' requires bool or scalar integer operands of the same type");
+
     struct MirValue *inst;
     if (hir_type_is_signed(lhs.type)) {
         inst = mir_emit_ssub_overflow(&ctx->builder, lhs.real, rhs.real);
@@ -3697,6 +4535,9 @@ struct HirValue hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue lh
 
 struct HirValue hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    if ((!hir_type_is_bool(lhs.type) && !hir_type_is_integer(lhs.type)) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'mul_overflow' requires bool or scalar integer operands of the same type");
+
     struct MirValue *inst;
     if (hir_type_is_signed(lhs.type)) {
         inst = mir_emit_smul_overflow(&ctx->builder, lhs.real, rhs.real);
@@ -3709,7 +4550,13 @@ struct HirValue hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue lh
 
 struct HirValue hir_emit_min(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    struct HirType *type = hir_scalar_type(lhs.type);
+    struct HirType *type = hir_type_scalar(lhs.type);
+    if (!hir_type_is_integral(lhs.type) && !hir_type_is_floating(type))
+        report_fatal_error("HIR 'min' requires integer, floating-point or vector operands");
+
+    if (!hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'min' requires operands of the same type");
+
     if (hir_type_is_floating(type))
         return hir_emit_fminnum(ctx, lhs, rhs);
 
@@ -3725,7 +4572,13 @@ struct HirValue hir_emit_min(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 struct HirValue hir_emit_max(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    struct HirType *type = hir_scalar_type(lhs.type);
+    struct HirType *type = hir_type_scalar(lhs.type);
+    if (!hir_type_is_integral(lhs.type) && !hir_type_is_floating(type))
+        report_fatal_error("HIR 'max' requires integer, floating-point or vector operands");
+
+    if (!hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'max' requires operands of the same type");
+
     if (hir_type_is_floating(type))
         return hir_emit_fmaxnum(ctx, lhs, rhs);
 
@@ -3741,88 +4594,154 @@ struct HirValue hir_emit_max(struct HirBuilder *ctx, struct HirValue lhs, struct
 
 struct HirValue hir_emit_fminnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_floating(lane) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'fminnum' requires floating-point or floating-point vector operands of the same type");
+
     return hir_value(mir_emit_fminnum(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_fmaxnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_floating(lane) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'fmaxnum' requires floating-point or floating-point vector operands of the same type");
+
     return hir_value(mir_emit_fmaxnum(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_fminimum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_floating(lane) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'fminimum' requires floating-point or floating-point vector operands of the same type");
+
     return hir_value(mir_emit_fminimum(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_fmaximum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_floating(lane) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'fmaximum' requires floating-point or floating-point vector operands of the same type");
+
     return hir_value(mir_emit_fmaximum(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_fminimumnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_floating(lane) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error(
+            "HIR 'fminimumnum' requires floating-point or floating-point vector operands of the same type");
+
     return hir_value(mir_emit_fminimumnum(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_fmaximumnum(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_floating(lane) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error(
+            "HIR 'fmaximumnum' requires floating-point or floating-point vector operands of the same type");
+
     return hir_value(mir_emit_fmaximumnum(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_fcopysign(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_floating(lane) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error(
+            "HIR 'fcopysign' requires floating-point or floating-point vector operands of the same type");
+
     return hir_value(mir_emit_fcopysign(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_atan2(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_floating(lane) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'atan2' requires floating-point or floating-point vector operands of the same type");
+
     return hir_value(mir_emit_atan2(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_fmod(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_floating(lane) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'fmod' requires floating-point or floating-point vector operands of the same type");
+
     return hir_value(mir_emit_frem(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_pow(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_floating(lane) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'pow' requires floating-point or floating-point vector operands of the same type");
+
     return hir_value(mir_emit_pow(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_powi(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp)
 {
+    if (!hir_type_is_floating(value.type) || value.type == hir_type_f16())
+        report_fatal_error("HIR 'powi' requires a scalar floating-point operand wider than f16");
+
+    if (!hir_type_equal(exp.type, hir_type_i32()))
+        report_fatal_error("HIR 'powi' requires an i32 exponent");
+
     return hir_value(mir_emit_powi(&ctx->builder, value.real, exp.real), value.type);
 }
 
 struct HirValue hir_emit_ldexp(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp)
 {
+    struct HirType *lane = hir_type_scalar(value.type);
+    struct HirType *exponent = hir_type_scalar(exp.type);
+
+    if (!hir_type_is_floating(lane))
+        report_fatal_error("HIR 'ldexp' requires a floating-point or floating-point vector operand");
+
+    if (!hir_type_is_integer(exponent) || !hir_type_same_shape(value.type, exp.type))
+        report_fatal_error("HIR 'ldexp' requires integer exponents with the same number of lanes");
+
     return hir_value(mir_emit_ldexp(&ctx->builder, value.real, exp.real), value.type);
 }
 
 struct HirValue hir_emit_and(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_bool_or_integer(lane) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'and' requires bool, integer or vector of those operands of the same type");
+
     return hir_value(mir_emit_band(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_or(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_bool_or_integer(lane) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'or' requires bool, integer or vector of those operands of the same type");
+
     return hir_value(mir_emit_bor(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_xor(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    if (!hir_type_is_bool_or_integer(lane) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'xor' requires bool, integer or vector of those operands of the same type");
+
     return hir_value(mir_emit_bxor(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 static struct HirValue hir_shift_cast(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-
-    struct HirType *lhs_elem = hir_scalar_type(lhs.type);
-    struct HirType *rhs_elem = hir_scalar_type(rhs.type);
-    assert(hir_type_is_bool_or_integer(lhs_elem) && hir_type_is_bool_or_integer(rhs_elem));
-
     struct MirType *type = hir_type_convert(module, lhs.type);
+
     if (lhs.type->size < rhs.type->size)
         return hir_value(mir_emit_ireduce(&ctx->builder, rhs.real, type), lhs.type);
 
@@ -3834,15 +4753,31 @@ static struct HirValue hir_shift_cast(struct HirBuilder *ctx, struct HirValue lh
 
 struct HirValue hir_emit_shl(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    struct HirType *lane = hir_type_scalar(lhs.type);
+    struct HirType *amount = hir_type_scalar(rhs.type);
+
+    if (!hir_type_is_bool_or_integer(lane) || !hir_type_is_bool_or_integer(amount))
+        report_fatal_error("HIR 'shl' requires bool, integer or vector of those operands");
+
+    if (!hir_type_same_shape(lhs.type, rhs.type))
+        report_fatal_error("HIR 'shl' requires operands with the same number of lanes");
+
     rhs = hir_shift_cast(ctx, lhs, rhs);
     return hir_value(mir_emit_ishl(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_shr(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    rhs = hir_shift_cast(ctx, lhs, rhs);
+    struct HirType *elem = hir_type_scalar(lhs.type);
+    struct HirType *amount = hir_type_scalar(rhs.type);
 
-    struct HirType *elem = hir_scalar_type(lhs.type);
+    if (!hir_type_is_bool_or_integer(elem) || !hir_type_is_bool_or_integer(amount))
+        report_fatal_error("HIR 'shr' requires bool, integer or vector of those operands");
+
+    if (!hir_type_same_shape(lhs.type, rhs.type))
+        report_fatal_error("HIR 'shr' requires operands with the same number of lanes");
+
+    rhs = hir_shift_cast(ctx, lhs, rhs);
 
     if (hir_type_is_signed(elem))
         return hir_value(mir_emit_sshr(&ctx->builder, lhs.real, rhs.real), lhs.type);
@@ -3858,33 +4793,52 @@ static struct HirValue hir_emit_rotate_amount(struct HirBuilder *ctx, struct Hir
 
 struct HirValue hir_emit_rotate_left(struct HirBuilder *ctx, struct HirValue value, struct HirValue amount)
 {
+    if (!hir_type_is_integer(value.type) || !hir_type_is_integer(amount.type))
+        report_fatal_error("HIR 'rotate_left' requires scalar integer operands");
+
     amount = hir_emit_rotate_amount(ctx, value, amount);
     return hir_value(mir_emit_rotl(&ctx->builder, value.real, amount.real), value.type);
 }
 
 struct HirValue hir_emit_rotate_right(struct HirBuilder *ctx, struct HirValue value, struct HirValue amount)
 {
+    if (!hir_type_is_integer(value.type) || !hir_type_is_integer(amount.type))
+        report_fatal_error("HIR 'rotate_right' requires scalar integer operands");
+
     amount = hir_emit_rotate_amount(ctx, value, amount);
     return hir_value(mir_emit_rotr(&ctx->builder, value.real, amount.real), value.type);
 }
 
 struct HirValue hir_emit_clmul(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    if (!hir_type_is_integral(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'clmul' requires integer, bool vector or integer vector operands of the same type");
+
     return hir_value(mir_emit_clmul(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_pext(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    if (!hir_type_is_integral(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'pext' requires integer, bool vector or integer vector operands of the same type");
+
     return hir_value(mir_emit_pext(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_pdep(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    if (!hir_type_is_integral(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'pdep' requires integer, bool vector or integer vector operands of the same type");
+
     return hir_value(mir_emit_pdep(&ctx->builder, lhs.real, rhs.real), lhs.type);
 }
 
 struct HirValue hir_emit_eq(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    if (hir_type_is_vector(lhs.type) || hir_type_is_aggregate(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error(
+            "HIR 'eq' requires bool, integer, floating-point, pointer or complex operands of the same type");
+
     if (hir_type_is_complex(lhs.type)) {
         struct HirValue real = hir_emit_eq(ctx, hir_emit_complex_real(ctx, lhs), hir_emit_complex_real(ctx, rhs));
         struct HirValue imag = hir_emit_eq(ctx, hir_emit_complex_imag(ctx, lhs), hir_emit_complex_imag(ctx, rhs));
@@ -3902,6 +4856,10 @@ struct HirValue hir_emit_eq(struct HirBuilder *ctx, struct HirValue lhs, struct 
 
 struct HirValue hir_emit_ne(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    if (hir_type_is_vector(lhs.type) || hir_type_is_aggregate(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error(
+            "HIR 'ne' requires bool, integer, floating-point, pointer or complex operands of the same type");
+
     if (hir_type_is_complex(lhs.type)) {
         struct HirValue real = hir_emit_ne(ctx, hir_emit_complex_real(ctx, lhs), hir_emit_complex_real(ctx, rhs));
         struct HirValue imag = hir_emit_ne(ctx, hir_emit_complex_imag(ctx, lhs), hir_emit_complex_imag(ctx, rhs));
@@ -3919,6 +4877,12 @@ struct HirValue hir_emit_ne(struct HirBuilder *ctx, struct HirValue lhs, struct 
 
 struct HirValue hir_emit_lt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    if (!hir_type_is_integer(lhs.type) && !hir_type_is_floating(lhs.type) && !hir_type_is_pointer(lhs.type))
+        report_fatal_error("HIR 'lt' requires integer, floating-point or pointer operands");
+
+    if (!hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'lt' requires operands of the same type");
+
     struct MirValue *inst;
     if (hir_type_is_floating(lhs.type)) {
         inst = mir_emit_fcmp_olt(&ctx->builder, lhs.real, rhs.real);
@@ -3933,6 +4897,12 @@ struct HirValue hir_emit_lt(struct HirBuilder *ctx, struct HirValue lhs, struct 
 
 struct HirValue hir_emit_le(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    if (!hir_type_is_integer(lhs.type) && !hir_type_is_floating(lhs.type) && !hir_type_is_pointer(lhs.type))
+        report_fatal_error("HIR 'le' requires integer, floating-point or pointer operands");
+
+    if (!hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'le' requires operands of the same type");
+
     struct MirValue *inst;
     if (hir_type_is_floating(lhs.type)) {
         inst = mir_emit_fcmp_ole(&ctx->builder, lhs.real, rhs.real);
@@ -3947,6 +4917,12 @@ struct HirValue hir_emit_le(struct HirBuilder *ctx, struct HirValue lhs, struct 
 
 struct HirValue hir_emit_gt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    if (!hir_type_is_integer(lhs.type) && !hir_type_is_floating(lhs.type) && !hir_type_is_pointer(lhs.type))
+        report_fatal_error("HIR 'gt' requires integer, floating-point or pointer operands");
+
+    if (!hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'gt' requires operands of the same type");
+
     struct MirValue *inst;
     if (hir_type_is_floating(lhs.type)) {
         inst = mir_emit_fcmp_ogt(&ctx->builder, lhs.real, rhs.real);
@@ -3961,6 +4937,12 @@ struct HirValue hir_emit_gt(struct HirBuilder *ctx, struct HirValue lhs, struct 
 
 struct HirValue hir_emit_ge(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
+    if (!hir_type_is_integer(lhs.type) && !hir_type_is_floating(lhs.type) && !hir_type_is_pointer(lhs.type))
+        report_fatal_error("HIR 'ge' requires integer, floating-point or pointer operands");
+
+    if (!hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'ge' requires operands of the same type");
+
     struct MirValue *inst;
     if (hir_type_is_floating(lhs.type)) {
         inst = mir_emit_fcmp_oge(&ctx->builder, lhs.real, rhs.real);
@@ -3975,128 +4957,177 @@ struct HirValue hir_emit_ge(struct HirBuilder *ctx, struct HirValue lhs, struct 
 
 struct HirValue hir_emit_ueq(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    assert(hir_type_is_floating(lhs.type) && hir_type_is_floating(rhs.type));
+    if (!hir_type_is_floating(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'ueq' requires scalar floating-point operands of the same type");
+
     return hir_value(mir_emit_fcmp_ueq(&ctx->builder, lhs.real, rhs.real), hir_type_bool());
 }
 
 struct HirValue hir_emit_one(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    assert(hir_type_is_floating(lhs.type) && hir_type_is_floating(rhs.type));
+    if (!hir_type_is_floating(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'one' requires scalar floating-point operands of the same type");
+
     return hir_value(mir_emit_fcmp_one(&ctx->builder, lhs.real, rhs.real), hir_type_bool());
 }
 
 struct HirValue hir_emit_ult(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    assert(hir_type_is_floating(lhs.type) && hir_type_is_floating(rhs.type));
+    if (!hir_type_is_floating(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'ult' requires scalar floating-point operands of the same type");
+
     return hir_value(mir_emit_fcmp_ult(&ctx->builder, lhs.real, rhs.real), hir_type_bool());
 }
 
 struct HirValue hir_emit_ule(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    assert(hir_type_is_floating(lhs.type) && hir_type_is_floating(rhs.type));
+    if (!hir_type_is_floating(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'ule' requires scalar floating-point operands of the same type");
+
     return hir_value(mir_emit_fcmp_ule(&ctx->builder, lhs.real, rhs.real), hir_type_bool());
 }
 
 struct HirValue hir_emit_ugt(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    assert(hir_type_is_floating(lhs.type) && hir_type_is_floating(rhs.type));
+    if (!hir_type_is_floating(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'ugt' requires scalar floating-point operands of the same type");
+
     return hir_value(mir_emit_fcmp_ugt(&ctx->builder, lhs.real, rhs.real), hir_type_bool());
 }
 
 struct HirValue hir_emit_uge(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    assert(hir_type_is_floating(lhs.type) && hir_type_is_floating(rhs.type));
+    if (!hir_type_is_floating(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'uge' requires scalar floating-point operands of the same type");
+
     return hir_value(mir_emit_fcmp_uge(&ctx->builder, lhs.real, rhs.real), hir_type_bool());
 }
 
 struct HirValue hir_emit_ord(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    assert(hir_type_is_floating(lhs.type) && hir_type_is_floating(rhs.type));
+    if (!hir_type_is_floating(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'ord' requires scalar floating-point operands of the same type");
+
     return hir_value(mir_emit_fcmp_ord(&ctx->builder, lhs.real, rhs.real), hir_type_bool());
 }
 
 struct HirValue hir_emit_uno(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    assert(hir_type_is_floating(lhs.type) && hir_type_is_floating(rhs.type));
+    if (!hir_type_is_floating(lhs.type) || !hir_type_equal(lhs.type, rhs.type))
+        report_fatal_error("HIR 'uno' requires scalar floating-point operands of the same type");
+
     return hir_value(mir_emit_fcmp_uno(&ctx->builder, lhs.real, rhs.real), hir_type_bool());
 }
 
 struct HirValue hir_emit_fma(struct HirBuilder *ctx, struct HirValue a, struct HirValue b, struct HirValue c)
 {
+    struct HirType *lane = hir_type_scalar(a.type);
+    if (!hir_type_is_floating(lane) || !hir_type_equal(a.type, b.type) || !hir_type_equal(a.type, c.type))
+        report_fatal_error("HIR 'fma' requires floating-point or floating-point vector operands of the same type");
+
     return hir_value(mir_emit_fma(&ctx->builder, a.real, b.real, c.real), a.type);
 }
 
 struct HirValue hir_emit_fshl(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirValue amount)
 {
+    if (!hir_type_is_integral(lhs.type) || !hir_type_equal(lhs.type, rhs.type) ||
+        !hir_type_equal(lhs.type, amount.type))
+        report_fatal_error("HIR 'fshl' requires integer, bool vector or integer vector operands of the same type");
+
     return hir_value(mir_emit_fshl(&ctx->builder, lhs.real, rhs.real, amount.real), lhs.type);
 }
 
 struct HirValue hir_emit_fshr(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs, struct HirValue amount)
 {
+    if (!hir_type_is_integral(lhs.type) || !hir_type_equal(lhs.type, rhs.type) ||
+        !hir_type_equal(lhs.type, amount.type))
+        report_fatal_error("HIR 'fshr' requires integer, bool vector or integer vector operands of the same type");
+
     return hir_value(mir_emit_fshr(&ctx->builder, lhs.real, rhs.real, amount.real), lhs.type);
+}
+
+static bool hir_type_bitcastable(struct HirType *type)
+{
+    struct HirType *lane = hir_type_scalar(type);
+    return hir_type_is_integral(type) || hir_type_is_floating(lane) || hir_type_is_pointer(type);
+}
+
+static u64 hir_type_bitsof(struct HirType *type)
+{
+    if (hir_type_is_vector(type)) {
+        auto vector = container_of(type, struct HirVectorType, type);
+        return vector->elem->size * vector->count;
+    }
+
+    return type->size;
 }
 
 struct HirValue hir_emit_bitcast(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
+    if (!hir_type_bitcastable(value.type) || !hir_type_bitcastable(type))
+        report_fatal_error("HIR 'bitcast' requires integer, floating-point, pointer or vector types");
+
+    if (hir_type_is_pointer(value.type) != hir_type_is_pointer(type))
+        report_fatal_error(
+            "HIR 'bitcast' requires a pointer type for a pointer operand and a non-pointer type for any other operand");
+
+    if (hir_type_bitsof(value.type) != hir_type_bitsof(type))
+        report_fatal_error("HIR 'bitcast' requires a type of the same width as the operand");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-
-    struct HirType *from = value.type;
-    assert(!hir_type_is_bool(from) && !hir_type_is_bool(type));
-
     return hir_value(mir_emit_bitcast(&ctx->builder, value.real, hir_type_convert(module, type)), type);
 }
 
 struct HirValue hir_emit_int_to_ptr(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
-    struct HirType *from = value.type;
-    assert(hir_type_is_integer(from) && hir_type_is_pointer(type));
+    if (!hir_type_is_integer(value.type) || !hir_type_is_pointer(type))
+        report_fatal_error("HIR 'int_to_ptr' requires a scalar integer operand and a pointer type");
 
-    struct HirType *intptr = hir_type_is_signed(from) ? hir_type_i64() : hir_type_u64();
+    struct HirType *intptr = hir_type_is_signed(value.type) ? hir_type_i64() : hir_type_u64();
     value = hir_emit_integral(ctx, value, intptr);
 
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-
     struct MirValue *inst = mir_emit_inttoptr(&ctx->builder, value.real);
     return hir_value(mir_emit_bitcast(&ctx->builder, inst, hir_type_convert(module, type)), type);
 }
 
 struct HirValue hir_emit_ptr_to_int(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
+    if (!hir_type_is_pointer(value.type) || !hir_type_is_integer(type))
+        report_fatal_error("HIR 'ptr_to_int' requires a pointer operand and a scalar integer type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-
-    struct HirType *from = value.type;
-    assert(hir_type_is_pointer(from) && hir_type_is_integer(type));
-
     return hir_value(mir_emit_ptrtoint(&ctx->builder, value.real, hir_type_convert(module, type)), type);
 }
 
 struct HirValue hir_emit_ptr_to_bool(struct HirBuilder *ctx, struct HirValue value)
 {
+    if (!hir_type_is_pointer(value.type))
+        report_fatal_error("HIR 'ptr_to_bool' requires a pointer operand");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-
-    struct HirType *from = value.type;
-    assert(hir_type_is_pointer(from));
-
-    struct HirValue zero = hir_emit_zero(module, from);
+    struct HirValue zero = hir_emit_zero(module, value.type);
     return hir_emit_ne(ctx, value, zero);
 }
 
 struct HirValue hir_emit_integral(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirType *src = hir_type_scalar(value.type);
+    struct HirType *dst = hir_type_scalar(type);
 
-    struct HirType *from = value.type;
-    struct HirType *src = hir_scalar_type(from);
-    struct HirType *dst = hir_scalar_type(type);
-    assert(hir_type_is_integer(dst) && hir_type_is_integer(src));
+    if (!hir_type_is_integer(src) || !hir_type_is_integer(dst) || !hir_type_same_shape(value.type, type))
+        report_fatal_error(
+            "HIR 'integral' requires an integer operand and an integer type with the same number of lanes");
 
-    if (from == type)
+    if (value.type == type)
         return value;
 
     if (src->size == dst->size)
         return hir_value(value.real, type);
 
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct MirType *mir_type = hir_type_convert(module, type);
+
     if (dst->size < src->size)
         return hir_value(mir_emit_ireduce(&ctx->builder, value.real, mir_type), type);
 
@@ -4115,10 +5146,8 @@ struct HirValue hir_emit_integral(struct HirBuilder *ctx, struct HirValue value,
 
 struct HirValue hir_emit_int_to_bool(struct HirBuilder *ctx, struct HirValue value)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
-
-    struct HirType *from = value.type;
-    assert(hir_type_is_integer(from));
+    if (!hir_type_is_integer(value.type))
+        report_fatal_error("HIR 'int_to_bool' requires a scalar integer operand");
 
     struct MirInst *inst = mir_emit_inst(value.real);
     if (inst && inst->kind == MIR_INST_UEXTEND) {
@@ -4132,19 +5161,23 @@ struct HirValue hir_emit_int_to_bool(struct HirBuilder *ctx, struct HirValue val
         }
     }
 
-    struct HirValue zero = hir_emit_zero(module, from);
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirValue zero = hir_emit_zero(module, value.type);
     return hir_emit_ne(ctx, value, zero);
 }
 
 struct HirValue hir_emit_int_to_float(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
+    struct HirType *src = hir_type_scalar(value.type);
+    struct HirType *dst = hir_type_scalar(type);
+
+    if (!hir_type_is_integer(src) || !hir_type_is_floating(dst) || !hir_type_same_shape(value.type, type))
+        report_fatal_error(
+            "HIR 'int_to_float' requires an integer operand and a floating-point type with the same number of lanes");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-
-    struct HirType *src = hir_scalar_type(value.type);
-    struct HirType *dst = hir_scalar_type(type);
-    assert(hir_type_is_floating(dst) && hir_type_is_integer(src));
-
     struct MirType *mir_type = hir_type_convert(module, type);
+
     if (hir_type_is_signed(src))
         return hir_value(mir_emit_fcvt_from_sint(&ctx->builder, value.real, mir_type), type);
 
@@ -4153,13 +5186,16 @@ struct HirValue hir_emit_int_to_float(struct HirBuilder *ctx, struct HirValue va
 
 struct HirValue hir_emit_float_to_int(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
+    struct HirType *src = hir_type_scalar(value.type);
+    struct HirType *dst = hir_type_scalar(type);
+
+    if (!hir_type_is_floating(src) || !hir_type_is_integer(dst) || !hir_type_same_shape(value.type, type))
+        report_fatal_error(
+            "HIR 'float_to_int' requires a floating-point operand and an integer type with the same number of lanes");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-
-    struct HirType *src = hir_scalar_type(value.type);
-    struct HirType *dst = hir_scalar_type(type);
-    assert(hir_type_is_floating(src) && hir_type_is_integer(dst));
-
     struct MirType *mir_type = hir_type_convert(module, type);
+
     if (hir_type_is_signed(dst))
         return hir_value(mir_emit_fcvt_to_sint(&ctx->builder, value.real, mir_type), type);
 
@@ -4168,6 +5204,9 @@ struct HirValue hir_emit_float_to_int(struct HirBuilder *ctx, struct HirValue va
 
 struct HirValue hir_emit_lround(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
+    if (!hir_type_is_floating(value.type) || !hir_type_is_integer(type))
+        report_fatal_error("HIR 'lround' requires a scalar floating-point operand and a scalar integer type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct MirType *mir_type = hir_type_convert(module, type);
     return hir_value(mir_emit_lround(&ctx->builder, value.real, mir_type), type);
@@ -4175,6 +5214,9 @@ struct HirValue hir_emit_lround(struct HirBuilder *ctx, struct HirValue value, s
 
 struct HirValue hir_emit_llround(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
+    if (!hir_type_is_floating(value.type) || !hir_type_is_integer(type))
+        report_fatal_error("HIR 'llround' requires a scalar floating-point operand and a scalar integer type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct MirType *mir_type = hir_type_convert(module, type);
     return hir_value(mir_emit_llround(&ctx->builder, value.real, mir_type), type);
@@ -4182,6 +5224,9 @@ struct HirValue hir_emit_llround(struct HirBuilder *ctx, struct HirValue value, 
 
 struct HirValue hir_emit_lrint(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
+    if (!hir_type_is_floating(value.type) || !hir_type_is_integer(type))
+        report_fatal_error("HIR 'lrint' requires a scalar floating-point operand and a scalar integer type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct MirType *mir_type = hir_type_convert(module, type);
     return hir_value(mir_emit_lrint(&ctx->builder, value.real, mir_type), type);
@@ -4189,6 +5234,9 @@ struct HirValue hir_emit_lrint(struct HirBuilder *ctx, struct HirValue value, st
 
 struct HirValue hir_emit_llrint(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
+    if (!hir_type_is_floating(value.type) || !hir_type_is_integer(type))
+        report_fatal_error("HIR 'llrint' requires a scalar floating-point operand and a scalar integer type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct MirType *mir_type = hir_type_convert(module, type);
     return hir_value(mir_emit_llrint(&ctx->builder, value.real, mir_type), type);
@@ -4196,39 +5244,43 @@ struct HirValue hir_emit_llrint(struct HirBuilder *ctx, struct HirValue value, s
 
 struct HirValue hir_emit_float_to_bool(struct HirBuilder *ctx, struct HirValue value)
 {
+    if (!hir_type_is_floating(value.type))
+        report_fatal_error("HIR 'float_to_bool' requires a scalar floating-point operand");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-
-    struct HirType *from = value.type;
-    assert(hir_type_is_floating(from));
-
-    struct HirValue zero = hir_emit_zero(module, from);
+    struct HirValue zero = hir_emit_zero(module, value.type);
     return hir_emit_ne(ctx, value, zero);
 }
 
 struct HirValue hir_emit_bool_to_int(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirType *src = hir_type_scalar(value.type);
+    struct HirType *dst = hir_type_scalar(type);
 
-    struct HirType *src = hir_scalar_type(value.type);
-    struct HirType *dst = hir_scalar_type(type);
-    assert(hir_type_is_bool(src) && hir_type_is_integer(dst));
+    if (!hir_type_is_bool(src) || !hir_type_is_integer(dst) || !hir_type_same_shape(value.type, type))
+        report_fatal_error(
+            "HIR 'bool_to_int' requires a bool operand and an integer type with the same number of lanes");
 
     if (src->size == dst->size)
         return hir_value(value.real, type);
 
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct MirType *mir_type = hir_type_convert(module, type);
     return hir_value(mir_emit_uextend(&ctx->builder, value.real, mir_type), type);
 }
 
 struct HirValue hir_emit_floating(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
+    struct HirType *src = hir_type_scalar(value.type);
+    struct HirType *dst = hir_type_scalar(type);
+
+    if (!hir_type_is_floating(src) || !hir_type_is_floating(dst) || !hir_type_same_shape(value.type, type))
+        report_fatal_error(
+            "HIR 'floating' requires a floating-point operand and a floating-point type with the same number of lanes");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
-
-    struct HirType *src = hir_scalar_type(value.type);
-    struct HirType *dst = hir_scalar_type(type);
-    assert(hir_type_is_floating(src) && hir_type_is_floating(dst));
-
     struct MirType *mir_type = hir_type_convert(module, type);
+
     if (src->size < dst->size)
         return hir_value(mir_emit_fpromote(&ctx->builder, value.real, mir_type), type);
 
@@ -4240,11 +5292,14 @@ struct HirValue hir_emit_floating(struct HirBuilder *ctx, struct HirValue value,
 
 struct HirValue hir_emit_float_to_complex(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
-    assert(hir_type_is_floating(value.type));
+    if (!hir_type_is_floating(value.type) || !hir_type_is_complex(type))
+        report_fatal_error("HIR 'float_to_complex' requires a scalar floating-point operand and a complex type");
 
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto complex = container_of(type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&complex->type) && hir_type_is_floating(complex->elem));
+
+    if (!hir_type_equal(value.type, complex->elem))
+        report_fatal_error("HIR 'float_to_complex' requires a complex type whose element type is the operand type");
 
     struct HirValue imag = hir_emit_zero(module, complex->elem);
     return hir_emit_complex_create(ctx, value, imag);
@@ -4252,16 +5307,16 @@ struct HirValue hir_emit_float_to_complex(struct HirBuilder *ctx, struct HirValu
 
 struct HirValue hir_emit_float_complex_to_real(struct HirBuilder *ctx, struct HirValue value)
 {
-    auto complex = container_of(value.type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&complex->type) && hir_type_is_floating(complex->elem));
+    if (!hir_type_is_float_complex(value.type))
+        report_fatal_error("HIR 'float_complex_to_real' requires a floating-point complex operand");
 
     return hir_emit_complex_real(ctx, value);
 }
 
 struct HirValue hir_emit_float_complex_to_bool(struct HirBuilder *ctx, struct HirValue value)
 {
-    auto complex = container_of(value.type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&complex->type) && hir_type_is_floating(complex->elem));
+    if (!hir_type_is_float_complex(value.type))
+        report_fatal_error("HIR 'float_complex_to_bool' requires a floating-point complex operand");
 
     struct HirValue real = hir_emit_float_to_bool(ctx, hir_emit_complex_real(ctx, value));
     struct HirValue imag = hir_emit_float_to_bool(ctx, hir_emit_complex_imag(ctx, value));
@@ -4270,38 +5325,41 @@ struct HirValue hir_emit_float_complex_to_bool(struct HirBuilder *ctx, struct Hi
 
 struct HirValue hir_emit_float_complex(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
-    auto old = container_of(value.type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&old->type) && hir_type_is_floating(old->elem));
+    if (!hir_type_is_float_complex(value.type) || !hir_type_is_float_complex(type))
+        report_fatal_error(
+            "HIR 'float_complex' requires a floating-point complex operand and a floating-point complex type");
 
     auto new = container_of(type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&new->type) && hir_type_is_floating(new->elem));
-
     struct HirValue real = hir_emit_floating(ctx, hir_emit_complex_real(ctx, value), new->elem);
     struct HirValue imag = hir_emit_floating(ctx, hir_emit_complex_imag(ctx, value), new->elem);
+
     return hir_emit_complex_create(ctx, real, imag);
 }
 
 struct HirValue hir_emit_float_complex_to_int_complex(struct HirBuilder *ctx, struct HirValue value,
                                                       struct HirType *type)
 {
-    auto old = container_of(value.type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&old->type) && hir_type_is_floating(old->elem));
+    if (!hir_type_is_float_complex(value.type) || !hir_type_is_int_complex(type))
+        report_fatal_error(
+            "HIR 'float_complex_to_int_complex' requires a floating-point complex operand and an integer complex type");
 
     auto new = container_of(type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&new->type) && hir_type_is_integer(new->elem));
-
     struct HirValue real = hir_emit_float_to_int(ctx, hir_emit_complex_real(ctx, value), new->elem);
     struct HirValue imag = hir_emit_float_to_int(ctx, hir_emit_complex_imag(ctx, value), new->elem);
+
     return hir_emit_complex_create(ctx, real, imag);
 }
 
 struct HirValue hir_emit_int_to_complex(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
-    assert(hir_type_is_integer(value.type));
+    if (!hir_type_is_integer(value.type) || !hir_type_is_complex(type))
+        report_fatal_error("HIR 'int_to_complex' requires a scalar integer operand and a complex type");
 
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
     auto complex = container_of(type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&complex->type) && hir_type_is_integer(complex->elem));
+
+    if (!hir_type_equal(value.type, complex->elem))
+        report_fatal_error("HIR 'int_to_complex' requires a complex type whose element type is the operand type");
 
     struct HirValue imag = hir_emit_zero(module, complex->elem);
     return hir_emit_complex_create(ctx, value, imag);
@@ -4309,16 +5367,16 @@ struct HirValue hir_emit_int_to_complex(struct HirBuilder *ctx, struct HirValue 
 
 struct HirValue hir_emit_int_complex_to_real(struct HirBuilder *ctx, struct HirValue value)
 {
-    auto complex = container_of(value.type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&complex->type) && hir_type_is_integer(complex->elem));
+    if (!hir_type_is_int_complex(value.type))
+        report_fatal_error("HIR 'int_complex_to_real' requires an integer complex operand");
 
     return hir_emit_complex_real(ctx, value);
 }
 
 struct HirValue hir_emit_int_complex_to_bool(struct HirBuilder *ctx, struct HirValue value)
 {
-    auto complex = container_of(value.type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&complex->type) && hir_type_is_integer(complex->elem));
+    if (!hir_type_is_int_complex(value.type))
+        report_fatal_error("HIR 'int_complex_to_bool' requires an integer complex operand");
 
     struct HirValue real = hir_emit_int_to_bool(ctx, hir_emit_complex_real(ctx, value));
     struct HirValue imag = hir_emit_int_to_bool(ctx, hir_emit_complex_imag(ctx, value));
@@ -4327,38 +5385,40 @@ struct HirValue hir_emit_int_complex_to_bool(struct HirBuilder *ctx, struct HirV
 
 struct HirValue hir_emit_int_complex(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
-    auto old = container_of(value.type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&old->type) && hir_type_is_integer(old->elem));
+    if (!hir_type_is_int_complex(value.type) || !hir_type_is_int_complex(type))
+        report_fatal_error("HIR 'int_complex' requires an integer complex operand and an integer complex type");
 
     auto new = container_of(type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&new->type) && hir_type_is_integer(new->elem));
-
     struct HirValue real = hir_emit_integral(ctx, hir_emit_complex_real(ctx, value), new->elem);
     struct HirValue imag = hir_emit_integral(ctx, hir_emit_complex_imag(ctx, value), new->elem);
+
     return hir_emit_complex_create(ctx, real, imag);
 }
 
 struct HirValue hir_emit_int_complex_to_float_complex(struct HirBuilder *ctx, struct HirValue value,
                                                       struct HirType *type)
 {
-    auto old = container_of(value.type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&old->type) && hir_type_is_integer(old->elem));
+    if (!hir_type_is_int_complex(value.type) || !hir_type_is_float_complex(type))
+        report_fatal_error(
+            "HIR 'int_complex_to_float_complex' requires an integer complex operand and a floating-point complex type");
 
     auto new = container_of(type, struct HirComplexType, type);
-    assert(hir_type_is_complex(&new->type) && hir_type_is_floating(new->elem));
-
     struct HirValue real = hir_emit_int_to_float(ctx, hir_emit_complex_real(ctx, value), new->elem);
     struct HirValue imag = hir_emit_int_to_float(ctx, hir_emit_complex_imag(ctx, value), new->elem);
+
     return hir_emit_complex_create(ctx, real, imag);
 }
 
 struct HirValue hir_emit_bool_to_float(struct HirBuilder *ctx, struct HirValue value, struct HirType *type)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirType *src = hir_type_scalar(value.type);
+    struct HirType *dst = hir_type_scalar(type);
 
-    struct HirType *src = hir_scalar_type(value.type);
-    struct HirType *dst = hir_scalar_type(type);
-    assert(hir_type_is_bool(src) && hir_type_is_floating(dst));
+    if (!hir_type_is_bool(src) || !hir_type_is_floating(dst) || !hir_type_same_shape(value.type, type))
+        report_fatal_error(
+            "HIR 'bool_to_float' requires a bool operand and a floating-point type with the same number of lanes");
+
+    auto module = container_of(ctx->builder.module, struct HirModule, module);
 
     struct MirType *mir_type = hir_type_convert(module, type);
     return hir_value(mir_emit_fcvt_from_uint(&ctx->builder, value.real, mir_type), type);
@@ -4367,6 +5427,12 @@ struct HirValue hir_emit_bool_to_float(struct HirBuilder *ctx, struct HirValue v
 struct HirValue hir_emit_select(struct HirBuilder *ctx, struct HirValue cond, struct HirValue then_value,
                                 struct HirValue else_value)
 {
+    if (!hir_type_is_bool(cond.type))
+        report_fatal_error("HIR 'select' requires a bool condition");
+
+    if (!hir_type_equal(then_value.type, else_value.type))
+        report_fatal_error("HIR 'select' requires values of the same type");
+
     if (hir_type_is_complex(then_value.type)) {
         struct HirValue then_real = hir_emit_complex_real(ctx, then_value);
         struct HirValue then_imag = hir_emit_complex_imag(ctx, then_value);
@@ -4420,7 +5486,7 @@ static size_t call_argument(struct HirBuilder *ctx, struct MirValue *result[], s
                 struct HirType *memory = hir_type_integer(module, size, vector->alignment, false, false);
 
                 addr = hir_emit_alloca(ctx, memory);
-                hir_emit_store(ctx, addr, value);
+                emit_store(ctx, addr, value);
 
                 if (hir_type_is_integer(abi->coercion))
                     result[0] = cast_coerce_int_or_ptr(ctx, hir_emit_load(ctx, addr), abi->coercion).real;
@@ -4513,16 +5579,26 @@ static struct MirValue **call_arguments(struct HirBuilder *ctx, struct FunctionI
 struct HirValue hir_emit_call(struct HirBuilder *ctx, struct HirValue callee, struct HirValue args[], bool hasLV[],
                               size_t count)
 {
+    struct HirType *pointee = hir_type_pointee(callee.type);
+    if (!pointee || !hir_type_is_function(pointee))
+        report_fatal_error("HIR 'call' requires a pointer to a function");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
 
-    assert(hir_type_is_pointer(callee.type));
-    auto pointer_ty = container_of(callee.type, struct HirPointerType, type);
+    auto function = container_of(pointee, struct HirFunctionType, type);
+    if (count < function->count)
+        report_fatal_error("HIR 'call' requires as many arguments as the function parameters");
 
-    assert(hir_type_is_function(pointer_ty->pointee));
-    auto function_ty = container_of(pointer_ty->pointee, struct HirFunctionType, type);
+    if (count > function->count && !function->variadic)
+        report_fatal_error("HIR 'call' requires as many arguments as the function parameters");
 
-    struct FunctionInfo *info = function_call_info(module, function_ty, args, count);
-    struct MirFunctionType *mir_type = function_type_convert(module, function_ty, info);
+    for (size_t i = 0; i < function->count; i++) {
+        if (!hir_type_equal(args[i].type, function->params[i]))
+            report_fatal_error("HIR 'call' requires arguments of the function parameter types");
+    }
+
+    struct FunctionInfo *info = function_call_info(module, function, args, count);
+    struct MirFunctionType *mir_type = function_type_convert(module, function, info);
     callee.real = mir_emit_bitcast(&ctx->builder, callee.real, &mir_type->type);
 
     size_t num_varargs = 0;
@@ -4531,10 +5607,10 @@ struct HirValue hir_emit_call(struct HirBuilder *ctx, struct HirValue callee, st
 
     struct MirValue *sret = nullptr;
     if (info->result.info.kind == Indirect)
-        sret = hir_emit_alloca(ctx, function_ty->result).real;
+        sret = hir_emit_alloca(ctx, function->result).real;
 
-    if (hir_type_is_aggregate(function_ty->result) && info->result.info.kind == Ignore)
-        hir_emit_alloca(ctx, function_ty->result);
+    if (hir_type_is_aggregate(function->result) && info->result.info.kind == Ignore)
+        hir_emit_alloca(ctx, function->result);
 
     size_t num_call_args = mir_type->count + num_varargs;
     struct MirValue **call_args = call_arguments(ctx, info, num_call_args, args, hasLV, sret);
@@ -4546,60 +5622,75 @@ struct HirValue hir_emit_call(struct HirBuilder *ctx, struct HirValue callee, st
         index += argument_types(module, &info->args[i], varargs + index);
 
     struct MirValue *inst = mir_emit_call(&ctx->builder, callee.real, call_args, num_call_args, varargs);
-    if (hir_type_is_complex(function_ty->result)) {
+    if (hir_type_is_complex(function->result)) {
         if (info->result.info.kind == Indirect) {
-            struct HirValue addr = hir_value(sret, hir_type_pointer(module, function_ty->result));
+            struct HirValue addr = hir_value(sret, hir_type_pointer(module, function->result));
             return hir_emit_load(ctx, addr);
         }
 
         struct MirType *result = mir_type->result.type;
         if (mir_type_is_struct(result)) {
-            struct HirValue value = hir_value(inst, function_ty->result);
+            struct HirValue value = hir_value(inst, function->result);
             struct HirValue real = hir_emit_complex_real(ctx, value);
             struct HirValue imag = hir_emit_complex_imag(ctx, value);
             return hir_emit_complex_create(ctx, real, imag);
         }
 
-        struct HirValue addr = hir_emit_alloca(ctx, function_ty->result);
-        call_store_return(ctx, addr, hir_value(inst, function_ty->result), &info->result.info);
+        struct HirValue addr = hir_emit_alloca(ctx, function->result);
+        call_store_return(ctx, addr, hir_value(inst, function->result), &info->result.info);
         return hir_emit_load(ctx, addr);
     }
 
-    if (hir_type_is_scalar(function_ty->result)) {
+    if (hir_type_is_scalar(function->result)) {
         struct ArgInfo *abi = &info->result.info;
         if (abi->kind == Indirect) {
-            struct HirValue addr = hir_value(sret, hir_type_pointer(module, function_ty->result));
+            struct HirValue addr = hir_value(sret, hir_type_pointer(module, function->result));
             return emit_scalar_load(ctx, addr);
         }
 
-        if (abi->kind == Direct && abi->coercion != nullptr && abi->coercion != function_ty->result) {
-            struct HirValue addr = hir_emit_alloca(ctx, function_ty->result);
+        if (abi->kind == Direct && abi->coercion != nullptr && abi->coercion != function->result) {
+            struct HirValue addr = hir_emit_alloca(ctx, function->result);
             call_store_return(ctx, addr, hir_value(inst, abi->coercion), abi);
             return emit_scalar_load(ctx, addr);
         }
     }
 
-    return hir_value(inst, function_ty->result);
+    return hir_value(inst, function->result);
 }
 
 struct MirInst *hir_emit_assume(struct HirBuilder *ctx, struct HirValue cond)
 {
+    if (!hir_type_is_bool(cond.type))
+        report_fatal_error("HIR 'assume' requires a bool condition");
+
     return mir_emit_assume(&ctx->builder, cond.real);
 }
 
 struct MirInst *hir_emit_assume_aligned(struct HirBuilder *ctx, struct HirValue addr, struct mpi alignment,
                                         struct HirValue offset)
 {
+    if (!hir_type_is_pointer(addr.type))
+        report_fatal_error("HIR 'assume_aligned' requires a pointer");
+
+    if (!hir_value_empty(offset) && (!hir_type_is_integer(offset.type) || offset.type->size != 64))
+        report_fatal_error("HIR 'assume_aligned' requires a 64-bit integer offset");
+
     return mir_emit_assume_aligned(&ctx->builder, addr.real, alignment, offset.real);
 }
 
 struct MirInst *hir_emit_assume_separate_storage(struct HirBuilder *ctx, struct HirValue addr1, struct HirValue addr2)
 {
+    if (!hir_type_is_pointer(addr1.type) || !hir_type_is_pointer(addr2.type))
+        report_fatal_error("HIR 'assume_separate_storage' requires pointer operands");
+
     return mir_emit_assume_separate_storage(&ctx->builder, addr1.real, addr2.real);
 }
 
 struct HirValue hir_emit_phi(struct HirBuilder *ctx, struct HirType *type)
 {
+    if (!hir_type_is_object(type))
+        report_fatal_error("HIR 'phi' requires an object type");
+
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     if (hir_type_is_complex(type)) {
         auto complex = container_of(type, struct HirComplexType, type);
@@ -4614,6 +5705,9 @@ struct HirValue hir_emit_phi(struct HirBuilder *ctx, struct HirType *type)
 
 void hir_phi_add_incoming(struct HirBuilder *ctx, struct HirValue phi, struct MirBlock *block, struct HirValue value)
 {
+    if (!hir_type_equal(phi.type, value.type))
+        report_fatal_error("HIR 'phi_add_incoming' requires a value of the phi type");
+
     if (hir_type_is_complex(phi.type)) {
         hir_phi_add_incoming(ctx, hir_emit_complex_real(ctx, phi), block, hir_emit_complex_real(ctx, value));
         hir_phi_add_incoming(ctx, hir_emit_complex_imag(ctx, phi), block, hir_emit_complex_imag(ctx, value));
@@ -4631,26 +5725,38 @@ struct MirInst *hir_emit_br(struct HirBuilder *ctx, struct MirBlock *block)
 struct MirInst *hir_emit_brif(struct HirBuilder *ctx, struct HirValue cond, struct MirBlock *then_block,
                               struct MirBlock *else_block)
 {
+    if (!hir_type_is_bool(cond.type))
+        report_fatal_error("HIR 'brif' requires a bool condition");
+
     return mir_emit_brif(&ctx->builder, cond.real, then_block, else_block);
 }
 
 struct MirInst *hir_emit_switch(struct HirBuilder *ctx, struct HirValue cond, struct MirBlock *else_block)
 {
+    if (!hir_type_is_bool_or_integer(cond.type))
+        report_fatal_error("HIR 'switch' requires a bool or scalar integer condition");
+
     return mir_emit_switch(&ctx->builder, cond.real, else_block);
 }
 
 void hir_switch_add_case(struct HirBuilder *ctx, struct SwitchInst *inst, struct mpi value, struct MirBlock *block)
 {
     u64 bits = mir_type_bitsof(inst->cond->type);
+    if (value.size < bits)
+        report_fatal_error("HIR 'switch_add_case' requires a value at least as wide as the condition");
+
     struct mpi narrow = mpi_ireduce(value, bits);
     mir_switch_add_case(&ctx->builder, inst, narrow, block);
 }
 
 struct MirInst *hir_emit_return(struct HirBuilder *ctx, struct HirValue value)
 {
+    struct HirType *type = ctx->function->type->result;
+    if (!hir_value_empty(value) && !hir_type_equal(value.type, type))
+        report_fatal_error("HIR 'return' requires a value of the function result type");
+
     if (!hir_value_empty(value)) {
         struct HirValue result = ctx->function->result;
-        assert(hir_type_is_pointer(result.type));
 
         if (hir_type_is_aggregate(value.type)) {
             struct MirInst *load = mir_emit_inst(value.real);
@@ -4672,7 +5778,8 @@ struct MirInst *hir_emit_return(struct HirBuilder *ctx, struct HirValue value)
             return hir_emit_br(ctx, ctx->function->bb_return);
         }
 
-        emit_scalar_store(ctx, result, value);
+        struct HirType *storage = hir_type_pointee(result.type);
+        emit_scalar_store(ctx, result, hir_value(value.real, storage));
         return hir_emit_br(ctx, ctx->function->bb_return);
     }
 

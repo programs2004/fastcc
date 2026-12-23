@@ -926,7 +926,7 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
             src = hir_emit_bitcast(ctx, src, hir_type_pointer(module, abi.coercion));
             struct HirValue value = hir_emit_load(ctx, src);
             struct HirValue dst = abi.offset > 0 ? emit_ptradd(ctx, reg_addr, imm32(ctx, abi.offset)) : reg_addr;
-            hir_emit_store(ctx, dst, value);
+            mir_emit_store(&ctx->builder, dst.real, value.real, type->alignment);
         } else {
             reg_addr = emit_ptradd(ctx, reg_save_area, offset);
 

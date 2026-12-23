@@ -44,6 +44,17 @@ static struct HirValue codegen_ptr_stride(struct codegen *ctx, struct HirValue a
     return hir_emit_bitcast(&ctx->builder, result, addr.type);
 }
 
+static struct HirValue codegen_va_list(struct codegen *ctx, struct Expr *expr)
+{
+    struct QualType *va_list = GetVaListType(ctx->ast);
+
+    struct Type *canon = type_canonical(va_list->base);
+    if (IsArrayType(canon))
+        return codegen_expr(ctx, expr);
+
+    return codegen_lvalue(ctx, expr).addr;
+}
+
 static struct HirValue codegen_gep_imm(struct codegen *ctx, struct HirValue ptr, size_t index)
 {
     auto ptr_ty = container_of(ptr.type, struct HirPointerType, type);
@@ -64,7 +75,7 @@ static void codegen_atomic_init(struct codegen *ctx, struct Type *type, struct H
 {
     u64 size = type_sizeof(ctx->ast, type);
     if (DIV_ROUND_UP(value.type->size, 8) != size) {
-        struct HirValue zero = hir_emit_integer(ctx->module, hir_type_i8(), u64_to_mpi(0));
+        struct HirValue zero = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
         struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
         hir_emit_memset(&ctx->builder, addr, zero, len);
     }
@@ -125,7 +136,7 @@ static void codegen_zero_padding(struct codegen *ctx, struct AggValueSlot *slot,
         dst = hir_emit_ptr_stride(&ctx->builder, dst, offset);
     }
 
-    struct HirValue value = hir_emit_integer(ctx->module, hir_type_i8(), u64_to_mpi(0));
+    struct HirValue value = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
     struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(hi - lo));
     hir_emit_memset(&ctx->builder, dst, value, len);
 }
@@ -585,7 +596,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
 
     case VaArgExpr: {
         auto derived = container_of(expr, struct VaArgExpr, expr);
-        struct HirValue ptr = codegen_lvalue(ctx, derived->sub).addr;
+        struct HirValue ptr = codegen_va_list(ctx, derived->sub);
         struct HirType *type = codegen_type(ctx, derived->type->base);
         struct HirValue value = hir_emit_va_arg(&ctx->builder, ptr, type);
         codegen_aggregate_store(ctx, dst, value);
@@ -1479,6 +1490,8 @@ static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
             struct mps number = s64_to_mps(is_inc ? 1 : -1);
             struct HirValue step = codegen_fconst(ctx, canon, mps_to_mpf(number, mpf_f64));
             next = codegen_complex_add(ctx, value, step);
+        } else if (is_inc && IsBoolType(canon)) {
+            next = hir_emit_bool(ctx->module, true);
         } else if (IsIntegralType(canon)) {
             struct HirValue step = codegen_iconst(ctx, canon, u64_to_mpi(is_inc ? 1 : -1));
             next = codegen_complex_add(ctx, value, step);
@@ -7390,7 +7403,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_stdarg_start:
     case BI__builtin_va_start: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue ptr = codegen_lvalue(ctx, arg).addr;
+        struct HirValue ptr = codegen_va_list(ctx, arg);
         hir_emit_va_start(&ctx->builder, ptr);
         *result = (struct HirValue){};
         return true;
@@ -9294,8 +9307,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_va_copy: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue dst = codegen_lvalue(ctx, arg1).addr;
-        struct HirValue src = codegen_lvalue(ctx, arg2).addr;
+        struct HirValue dst = codegen_va_list(ctx, arg1);
+        struct HirValue src = codegen_va_list(ctx, arg2);
         hir_emit_va_copy(&ctx->builder, dst, src);
         *result = (struct HirValue){};
         return true;
@@ -9303,7 +9316,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BI__builtin_va_end: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue ptr = codegen_lvalue(ctx, arg).addr;
+        struct HirValue ptr = codegen_va_list(ctx, arg);
         hir_emit_va_end(&ctx->builder, ptr);
         *result = (struct HirValue){};
         return true;
@@ -9739,7 +9752,7 @@ static struct HirValue codegen_complex_expr(struct codegen *ctx, struct Expr *ex
 
     case VaArgExpr: {
         auto derived = container_of(expr, struct VaArgExpr, expr);
-        struct HirValue addr = codegen_lvalue(ctx, derived->sub).addr;
+        struct HirValue addr = codegen_va_list(ctx, derived->sub);
         struct HirType *type = codegen_type(ctx, derived->type->base);
         return hir_emit_va_arg(&ctx->builder, addr, type);
     }
@@ -9976,7 +9989,7 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
 
     case VaArgExpr: {
         auto derived = container_of(expr, struct VaArgExpr, expr);
-        struct HirValue addr = codegen_lvalue(ctx, derived->sub).addr;
+        struct HirValue addr = codegen_va_list(ctx, derived->sub);
         struct HirType *type = codegen_type(ctx, derived->type->base);
         return hir_emit_va_arg(&ctx->builder, addr, type);
     }

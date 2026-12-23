@@ -130,3 +130,18 @@ _Bool smul_overflow_converted(float x, int y, int *result)
 {
     return __builtin_smul_overflow(x, y, result);
 }
+
+_Bool add_overflow_bool(_Bool x, _Bool y, _Bool *result)
+{
+    return __builtin_add_overflow(x, y, result);
+}
+
+_Bool sub_overflow_bool(_Bool x, _Bool y, _Bool *result)
+{
+    return __builtin_sub_overflow(x, y, result);
+}
+
+_Bool mul_overflow_bool(_Bool x, _Bool y, _Bool *result)
+{
+    return __builtin_mul_overflow(x, y, result);
+}
