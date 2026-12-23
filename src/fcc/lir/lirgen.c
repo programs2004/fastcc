@@ -162,14 +162,6 @@ static struct LirType *lirgen_scalar_type(struct MirType *type)
     }
 }
 
-static struct MirType *mir_type_lane(struct MirType *type)
-{
-    if (!mir_type_is_vector(type))
-        return type;
-
-    return container_of(type, struct MirVectorType, type)->elem;
-}
-
 struct LirgenShape {
     u32 parts;
     u32 lanes;

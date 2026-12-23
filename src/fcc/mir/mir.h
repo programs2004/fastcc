@@ -137,6 +137,8 @@ struct MirVectorType {
     struct MirType *elem;
 };
 
+struct MirType *mir_type_lane(struct MirType *type);
+
 struct MirVectorType *mir_type_vector(struct MirModule *ctx, struct MirType *elem, u32 count);
 
 static inline bool mir_type_is_vector(struct MirType *type)

@@ -1,6 +1,7 @@
 #include "mir.h"
 
 #include "mps.h"
+#include "report.h"
 #include "target.h"
 
 #include "linux/align.h"
@@ -191,6 +192,9 @@ u64 mir_type_alignof(struct MirType *type)
 
 bool mir_type_equal(struct MirType *a, struct MirType *b)
 {
+    if (a == b)
+        return true;
+
     if (a->kind != b->kind)
         return false;
 
@@ -317,6 +321,14 @@ struct MirStructType *mir_type_struct(struct MirModule *ctx, struct MirType *fie
     new->packed = packed;
     memcpy(new->fields, fields, count * sizeof(struct MirType *));
     return new;
+}
+
+struct MirType *mir_type_lane(struct MirType *type)
+{
+    if (mir_type_is_vector(type))
+        return container_of(type, struct MirVectorType, type)->elem;
+
+    return type;
 }
 
 struct MirVectorType *mir_type_vector(struct MirModule *ctx, struct MirType *elem, u32 count)
@@ -484,6 +496,9 @@ struct MirValue *mir_emit_undef(struct MirModule *ctx, struct MirType *type)
 
 struct MirValue *mir_emit_integer(struct MirModule *ctx, struct MirType *type, struct mpi value)
 {
+    if (!mir_type_is_integer(type) && !mir_type_is_pointer(type))
+        report_fatal_error("MIR 'integer' requires a scalar integer or pointer type");
+
     struct MirIntegerValue *new = arena_bump(&ctx->arena, sizeof *new);
     mir_emit_init(&new->value, MIR_VALUE_INTEGER, type);
     new->number = value;
@@ -492,14 +507,27 @@ struct MirValue *mir_emit_integer(struct MirModule *ctx, struct MirType *type, s
 
 struct MirValue *mir_emit_float(struct MirModule *ctx, struct MirType *type, struct mpf value)
 {
+    if (!mir_type_is_floating(type))
+        report_fatal_error("MIR 'float' requires a scalar floating-point type");
+
     struct MirFloatValue *new = arena_bump(&ctx->arena, sizeof *new);
     mir_emit_init(&new->value, MIR_VALUE_FLOAT, type);
     new->number = value;
     return &new->value;
 }
 
+static bool mir_value_is_constant(struct MirValue *value)
+{
+    return value->kind != MIR_VALUE_INST && value->kind != MIR_VALUE_PARAM;
+}
+
 struct MirValue *mir_emit_array(struct MirModule *ctx, struct MirArrayType *type, struct MirValue *elems[])
 {
+    for (size_t i = 0; i < type->count; i++) {
+        if (!mir_value_is_constant(elems[i]) || !mir_type_equal(elems[i]->type, type->elem))
+            report_fatal_error("MIR 'array' requires constants of the array element type");
+    }
+
     struct MirArrayValue *new = arena_bump(&ctx->arena, struct_size(new, elems, type->count));
     mir_emit_init(&new->value, MIR_VALUE_ARRAY, &type->type);
     memcpy(new->elems, elems, type->count * sizeof(struct MirValue *));
@@ -508,6 +536,11 @@ struct MirValue *mir_emit_array(struct MirModule *ctx, struct MirArrayType *type
 
 struct MirValue *mir_emit_struct(struct MirModule *ctx, struct MirStructType *type, struct MirValue *fields[])
 {
+    for (size_t i = 0; i < type->count; i++) {
+        if (!mir_value_is_constant(fields[i]) || !mir_type_equal(fields[i]->type, type->fields[i]))
+            report_fatal_error("MIR 'struct' requires constants of the struct field types");
+    }
+
     struct MirStructValue *new = arena_bump(&ctx->arena, struct_size(new, fields, type->count));
     mir_emit_init(&new->value, MIR_VALUE_STRUCT, &type->type);
     memcpy(new->fields, fields, type->count * sizeof(struct MirValue *));
@@ -516,6 +549,11 @@ struct MirValue *mir_emit_struct(struct MirModule *ctx, struct MirStructType *ty
 
 struct MirValue *mir_emit_vector(struct MirModule *ctx, struct MirVectorType *type, struct MirValue *elems[])
 {
+    for (size_t i = 0; i < type->count; i++) {
+        if (!mir_value_is_constant(elems[i]) || !mir_type_equal(elems[i]->type, type->elem))
+            report_fatal_error("MIR 'vector' requires constants of the vector element type");
+    }
+
     struct MirVectorValue *new = arena_bump(&ctx->arena, struct_size(new, elems, type->count));
     mir_emit_init(&new->value, MIR_VALUE_VECTOR, &type->type);
     memcpy(new->elems, elems, type->count * sizeof(struct MirValue *));
@@ -1524,10 +1562,51 @@ void mir_set_operand(struct MirInst *inst, size_t index, struct MirValue *value)
     mir_emit_use(operand, value);
 }
 
+static void mir_check_atomic(const char *name, struct MirType *type, u64 alignment, enum MirAtomicOrdering ordering)
+{
+    if (!mir_type_is_integer(type) && !mir_type_is_floating(type) && !mir_type_is_pointer(type))
+        report_fatal_error("MIR '%s' requires a scalar integer, floating-point or pointer value", name);
+
+    u64 bits = mir_type_bitsof(type);
+    if (bits < 8 || !is_power_of_2(bits))
+        report_fatal_error("MIR '%s' requires a value whose width is a power of two of at least 8 bits", name);
+
+    if (!is_power_of_2(alignment))
+        report_fatal_error("MIR '%s' requires a power-of-two alignment", name);
+
+    if (ordering == MIR_ATOMIC_NONE)
+        report_fatal_error("MIR '%s' requires an atomic ordering", name);
+}
+
 void mir_set_ordering(struct MirInst *inst, enum MirAtomicOrdering ordering)
 {
-    if (inst)
-        inst->ordering = ordering;
+    if (!inst)
+        return;
+
+    switch (inst->kind) {
+    case MIR_INST_LOAD: {
+        if (ordering == MIR_ATOMIC_RELEASE || ordering == MIR_ATOMIC_ACQ_REL)
+            report_fatal_error("MIR 'load' requires a relaxed, acquire or seq_cst ordering");
+
+        auto derived = container_of(inst, struct LoadInst, inst);
+        mir_check_atomic("load", derived->type, derived->alignment, ordering);
+        break;
+    }
+
+    case MIR_INST_STORE: {
+        if (ordering == MIR_ATOMIC_ACQUIRE || ordering == MIR_ATOMIC_ACQ_REL)
+            report_fatal_error("MIR 'store' requires a relaxed, release or seq_cst ordering");
+
+        auto derived = container_of(inst, struct StoreInst, inst);
+        mir_check_atomic("store", derived->src->type, derived->alignment, ordering);
+        break;
+    }
+
+    default:
+        report_fatal_error("MIR 'set_ordering' requires a load or store");
+    }
+
+    inst->ordering = ordering;
 }
 
 static bool block_terminated(struct MirBuilder *ctx)
@@ -1556,6 +1635,9 @@ struct MirInst *mir_emit_fence(struct MirBuilder *ctx, enum MirAtomicOrdering or
     if (block_terminated(ctx))
         return nullptr;
 
+    if (ordering == MIR_ATOMIC_NONE || ordering == MIR_ATOMIC_RELAXED)
+        report_fatal_error("MIR 'fence' requires an acquire, release, acq_rel or seq_cst ordering");
+
     return mir_emit_fence_impl(ctx, MIR_INST_FENCE, ordering);
 }
 
@@ -1563,6 +1645,9 @@ struct MirInst *mir_emit_fence_singlethread(struct MirBuilder *ctx, enum MirAtom
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (ordering == MIR_ATOMIC_NONE || ordering == MIR_ATOMIC_RELAXED)
+        report_fatal_error("MIR 'fence_singlethread' requires an acquire, release, acq_rel or seq_cst ordering");
 
     return mir_emit_fence_impl(ctx, MIR_INST_FENCE_SINGLETHREAD, ordering);
 }
@@ -1588,6 +1673,9 @@ static struct MirValue *mir_emit_new(struct MirModule *module, struct MirInst *i
 
 struct MirValue *mir_emit_alloca(struct MirBuilder *ctx, struct MirType *type, u64 alignment)
 {
+    if (!is_power_of_2(alignment))
+        report_fatal_error("MIR 'alloca' requires a power-of-two alignment");
+
     struct AllocaInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_ALLOCA, ctx->alloca->next);
     new->alignment = alignment;
@@ -1602,6 +1690,12 @@ struct MirValue *mir_emit_alloca_dynamic(struct MirBuilder *ctx, struct MirType 
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_equal(count->type, mir_type_i64()))
+        report_fatal_error("MIR 'alloca_dynamic' requires an i64 count");
+
+    if (!is_power_of_2(alignment))
+        report_fatal_error("MIR 'alloca_dynamic' requires a power-of-two alignment");
+
     struct AllocaDynamicInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_ALLOCA_DYNAMIC, &ctx->current->insts);
     new->type = type;
@@ -1615,6 +1709,12 @@ struct MirValue *mir_emit_load(struct MirBuilder *ctx, struct MirType *type, str
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'load' requires a pointer address");
+
+    if (!is_power_of_2(alignment))
+        report_fatal_error("MIR 'load' requires a power-of-two alignment");
+
     struct LoadInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_LOAD, &ctx->current->insts);
     new->type = type;
@@ -1627,6 +1727,12 @@ struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *dst, str
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (!mir_type_is_pointer(dst->type))
+        report_fatal_error("MIR 'store' requires a pointer address");
+
+    if (!is_power_of_2(alignment))
+        report_fatal_error("MIR 'store' requires a power-of-two alignment");
 
     struct StoreInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_STORE, &ctx->current->insts);
@@ -1654,6 +1760,13 @@ struct MirValue *mir_emit_atomic_xchg(struct MirBuilder *ctx, struct MirValue *a
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_xchg' requires a pointer address");
+
+    if (!mir_type_is_integer(value->type) && !mir_type_is_floating(value->type) && !mir_type_is_pointer(value->type))
+        report_fatal_error("MIR 'atomic_xchg' requires a scalar integer, floating-point or pointer value");
+
+    mir_check_atomic("atomic_xchg", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_XCHG, addr, value, alignment, ordering);
 }
 
@@ -1663,6 +1776,13 @@ struct MirValue *mir_emit_atomic_add(struct MirBuilder *ctx, struct MirValue *ad
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_add' requires a pointer address");
+
+    if (!mir_type_is_integer(value->type))
+        report_fatal_error("MIR 'atomic_add' requires a scalar integer value");
+
+    mir_check_atomic("atomic_add", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_ADD, addr, value, alignment, ordering);
 }
 
@@ -1672,6 +1792,13 @@ struct MirValue *mir_emit_atomic_sub(struct MirBuilder *ctx, struct MirValue *ad
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_sub' requires a pointer address");
+
+    if (!mir_type_is_integer(value->type))
+        report_fatal_error("MIR 'atomic_sub' requires a scalar integer value");
+
+    mir_check_atomic("atomic_sub", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_SUB, addr, value, alignment, ordering);
 }
 
@@ -1681,6 +1808,13 @@ struct MirValue *mir_emit_atomic_and(struct MirBuilder *ctx, struct MirValue *ad
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_and' requires a pointer address");
+
+    if (!mir_type_is_integer(value->type))
+        report_fatal_error("MIR 'atomic_and' requires a scalar integer value");
+
+    mir_check_atomic("atomic_and", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_AND, addr, value, alignment, ordering);
 }
 
@@ -1690,6 +1824,13 @@ struct MirValue *mir_emit_atomic_nand(struct MirBuilder *ctx, struct MirValue *a
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_nand' requires a pointer address");
+
+    if (!mir_type_is_integer(value->type))
+        report_fatal_error("MIR 'atomic_nand' requires a scalar integer value");
+
+    mir_check_atomic("atomic_nand", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_NAND, addr, value, alignment, ordering);
 }
 
@@ -1699,6 +1840,13 @@ struct MirValue *mir_emit_atomic_or(struct MirBuilder *ctx, struct MirValue *add
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_or' requires a pointer address");
+
+    if (!mir_type_is_integer(value->type))
+        report_fatal_error("MIR 'atomic_or' requires a scalar integer value");
+
+    mir_check_atomic("atomic_or", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_OR, addr, value, alignment, ordering);
 }
 
@@ -1708,6 +1856,13 @@ struct MirValue *mir_emit_atomic_xor(struct MirBuilder *ctx, struct MirValue *ad
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_xor' requires a pointer address");
+
+    if (!mir_type_is_integer(value->type))
+        report_fatal_error("MIR 'atomic_xor' requires a scalar integer value");
+
+    mir_check_atomic("atomic_xor", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_XOR, addr, value, alignment, ordering);
 }
 
@@ -1717,6 +1872,13 @@ struct MirValue *mir_emit_atomic_smax(struct MirBuilder *ctx, struct MirValue *a
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_smax' requires a pointer address");
+
+    if (!mir_type_is_integer(value->type))
+        report_fatal_error("MIR 'atomic_smax' requires a scalar integer value");
+
+    mir_check_atomic("atomic_smax", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_SMAX, addr, value, alignment, ordering);
 }
 
@@ -1726,6 +1888,13 @@ struct MirValue *mir_emit_atomic_smin(struct MirBuilder *ctx, struct MirValue *a
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_smin' requires a pointer address");
+
+    if (!mir_type_is_integer(value->type))
+        report_fatal_error("MIR 'atomic_smin' requires a scalar integer value");
+
+    mir_check_atomic("atomic_smin", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_SMIN, addr, value, alignment, ordering);
 }
 
@@ -1735,6 +1904,13 @@ struct MirValue *mir_emit_atomic_umax(struct MirBuilder *ctx, struct MirValue *a
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_umax' requires a pointer address");
+
+    if (!mir_type_is_integer(value->type))
+        report_fatal_error("MIR 'atomic_umax' requires a scalar integer value");
+
+    mir_check_atomic("atomic_umax", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_UMAX, addr, value, alignment, ordering);
 }
 
@@ -1744,6 +1920,13 @@ struct MirValue *mir_emit_atomic_umin(struct MirBuilder *ctx, struct MirValue *a
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_umin' requires a pointer address");
+
+    if (!mir_type_is_integer(value->type))
+        report_fatal_error("MIR 'atomic_umin' requires a scalar integer value");
+
+    mir_check_atomic("atomic_umin", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_UMIN, addr, value, alignment, ordering);
 }
 
@@ -1753,6 +1936,13 @@ struct MirValue *mir_emit_atomic_fadd(struct MirBuilder *ctx, struct MirValue *a
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_fadd' requires a pointer address");
+
+    if (!mir_type_is_floating(value->type))
+        report_fatal_error("MIR 'atomic_fadd' requires a scalar floating-point value");
+
+    mir_check_atomic("atomic_fadd", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_FADD, addr, value, alignment, ordering);
 }
 
@@ -1762,6 +1952,13 @@ struct MirValue *mir_emit_atomic_fsub(struct MirBuilder *ctx, struct MirValue *a
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_fsub' requires a pointer address");
+
+    if (!mir_type_is_floating(value->type))
+        report_fatal_error("MIR 'atomic_fsub' requires a scalar floating-point value");
+
+    mir_check_atomic("atomic_fsub", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_FSUB, addr, value, alignment, ordering);
 }
 
@@ -1771,6 +1968,13 @@ struct MirValue *mir_emit_atomic_fmax(struct MirBuilder *ctx, struct MirValue *a
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_fmax' requires a pointer address");
+
+    if (!mir_type_is_floating(value->type))
+        report_fatal_error("MIR 'atomic_fmax' requires a scalar floating-point value");
+
+    mir_check_atomic("atomic_fmax", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_FMAX, addr, value, alignment, ordering);
 }
 
@@ -1780,6 +1984,13 @@ struct MirValue *mir_emit_atomic_fmin(struct MirBuilder *ctx, struct MirValue *a
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_fmin' requires a pointer address");
+
+    if (!mir_type_is_floating(value->type))
+        report_fatal_error("MIR 'atomic_fmin' requires a scalar floating-point value");
+
+    mir_check_atomic("atomic_fmin", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_FMIN, addr, value, alignment, ordering);
 }
 
@@ -1789,6 +2000,13 @@ struct MirValue *mir_emit_atomic_fmaximum(struct MirBuilder *ctx, struct MirValu
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_fmaximum' requires a pointer address");
+
+    if (!mir_type_is_floating(value->type))
+        report_fatal_error("MIR 'atomic_fmaximum' requires a scalar floating-point value");
+
+    mir_check_atomic("atomic_fmaximum", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_FMAXIMUM, addr, value, alignment, ordering);
 }
 
@@ -1798,6 +2016,13 @@ struct MirValue *mir_emit_atomic_fminimum(struct MirBuilder *ctx, struct MirValu
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_fminimum' requires a pointer address");
+
+    if (!mir_type_is_floating(value->type))
+        report_fatal_error("MIR 'atomic_fminimum' requires a scalar floating-point value");
+
+    mir_check_atomic("atomic_fminimum", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_FMINIMUM, addr, value, alignment, ordering);
 }
 
@@ -1807,6 +2032,13 @@ struct MirValue *mir_emit_atomic_fmaximumnum(struct MirBuilder *ctx, struct MirV
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_fmaximumnum' requires a pointer address");
+
+    if (!mir_type_is_floating(value->type))
+        report_fatal_error("MIR 'atomic_fmaximumnum' requires a scalar floating-point value");
+
+    mir_check_atomic("atomic_fmaximumnum", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_FMAXIMUMNUM, addr, value, alignment, ordering);
 }
 
@@ -1816,6 +2048,13 @@ struct MirValue *mir_emit_atomic_fminimumnum(struct MirBuilder *ctx, struct MirV
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_fminimumnum' requires a pointer address");
+
+    if (!mir_type_is_floating(value->type))
+        report_fatal_error("MIR 'atomic_fminimumnum' requires a scalar floating-point value");
+
+    mir_check_atomic("atomic_fminimumnum", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_FMINIMUMNUM, addr, value, alignment, ordering);
 }
 
@@ -1825,6 +2064,13 @@ struct MirValue *mir_emit_atomic_uinc_wrap(struct MirBuilder *ctx, struct MirVal
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_uinc_wrap' requires a pointer address");
+
+    if (!mir_type_is_integer(value->type))
+        report_fatal_error("MIR 'atomic_uinc_wrap' requires a scalar integer value");
+
+    mir_check_atomic("atomic_uinc_wrap", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_UINC_WRAP, addr, value, alignment, ordering);
 }
 
@@ -1834,6 +2080,13 @@ struct MirValue *mir_emit_atomic_udec_wrap(struct MirBuilder *ctx, struct MirVal
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'atomic_udec_wrap' requires a pointer address");
+
+    if (!mir_type_is_integer(value->type))
+        report_fatal_error("MIR 'atomic_udec_wrap' requires a scalar integer value");
+
+    mir_check_atomic("atomic_udec_wrap", value->type, alignment, ordering);
     return mir_emit_atomic_rmw(ctx, MIR_INST_ATOMIC_UDEC_WRAP, addr, value, alignment, ordering);
 }
 
@@ -1864,6 +2117,19 @@ struct MirValue *mir_emit_cmpxchg(struct MirBuilder *ctx, struct MirValue *addr,
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'cmpxchg' requires a pointer address");
+
+    if (!mir_type_is_integer(expected->type) && !mir_type_is_pointer(expected->type))
+        report_fatal_error("MIR 'cmpxchg' requires scalar integer or pointer values");
+
+    if (!mir_type_equal(expected->type, desired->type))
+        report_fatal_error("MIR 'cmpxchg' requires values of the same type");
+
+    if (failure != MIR_ATOMIC_RELAXED && failure != MIR_ATOMIC_ACQUIRE && failure != MIR_ATOMIC_SEQ_CST)
+        report_fatal_error("MIR 'cmpxchg' requires a relaxed, acquire or seq_cst failure ordering");
+
+    mir_check_atomic("cmpxchg", expected->type, alignment, success);
     return mir_emit_cmpxchg_impl(ctx, MIR_INST_CMPXCHG, addr, expected, desired, alignment, success, failure);
 }
 
@@ -1874,6 +2140,19 @@ struct MirValue *mir_emit_cmpxchg_weak(struct MirBuilder *ctx, struct MirValue *
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'cmpxchg_weak' requires a pointer address");
+
+    if (!mir_type_is_integer(expected->type) && !mir_type_is_pointer(expected->type))
+        report_fatal_error("MIR 'cmpxchg_weak' requires scalar integer or pointer values");
+
+    if (!mir_type_equal(expected->type, desired->type))
+        report_fatal_error("MIR 'cmpxchg_weak' requires values of the same type");
+
+    if (failure != MIR_ATOMIC_RELAXED && failure != MIR_ATOMIC_ACQUIRE && failure != MIR_ATOMIC_SEQ_CST)
+        report_fatal_error("MIR 'cmpxchg_weak' requires a relaxed, acquire or seq_cst failure ordering");
+
+    mir_check_atomic("cmpxchg_weak", expected->type, alignment, success);
     return mir_emit_cmpxchg_impl(ctx, MIR_INST_CMPXCHG_WEAK, addr, expected, desired, alignment, success, failure);
 }
 
@@ -1897,6 +2176,15 @@ struct MirInst *mir_emit_memcpy(struct MirBuilder *ctx, struct MirValue *dst, u6
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(dst->type) || !mir_type_is_pointer(src->type))
+        report_fatal_error("MIR 'memcpy' requires pointer addresses");
+
+    if (!mir_type_is_integer(len->type))
+        report_fatal_error("MIR 'memcpy' requires a scalar integer length");
+
+    if (!is_power_of_2(dst_alignment) || !is_power_of_2(src_alignment))
+        report_fatal_error("MIR 'memcpy' requires power-of-two alignments");
+
     return mir_emit_memcpy_impl(ctx, MIR_INST_MEMCPY, dst, dst_alignment, src, src_alignment, len);
 }
 
@@ -1906,6 +2194,15 @@ struct MirInst *mir_emit_memcpy_inline(struct MirBuilder *ctx, struct MirValue *
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(dst->type) || !mir_type_is_pointer(src->type))
+        report_fatal_error("MIR 'memcpy_inline' requires pointer addresses");
+
+    if (len->kind != MIR_VALUE_INTEGER || !mir_type_equal(len->type, mir_type_i64()))
+        report_fatal_error("MIR 'memcpy_inline' requires a constant i64 length");
+
+    if (!is_power_of_2(dst_alignment) || !is_power_of_2(src_alignment))
+        report_fatal_error("MIR 'memcpy_inline' requires power-of-two alignments");
+
     return mir_emit_memcpy_impl(ctx, MIR_INST_MEMCPY_INLINE, dst, dst_alignment, src, src_alignment, len);
 }
 
@@ -1914,6 +2211,15 @@ struct MirInst *mir_emit_memmove(struct MirBuilder *ctx, struct MirValue *dst, u
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (!mir_type_is_pointer(dst->type) || !mir_type_is_pointer(src->type))
+        report_fatal_error("MIR 'memmove' requires pointer addresses");
+
+    if (!mir_type_is_integer(len->type))
+        report_fatal_error("MIR 'memmove' requires a scalar integer length");
+
+    if (!is_power_of_2(dst_alignment) || !is_power_of_2(src_alignment))
+        report_fatal_error("MIR 'memmove' requires power-of-two alignments");
 
     return mir_emit_memcpy_impl(ctx, MIR_INST_MEMMOVE, dst, dst_alignment, src, src_alignment, len);
 }
@@ -1936,6 +2242,18 @@ struct MirInst *mir_emit_memset(struct MirBuilder *ctx, struct MirValue *dst, st
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(dst->type))
+        report_fatal_error("MIR 'memset' requires a pointer address");
+
+    if (!mir_type_equal(val->type, mir_type_i8()))
+        report_fatal_error("MIR 'memset' requires an i8 value");
+
+    if (!mir_type_is_integer(len->type))
+        report_fatal_error("MIR 'memset' requires a scalar integer length");
+
+    if (!is_power_of_2(alignment))
+        report_fatal_error("MIR 'memset' requires a power-of-two alignment");
+
     return mir_emit_memset_impl(ctx, MIR_INST_MEMSET, dst, val, len, alignment);
 }
 
@@ -1945,6 +2263,18 @@ struct MirInst *mir_emit_memset_inline(struct MirBuilder *ctx, struct MirValue *
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(dst->type))
+        report_fatal_error("MIR 'memset_inline' requires a pointer address");
+
+    if (!mir_type_equal(val->type, mir_type_i8()))
+        report_fatal_error("MIR 'memset_inline' requires an i8 value");
+
+    if (len->kind != MIR_VALUE_INTEGER || !mir_type_equal(len->type, mir_type_i64()))
+        report_fatal_error("MIR 'memset_inline' requires a constant i64 length");
+
+    if (!is_power_of_2(alignment))
+        report_fatal_error("MIR 'memset_inline' requires a power-of-two alignment");
+
     return mir_emit_memset_impl(ctx, MIR_INST_MEMSET_INLINE, dst, val, len, alignment);
 }
 
@@ -1952,6 +2282,41 @@ static void mir_values_use(struct MirValue *dest[], struct MirValue *values[], s
 {
     for (size_t i = 0; i < num_values; i++)
         mir_emit_use(&dest[i], values[i]);
+}
+
+static void mir_check_getelementptr(const char *name, struct MirType *type, struct MirValue *addr,
+                                    struct MirValue *indices[], size_t num_indices)
+{
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR '%s' requires a pointer address", name);
+
+    for (size_t i = 0; i < num_indices; i++) {
+        struct MirValue *index = indices[i];
+        if (!mir_type_is_integer(index->type))
+            report_fatal_error("MIR '%s' requires scalar integer indices", name);
+
+        if (i == 0)
+            continue;
+
+        if (mir_type_is_struct(type)) {
+            if (index->kind != MIR_VALUE_INTEGER || !mir_type_equal(index->type, mir_type_i32()))
+                report_fatal_error("MIR '%s' requires constant i32 indices for struct fields", name);
+
+            auto derived = container_of(type, struct MirStructType, type);
+            struct mpi field = container_of(index, struct MirIntegerValue, value)->number;
+
+            if (mpi_to_u64(field) >= derived->count)
+                report_fatal_error("MIR '%s' requires indices within the struct fields", name);
+
+            type = derived->fields[mpi_to_u64(field)];
+        } else if (mir_type_is_array(type)) {
+            type = container_of(type, struct MirArrayType, type)->elem;
+        } else if (mir_type_is_vector(type)) {
+            type = container_of(type, struct MirVectorType, type)->elem;
+        } else {
+            report_fatal_error("MIR '%s' requires an array, struct or vector type for each following index", name);
+        }
+    }
 }
 
 static struct MirValue *mir_getelementptr(struct MirBuilder *ctx, enum MirInstKind kind, struct MirType *type,
@@ -1972,6 +2337,7 @@ struct MirValue *mir_emit_getelementptr(struct MirBuilder *ctx, struct MirType *
     if (block_terminated(ctx))
         return nullptr;
 
+    mir_check_getelementptr("getelementptr", type, addr, indices, count);
     return mir_getelementptr(ctx, MIR_INST_GETELEMENTPTR, type, addr, indices, count);
 }
 
@@ -1981,6 +2347,7 @@ struct MirValue *mir_emit_getelementptr_nuw(struct MirBuilder *ctx, struct MirTy
     if (block_terminated(ctx))
         return nullptr;
 
+    mir_check_getelementptr("getelementptr_nuw", type, addr, indices, count);
     return mir_getelementptr(ctx, MIR_INST_GETELEMENTPTR_NUW, type, addr, indices, count);
 }
 
@@ -1989,13 +2356,34 @@ struct MirValue *mir_emit_ptradd(struct MirBuilder *ctx, struct MirValue *addr, 
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type) || !mir_type_is_integer(offset->type))
+        report_fatal_error("MIR 'ptradd' requires a pointer address and a scalar integer offset");
+
     return mir_emit_getelementptr_nuw(ctx, mir_type_i8(), addr, &offset, 1);
+}
+
+static bool mir_type_same_shape(struct MirType *a, struct MirType *b)
+{
+    if (!mir_type_is_vector(a) || !mir_type_is_vector(b))
+        return mir_type_is_vector(a) == mir_type_is_vector(b);
+
+    auto t1 = container_of(a, struct MirVectorType, type);
+    auto t2 = container_of(b, struct MirVectorType, type);
+    return t1->count == t2->count;
 }
 
 struct MirValue *mir_emit_ptrmask(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *mask)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *pointer = mir_type_lane(addr->type);
+    if (!mir_type_is_pointer(pointer))
+        report_fatal_error("MIR 'ptrmask' requires a pointer or pointer vector address");
+
+    struct MirType *lane = mir_type_lane(mask->type);
+    if (!mir_type_equal(lane, mir_type_i64()) || !mir_type_same_shape(addr->type, mask->type))
+        report_fatal_error("MIR 'ptrmask' requires an i64 mask with the same number of lanes as the address");
 
     struct PtrMaskInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_PTRMASK, &ctx->current->insts);
@@ -2009,6 +2397,9 @@ struct MirValue *mir_emit_object_size(struct MirBuilder *ctx, struct MirValue *a
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'object_size' requires a pointer address");
 
     struct ObjectSizeInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_OBJECT_SIZE, &ctx->current->insts);
@@ -2024,6 +2415,9 @@ struct MirInst *mir_emit_va_start(struct MirBuilder *ctx, struct MirValue *addr)
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'va_start' requires a pointer address");
+
     struct VAInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_VA_START, &ctx->current->insts);
     mir_emit_use(&new->addr, addr);
@@ -2035,6 +2429,9 @@ struct MirInst *mir_emit_va_end(struct MirBuilder *ctx, struct MirValue *addr)
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'va_end' requires a pointer address");
+
     struct VAInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_VA_END, &ctx->current->insts);
     mir_emit_use(&new->addr, addr);
@@ -2045,6 +2442,9 @@ struct MirInst *mir_emit_va_copy(struct MirBuilder *ctx, struct MirValue *dst, s
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (!mir_type_is_pointer(dst->type) || !mir_type_is_pointer(src->type))
+        report_fatal_error("MIR 'va_copy' requires pointer addresses");
 
     struct VACopyInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_VA_COPY, &ctx->current->insts);
@@ -2058,8 +2458,17 @@ struct MirValue *mir_emit_va_arg(struct MirBuilder *ctx, struct MirValue *addr, 
     if (block_terminated(ctx))
         return nullptr;
 
-    assert(target_apple_aarch64(ctx->module->target));
-    assert(mir_type_is_scalar(type));
+    if (!target_apple_aarch64(ctx->module->target))
+        report_fatal_error("MIR 'va_arg' requires an Apple AArch64 target");
+
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'va_arg' requires a pointer address");
+
+    if (!mir_type_is_scalar(type))
+        report_fatal_error("MIR 'va_arg' requires a non-aggregate type");
+
+    if (!is_power_of_2(alignment))
+        report_fatal_error("MIR 'va_arg' requires a power-of-two alignment");
 
     struct VAArgInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_VA_ARG, &ctx->current->insts);
@@ -2069,17 +2478,26 @@ struct MirValue *mir_emit_va_arg(struct MirBuilder *ctx, struct MirValue *addr, 
     return mir_emit_new(ctx->module, &new->inst, type);
 }
 
+static u64 mir_member_count(struct MirType *type)
+{
+    if (mir_type_is_array(type))
+        return container_of(type, struct MirArrayType, type)->count;
+
+    if (mir_type_is_struct(type))
+        return container_of(type, struct MirStructType, type)->count;
+
+    return 0;
+}
+
 static struct MirType *mir_element_type(struct MirType *type, u32 index)
 {
     if (mir_type_is_array(type)) {
         auto derived = container_of(type, struct MirArrayType, type);
-        assert(index < derived->count);
         return derived->elem;
     }
 
     if (mir_type_is_struct(type)) {
         auto derived = container_of(type, struct MirStructType, type);
-        assert(index < derived->count);
         return derived->fields[index];
     }
 
@@ -2090,6 +2508,9 @@ struct MirValue *mir_emit_extract_member(struct MirBuilder *ctx, struct MirValue
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (index >= mir_member_count(record->type))
+        report_fatal_error("MIR 'extract_member' requires an array or struct operand and an index within its members");
 
     struct ExtractMemberInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_EXTRACT_MEMBER, &ctx->current->insts);
@@ -2106,13 +2527,19 @@ struct MirValue *mir_emit_insert_member(struct MirBuilder *ctx, struct MirValue 
     if (block_terminated(ctx))
         return nullptr;
 
+    if (index >= mir_member_count(record->type))
+        report_fatal_error("MIR 'insert_member' requires an array or struct operand and an index within its members");
+
+    struct MirType *member = mir_element_type(record->type, index);
+    if (!mir_type_equal(value->type, member))
+        report_fatal_error("MIR 'insert_member' requires a value of the member type");
+
     struct InsertMemberInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_INSERT_MEMBER, &ctx->current->insts);
     new->index = index;
     mir_emit_use(&new->record, record);
     mir_emit_use(&new->value, value);
 
-    assert(mir_type_equal(value->type, mir_element_type(record->type, index)));
     return mir_emit_new(ctx->module, &new->inst, record->type);
 }
 
@@ -2120,6 +2547,12 @@ struct MirValue *mir_emit_extract_element(struct MirBuilder *ctx, struct MirValu
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (!mir_type_is_vector(vector->type))
+        report_fatal_error("MIR 'extract_element' requires a vector operand");
+
+    if (!mir_type_is_integer(index->type))
+        report_fatal_error("MIR 'extract_element' requires a scalar integer index");
 
     auto type = container_of(vector->type, struct MirVectorType, type);
     struct ExtractElementInst *new = arena_bump(&ctx->module->arena, sizeof *new);
@@ -2135,6 +2568,16 @@ struct MirValue *mir_emit_insert_element(struct MirBuilder *ctx, struct MirValue
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_vector(vector->type))
+        report_fatal_error("MIR 'insert_element' requires a vector operand");
+
+    struct MirType *lane = mir_type_lane(vector->type);
+    if (!mir_type_equal(value->type, lane))
+        report_fatal_error("MIR 'insert_element' requires a value of the vector element type");
+
+    if (!mir_type_is_integer(index->type))
+        report_fatal_error("MIR 'insert_element' requires a scalar integer index");
+
     struct InsertElementInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_INSERT_ELEMENT, &ctx->current->insts);
     mir_emit_use(&new->vector, vector);
@@ -2149,8 +2592,14 @@ struct MirValue *mir_emit_shuffle_vector(struct MirBuilder *ctx, struct MirValue
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_vector(lhs->type) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'shuffle_vector' requires vector operands of the same type");
+
     auto vector = container_of(lhs->type, struct MirVectorType, type);
-    struct MirVectorType *type = mir_type_vector(ctx->module, vector->elem, count);
+    for (u32 i = 0; i < count; i++) {
+        if (mask[i] < -1 || mask[i] >= s64(vector->count) * 2)
+            report_fatal_error("MIR 'shuffle_vector' requires mask indices within the operand lanes or -1");
+    }
 
     struct ShuffleVectorInst *new = arena_bump(&ctx->module->arena, struct_size(new, mask, count));
     mir_inst_init(&new->inst, MIR_INST_SHUFFLE_VECTOR, &ctx->current->insts);
@@ -2158,6 +2607,8 @@ struct MirValue *mir_emit_shuffle_vector(struct MirBuilder *ctx, struct MirValue
     mir_emit_use(&new->lhs, lhs);
     mir_emit_use(&new->rhs, rhs);
     memcpy(new->mask, mask, count * sizeof(s32));
+
+    struct MirVectorType *type = mir_type_vector(ctx->module, vector->elem, count);
     return mir_emit_new(ctx->module, &new->inst, &type->type);
 }
 
@@ -2199,6 +2650,10 @@ struct MirValue *mir_emit_ineg(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_integer(lane))
+        report_fatal_error("MIR 'ineg' requires an integer or integer vector operand");
+
     struct mpi num;
     if (mir_is_integer(value, &num))
         return mir_emit_integer(ctx->module, value->type, mpi_ineg(num));
@@ -2210,6 +2665,10 @@ struct MirValue *mir_emit_ineg_nsw(struct MirBuilder *ctx, struct MirValue *valu
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_integer(lane))
+        report_fatal_error("MIR 'ineg_nsw' requires an integer or integer vector operand");
 
     struct mpi num;
     if (mir_is_integer(value, &num))
@@ -2223,6 +2682,10 @@ struct MirValue *mir_emit_bnot(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_integer(lane))
+        report_fatal_error("MIR 'bnot' requires an integer or integer vector operand");
+
     struct mpi num;
     if (mir_is_integer(value, &num))
         return mir_emit_integer(ctx->module, value->type, mpi_bnot(num));
@@ -2234,6 +2697,10 @@ struct MirValue *mir_emit_popcnt(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_integer(lane))
+        report_fatal_error("MIR 'popcnt' requires an integer or integer vector operand");
 
     struct mpi num;
     if (mir_is_integer(value, &num))
@@ -2247,6 +2714,10 @@ struct MirValue *mir_emit_bswap(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_integer(lane) || mir_type_bitsof(lane) % 16 != 0)
+        report_fatal_error("MIR 'bswap' requires an integer or integer vector operand whose width is a multiple of 16");
+
     struct mpi num;
     if (mir_is_integer(value, &num))
         return mir_emit_integer(ctx->module, value->type, mpi_bswap(num));
@@ -2258,6 +2729,10 @@ struct MirValue *mir_emit_bitrev(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_integer(lane))
+        report_fatal_error("MIR 'bitrev' requires an integer or integer vector operand");
 
     struct mpi num;
     if (mir_is_integer(value, &num))
@@ -2288,6 +2763,10 @@ struct MirValue *mir_emit_fneg(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'fneg' requires a floating-point or floating-point vector operand");
+
     struct mpf number;
     if (mir_is_float(value, &number))
         return mir_emit_float(ctx->module, value->type, mpf_neg(number));
@@ -2299,6 +2778,10 @@ struct MirValue *mir_emit_fabs(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'fabs' requires a floating-point or floating-point vector operand");
 
     struct mpf num;
     if (value->type != mir_type_f16() && mir_is_float(value, &num))
@@ -2312,6 +2795,10 @@ struct MirValue *mir_emit_floor(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'floor' requires a floating-point or floating-point vector operand");
+
     return mir_unary_type(ctx, MIR_INST_FLOOR, value->type, value);
 }
 
@@ -2319,6 +2806,10 @@ struct MirValue *mir_emit_ceil(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'ceil' requires a floating-point or floating-point vector operand");
 
     return mir_unary_type(ctx, MIR_INST_CEIL, value->type, value);
 }
@@ -2328,6 +2819,10 @@ struct MirValue *mir_emit_canonicalize(struct MirBuilder *ctx, struct MirValue *
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'canonicalize' requires a floating-point or floating-point vector operand");
+
     return mir_unary_type(ctx, MIR_INST_CANONICALIZE, value->type, value);
 }
 
@@ -2335,6 +2830,10 @@ struct MirValue *mir_emit_sin(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'sin' requires a floating-point or floating-point vector operand");
 
     return mir_unary_type(ctx, MIR_INST_SIN, value->type, value);
 }
@@ -2344,6 +2843,10 @@ struct MirValue *mir_emit_cos(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'cos' requires a floating-point or floating-point vector operand");
+
     return mir_unary_type(ctx, MIR_INST_COS, value->type, value);
 }
 
@@ -2351,6 +2854,10 @@ struct MirValue *mir_emit_tan(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'tan' requires a floating-point or floating-point vector operand");
 
     return mir_unary_type(ctx, MIR_INST_TAN, value->type, value);
 }
@@ -2360,6 +2867,10 @@ struct MirValue *mir_emit_asin(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'asin' requires a floating-point or floating-point vector operand");
+
     return mir_unary_type(ctx, MIR_INST_ASIN, value->type, value);
 }
 
@@ -2367,6 +2878,10 @@ struct MirValue *mir_emit_acos(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'acos' requires a floating-point or floating-point vector operand");
 
     return mir_unary_type(ctx, MIR_INST_ACOS, value->type, value);
 }
@@ -2376,6 +2891,10 @@ struct MirValue *mir_emit_atan(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'atan' requires a floating-point or floating-point vector operand");
+
     return mir_unary_type(ctx, MIR_INST_ATAN, value->type, value);
 }
 
@@ -2383,6 +2902,10 @@ struct MirValue *mir_emit_sinh(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'sinh' requires a floating-point or floating-point vector operand");
 
     return mir_unary_type(ctx, MIR_INST_SINH, value->type, value);
 }
@@ -2392,6 +2915,10 @@ struct MirValue *mir_emit_cosh(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'cosh' requires a floating-point or floating-point vector operand");
+
     return mir_unary_type(ctx, MIR_INST_COSH, value->type, value);
 }
 
@@ -2399,6 +2926,10 @@ struct MirValue *mir_emit_tanh(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'tanh' requires a floating-point or floating-point vector operand");
 
     return mir_unary_type(ctx, MIR_INST_TANH, value->type, value);
 }
@@ -2415,6 +2946,10 @@ struct MirValue *mir_emit_sincos(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'sincos' requires a floating-point or floating-point vector operand");
+
     return mir_unary_pair(ctx, MIR_INST_SINCOS, value);
 }
 
@@ -2422,6 +2957,10 @@ struct MirValue *mir_emit_sincospi(struct MirBuilder *ctx, struct MirValue *valu
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'sincospi' requires a floating-point or floating-point vector operand");
 
     return mir_unary_pair(ctx, MIR_INST_SINCOSPI, value);
 }
@@ -2431,6 +2970,10 @@ struct MirValue *mir_emit_exp(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'exp' requires a floating-point or floating-point vector operand");
+
     return mir_unary_type(ctx, MIR_INST_EXP, value->type, value);
 }
 
@@ -2438,6 +2981,10 @@ struct MirValue *mir_emit_exp2(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'exp2' requires a floating-point or floating-point vector operand");
 
     return mir_unary_type(ctx, MIR_INST_EXP2, value->type, value);
 }
@@ -2447,6 +2994,10 @@ struct MirValue *mir_emit_exp10(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'exp10' requires a floating-point or floating-point vector operand");
+
     return mir_unary_type(ctx, MIR_INST_EXP10, value->type, value);
 }
 
@@ -2454,6 +3005,10 @@ struct MirValue *mir_emit_log(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'log' requires a floating-point or floating-point vector operand");
 
     return mir_unary_type(ctx, MIR_INST_LOG, value->type, value);
 }
@@ -2463,6 +3018,10 @@ struct MirValue *mir_emit_log2(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'log2' requires a floating-point or floating-point vector operand");
+
     return mir_unary_type(ctx, MIR_INST_LOG2, value->type, value);
 }
 
@@ -2470,6 +3029,10 @@ struct MirValue *mir_emit_log10(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'log10' requires a floating-point or floating-point vector operand");
 
     return mir_unary_type(ctx, MIR_INST_LOG10, value->type, value);
 }
@@ -2479,6 +3042,10 @@ struct MirValue *mir_emit_sqrt(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'sqrt' requires a floating-point or floating-point vector operand");
+
     return mir_unary_type(ctx, MIR_INST_SQRT, value->type, value);
 }
 
@@ -2486,6 +3053,10 @@ struct MirValue *mir_emit_trunc(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'trunc' requires a floating-point or floating-point vector operand");
 
     return mir_unary_type(ctx, MIR_INST_TRUNC, value->type, value);
 }
@@ -2495,6 +3066,10 @@ struct MirValue *mir_emit_round(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'round' requires a floating-point or floating-point vector operand");
+
     return mir_unary_type(ctx, MIR_INST_ROUND, value->type, value);
 }
 
@@ -2502,6 +3077,10 @@ struct MirValue *mir_emit_roundeven(struct MirBuilder *ctx, struct MirValue *val
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'roundeven' requires a floating-point or floating-point vector operand");
 
     return mir_unary_type(ctx, MIR_INST_ROUNDEVEN, value->type, value);
 }
@@ -2511,6 +3090,10 @@ struct MirValue *mir_emit_rint(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'rint' requires a floating-point or floating-point vector operand");
+
     return mir_unary_type(ctx, MIR_INST_RINT, value->type, value);
 }
 
@@ -2519,6 +3102,10 @@ struct MirValue *mir_emit_nearbyint(struct MirBuilder *ctx, struct MirValue *val
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'nearbyint' requires a floating-point or floating-point vector operand");
+
     return mir_unary_type(ctx, MIR_INST_NEARBYINT, value->type, value);
 }
 
@@ -2526,6 +3113,9 @@ struct MirValue *mir_emit_frexp(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (!mir_type_is_floating(value->type))
+        report_fatal_error("MIR 'frexp' requires a scalar floating-point operand");
 
     struct MirType *fields[] = {value->type, mir_type_i32()};
     struct MirType *type = &mir_type_struct(ctx->module, fields, 2, false)->type;
@@ -2537,6 +3127,10 @@ struct MirValue *mir_emit_modf(struct MirBuilder *ctx, struct MirValue *value)
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'modf' requires a floating-point or floating-point vector operand");
+
     return mir_unary_pair(ctx, MIR_INST_MODF, value);
 }
 
@@ -2544,6 +3138,10 @@ struct MirValue *mir_emit_iabs(struct MirBuilder *ctx, struct MirValue *value, b
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_integer(lane))
+        report_fatal_error("MIR 'iabs' requires an integer or integer vector operand");
 
     struct mpi num;
     if (mir_is_integer(value, &num)) {
@@ -2575,6 +3173,10 @@ struct MirValue *mir_emit_clz(struct MirBuilder *ctx, struct MirValue *value, bo
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_integer(lane))
+        report_fatal_error("MIR 'clz' requires an integer or integer vector operand");
+
     struct mpi num;
     if (mir_is_integer(value, &num) && mpi_usign(num))
         return mir_emit_integer(ctx->module, value->type, mpi_clz(num));
@@ -2586,6 +3188,10 @@ struct MirValue *mir_emit_ctz(struct MirBuilder *ctx, struct MirValue *value, bo
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_integer(lane))
+        report_fatal_error("MIR 'ctz' requires an integer or integer vector operand");
 
     struct mpi num;
     if (mir_is_integer(value, &num) && mpi_usign(num))
@@ -2609,6 +3215,13 @@ struct MirValue *mir_emit_is_fp_class(struct MirBuilder *ctx, struct MirValue *v
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_floating(lane))
+        report_fatal_error("MIR 'is_fp_class' requires a floating-point or floating-point vector operand");
+
+    if (mask > 0x3ff)
+        report_fatal_error("MIR 'is_fp_class' requires a 10-bit class mask");
+
     struct mpf number;
     if (mir_is_float(value, &number))
         return mir_emit_integer(ctx->module, mir_type_i1(), u64_to_mpi(mpf_isfpclass(number, mask)));
@@ -2631,6 +3244,10 @@ struct MirValue *mir_emit_reduce_add(struct MirBuilder *ctx, struct MirValue *va
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_integer(lane))
+        report_fatal_error("MIR 'reduce_add' requires an integer vector operand");
+
     return mir_reduce(ctx, MIR_INST_REDUCE_ADD, value);
 }
 
@@ -2638,6 +3255,10 @@ struct MirValue *mir_emit_reduce_mul(struct MirBuilder *ctx, struct MirValue *va
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_integer(lane))
+        report_fatal_error("MIR 'reduce_mul' requires an integer vector operand");
 
     return mir_reduce(ctx, MIR_INST_REDUCE_MUL, value);
 }
@@ -2647,6 +3268,10 @@ struct MirValue *mir_emit_reduce_and(struct MirBuilder *ctx, struct MirValue *va
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_integer(lane))
+        report_fatal_error("MIR 'reduce_and' requires an integer vector operand");
+
     return mir_reduce(ctx, MIR_INST_REDUCE_AND, value);
 }
 
@@ -2654,6 +3279,10 @@ struct MirValue *mir_emit_reduce_or(struct MirBuilder *ctx, struct MirValue *val
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_integer(lane))
+        report_fatal_error("MIR 'reduce_or' requires an integer vector operand");
 
     return mir_reduce(ctx, MIR_INST_REDUCE_OR, value);
 }
@@ -2663,6 +3292,10 @@ struct MirValue *mir_emit_reduce_xor(struct MirBuilder *ctx, struct MirValue *va
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_integer(lane))
+        report_fatal_error("MIR 'reduce_xor' requires an integer vector operand");
+
     return mir_reduce(ctx, MIR_INST_REDUCE_XOR, value);
 }
 
@@ -2670,6 +3303,10 @@ struct MirValue *mir_emit_reduce_smax(struct MirBuilder *ctx, struct MirValue *v
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_integer(lane))
+        report_fatal_error("MIR 'reduce_smax' requires an integer vector operand");
 
     return mir_reduce(ctx, MIR_INST_REDUCE_SMAX, value);
 }
@@ -2679,6 +3316,10 @@ struct MirValue *mir_emit_reduce_smin(struct MirBuilder *ctx, struct MirValue *v
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_integer(lane))
+        report_fatal_error("MIR 'reduce_smin' requires an integer vector operand");
+
     return mir_reduce(ctx, MIR_INST_REDUCE_SMIN, value);
 }
 
@@ -2686,6 +3327,10 @@ struct MirValue *mir_emit_reduce_umax(struct MirBuilder *ctx, struct MirValue *v
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_integer(lane))
+        report_fatal_error("MIR 'reduce_umax' requires an integer vector operand");
 
     return mir_reduce(ctx, MIR_INST_REDUCE_UMAX, value);
 }
@@ -2695,6 +3340,10 @@ struct MirValue *mir_emit_reduce_umin(struct MirBuilder *ctx, struct MirValue *v
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_integer(lane))
+        report_fatal_error("MIR 'reduce_umin' requires an integer vector operand");
+
     return mir_reduce(ctx, MIR_INST_REDUCE_UMIN, value);
 }
 
@@ -2702,6 +3351,10 @@ struct MirValue *mir_emit_reduce_fmax(struct MirBuilder *ctx, struct MirValue *v
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_floating(lane))
+        report_fatal_error("MIR 'reduce_fmax' requires a floating-point vector operand");
 
     return mir_reduce(ctx, MIR_INST_REDUCE_FMAX, value);
 }
@@ -2711,6 +3364,10 @@ struct MirValue *mir_emit_reduce_fmin(struct MirBuilder *ctx, struct MirValue *v
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_floating(lane))
+        report_fatal_error("MIR 'reduce_fmin' requires a floating-point vector operand");
+
     return mir_reduce(ctx, MIR_INST_REDUCE_FMIN, value);
 }
 
@@ -2719,6 +3376,10 @@ struct MirValue *mir_emit_reduce_fmaximum(struct MirBuilder *ctx, struct MirValu
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_floating(lane))
+        report_fatal_error("MIR 'reduce_fmaximum' requires a floating-point vector operand");
+
     return mir_reduce(ctx, MIR_INST_REDUCE_FMAXIMUM, value);
 }
 
@@ -2726,6 +3387,10 @@ struct MirValue *mir_emit_reduce_fminimum(struct MirBuilder *ctx, struct MirValu
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_floating(lane))
+        report_fatal_error("MIR 'reduce_fminimum' requires a floating-point vector operand");
 
     return mir_reduce(ctx, MIR_INST_REDUCE_FMINIMUM, value);
 }
@@ -2745,6 +3410,10 @@ struct MirValue *mir_emit_iadd(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'iadd' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, lhs->type, mpi_iadd(a, b));
@@ -2756,6 +3425,10 @@ struct MirValue *mir_emit_iadd_nsw(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'iadd_nsw' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -2769,6 +3442,10 @@ struct MirValue *mir_emit_isub(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'isub' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, lhs->type, mpi_isub(a, b));
@@ -2780,6 +3457,10 @@ struct MirValue *mir_emit_isub_nsw(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'isub_nsw' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -2793,6 +3474,10 @@ struct MirValue *mir_emit_isub_nuw(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'isub_nuw' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, lhs->type, mpi_isub(a, b));
@@ -2805,6 +3490,10 @@ struct MirValue *mir_emit_imul(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'imul' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, lhs->type, mpi_imul(a, b));
@@ -2816,6 +3505,10 @@ struct MirValue *mir_emit_imul_nsw(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'imul_nsw' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -2837,6 +3530,10 @@ struct MirValue *mir_emit_sdiv(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'sdiv' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b)) {
         if (sdiv_undefined(a, b))
@@ -2852,6 +3549,10 @@ struct MirValue *mir_emit_sdiv_exact(struct MirBuilder *ctx, struct MirValue *lh
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'sdiv_exact' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b)) {
@@ -2869,6 +3570,10 @@ struct MirValue *mir_emit_udiv(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'udiv' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b)) {
         if (!mpi_usign(b))
@@ -2884,6 +3589,10 @@ struct MirValue *mir_emit_srem(struct MirBuilder *ctx, struct MirValue *lhs, str
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'srem' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b)) {
@@ -2901,6 +3610,10 @@ struct MirValue *mir_emit_urem(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'urem' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b)) {
         if (!mpi_usign(b))
@@ -2917,6 +3630,10 @@ struct MirValue *mir_emit_sadd_sat(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'sadd_sat' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, lhs->type, mpi_sadd_sat(a, b));
@@ -2928,6 +3645,10 @@ struct MirValue *mir_emit_uadd_sat(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'uadd_sat' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -2941,6 +3662,10 @@ struct MirValue *mir_emit_ssub_sat(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'ssub_sat' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, lhs->type, mpi_ssub_sat(a, b));
@@ -2952,6 +3677,10 @@ struct MirValue *mir_emit_usub_sat(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'usub_sat' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -2973,6 +3702,9 @@ struct MirValue *mir_emit_sadd_overflow(struct MirBuilder *ctx, struct MirValue 
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_integer(lhs->type) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'sadd_overflow' requires scalar integer operands of the same type");
+
     return mir_emit_overflow(ctx, MIR_INST_SADD_OVERFLOW, lhs, rhs);
 }
 
@@ -2980,6 +3712,9 @@ struct MirValue *mir_emit_uadd_overflow(struct MirBuilder *ctx, struct MirValue 
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (!mir_type_is_integer(lhs->type) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'uadd_overflow' requires scalar integer operands of the same type");
 
     return mir_emit_overflow(ctx, MIR_INST_UADD_OVERFLOW, lhs, rhs);
 }
@@ -2989,6 +3724,9 @@ struct MirValue *mir_emit_ssub_overflow(struct MirBuilder *ctx, struct MirValue 
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_integer(lhs->type) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'ssub_overflow' requires scalar integer operands of the same type");
+
     return mir_emit_overflow(ctx, MIR_INST_SSUB_OVERFLOW, lhs, rhs);
 }
 
@@ -2996,6 +3734,9 @@ struct MirValue *mir_emit_usub_overflow(struct MirBuilder *ctx, struct MirValue 
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (!mir_type_is_integer(lhs->type) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'usub_overflow' requires scalar integer operands of the same type");
 
     return mir_emit_overflow(ctx, MIR_INST_USUB_OVERFLOW, lhs, rhs);
 }
@@ -3005,6 +3746,9 @@ struct MirValue *mir_emit_smul_overflow(struct MirBuilder *ctx, struct MirValue 
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_integer(lhs->type) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'smul_overflow' requires scalar integer operands of the same type");
+
     return mir_emit_overflow(ctx, MIR_INST_SMUL_OVERFLOW, lhs, rhs);
 }
 
@@ -3013,6 +3757,9 @@ struct MirValue *mir_emit_umul_overflow(struct MirBuilder *ctx, struct MirValue 
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_integer(lhs->type) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'umul_overflow' requires scalar integer operands of the same type");
+
     return mir_emit_overflow(ctx, MIR_INST_UMUL_OVERFLOW, lhs, rhs);
 }
 
@@ -3020,6 +3767,10 @@ struct MirValue *mir_emit_smin(struct MirBuilder *ctx, struct MirValue *lhs, str
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'smin' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -3033,6 +3784,10 @@ struct MirValue *mir_emit_umin(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'umin' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, lhs->type, mpi_umin(a, b));
@@ -3045,6 +3800,10 @@ struct MirValue *mir_emit_smax(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'smax' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, lhs->type, mpi_smax(a, b));
@@ -3056,6 +3815,10 @@ struct MirValue *mir_emit_umax(struct MirBuilder *ctx, struct MirValue *lhs, str
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'umax' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -3078,6 +3841,10 @@ struct MirValue *mir_emit_fadd(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fadd' requires floating-point or floating-point vector operands of the same type");
+
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b)) {
         if (mir_is_fzero(lhs, true))
@@ -3096,6 +3863,10 @@ struct MirValue *mir_emit_fsub(struct MirBuilder *ctx, struct MirValue *lhs, str
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fsub' requires floating-point or floating-point vector operands of the same type");
 
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b)) {
@@ -3141,6 +3912,10 @@ struct MirValue *mir_emit_fmul(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fmul' requires floating-point or floating-point vector operands of the same type");
+
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b)) {
         if (mir_is_fone(lhs))
@@ -3160,6 +3935,10 @@ struct MirValue *mir_emit_fdiv(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fdiv' requires floating-point or floating-point vector operands of the same type");
+
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b)) {
         if (mir_is_fone(rhs))
@@ -3176,6 +3955,10 @@ struct MirValue *mir_emit_fminnum(struct MirBuilder *ctx, struct MirValue *lhs, 
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fminnum' requires floating-point or floating-point vector operands of the same type");
+
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b))
         return mir_emit_float(ctx->module, lhs->type, mpf_minnum(a, b));
@@ -3187,6 +3970,10 @@ struct MirValue *mir_emit_fmaxnum(struct MirBuilder *ctx, struct MirValue *lhs, 
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fmaxnum' requires floating-point or floating-point vector operands of the same type");
 
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b))
@@ -3200,6 +3987,11 @@ struct MirValue *mir_emit_fminimumnum(struct MirBuilder *ctx, struct MirValue *l
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error(
+            "MIR 'fminimumnum' requires floating-point or floating-point vector operands of the same type");
+
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b))
         return mir_emit_float(ctx->module, lhs->type, mpf_minimumnum(a, b));
@@ -3211,6 +4003,11 @@ struct MirValue *mir_emit_fmaximumnum(struct MirBuilder *ctx, struct MirValue *l
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error(
+            "MIR 'fmaximumnum' requires floating-point or floating-point vector operands of the same type");
 
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b))
@@ -3224,6 +4021,10 @@ struct MirValue *mir_emit_fminimum(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fminimum' requires floating-point or floating-point vector operands of the same type");
+
     return mir_binary(ctx, MIR_INST_FMINIMUM, lhs->type, lhs, rhs);
 }
 
@@ -3232,6 +4033,10 @@ struct MirValue *mir_emit_fmaximum(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fmaximum' requires floating-point or floating-point vector operands of the same type");
+
     return mir_binary(ctx, MIR_INST_FMAXIMUM, lhs->type, lhs, rhs);
 }
 
@@ -3239,6 +4044,11 @@ struct MirValue *mir_emit_fcopysign(struct MirBuilder *ctx, struct MirValue *lhs
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error(
+            "MIR 'fcopysign' requires floating-point or floating-point vector operands of the same type");
 
     struct mpf a, b;
     if (lhs->type != mir_type_f16() && mir_is_float(lhs, &a) && mir_is_float(rhs, &b))
@@ -3252,6 +4062,10 @@ struct MirValue *mir_emit_atan2(struct MirBuilder *ctx, struct MirValue *lhs, st
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'atan2' requires floating-point or floating-point vector operands of the same type");
+
     return mir_binary(ctx, MIR_INST_ATAN2, lhs->type, lhs, rhs);
 }
 
@@ -3259,6 +4073,10 @@ struct MirValue *mir_emit_frem(struct MirBuilder *ctx, struct MirValue *lhs, str
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'frem' requires floating-point or floating-point vector operands of the same type");
 
     return mir_binary(ctx, MIR_INST_FREM, lhs->type, lhs, rhs);
 }
@@ -3268,6 +4086,10 @@ struct MirValue *mir_emit_pow(struct MirBuilder *ctx, struct MirValue *lhs, stru
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'pow' requires floating-point or floating-point vector operands of the same type");
+
     return mir_binary(ctx, MIR_INST_POW, lhs->type, lhs, rhs);
 }
 
@@ -3275,6 +4097,12 @@ struct MirValue *mir_emit_powi(struct MirBuilder *ctx, struct MirValue *lhs, str
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (!mir_type_is_floating(lhs->type) || lhs->type == mir_type_f16())
+        report_fatal_error("MIR 'powi' requires a scalar floating-point operand wider than f16");
+
+    if (!mir_type_equal(rhs->type, mir_type_i32()))
+        report_fatal_error("MIR 'powi' requires an i32 exponent");
 
     return mir_binary(ctx, MIR_INST_POWI, lhs->type, lhs, rhs);
 }
@@ -3284,6 +4112,14 @@ struct MirValue *mir_emit_ldexp(struct MirBuilder *ctx, struct MirValue *lhs, st
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *value = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(value))
+        report_fatal_error("MIR 'ldexp' requires a floating-point or floating-point vector operand");
+
+    struct MirType *exponent = mir_type_lane(rhs->type);
+    if (!mir_type_is_integer(exponent) || !mir_type_same_shape(lhs->type, rhs->type))
+        report_fatal_error("MIR 'ldexp' requires integer exponents with the same number of lanes");
+
     return mir_binary(ctx, MIR_INST_LDEXP, lhs->type, lhs, rhs);
 }
 
@@ -3291,6 +4127,10 @@ struct MirValue *mir_emit_band(struct MirBuilder *ctx, struct MirValue *lhs, str
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'band' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -3304,6 +4144,10 @@ struct MirValue *mir_emit_bor(struct MirBuilder *ctx, struct MirValue *lhs, stru
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'bor' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, lhs->type, mpi_bor(a, b));
@@ -3315,6 +4159,10 @@ struct MirValue *mir_emit_bxor(struct MirBuilder *ctx, struct MirValue *lhs, str
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'bxor' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -3328,6 +4176,10 @@ struct MirValue *mir_emit_ishl(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'ishl' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, lhs->type, mpi_ishl(a, b));
@@ -3339,6 +4191,10 @@ struct MirValue *mir_emit_sshr(struct MirBuilder *ctx, struct MirValue *lhs, str
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'sshr' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -3352,6 +4208,10 @@ struct MirValue *mir_emit_ushr(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'ushr' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, lhs->type, mpi_ushr(a, b));
@@ -3363,6 +4223,10 @@ struct MirValue *mir_emit_rotl(struct MirBuilder *ctx, struct MirValue *value, s
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(value->type, amount->type))
+        report_fatal_error("MIR 'rotl' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(value, &a) && mir_is_integer(amount, &b))
@@ -3376,6 +4240,10 @@ struct MirValue *mir_emit_rotr(struct MirBuilder *ctx, struct MirValue *value, s
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(value->type, amount->type))
+        report_fatal_error("MIR 'rotr' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(value, &a) && mir_is_integer(amount, &b))
         return mir_emit_integer(ctx->module, value->type, mpi_rotr(a, b));
@@ -3387,6 +4255,10 @@ struct MirValue *mir_emit_clmul(struct MirBuilder *ctx, struct MirValue *lhs, st
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'clmul' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -3400,6 +4272,10 @@ struct MirValue *mir_emit_pext(struct MirBuilder *ctx, struct MirValue *lhs, str
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'pext' requires integer or integer vector operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, lhs->type, mpi_pext(a, b));
@@ -3411,6 +4287,10 @@ struct MirValue *mir_emit_pdep(struct MirBuilder *ctx, struct MirValue *lhs, str
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'pdep' requires integer or integer vector operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -3424,6 +4304,13 @@ struct MirValue *mir_emit_reduce_fadd(struct MirBuilder *ctx, struct MirValue *s
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_floating(lane))
+        report_fatal_error("MIR 'reduce_fadd' requires a floating-point vector operand");
+
+    if (!mir_type_equal(start->type, lane))
+        report_fatal_error("MIR 'reduce_fadd' requires a start value of the vector element type");
+
     return mir_binary(ctx, MIR_INST_REDUCE_FADD, start->type, start, value);
 }
 
@@ -3432,6 +4319,13 @@ struct MirValue *mir_emit_reduce_fadd_reassoc(struct MirBuilder *ctx, struct Mir
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(value->type);
+    if (!mir_type_is_vector(value->type) || !mir_type_is_floating(lane))
+        report_fatal_error("MIR 'reduce_fadd_reassoc' requires a floating-point vector operand");
+
+    if (!mir_type_equal(start->type, lane))
+        report_fatal_error("MIR 'reduce_fadd_reassoc' requires a start value of the vector element type");
+
     return mir_binary(ctx, MIR_INST_REDUCE_FADD_REASSOC, start->type, start, value);
 }
 
@@ -3439,6 +4333,13 @@ struct MirValue *mir_emit_icmp_eq(struct MirBuilder *ctx, struct MirValue *lhs, 
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) && !mir_type_is_pointer(lane))
+        report_fatal_error("MIR 'icmp_eq' requires integer, pointer, integer vector or pointer vector operands");
+
+    if (!mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'icmp_eq' requires operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -3452,6 +4353,13 @@ struct MirValue *mir_emit_icmp_ne(struct MirBuilder *ctx, struct MirValue *lhs, 
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) && !mir_type_is_pointer(lane))
+        report_fatal_error("MIR 'icmp_ne' requires integer, pointer, integer vector or pointer vector operands");
+
+    if (!mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'icmp_ne' requires operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpi_ne(a, b), 0));
@@ -3463,6 +4371,13 @@ struct MirValue *mir_emit_icmp_slt(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) && !mir_type_is_pointer(lane))
+        report_fatal_error("MIR 'icmp_slt' requires integer, pointer, integer vector or pointer vector operands");
+
+    if (!mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'icmp_slt' requires operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -3476,6 +4391,13 @@ struct MirValue *mir_emit_icmp_ult(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) && !mir_type_is_pointer(lane))
+        report_fatal_error("MIR 'icmp_ult' requires integer, pointer, integer vector or pointer vector operands");
+
+    if (!mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'icmp_ult' requires operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpi_ult(a, b), 0));
@@ -3487,6 +4409,13 @@ struct MirValue *mir_emit_icmp_sle(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) && !mir_type_is_pointer(lane))
+        report_fatal_error("MIR 'icmp_sle' requires integer, pointer, integer vector or pointer vector operands");
+
+    if (!mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'icmp_sle' requires operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -3500,6 +4429,13 @@ struct MirValue *mir_emit_icmp_ule(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) && !mir_type_is_pointer(lane))
+        report_fatal_error("MIR 'icmp_ule' requires integer, pointer, integer vector or pointer vector operands");
+
+    if (!mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'icmp_ule' requires operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpi_ule(a, b), 0));
@@ -3511,6 +4447,13 @@ struct MirValue *mir_emit_icmp_sgt(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) && !mir_type_is_pointer(lane))
+        report_fatal_error("MIR 'icmp_sgt' requires integer, pointer, integer vector or pointer vector operands");
+
+    if (!mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'icmp_sgt' requires operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -3524,6 +4467,13 @@ struct MirValue *mir_emit_icmp_ugt(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) && !mir_type_is_pointer(lane))
+        report_fatal_error("MIR 'icmp_ugt' requires integer, pointer, integer vector or pointer vector operands");
+
+    if (!mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'icmp_ugt' requires operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpi_ugt(a, b), 0));
@@ -3536,6 +4486,13 @@ struct MirValue *mir_emit_icmp_sge(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) && !mir_type_is_pointer(lane))
+        report_fatal_error("MIR 'icmp_sge' requires integer, pointer, integer vector or pointer vector operands");
+
+    if (!mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'icmp_sge' requires operands of the same type");
+
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpi_sge(a, b), 0));
@@ -3547,6 +4504,13 @@ struct MirValue *mir_emit_icmp_uge(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) && !mir_type_is_pointer(lane))
+        report_fatal_error("MIR 'icmp_uge' requires integer, pointer, integer vector or pointer vector operands");
+
+    if (!mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'icmp_uge' requires operands of the same type");
 
     struct mpi a, b;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b))
@@ -3565,6 +4529,10 @@ struct MirValue *mir_emit_fcmp_oeq(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_oeq' requires floating-point or floating-point vector operands of the same type");
+
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpf_oeq(a, b), 0));
@@ -3576,6 +4544,10 @@ struct MirValue *mir_emit_fcmp_ueq(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_ueq' requires floating-point or floating-point vector operands of the same type");
 
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
@@ -3589,6 +4561,10 @@ struct MirValue *mir_emit_fcmp_one(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_one' requires floating-point or floating-point vector operands of the same type");
+
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpf_one(a, b), 0));
@@ -3600,6 +4576,10 @@ struct MirValue *mir_emit_fcmp_une(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_une' requires floating-point or floating-point vector operands of the same type");
 
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
@@ -3613,6 +4593,10 @@ struct MirValue *mir_emit_fcmp_olt(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_olt' requires floating-point or floating-point vector operands of the same type");
+
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpf_olt(a, b), 0));
@@ -3624,6 +4608,10 @@ struct MirValue *mir_emit_fcmp_ult(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_ult' requires floating-point or floating-point vector operands of the same type");
 
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
@@ -3637,6 +4625,10 @@ struct MirValue *mir_emit_fcmp_ole(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_ole' requires floating-point or floating-point vector operands of the same type");
+
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpf_ole(a, b), 0));
@@ -3648,6 +4640,10 @@ struct MirValue *mir_emit_fcmp_ule(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_ule' requires floating-point or floating-point vector operands of the same type");
 
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
@@ -3661,6 +4657,10 @@ struct MirValue *mir_emit_fcmp_ogt(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_ogt' requires floating-point or floating-point vector operands of the same type");
+
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpf_ogt(a, b), 0));
@@ -3672,6 +4672,10 @@ struct MirValue *mir_emit_fcmp_ugt(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_ugt' requires floating-point or floating-point vector operands of the same type");
 
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
@@ -3685,6 +4689,10 @@ struct MirValue *mir_emit_fcmp_oge(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_oge' requires floating-point or floating-point vector operands of the same type");
+
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpf_oge(a, b), 0));
@@ -3696,6 +4704,10 @@ struct MirValue *mir_emit_fcmp_uge(struct MirBuilder *ctx, struct MirValue *lhs,
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_uge' requires floating-point or floating-point vector operands of the same type");
 
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
@@ -3709,6 +4721,10 @@ struct MirValue *mir_emit_fcmp_ord(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_ord' requires floating-point or floating-point vector operands of the same type");
+
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpf_ord(a, b), 0));
@@ -3721,6 +4737,10 @@ struct MirValue *mir_emit_fcmp_uno(struct MirBuilder *ctx, struct MirValue *lhs,
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(lhs->type, rhs->type))
+        report_fatal_error("MIR 'fcmp_uno' requires floating-point or floating-point vector operands of the same type");
+
     struct mpf a, b;
     if (mir_is_fcmp_const(lhs, &a) && mir_is_fcmp_const(rhs, &b))
         return mir_emit_integer(ctx->module, mir_type_i1(), mpi_new(1, mpf_uno(a, b), 0));
@@ -3732,6 +4752,10 @@ struct MirValue *mir_emit_fma(struct MirBuilder *ctx, struct MirValue *a, struct
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(a->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(a->type, b->type) || !mir_type_equal(a->type, c->type))
+        report_fatal_error("MIR 'fma' requires floating-point or floating-point vector operands of the same type");
 
     struct FMulAddInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_FMA, &ctx->current->insts);
@@ -3746,6 +4770,10 @@ struct MirValue *mir_emit_fmuladd(struct MirBuilder *ctx, struct MirValue *a, st
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(a->type);
+    if (!mir_type_is_floating(lane) || !mir_type_equal(a->type, b->type) || !mir_type_equal(a->type, c->type))
+        report_fatal_error("MIR 'fmuladd' requires floating-point or floating-point vector operands of the same type");
+
     struct FMulAddInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_FMULADD, &ctx->current->insts);
     mir_emit_use(&new->a, a);
@@ -3759,6 +4787,10 @@ struct MirValue *mir_emit_fshl(struct MirBuilder *ctx, struct MirValue *lhs, str
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type) || !mir_type_equal(lhs->type, amount->type))
+        report_fatal_error("MIR 'fshl' requires integer or integer vector operands of the same type");
 
     struct mpi a, b, c;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b) && mir_is_integer(amount, &c))
@@ -3777,6 +4809,10 @@ struct MirValue *mir_emit_fshr(struct MirBuilder *ctx, struct MirValue *lhs, str
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *lane = mir_type_lane(lhs->type);
+    if (!mir_type_is_integer(lane) || !mir_type_equal(lhs->type, rhs->type) || !mir_type_equal(lhs->type, amount->type))
+        report_fatal_error("MIR 'fshr' requires integer or integer vector operands of the same type");
 
     struct mpi a, b, c;
     if (mir_is_integer(lhs, &a) && mir_is_integer(rhs, &b) && mir_is_integer(amount, &c))
@@ -3805,6 +4841,16 @@ struct MirValue *mir_emit_ireduce(struct MirBuilder *ctx, struct MirValue *value
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *src = mir_type_lane(value->type);
+    struct MirType *dst = mir_type_lane(type);
+
+    if (!mir_type_is_integer(src) || !mir_type_is_integer(dst) || !mir_type_same_shape(value->type, type))
+        report_fatal_error(
+            "MIR 'ireduce' requires an integer operand and an integer type with the same number of lanes");
+
+    if (mir_type_bitsof(dst) >= mir_type_bitsof(src))
+        report_fatal_error("MIR 'ireduce' requires a narrower integer type");
+
     struct mpi num;
     if (mir_is_integer(value, &num)) {
         auto derived = container_of(type, struct MirIntegerType, type);
@@ -3819,6 +4865,16 @@ struct MirValue *mir_emit_sextend(struct MirBuilder *ctx, struct MirValue *value
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *src = mir_type_lane(value->type);
+    struct MirType *dst = mir_type_lane(type);
+
+    if (!mir_type_is_integer(src) || !mir_type_is_integer(dst) || !mir_type_same_shape(value->type, type))
+        report_fatal_error(
+            "MIR 'sextend' requires an integer operand and an integer type with the same number of lanes");
+
+    if (mir_type_bitsof(dst) <= mir_type_bitsof(src))
+        report_fatal_error("MIR 'sextend' requires a wider integer type");
 
     struct mpi num;
     if (mir_is_integer(value, &num)) {
@@ -3835,6 +4891,16 @@ struct MirValue *mir_emit_uextend(struct MirBuilder *ctx, struct MirValue *value
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *src = mir_type_lane(value->type);
+    struct MirType *dst = mir_type_lane(type);
+
+    if (!mir_type_is_integer(src) || !mir_type_is_integer(dst) || !mir_type_same_shape(value->type, type))
+        report_fatal_error(
+            "MIR 'uextend' requires an integer operand and an integer type with the same number of lanes");
+
+    if (mir_type_bitsof(dst) <= mir_type_bitsof(src))
+        report_fatal_error("MIR 'uextend' requires a wider integer type");
+
     struct mpi num;
     if (mir_is_integer(value, &num)) {
         auto derived = container_of(type, struct MirIntegerType, type);
@@ -3850,6 +4916,16 @@ struct MirValue *mir_emit_fdemote(struct MirBuilder *ctx, struct MirValue *value
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *src = mir_type_lane(value->type);
+    struct MirType *dst = mir_type_lane(type);
+
+    if (!mir_type_is_floating(src) || !mir_type_is_floating(dst) || !mir_type_same_shape(value->type, type))
+        report_fatal_error(
+            "MIR 'fdemote' requires a floating-point operand and a floating-point type with the same number of lanes");
+
+    if (mir_type_bitsof(dst) >= mir_type_bitsof(src))
+        report_fatal_error("MIR 'fdemote' requires a narrower floating-point type");
+
     struct mpf num;
     if (mir_is_float(value, &num))
         return mir_emit_float(ctx->module, type, mpf_convert(num, mir_float_semantics(type)));
@@ -3861,6 +4937,16 @@ struct MirValue *mir_emit_fpromote(struct MirBuilder *ctx, struct MirValue *valu
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *src = mir_type_lane(value->type);
+    struct MirType *dst = mir_type_lane(type);
+
+    if (!mir_type_is_floating(src) || !mir_type_is_floating(dst) || !mir_type_same_shape(value->type, type))
+        report_fatal_error(
+            "MIR 'fpromote' requires a floating-point operand and a floating-point type with the same number of lanes");
+
+    if (mir_type_bitsof(dst) <= mir_type_bitsof(src))
+        report_fatal_error("MIR 'fpromote' requires a wider floating-point type");
 
     struct mpf num;
     if (mir_is_float(value, &num))
@@ -3874,6 +4960,13 @@ struct MirValue *mir_emit_fcvt_from_sint(struct MirBuilder *ctx, struct MirValue
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *src = mir_type_lane(value->type);
+    struct MirType *dst = mir_type_lane(type);
+
+    if (!mir_type_is_integer(src) || !mir_type_is_floating(dst) || !mir_type_same_shape(value->type, type))
+        report_fatal_error(
+            "MIR 'fcvt_from_sint' requires an integer operand and a floating-point type with the same number of lanes");
+
     struct mpi num;
     if (mir_is_integer(value, &num))
         return mir_emit_float(ctx->module, type, mps_to_mpf(mps_new(num, true), mir_float_semantics(type)));
@@ -3886,6 +4979,13 @@ struct MirValue *mir_emit_fcvt_from_uint(struct MirBuilder *ctx, struct MirValue
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *src = mir_type_lane(value->type);
+    struct MirType *dst = mir_type_lane(type);
+
+    if (!mir_type_is_integer(src) || !mir_type_is_floating(dst) || !mir_type_same_shape(value->type, type))
+        report_fatal_error(
+            "MIR 'fcvt_from_uint' requires an integer operand and a floating-point type with the same number of lanes");
+
     struct mpi num;
     if (mir_is_integer(value, &num))
         return mir_emit_float(ctx->module, type, mps_to_mpf(mps_new(num, false), mir_float_semantics(type)));
@@ -3897,6 +4997,13 @@ struct MirValue *mir_emit_fcvt_to_sint(struct MirBuilder *ctx, struct MirValue *
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *src = mir_type_lane(value->type);
+    struct MirType *dst = mir_type_lane(type);
+
+    if (!mir_type_is_floating(src) || !mir_type_is_integer(dst) || !mir_type_same_shape(value->type, type))
+        report_fatal_error(
+            "MIR 'fcvt_to_sint' requires a floating-point operand and an integer type with the same number of lanes");
 
     struct mpf num;
     if (mir_is_float(value, &num)) {
@@ -3921,6 +5028,13 @@ struct MirValue *mir_emit_fcvt_to_uint(struct MirBuilder *ctx, struct MirValue *
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *src = mir_type_lane(value->type);
+    struct MirType *dst = mir_type_lane(type);
+
+    if (!mir_type_is_floating(src) || !mir_type_is_integer(dst) || !mir_type_same_shape(value->type, type))
+        report_fatal_error(
+            "MIR 'fcvt_to_uint' requires a floating-point operand and an integer type with the same number of lanes");
 
     struct mpf num;
     if (mir_is_float(value, &num)) {
@@ -3947,6 +5061,9 @@ struct MirValue *mir_emit_lround(struct MirBuilder *ctx, struct MirValue *value,
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_floating(value->type) || !mir_type_is_integer(type))
+        report_fatal_error("MIR 'lround' requires a scalar floating-point operand and a scalar integer type");
+
     return mir_cast(ctx, MIR_INST_LROUND, value, type);
 }
 
@@ -3954,6 +5071,9 @@ struct MirValue *mir_emit_llround(struct MirBuilder *ctx, struct MirValue *value
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (!mir_type_is_floating(value->type) || !mir_type_is_integer(type))
+        report_fatal_error("MIR 'llround' requires a scalar floating-point operand and a scalar integer type");
 
     return mir_cast(ctx, MIR_INST_LLROUND, value, type);
 }
@@ -3963,6 +5083,9 @@ struct MirValue *mir_emit_lrint(struct MirBuilder *ctx, struct MirValue *value, 
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_floating(value->type) || !mir_type_is_integer(type))
+        report_fatal_error("MIR 'lrint' requires a scalar floating-point operand and a scalar integer type");
+
     return mir_cast(ctx, MIR_INST_LRINT, value, type);
 }
 
@@ -3971,6 +5094,9 @@ struct MirValue *mir_emit_llrint(struct MirBuilder *ctx, struct MirValue *value,
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_floating(value->type) || !mir_type_is_integer(type))
+        report_fatal_error("MIR 'llrint' requires a scalar floating-point operand and a scalar integer type");
+
     return mir_cast(ctx, MIR_INST_LLRINT, value, type);
 }
 
@@ -3978,6 +5104,13 @@ struct MirValue *mir_emit_ptrtoint(struct MirBuilder *ctx, struct MirValue *valu
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    struct MirType *src = mir_type_lane(value->type);
+    struct MirType *dst = mir_type_lane(type);
+
+    if (!mir_type_is_pointer(src) || !mir_type_is_integer(dst) || !mir_type_same_shape(value->type, type))
+        report_fatal_error(
+            "MIR 'ptrtoint' requires a pointer operand and an integer type with the same number of lanes");
 
     if (value->kind == MIR_VALUE_INTEGER && type == mir_type_i64()) {
         auto derived = container_of(value, struct MirIntegerValue, value);
@@ -3992,6 +5125,9 @@ struct MirValue *mir_emit_inttoptr(struct MirBuilder *ctx, struct MirValue *valu
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_integer(value->type))
+        report_fatal_error("MIR 'inttoptr' requires a scalar integer operand");
+
     if (value->kind == MIR_VALUE_INTEGER && value->type == mir_type_i64()) {
         auto derived = container_of(value, struct MirIntegerValue, value);
         return mir_emit_integer(ctx->module, mir_type_ptr(), derived->number);
@@ -4000,10 +5136,33 @@ struct MirValue *mir_emit_inttoptr(struct MirBuilder *ctx, struct MirValue *valu
     return mir_cast(ctx, MIR_INST_INTTOPTR, value, mir_type_ptr());
 }
 
+static u64 mir_type_total_bits(struct MirType *type)
+{
+    if (mir_type_is_vector(type)) {
+        auto derived = container_of(type, struct MirVectorType, type);
+        return mir_type_bitsof(derived->elem) * derived->count;
+    }
+
+    return mir_type_bitsof(type);
+}
+
 struct MirValue *mir_emit_bitcast(struct MirBuilder *ctx, struct MirValue *value, struct MirType *type)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (mir_type_is_aggregate(value->type) || mir_type_is_aggregate(type))
+        report_fatal_error("MIR 'bitcast' requires a non-aggregate operand and type");
+
+    struct MirType *src = mir_type_lane(value->type);
+    struct MirType *dst = mir_type_lane(type);
+
+    if (mir_type_is_pointer(src) != mir_type_is_pointer(dst))
+        report_fatal_error(
+            "MIR 'bitcast' requires a pointer type for a pointer operand and a non-pointer type for any other operand");
+
+    if (mir_type_total_bits(value->type) != mir_type_total_bits(type))
+        report_fatal_error("MIR 'bitcast' requires a type of the same width as the operand");
 
     if (mir_type_equal(value->type, type))
         return value;
@@ -4042,6 +5201,16 @@ struct MirValue *mir_emit_select(struct MirBuilder *ctx, struct MirValue *cond, 
     if (block_terminated(ctx))
         return nullptr;
 
+    struct MirType *lane = mir_type_lane(cond->type);
+    if (!mir_type_equal(lane, mir_type_i1()))
+        report_fatal_error("MIR 'select' requires an i1 or i1 vector condition");
+
+    if (!mir_type_equal(then_value->type, else_value->type))
+        report_fatal_error("MIR 'select' requires values of the same type");
+
+    if (mir_type_is_vector(cond->type) && !mir_type_same_shape(cond->type, then_value->type))
+        report_fatal_error("MIR 'select' requires vector values with the same number of lanes as a vector condition");
+
     struct SelectInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_SELECT, &ctx->current->insts);
     mir_emit_use(&new->cond, cond);
@@ -4056,7 +5225,27 @@ struct MirValue *mir_emit_call(struct MirBuilder *ctx, struct MirValue *callee, 
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_function(callee->type))
+        report_fatal_error("MIR 'call' requires a callee of a function type");
+
     auto type = container_of(callee->type, struct MirFunctionType, type);
+    if (count < type->count)
+        report_fatal_error("MIR 'call' requires as many arguments as the signature parameters");
+
+    if (count > type->count && !type->variadic)
+        report_fatal_error("MIR 'call' requires as many arguments as the signature parameters");
+
+    for (size_t i = 0; i < count; i++) {
+        struct MirAbiType param = i < type->count ? type->params[i] : varargs[i - type->count];
+        bool indirect = param.kind == MIR_ABI_SRET || param.kind == MIR_ABI_BYVAL;
+
+        if (indirect && !mir_type_is_pointer(args[i]->type))
+            report_fatal_error("MIR 'call' requires pointer arguments for sret and byval parameters");
+
+        if (!indirect && !mir_type_equal(args[i]->type, param.type))
+            report_fatal_error("MIR 'call' requires arguments of the parameter types");
+    }
+
     struct CallInst *new = arena_bump(&ctx->module->arena, struct_size(new, args, count));
     mir_inst_init(&new->inst, MIR_INST_CALL, &ctx->current->insts);
     mir_emit_use(&new->callee, callee);
@@ -4075,6 +5264,9 @@ struct MirInst *mir_emit_assume(struct MirBuilder *ctx, struct MirValue *cond)
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_equal(cond->type, mir_type_i1()))
+        report_fatal_error("MIR 'assume' requires an i1 condition");
+
     struct AssumeInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_ASSUME, &ctx->current->insts);
     mir_emit_use(&new->cond, cond);
@@ -4086,6 +5278,16 @@ struct MirInst *mir_emit_assume_aligned(struct MirBuilder *ctx, struct MirValue 
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (!mir_type_is_pointer(addr->type))
+        report_fatal_error("MIR 'assume_aligned' requires a pointer address");
+
+    struct mpi bits = mpi_popcnt(alignment);
+    if (!mpi_eq_imm_u(bits, 1))
+        report_fatal_error("MIR 'assume_aligned' requires a positive power-of-two alignment");
+
+    if (offset && !mir_type_equal(offset->type, mir_type_i64()))
+        report_fatal_error("MIR 'assume_aligned' requires an i64 offset");
 
     struct AssumeAlignedInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_ASSUME_ALIGNED, &ctx->current->insts);
@@ -4099,6 +5301,9 @@ struct MirInst *mir_emit_assume_separate_storage(struct MirBuilder *ctx, struct 
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    if (!mir_type_is_pointer(addr1->type) || !mir_type_is_pointer(addr2->type))
+        report_fatal_error("MIR 'assume_separate_storage' requires pointer addresses");
 
     struct AssumeSeparateStorageInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_ASSUME_SEPARATE_STORAGE, &ctx->current->insts);
@@ -4125,7 +5330,12 @@ void mir_phi_add_incoming(struct MirBuilder *ctx, struct MirValue *phi, struct M
         return;
 
     struct MirInst *inst = mir_emit_inst(phi);
-    assert(inst && inst->kind == MIR_INST_PHI);
+    if (!inst || inst->kind != MIR_INST_PHI)
+        report_fatal_error("MIR 'phi_add_incoming' requires a phi");
+
+    if (!mir_type_equal(phi->type, value->type))
+        report_fatal_error("MIR 'phi_add_incoming' requires a value of the phi type");
+
     auto derived = container_of(inst, struct PhiInst, inst);
 
     struct MirPhiIncoming *new = arena_bump(&ctx->module->arena, sizeof *new);
@@ -4163,6 +5373,9 @@ struct MirInst *mir_emit_brif(struct MirBuilder *ctx, struct MirValue *cond, str
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_equal(cond->type, mir_type_i1()))
+        report_fatal_error("MIR 'brif' requires an i1 condition");
+
     struct BrIfInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_BRIF, &ctx->current->insts);
 
@@ -4185,6 +5398,9 @@ struct MirInst *mir_emit_switch(struct MirBuilder *ctx, struct MirValue *cond, s
     if (block_terminated(ctx))
         return nullptr;
 
+    if (!mir_type_is_integer(cond->type))
+        report_fatal_error("MIR 'switch' requires a scalar integer condition");
+
     struct SwitchInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_SWITCH, &ctx->current->insts);
 
@@ -4203,6 +5419,9 @@ struct MirInst *mir_emit_switch(struct MirBuilder *ctx, struct MirValue *cond, s
 
 void mir_switch_add_case(struct MirBuilder *ctx, struct SwitchInst *inst, struct mpi value, struct MirBlock *block)
 {
+    if (value.size != mir_type_bitsof(inst->cond->type))
+        report_fatal_error("MIR 'switch_add_case' requires a value of the condition width");
+
     struct SwitchCase *new = arena_bump(&ctx->module->arena, sizeof *new);
     list_add_tail(&new->node, &inst->cases);
     new->value = value;
@@ -4216,6 +5435,15 @@ struct MirInst *mir_emit_return(struct MirBuilder *ctx, struct MirValue *value)
 {
     if (block_terminated(ctx))
         return nullptr;
+
+    auto type = container_of(ctx->function->symbol->type, struct MirFunctionType, type);
+    struct MirType *result = type->result.type;
+
+    if (!result && value)
+        report_fatal_error("MIR 'return' requires no value in a function without a result");
+
+    if (result && (!value || !mir_type_equal(value->type, result)))
+        report_fatal_error("MIR 'return' requires a value of the function result type");
 
     struct ReturnInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, MIR_INST_RETURN, &ctx->current->insts);
