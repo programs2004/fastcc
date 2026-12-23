@@ -1032,6 +1032,14 @@ struct HirValue hir_emit_bool(struct HirModule *ctx, bool value)
     return hir_emit_integer(ctx, hir_type_bool(), mpi_new(1, value, 0));
 }
 
+struct HirValue hir_emit_pointer(struct HirModule *ctx, struct HirType *type, struct mpi value)
+{
+    if (!hir_type_is_pointer(type))
+        report_fatal_error("HIR 'pointer' requires a pointer type");
+
+    return hir_value(mir_emit_integer(&ctx->module, hir_type_convert(ctx, type), value), type);
+}
+
 struct HirValue hir_emit_integer(struct HirModule *ctx, struct HirType *type, struct mpi value)
 {
     if (!hir_type_is_bool_or_integer(type))
