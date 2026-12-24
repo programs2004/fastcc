@@ -610,6 +610,8 @@ struct HirValue hir_emit_fminimum(struct HirBuilder *ctx, struct HirValue lhs, s
 
 struct HirValue hir_emit_fmod(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs);
 
+struct HirValue hir_emit_fmuladd(struct HirBuilder *ctx, struct HirValue a, struct HirValue b, struct HirValue c);
+
 struct HirValue hir_emit_floor(struct HirBuilder *ctx, struct HirValue value);
 
 struct HirValue hir_emit_frexp(struct HirBuilder *ctx, struct HirValue value, struct HirValue exp);
