@@ -231,18 +231,11 @@ static struct HirValue codegen_complex_add(struct codegen *ctx, struct HirValue 
     struct HirValue real, imag;
     if (hir_type_is_complex(lhs.type)) {
         real = hir_emit_complex_real(&ctx->builder, lhs);
-        if (hir_type_is_floating(real.type))
-            real.real = mir_emit_fadd(&ctx->builder.builder, real.real, rhs.real);
-        else
-            real.real = mir_emit_iadd(&ctx->builder.builder, real.real, rhs.real);
+        real = hir_emit_add(&ctx->builder, real, rhs);
         imag = hir_emit_complex_imag(&ctx->builder, lhs);
     } else {
-        struct HirValue c = hir_emit_complex_real(&ctx->builder, rhs);
-        real = lhs;
-        if (hir_type_is_floating(real.type))
-            real.real = mir_emit_fadd(&ctx->builder.builder, real.real, c.real);
-        else
-            real.real = mir_emit_iadd(&ctx->builder.builder, real.real, c.real);
+        real = hir_emit_complex_real(&ctx->builder, rhs);
+        real = hir_emit_add(&ctx->builder, lhs, real);
         imag = hir_emit_complex_imag(&ctx->builder, rhs);
     }
 
@@ -262,18 +255,11 @@ static struct HirValue codegen_complex_sub(struct codegen *ctx, struct HirValue 
     struct HirValue real, imag;
     if (hir_type_is_complex(lhs.type)) {
         real = hir_emit_complex_real(&ctx->builder, lhs);
-        if (hir_type_is_floating(real.type))
-            real.real = mir_emit_fsub(&ctx->builder.builder, real.real, rhs.real);
-        else
-            real.real = mir_emit_isub(&ctx->builder.builder, real.real, rhs.real);
+        real = hir_emit_sub(&ctx->builder, real, rhs);
         imag = hir_emit_complex_imag(&ctx->builder, lhs);
     } else {
-        struct HirValue c = hir_emit_complex_real(&ctx->builder, rhs);
-        real = lhs;
-        if (hir_type_is_floating(real.type))
-            real.real = mir_emit_fsub(&ctx->builder.builder, real.real, c.real);
-        else
-            real.real = mir_emit_isub(&ctx->builder.builder, real.real, c.real);
+        real = hir_emit_complex_real(&ctx->builder, rhs);
+        real = hir_emit_sub(&ctx->builder, lhs, real);
         imag = hir_emit_complex_imag(&ctx->builder, rhs);
         imag = hir_emit_minus(&ctx->builder, imag);
     }
