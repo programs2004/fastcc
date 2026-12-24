@@ -799,31 +799,31 @@ void x86_compute_info(struct HirModule *ctx, struct FunctionInfo *info)
     }
 }
 
-static struct HirValue imm32(struct HirBuilder *ctx, u32 imm)
+static struct HirValue *imm32(struct HirBuilder *ctx, u32 imm)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     return hir_emit_integer(module, hir_type_u32(), u64_to_mpi(imm));
 }
 
-static struct HirValue imm64(struct HirBuilder *ctx, u64 imm)
+static struct HirValue *imm64(struct HirBuilder *ctx, u64 imm)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     return hir_emit_integer(module, hir_type_u64(), u64_to_mpi(imm));
 }
 
-static struct HirValue emit_ptradd(struct HirBuilder *ctx, struct HirValue addr, struct HirValue offset)
+static struct HirValue *emit_ptradd(struct HirBuilder *ctx, struct HirValue *addr, struct HirValue *offset)
 {
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct HirType *ty_ptr = hir_type_pointer(module, hir_type_u8());
-    struct HirValue value = hir_emit_bitcast(ctx, addr, ty_ptr);
-    struct HirValue result = hir_emit_ptr_stride(ctx, value, offset);
-    return hir_emit_bitcast(ctx, result, addr.type);
+    struct HirValue *value = hir_emit_bitcast(ctx, addr, ty_ptr);
+    struct HirValue *result = hir_emit_ptr_stride(ctx, value, offset);
+    return hir_emit_bitcast(ctx, result, addr->type);
 }
 
-static struct HirValue va_arg_memory(struct HirBuilder *ctx, struct HirValue ptr, struct HirType *type)
+static struct HirValue *va_arg_memory(struct HirBuilder *ctx, struct HirValue *ptr, struct HirType *type)
 {
-    struct HirValue overflow_arg_area_p = hir_emit_get_member(ctx, ptr, 2);
-    struct HirValue overflow_arg_area = hir_emit_load(ctx, overflow_arg_area_p);
+    struct HirValue *overflow_arg_area_p = hir_emit_get_member(ctx, ptr, 2);
+    struct HirValue *overflow_arg_area = hir_emit_load(ctx, overflow_arg_area_p);
 
     u64 alignment = max(type->alignment, u64(8));
     if (alignment > 8) {
@@ -832,7 +832,7 @@ static struct HirValue va_arg_memory(struct HirBuilder *ctx, struct HirValue ptr
     }
 
     u64 size = type_aligned(type, 8);
-    struct HirValue next = emit_ptradd(ctx, overflow_arg_area, imm32(ctx, size));
+    struct HirValue *next = emit_ptradd(ctx, overflow_arg_area, imm32(ctx, size));
     hir_emit_store(ctx, overflow_arg_area_p, next);
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     return hir_emit_bitcast(ctx, overflow_arg_area, hir_type_pointer(module, type));
@@ -843,14 +843,14 @@ static bool x86_class_fp(enum X86Class class)
     return class == X86_SSE || class == X86_SSE_UP || class == X86_X87_UP;
 }
 
-static void va_arg_copy_field(struct HirBuilder *ctx, struct HirValue dst, struct HirValue src, size_t index)
+static void va_arg_copy_field(struct HirBuilder *ctx, struct HirValue *dst, struct HirValue *src, size_t index)
 {
-    struct HirValue value = hir_emit_load(ctx, src);
-    struct HirValue addr = hir_emit_get_member(ctx, dst, index);
+    struct HirValue *value = hir_emit_load(ctx, src);
+    struct HirValue *addr = hir_emit_get_member(ctx, dst, index);
     hir_emit_store(ctx, addr, value);
 }
 
-struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, struct HirType *type)
+struct HirValue *x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue *addr, struct HirType *type)
 {
     enum X86Class lo, hi;
     size_t needed_int, needed_sse;
@@ -858,16 +858,16 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     auto module = container_of(ctx->builder.module, struct HirModule, module);
     struct ArgInfo abi = x86_classify_argument_type(module, type, &needed_int, &needed_sse, &lo, &hi);
     if (abi.kind == Ignore)
-        return (struct HirValue){};
+        return nullptr;
 
     if (!needed_int && !needed_sse) {
-        struct HirValue result = va_arg_memory(ctx, addr, type);
+        struct HirValue *result = va_arg_memory(ctx, addr, type);
         return result;
     }
 
-    struct HirValue is_inregs = {};
-    struct HirValue gp_offset, gp_offset_p;
-    struct HirValue fp_offset, fp_offset_p;
+    struct HirValue *is_inregs = nullptr;
+    struct HirValue *gp_offset, *gp_offset_p;
+    struct HirValue *fp_offset, *fp_offset_p;
 
     if (needed_int > 0) {
         gp_offset_p = hir_emit_get_member(ctx, addr, 0);
@@ -878,8 +878,8 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     if (needed_sse > 0) {
         fp_offset_p = hir_emit_get_member(ctx, addr, 1);
         fp_offset = hir_emit_load(ctx, fp_offset_p);
-        struct HirValue is_infp = hir_emit_le_imm(ctx, fp_offset, u64_to_mpi(176 - needed_sse * 16));
-        is_inregs = is_inregs.real ? hir_emit_and(ctx, is_inregs, is_infp) : is_infp;
+        struct HirValue *is_infp = hir_emit_le_imm(ctx, fp_offset, u64_to_mpi(176 - needed_sse * 16));
+        is_inregs = is_inregs ? hir_emit_and(ctx, is_inregs, is_infp) : is_infp;
     }
 
     struct MirBlock *bb_inreg = hir_block_new(ctx);
@@ -888,10 +888,10 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     hir_emit_brif(ctx, is_inregs, bb_inreg, bb_inmem);
 
     hir_builder_append(ctx, bb_inreg);
-    struct HirValue reg_save_area_p = hir_emit_get_member(ctx, addr, 3);
-    struct HirValue reg_save_area = hir_emit_load(ctx, reg_save_area_p);
+    struct HirValue *reg_save_area_p = hir_emit_get_member(ctx, addr, 3);
+    struct HirValue *reg_save_area = hir_emit_load(ctx, reg_save_area_p);
 
-    struct HirValue reg_addr;
+    struct HirValue *reg_addr;
     if (needed_int > 0 && needed_sse > 0) {
         assert(abi.kind == Direct);
 
@@ -902,37 +902,37 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
         reg_addr = hir_emit_bitcast(ctx, reg_addr, hir_type_pointer(module, abi.coercion));
 
         bool fp_first = x86_class_fp(lo);
-        struct HirValue gp_addr = emit_ptradd(ctx, reg_save_area, gp_offset);
-        struct HirValue fp_addr = emit_ptradd(ctx, reg_save_area, fp_offset);
+        struct HirValue *gp_addr = emit_ptradd(ctx, reg_save_area, gp_offset);
+        struct HirValue *fp_addr = emit_ptradd(ctx, reg_save_area, fp_offset);
 
-        struct HirValue lo_addr = fp_first ? fp_addr : gp_addr;
+        struct HirValue *lo_addr = fp_first ? fp_addr : gp_addr;
         lo_addr = hir_emit_bitcast(ctx, lo_addr, hir_type_pointer(module, field->type));
 
-        struct HirValue hi_addr = fp_first ? gp_addr : fp_addr;
+        struct HirValue *hi_addr = fp_first ? gp_addr : fp_addr;
         hi_addr = hir_emit_bitcast(ctx, hi_addr, hir_type_pointer(module, list_next_entry(field, node)->type));
 
         va_arg_copy_field(ctx, reg_addr, lo_addr, 0);
         va_arg_copy_field(ctx, reg_addr, hi_addr, 1);
         reg_addr = hir_emit_bitcast(ctx, reg_addr, hir_type_pointer(module, type));
     } else if (needed_int > 0 || needed_sse == 1) {
-        struct HirValue offset = needed_int ? gp_offset : fp_offset;
+        struct HirValue *offset = needed_int ? gp_offset : fp_offset;
 
         u64 size = type_sizeof(type);
         u64 reg_size = needed_int ? needed_int * 8 : 16;
 
         if ((abi.kind == Direct) && (abi.offset == 8 || reg_size < size)) {
             reg_addr = hir_emit_alloca(ctx, type);
-            struct HirValue src = emit_ptradd(ctx, reg_save_area, offset);
+            struct HirValue *src = emit_ptradd(ctx, reg_save_area, offset);
             src = hir_emit_bitcast(ctx, src, hir_type_pointer(module, abi.coercion));
-            struct HirValue value = hir_emit_load(ctx, src);
-            struct HirValue dst = abi.offset > 0 ? emit_ptradd(ctx, reg_addr, imm32(ctx, abi.offset)) : reg_addr;
-            mir_emit_store(&ctx->builder, dst.real, value.real, type->alignment);
+            struct HirValue *value = hir_emit_load(ctx, src);
+            struct HirValue *dst = abi.offset > 0 ? emit_ptradd(ctx, reg_addr, imm32(ctx, abi.offset)) : reg_addr;
+            mir_emit_store(&ctx->builder, dst->real, value->real, type->alignment);
         } else {
             reg_addr = emit_ptradd(ctx, reg_save_area, offset);
 
             if (needed_int && type->alignment > 8) {
-                struct HirValue tmp = hir_emit_alloca(ctx, type);
-                struct HirValue len = imm64(ctx, size);
+                struct HirValue *tmp = hir_emit_alloca(ctx, type);
+                struct HirValue *len = imm64(ctx, size);
                 hir_emit_memcpy(ctx, tmp, reg_addr, len);
                 reg_addr = tmp;
             }
@@ -947,10 +947,10 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
         reg_addr = hir_emit_alloca(ctx, type);
         reg_addr = hir_emit_bitcast(ctx, reg_addr, hir_type_pointer(module, abi.coercion));
 
-        struct HirValue lo_addr = emit_ptradd(ctx, reg_save_area, fp_offset);
+        struct HirValue *lo_addr = emit_ptradd(ctx, reg_save_area, fp_offset);
         lo_addr = hir_emit_bitcast(ctx, lo_addr, hir_type_pointer(module, field->type));
 
-        struct HirValue hi_addr = emit_ptradd(ctx, lo_addr, imm64(ctx, 16));
+        struct HirValue *hi_addr = emit_ptradd(ctx, lo_addr, imm64(ctx, 16));
         hi_addr = hir_emit_bitcast(ctx, hi_addr, hir_type_pointer(module, list_next_entry(field, node)->type));
 
         va_arg_copy_field(ctx, reg_addr, lo_addr, 0);
@@ -959,12 +959,12 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     }
 
     if (needed_int > 0) {
-        struct HirValue next = hir_emit_add_imm(ctx, gp_offset, u64_to_mpi(needed_int * 8));
+        struct HirValue *next = hir_emit_add_imm(ctx, gp_offset, u64_to_mpi(needed_int * 8));
         hir_emit_store(ctx, gp_offset_p, next);
     }
 
     if (needed_sse > 0) {
-        struct HirValue next = hir_emit_add_imm(ctx, fp_offset, u64_to_mpi(needed_sse * 16));
+        struct HirValue *next = hir_emit_add_imm(ctx, fp_offset, u64_to_mpi(needed_sse * 16));
         hir_emit_store(ctx, fp_offset_p, next);
     }
 
@@ -972,13 +972,13 @@ struct HirValue x86_emit_va_arg(struct HirBuilder *ctx, struct HirValue addr, st
     hir_emit_br(ctx, bb_cont);
 
     hir_builder_append(ctx, bb_inmem);
-    struct HirValue overflow_arg_area = va_arg_memory(ctx, addr, type);
+    struct HirValue *overflow_arg_area = va_arg_memory(ctx, addr, type);
     struct MirBlock *inmem_pred = ctx->builder.current;
     hir_emit_br(ctx, bb_cont);
 
     hir_builder_append(ctx, bb_cont);
 
-    struct HirValue result = hir_emit_phi(ctx, hir_type_pointer(module, type));
+    struct HirValue *result = hir_emit_phi(ctx, hir_type_pointer(module, type));
     hir_phi_add_incoming(ctx, result, inreg_pred, reg_addr);
     hir_phi_add_incoming(ctx, result, inmem_pred, overflow_arg_area);
 

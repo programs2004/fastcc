@@ -79,7 +79,7 @@ static void codegen_while(struct codegen *ctx, struct WhileStmt *stmt)
     } else {
         hir_emit_br(&ctx->builder, bb_cond);
         hir_builder_append(&ctx->builder, bb_cond);
-        struct HirValue cond = codegen_expr_to_bool(ctx, stmt->cond);
+        struct HirValue *cond = codegen_expr_to_bool(ctx, stmt->cond);
         hir_emit_brif(&ctx->builder, cond, bb_body, bb_next);
     }
 
@@ -113,7 +113,7 @@ static void codegen_do(struct codegen *ctx, struct DoStmt *stmt)
     } else {
         hir_emit_br(&ctx->builder, bb_cond);
         hir_builder_append(&ctx->builder, bb_cond);
-        struct HirValue cond = codegen_expr_to_bool(ctx, stmt->cond);
+        struct HirValue *cond = codegen_expr_to_bool(ctx, stmt->cond);
         hir_emit_brif(&ctx->builder, cond, bb_body, bb_next);
     }
 
@@ -141,7 +141,7 @@ static void codegen_for(struct codegen *ctx, struct ForStmt *stmt)
     } else {
         hir_emit_br(&ctx->builder, bb_cond);
         hir_builder_append(&ctx->builder, bb_cond);
-        struct HirValue cond = codegen_expr_to_bool(ctx, stmt->cond);
+        struct HirValue *cond = codegen_expr_to_bool(ctx, stmt->cond);
         hir_emit_brif(&ctx->builder, cond, bb_body, bb_next);
     }
 
@@ -164,7 +164,7 @@ static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt)
     struct MirBlock *bb_next = hir_block_new(&ctx->builder);
     struct MirBlock *bb_default = stmt->has_default ? hir_block_new(&ctx->builder) : bb_next;
 
-    struct HirValue cond = codegen_expr(ctx, stmt->cond);
+    struct HirValue *cond = codegen_expr(ctx, stmt->cond);
     struct MirInst *inst = hir_emit_switch(&ctx->builder, cond, bb_default);
     auto sw_inst = container_of(inst, struct SwitchInst, inst);
 
@@ -178,7 +178,7 @@ static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt)
     hir_builder_append(&ctx->builder, bb_next);
 }
 
-static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct HirValue dst)
+static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct HirValue *dst)
 {
     if (!var->expr)
         return;
@@ -189,26 +189,26 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
         struct ExprConstant *constant = expr_evaluate(ctx->ast, var->expr);
 
         if (IsZeroConstant(constant)) {
-            struct HirValue val = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
-            struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
+            struct HirValue *val = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
+            struct HirValue *len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
             hir_emit_memset(&ctx->builder, dst, val, len);
             return;
         }
 
         if (IsCompileTimeConstant(constant) && size < expr_nonzero(ctx->ast, var->expr) * 4) {
             struct HirType *type = codegen_type(ctx, canon);
-            struct HirValue init = codegen_constexpr(ctx, var->expr);
+            struct HirValue *init = codegen_constexpr(ctx, var->expr);
 
             const char *sym = fcc_aprintf(&ctx->arena, "__const.%s.%s", ctx->fn_decl->symbol, var->symbol);
             struct HirGlobal *global = hir_module_global(ctx->module, sym, type, init, MIR_LINKAGE_LOCAL, true, false);
 
-            struct HirValue src = hir_emit_global(ctx->module, global, 0);
-            struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
+            struct HirValue *src = hir_emit_global(ctx->module, global, 0);
+            struct HirValue *len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
             hir_emit_memcpy(&ctx->builder, dst, src, len);
             return;
         }
     } else if (var->is_constexpr) {
-        struct HirValue init = codegen_constexpr(ctx, var->expr);
+        struct HirValue *init = codegen_constexpr(ctx, var->expr);
         codegen_store_scalar(ctx, dst, init);
         return;
     }
@@ -233,7 +233,7 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
         if (var->is_static) {
             const char *sym = fcc_aprintf(&ctx->arena, "%s.%s", ctx->fn_decl->symbol, var->symbol);
 
-            struct HirValue init = {};
+            struct HirValue *init = nullptr;
             if (var->expr)
                 init = codegen_constexpr(ctx, var->expr);
 
@@ -242,7 +242,7 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
             continue;
         }
 
-        struct HirValue alloca;
+        struct HirValue *alloca;
         if (var->is_nrvo) {
             alloca = hir_function_result(&ctx->builder);
         } else {
@@ -258,22 +258,22 @@ static void codegen_return_stmt(struct codegen *ctx, struct ReturnStmt *stmt)
 {
     struct Expr *result = stmt->result;
     if (result == nullptr) {
-        hir_emit_return(&ctx->builder, (struct HirValue){});
+        hir_emit_return(&ctx->builder, nullptr);
         return;
     }
 
     struct Type *canon = type_canonical(result->type->base);
     if (!IsAggregateType(canon)) {
-        struct HirValue value = codegen_expr(ctx, result);
+        struct HirValue *value = codegen_expr(ctx, result);
         hir_emit_return(&ctx->builder, value);
         return;
     }
 
-    struct HirValue addr = hir_function_result(&ctx->builder);
+    struct HirValue *addr = hir_function_result(&ctx->builder);
     if (!stmt->nrvo || !stmt->nrvo->is_nrvo)
         codegen_store_expr(ctx, result, addr);
 
-    struct HirValue value = hir_emit_load(&ctx->builder, addr);
+    struct HirValue *value = hir_emit_load(&ctx->builder, addr);
     hir_emit_return(&ctx->builder, value);
 }
 

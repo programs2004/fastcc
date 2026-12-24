@@ -14,12 +14,12 @@
 #include <assert.h>
 #include <string.h>
 
-static struct HirValue codegen_zero(struct codegen *ctx, struct Type *type)
+static struct HirValue *codegen_zero(struct codegen *ctx, struct Type *type)
 {
     return hir_emit_zero(ctx->module, codegen_type(ctx, type));
 }
 
-static struct HirValue codegen_iconst(struct codegen *ctx, struct Type *type, struct mpi value)
+static struct HirValue *codegen_iconst(struct codegen *ctx, struct Type *type, struct mpi value)
 {
     if (IsBoolType(type))
         return hir_emit_bool(ctx->module, mpi_to_u64(value));
@@ -30,24 +30,24 @@ static struct HirValue codegen_iconst(struct codegen *ctx, struct Type *type, st
     return hir_emit_integer(ctx->module, codegen_type(ctx, type), value);
 }
 
-static struct HirValue codegen_fconst(struct codegen *ctx, struct Type *type, struct mpf value)
+static struct HirValue *codegen_fconst(struct codegen *ctx, struct Type *type, struct mpf value)
 {
     return hir_emit_float(ctx->module, codegen_type(ctx, type), value);
 }
 
-static struct HirValue codegen_ptr_stride(struct codegen *ctx, struct HirValue addr, struct HirValue index)
+static struct HirValue *codegen_ptr_stride(struct codegen *ctx, struct HirValue *addr, struct HirValue *index)
 {
-    struct HirType *pointee = container_of(addr.type, struct HirPointerType, type)->pointee;
+    struct HirType *pointee = container_of(addr->type, struct HirPointerType, type)->pointee;
     if (!hir_type_is_void(pointee) && !hir_type_is_function(pointee))
         return hir_emit_ptr_stride(&ctx->builder, addr, index);
 
     struct HirType *type = hir_type_pointer(ctx->module, hir_type_u8());
-    struct HirValue base = hir_emit_bitcast(&ctx->builder, addr, type);
-    struct HirValue result = hir_emit_ptr_stride(&ctx->builder, base, index);
-    return hir_emit_bitcast(&ctx->builder, result, addr.type);
+    struct HirValue *base = hir_emit_bitcast(&ctx->builder, addr, type);
+    struct HirValue *result = hir_emit_ptr_stride(&ctx->builder, base, index);
+    return hir_emit_bitcast(&ctx->builder, result, addr->type);
 }
 
-static struct HirValue codegen_va_list(struct codegen *ctx, struct Expr *expr)
+static struct HirValue *codegen_va_list(struct codegen *ctx, struct Expr *expr)
 {
     struct QualType *va_list = GetVaListType(ctx->ast);
 
@@ -58,9 +58,9 @@ static struct HirValue codegen_va_list(struct codegen *ctx, struct Expr *expr)
     return codegen_lvalue(ctx, expr).addr;
 }
 
-static struct HirValue codegen_gep_imm(struct codegen *ctx, struct HirValue ptr, size_t index)
+static struct HirValue *codegen_gep_imm(struct codegen *ctx, struct HirValue *ptr, size_t index)
 {
-    auto ptr_ty = container_of(ptr.type, struct HirPointerType, type);
+    auto ptr_ty = container_of(ptr->type, struct HirPointerType, type);
     if (hir_type_is_array(ptr_ty->pointee)) {
         auto array_ty = container_of(ptr_ty->pointee, struct HirArrayType, type);
         struct HirType *type = hir_type_pointer(ctx->module, array_ty->elem);
@@ -70,16 +70,16 @@ static struct HirValue codegen_gep_imm(struct codegen *ctx, struct HirValue ptr,
     if (index == 0)
         return ptr;
 
-    struct HirValue idx = codegen_iconst(ctx, GetIntPtrType(ctx->ast)->base, u64_to_mpi(index));
+    struct HirValue *idx = codegen_iconst(ctx, GetIntPtrType(ctx->ast)->base, u64_to_mpi(index));
     return hir_emit_ptr_stride(&ctx->builder, ptr, idx);
 }
 
-static void codegen_atomic_init(struct codegen *ctx, struct Type *type, struct HirValue addr, struct HirValue value)
+static void codegen_atomic_init(struct codegen *ctx, struct Type *type, struct HirValue *addr, struct HirValue *value)
 {
     u64 size = type_sizeof(ctx->ast, type);
-    if (DIV_ROUND_UP(value.type->size, 8) != size) {
-        struct HirValue zero = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
-        struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
+    if (DIV_ROUND_UP(value->type->size, 8) != size) {
+        struct HirValue *zero = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
+        struct HirValue *len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
         hir_emit_memset(&ctx->builder, addr, zero, len);
     }
 
@@ -88,15 +88,15 @@ static void codegen_atomic_init(struct codegen *ctx, struct Type *type, struct H
 
 static void codegen_array_tail(struct codegen *ctx, struct AggValueSlot *dst, struct Type *elem, u64 lo)
 {
-    auto ptr_ty = container_of(dst->addr.type, struct HirPointerType, type);
+    auto ptr_ty = container_of(dst->addr->type, struct HirPointerType, type);
     auto array_ty = container_of(ptr_ty->pointee, struct HirArrayType, type);
 
     u64 hi = array_ty->count;
     if (dst->zeroed || lo >= hi)
         return;
 
-    struct HirValue begin = codegen_gep_imm(ctx, dst->addr, lo);
-    struct HirValue end = codegen_gep_imm(ctx, dst->addr, hi);
+    struct HirValue *begin = codegen_gep_imm(ctx, dst->addr, lo);
+    struct HirValue *end = codegen_gep_imm(ctx, dst->addr, hi);
 
     struct MirBlock *bb_body = hir_block_new(&ctx->builder);
     struct MirBlock *bb_cont = hir_block_new(&ctx->builder);
@@ -105,18 +105,18 @@ static void codegen_array_tail(struct codegen *ctx, struct AggValueSlot *dst, st
     hir_emit_br(&ctx->builder, bb_body);
 
     hir_builder_append(&ctx->builder, bb_body);
-    struct HirValue result = hir_emit_phi(&ctx->builder, begin.type);
+    struct HirValue *result = hir_emit_phi(&ctx->builder, begin->type);
 
     struct Type *canon = type_canonical(elem);
     if (IsAtomicType(canon)) {
-        struct HirValue zero = codegen_zero(ctx, canon);
+        struct HirValue *zero = codegen_zero(ctx, canon);
         codegen_atomic_init(ctx, canon, result, zero);
     } else {
         codegen_zero_init(ctx, lvalue_new(result, nullptr));
     }
 
-    struct HirValue next = codegen_gep_imm(ctx, result, 1);
-    struct HirValue cond = hir_emit_eq(&ctx->builder, next, end);
+    struct HirValue *next = codegen_gep_imm(ctx, result, 1);
+    struct HirValue *cond = hir_emit_eq(&ctx->builder, next, end);
 
     struct MirBlock *body_pred = ctx->builder.builder.current;
     hir_emit_brif(&ctx->builder, cond, bb_cont, bb_body);
@@ -131,32 +131,33 @@ static void codegen_zero_padding(struct codegen *ctx, struct AggValueSlot *slot,
     if (slot->zeroed || lo >= hi)
         return;
 
-    struct HirValue dst = slot->addr;
+    struct HirValue *dst = slot->addr;
     if (lo != 0) {
-        struct HirValue offset = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(lo));
+        struct HirValue *offset = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(lo));
         struct HirType *ptr_ty = hir_type_pointer(ctx->module, hir_type_i8());
         dst = hir_emit_bitcast(&ctx->builder, dst, ptr_ty);
         dst = hir_emit_ptr_stride(&ctx->builder, dst, offset);
     }
 
-    struct HirValue value = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
-    struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(hi - lo));
+    struct HirValue *value = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
+    struct HirValue *len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(hi - lo));
     hir_emit_memset(&ctx->builder, dst, value, len);
 }
 
-static struct HirValue codegen_cast(struct codegen *ctx, struct HirValue value, struct Type *type);
+static struct HirValue *codegen_cast(struct codegen *ctx, struct HirValue *value, struct Type *type);
 
 static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struct AggValueSlot *dst);
 
-static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *expr);
+static struct HirValue *codegen_scalar_expr(struct codegen *ctx, struct Expr *expr);
 
-static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConstant *constant, struct Type *type);
+static struct HirValue *codegen_constant_as(struct codegen *ctx, struct ExprConstant *constant, struct Type *type);
 
-static struct HirValue codegen_build_fmuladd(struct codegen *ctx, struct MirInst *mul, struct HirValue add,
-                                             bool neg_mul, bool neg_add)
+static struct HirValue *codegen_build_fmuladd(struct codegen *ctx, struct MirInst *mul, struct HirValue *add,
+                                              bool neg_mul, bool neg_add)
 {
-    struct HirValue lhs = {add.type, mir_get_operand(mul, 0), nullptr};
-    struct HirValue rhs = {add.type, mir_get_operand(mul, 1), nullptr};
+    struct MirModule *module = ctx->builder.builder.module;
+    struct HirValue *lhs = hir_value(module, mir_get_operand(mul, 0), add->type);
+    struct HirValue *rhs = hir_value(module, mir_get_operand(mul, 1), add->type);
 
     if (neg_mul)
         lhs = hir_emit_minus(&ctx->builder, lhs);
@@ -164,18 +165,18 @@ static struct HirValue codegen_build_fmuladd(struct codegen *ctx, struct MirInst
     if (neg_add)
         add = hir_emit_minus(&ctx->builder, add);
 
-    struct HirValue result = hir_emit_fmuladd(&ctx->builder, lhs, rhs, add);
+    struct HirValue *result = hir_emit_fmuladd(&ctx->builder, lhs, rhs, add);
     mir_builder_unlink(&ctx->builder.builder, ctx->builder.builder.current, mul);
     return result;
 }
 
-static struct HirValue codegen_try_fmuladd(struct codegen *ctx, struct HirValue lhs, struct HirValue rhs, bool sub)
+static struct HirValue *codegen_try_fmuladd(struct codegen *ctx, struct HirValue *lhs, struct HirValue *rhs, bool sub)
 {
-    if (hir_type_is_complex(lhs.type))
-        return (struct HirValue){};
+    if (hir_type_is_complex(lhs->type))
+        return nullptr;
 
-    struct MirValue *LHS = lhs.real;
-    struct MirValue *RHS = rhs.real;
+    struct MirValue *LHS = lhs->real;
+    struct MirValue *RHS = rhs->real;
 
     bool NegLHS = false;
     struct MirInst *LHSUnOp = mir_emit_inst(LHS);
@@ -215,21 +216,21 @@ static struct HirValue codegen_try_fmuladd(struct codegen *ctx, struct HirValue 
         return codegen_build_fmuladd(ctx, RHSBinOp, lhs, sub != NegRHS, false);
     }
 
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static struct HirValue codegen_complex_add(struct codegen *ctx, struct HirValue lhs, struct HirValue rhs)
+static struct HirValue *codegen_complex_add(struct codegen *ctx, struct HirValue *lhs, struct HirValue *rhs)
 {
-    if (hir_type_is_complex(lhs.type) == hir_type_is_complex(rhs.type)) {
-        struct HirValue fmuladd = codegen_try_fmuladd(ctx, lhs, rhs, false);
-        if (fmuladd.real)
+    if (hir_type_is_complex(lhs->type) == hir_type_is_complex(rhs->type)) {
+        struct HirValue *fmuladd = codegen_try_fmuladd(ctx, lhs, rhs, false);
+        if (fmuladd)
             return fmuladd;
 
         return hir_emit_add(&ctx->builder, lhs, rhs);
     }
 
-    struct HirValue real, imag;
-    if (hir_type_is_complex(lhs.type)) {
+    struct HirValue *real, *imag;
+    if (hir_type_is_complex(lhs->type)) {
         real = hir_emit_complex_real(&ctx->builder, lhs);
         real = hir_emit_add(&ctx->builder, real, rhs);
         imag = hir_emit_complex_imag(&ctx->builder, lhs);
@@ -242,18 +243,18 @@ static struct HirValue codegen_complex_add(struct codegen *ctx, struct HirValue 
     return hir_emit_complex_create(&ctx->builder, real, imag);
 }
 
-static struct HirValue codegen_complex_sub(struct codegen *ctx, struct HirValue lhs, struct HirValue rhs)
+static struct HirValue *codegen_complex_sub(struct codegen *ctx, struct HirValue *lhs, struct HirValue *rhs)
 {
-    if (hir_type_is_complex(lhs.type) == hir_type_is_complex(rhs.type)) {
-        struct HirValue fmuladd = codegen_try_fmuladd(ctx, lhs, rhs, true);
-        if (fmuladd.real)
+    if (hir_type_is_complex(lhs->type) == hir_type_is_complex(rhs->type)) {
+        struct HirValue *fmuladd = codegen_try_fmuladd(ctx, lhs, rhs, true);
+        if (fmuladd)
             return fmuladd;
 
         return hir_emit_sub(&ctx->builder, lhs, rhs);
     }
 
-    struct HirValue real, imag;
-    if (hir_type_is_complex(lhs.type)) {
+    struct HirValue *real, *imag;
+    if (hir_type_is_complex(lhs->type)) {
         real = hir_emit_complex_real(&ctx->builder, lhs);
         real = hir_emit_sub(&ctx->builder, real, rhs);
         imag = hir_emit_complex_imag(&ctx->builder, lhs);
@@ -267,13 +268,13 @@ static struct HirValue codegen_complex_sub(struct codegen *ctx, struct HirValue 
     return hir_emit_complex_create(&ctx->builder, real, imag);
 }
 
-static struct HirValue codegen_complex_mul(struct codegen *ctx, struct HirValue lhs, struct HirValue rhs)
+static struct HirValue *codegen_complex_mul(struct codegen *ctx, struct HirValue *lhs, struct HirValue *rhs)
 {
-    if (hir_type_is_complex(lhs.type) == hir_type_is_complex(rhs.type))
+    if (hir_type_is_complex(lhs->type) == hir_type_is_complex(rhs->type))
         return hir_emit_mul(&ctx->builder, lhs, rhs);
 
-    struct HirValue real, imag;
-    if (hir_type_is_complex(lhs.type)) {
+    struct HirValue *real, *imag;
+    if (hir_type_is_complex(lhs->type)) {
         real = hir_emit_mul(&ctx->builder, hir_emit_complex_real(&ctx->builder, lhs), rhs);
         imag = hir_emit_mul(&ctx->builder, hir_emit_complex_imag(&ctx->builder, lhs), rhs);
     } else {
@@ -284,44 +285,44 @@ static struct HirValue codegen_complex_mul(struct codegen *ctx, struct HirValue 
     return hir_emit_complex_create(&ctx->builder, real, imag);
 }
 
-static struct HirValue codegen_complex_div(struct codegen *ctx, struct HirValue lhs, struct HirValue rhs)
+static struct HirValue *codegen_complex_div(struct codegen *ctx, struct HirValue *lhs, struct HirValue *rhs)
 {
-    if (hir_type_is_complex(lhs.type) == hir_type_is_complex(rhs.type))
+    if (hir_type_is_complex(lhs->type) == hir_type_is_complex(rhs->type))
         return hir_emit_div(&ctx->builder, lhs, rhs);
 
-    if (hir_type_is_complex(rhs.type)) {
-        lhs = hir_emit_float_to_complex(&ctx->builder, lhs, rhs.type);
+    if (hir_type_is_complex(rhs->type)) {
+        lhs = hir_emit_float_to_complex(&ctx->builder, lhs, rhs->type);
         return hir_emit_div(&ctx->builder, lhs, rhs);
     }
 
-    struct HirValue real = hir_emit_div(&ctx->builder, hir_emit_complex_real(&ctx->builder, lhs), rhs);
-    struct HirValue imag = hir_emit_div(&ctx->builder, hir_emit_complex_imag(&ctx->builder, lhs), rhs);
+    struct HirValue *real = hir_emit_div(&ctx->builder, hir_emit_complex_real(&ctx->builder, lhs), rhs);
+    struct HirValue *imag = hir_emit_div(&ctx->builder, hir_emit_complex_imag(&ctx->builder, lhs), rhs);
     return hir_emit_complex_create(&ctx->builder, real, imag);
 }
 
-static struct HirValue codegen_complex_eq(struct codegen *ctx, struct HirValue lhs, struct HirValue rhs)
+static struct HirValue *codegen_complex_eq(struct codegen *ctx, struct HirValue *lhs, struct HirValue *rhs)
 {
-    if (hir_type_is_complex(lhs.type) && !hir_type_is_complex(rhs.type))
-        rhs = hir_emit_float_to_complex(&ctx->builder, rhs, lhs.type);
+    if (hir_type_is_complex(lhs->type) && !hir_type_is_complex(rhs->type))
+        rhs = hir_emit_float_to_complex(&ctx->builder, rhs, lhs->type);
 
-    if (!hir_type_is_complex(lhs.type) && hir_type_is_complex(rhs.type))
-        lhs = hir_emit_float_to_complex(&ctx->builder, lhs, rhs.type);
+    if (!hir_type_is_complex(lhs->type) && hir_type_is_complex(rhs->type))
+        lhs = hir_emit_float_to_complex(&ctx->builder, lhs, rhs->type);
 
     return hir_emit_eq(&ctx->builder, lhs, rhs);
 }
 
-static struct HirValue codegen_complex_ne(struct codegen *ctx, struct HirValue lhs, struct HirValue rhs)
+static struct HirValue *codegen_complex_ne(struct codegen *ctx, struct HirValue *lhs, struct HirValue *rhs)
 {
-    if (hir_type_is_complex(lhs.type) && !hir_type_is_complex(rhs.type))
-        rhs = hir_emit_float_to_complex(&ctx->builder, rhs, lhs.type);
+    if (hir_type_is_complex(lhs->type) && !hir_type_is_complex(rhs->type))
+        rhs = hir_emit_float_to_complex(&ctx->builder, rhs, lhs->type);
 
-    if (!hir_type_is_complex(lhs.type) && hir_type_is_complex(rhs.type))
-        lhs = hir_emit_float_to_complex(&ctx->builder, lhs, rhs.type);
+    if (!hir_type_is_complex(lhs->type) && hir_type_is_complex(rhs->type))
+        lhs = hir_emit_float_to_complex(&ctx->builder, lhs, rhs->type);
 
     return hir_emit_ne(&ctx->builder, lhs, rhs);
 }
 
-static struct HirValue codegen_promoted_expr(struct codegen *ctx, struct Expr *expr, struct Type *promotion)
+static struct HirValue *codegen_promoted_expr(struct codegen *ctx, struct Expr *expr, struct Type *promotion)
 {
     if (!promotion)
         return codegen_expr(ctx, expr);
@@ -342,26 +343,26 @@ static struct HirValue codegen_promoted_expr(struct codegen *ctx, struct Expr *e
 
         switch (derived->opcode) {
         case BE_Add: {
-            struct HirValue lhs = codegen_promoted_expr(ctx, derived->LHS, promotion);
-            struct HirValue rhs = codegen_promoted_expr(ctx, derived->RHS, promotion);
+            struct HirValue *lhs = codegen_promoted_expr(ctx, derived->LHS, promotion);
+            struct HirValue *rhs = codegen_promoted_expr(ctx, derived->RHS, promotion);
             return codegen_complex_add(ctx, lhs, rhs);
         }
 
         case BE_Sub: {
-            struct HirValue lhs = codegen_promoted_expr(ctx, derived->LHS, promotion);
-            struct HirValue rhs = codegen_promoted_expr(ctx, derived->RHS, promotion);
+            struct HirValue *lhs = codegen_promoted_expr(ctx, derived->LHS, promotion);
+            struct HirValue *rhs = codegen_promoted_expr(ctx, derived->RHS, promotion);
             return codegen_complex_sub(ctx, lhs, rhs);
         }
 
         case BE_Mul: {
-            struct HirValue lhs = codegen_promoted_expr(ctx, derived->LHS, promotion);
-            struct HirValue rhs = codegen_promoted_expr(ctx, derived->RHS, promotion);
+            struct HirValue *lhs = codegen_promoted_expr(ctx, derived->LHS, promotion);
+            struct HirValue *rhs = codegen_promoted_expr(ctx, derived->RHS, promotion);
             return codegen_complex_mul(ctx, lhs, rhs);
         }
 
         case BE_Div: {
-            struct HirValue lhs = codegen_promoted_expr(ctx, derived->LHS, promotion);
-            struct HirValue rhs = codegen_promoted_expr(ctx, derived->RHS, promotion);
+            struct HirValue *lhs = codegen_promoted_expr(ctx, derived->LHS, promotion);
+            struct HirValue *rhs = codegen_promoted_expr(ctx, derived->RHS, promotion);
             return codegen_complex_div(ctx, lhs, rhs);
         }
 
@@ -378,7 +379,7 @@ static struct HirValue codegen_promoted_expr(struct codegen *ctx, struct Expr *e
             return codegen_promoted_expr(ctx, derived->sub, promotion);
 
         case UE_Minus:
-            struct HirValue value = codegen_promoted_expr(ctx, derived->sub, promotion);
+            struct HirValue *value = codegen_promoted_expr(ctx, derived->sub, promotion);
             return hir_emit_minus(&ctx->builder, value);
 
         default:
@@ -386,7 +387,7 @@ static struct HirValue codegen_promoted_expr(struct codegen *ctx, struct Expr *e
         }
     }
 
-    struct HirValue value = codegen_expr(ctx, expr);
+    struct HirValue *value = codegen_expr(ctx, expr);
     return codegen_cast(ctx, value, promotion);
 }
 
@@ -397,7 +398,7 @@ static void codegen_init_store_expr(struct codegen *ctx, struct Expr *expr, stru
 
     struct Type *canon = type_canonical(expr->type->base);
     if (IsAtomicType(canon)) {
-        struct HirValue value = codegen_expr(ctx, expr);
+        struct HirValue *value = codegen_expr(ctx, expr);
         codegen_atomic_init(ctx, canon, dst.addr, value);
         return;
     }
@@ -408,7 +409,7 @@ static void codegen_init_store_expr(struct codegen *ctx, struct Expr *expr, stru
     }
 
     if (IsScalarType(canon) || IsVectorType(canon)) {
-        struct HirValue value = codegen_expr(ctx, expr);
+        struct HirValue *value = codegen_expr(ctx, expr);
         lvalue_store(ctx, dst, value);
         return;
     }
@@ -499,17 +500,17 @@ static void codegen_try_init(struct codegen *ctx, struct Expr *expr, struct AggV
     dst->zeroed = true;
 }
 
-static void codegen_aggregate_store(struct codegen *ctx, struct AggValueSlot *dst, struct HirValue value)
+static void codegen_aggregate_store(struct codegen *ctx, struct AggValueSlot *dst, struct HirValue *value)
 {
-    if (hir_value_empty(dst->addr))
+    if (!dst->addr)
         return;
 
-    auto ptr_ty = container_of(dst->addr.type, struct HirPointerType, type);
+    auto ptr_ty = container_of(dst->addr->type, struct HirPointerType, type);
     struct HirType *type = ptr_ty->pointee;
 
     u64 size = ALIGN(DIV_ROUND_UP(type->size, 8), type->alignment);
     if (size > 0) {
-        struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
+        struct HirValue *len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
         hir_emit_memcpy(&ctx->builder, dst->addr, value, len);
     }
 }
@@ -524,7 +525,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
     case CompoundLiteralExpr: {
         auto derived = container_of(expr, struct CompoundLiteralExpr, expr);
         if (dst->potentially_aliased) {
-            struct HirValue value = codegen_lvalue(ctx, &derived->expr).addr;
+            struct HirValue *value = codegen_lvalue(ctx, &derived->expr).addr;
             codegen_aggregate_store(ctx, dst, value);
             return;
         }
@@ -573,25 +574,25 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
 
     case CallExpr: {
         auto derived = container_of(expr, struct CallExpr, expr);
-        if (hir_value_empty(dst->addr)) {
-            struct HirValue value = codegen_call(ctx, derived);
-            if (value.real && value.real->type != nullptr) {
-                struct HirValue addr = hir_emit_alloca(&ctx->builder, value.type);
+        if (!dst->addr) {
+            struct HirValue *value = codegen_call(ctx, derived);
+            if (value->real && value->real->type != nullptr) {
+                struct HirValue *addr = hir_emit_alloca(&ctx->builder, value->type);
                 hir_emit_store(&ctx->builder, addr, value);
             }
             return;
         }
 
         if (!dst->potentially_aliased) {
-            struct HirValue value = codegen_call(ctx, derived);
+            struct HirValue *value = codegen_call(ctx, derived);
             hir_emit_store(&ctx->builder, dst->addr, value);
             return;
         }
 
         struct HirType *type = codegen_type(ctx, derived->type->base);
-        struct HirValue addr = hir_emit_alloca(&ctx->builder, type);
+        struct HirValue *addr = hir_emit_alloca(&ctx->builder, type);
 
-        struct HirValue value = codegen_call(ctx, derived);
+        struct HirValue *value = codegen_call(ctx, derived);
         hir_emit_store(&ctx->builder, addr, value);
         codegen_aggregate_store(ctx, dst, addr);
         return;
@@ -601,7 +602,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
         auto derived = container_of(expr, struct UnaryExpr, expr);
         assert(derived->opcode == UE_Deref);
 
-        struct HirValue value = codegen_lvalue(ctx, &derived->expr).addr;
+        struct HirValue *value = codegen_lvalue(ctx, &derived->expr).addr;
         codegen_aggregate_store(ctx, dst, value);
         return;
     }
@@ -611,7 +612,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
     case DeclRefExpr:
     case MemberExpr:
     case ArraySubscriptExpr: {
-        struct HirValue value = codegen_lvalue(ctx, expr).addr;
+        struct HirValue *value = codegen_lvalue(ctx, expr).addr;
         codegen_aggregate_store(ctx, dst, value);
         return;
     }
@@ -661,9 +662,9 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
 
     case VaArgExpr: {
         auto derived = container_of(expr, struct VaArgExpr, expr);
-        struct HirValue ptr = codegen_va_list(ctx, derived->sub);
+        struct HirValue *ptr = codegen_va_list(ctx, derived->sub);
         struct HirType *type = codegen_type(ctx, derived->type->base);
-        struct HirValue value = hir_emit_va_arg(&ctx->builder, ptr, type);
+        struct HirValue *value = hir_emit_va_arg(&ctx->builder, ptr, type);
         codegen_aggregate_store(ctx, dst, value);
         return;
     }
@@ -673,17 +674,17 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
     }
 }
 
-void codegen_store_expr(struct codegen *ctx, struct Expr *expr, struct HirValue dst)
+void codegen_store_expr(struct codegen *ctx, struct Expr *expr, struct HirValue *dst)
 {
     struct Type *canon = type_canonical(expr->type->base);
     if (IsAtomicType(canon)) {
-        struct HirValue value = codegen_expr(ctx, expr);
+        struct HirValue *value = codegen_expr(ctx, expr);
         codegen_atomic_init(ctx, canon, dst, value);
         return;
     }
 
     if (IsScalarType(canon) || IsVectorType(canon)) {
-        struct HirValue value = codegen_expr(ctx, expr);
+        struct HirValue *value = codegen_expr(ctx, expr);
         lvalue_store(ctx, lvalue_new(dst, nullptr), value);
         return;
     }
@@ -695,13 +696,13 @@ void codegen_store_expr(struct codegen *ctx, struct Expr *expr, struct HirValue 
     codegen_aggregate_expr(ctx, expr, &slot);
 }
 
-static struct HirValue codegen_complex_cast(struct codegen *ctx, struct HirValue value, struct Type *type)
+static struct HirValue *codegen_complex_cast(struct codegen *ctx, struct HirValue *value, struct Type *type)
 {
     struct Type *canon = type_canonical(type);
     struct HirType *dst = codegen_type(ctx, canon);
 
     if (hir_type_is_bool(dst)) {
-        auto complex = container_of(value.type, struct HirComplexType, type);
+        auto complex = container_of(value->type, struct HirComplexType, type);
         if (hir_type_is_integer(complex->elem))
             return hir_emit_int_complex_to_bool(&ctx->builder, value);
         else
@@ -709,9 +710,9 @@ static struct HirValue codegen_complex_cast(struct codegen *ctx, struct HirValue
     }
 
     if (hir_type_is_integer(dst) || hir_type_is_floating(dst)) {
-        auto complex = container_of(value.type, struct HirComplexType, type);
+        auto complex = container_of(value->type, struct HirComplexType, type);
 
-        struct HirValue real;
+        struct HirValue *real;
         if (hir_type_is_integer(complex->elem))
             real = hir_emit_int_complex_to_real(&ctx->builder, value);
         else
@@ -723,8 +724,8 @@ static struct HirValue codegen_complex_cast(struct codegen *ctx, struct HirValue
     auto target = container_of(dst, struct HirComplexType, type);
     assert(hir_type_is_complex(&target->type));
 
-    if (hir_type_is_complex(value.type)) {
-        auto from = container_of(value.type, struct HirComplexType, type);
+    if (hir_type_is_complex(value->type)) {
+        auto from = container_of(value->type, struct HirComplexType, type);
         if (hir_type_is_integer(target->elem)) {
             if (hir_type_is_integer(from->elem))
                 return hir_emit_int_complex(&ctx->builder, value, dst);
@@ -747,13 +748,13 @@ static struct HirValue codegen_complex_cast(struct codegen *ctx, struct HirValue
         return hir_emit_float_to_complex(&ctx->builder, value, dst);
 }
 
-static struct HirValue codegen_vector_cast(struct codegen *ctx, struct HirValue value, struct HirType *type)
+static struct HirValue *codegen_vector_cast(struct codegen *ctx, struct HirValue *value, struct HirType *type)
 {
-    auto src = container_of(value.type, struct HirVectorType, type);
+    auto src = container_of(value->type, struct HirVectorType, type);
     auto dst = container_of(type, struct HirVectorType, type);
 
     if (!hir_type_is_bool(src->elem) && hir_type_is_bool(dst->elem)) {
-        struct HirValue zero = hir_emit_zero(ctx->module, value.type);
+        struct HirValue *zero = hir_emit_zero(ctx->module, value->type);
         return hir_emit_vec_ne(&ctx->builder, value, zero, type);
     }
 
@@ -766,9 +767,9 @@ static struct HirValue codegen_vector_cast(struct codegen *ctx, struct HirValue 
     return hir_emit_bitcast(&ctx->builder, value, type);
 }
 
-static struct HirValue codegen_vector_bitcast(struct codegen *ctx, struct HirValue value, struct HirType *type)
+static struct HirValue *codegen_vector_bitcast(struct codegen *ctx, struct HirValue *value, struct HirType *type)
 {
-    if (hir_type_is_bool(value.type)) {
+    if (hir_type_is_bool(value->type)) {
         value = hir_emit_bool_to_int(&ctx->builder, value, hir_type_u8());
         return hir_emit_bitcast(&ctx->builder, value, type);
     }
@@ -781,15 +782,15 @@ static struct HirValue codegen_vector_bitcast(struct codegen *ctx, struct HirVal
     return hir_emit_bitcast(&ctx->builder, value, type);
 }
 
-static struct HirValue codegen_cast(struct codegen *ctx, struct HirValue value, struct Type *type)
+static struct HirValue *codegen_cast(struct codegen *ctx, struct HirValue *value, struct Type *type)
 {
     struct Type *canon = type_canonical(type);
 
-    struct HirType *src = value.type;
+    struct HirType *src = value->type;
     struct HirType *dst = codegen_type(ctx, canon);
 
     if (hir_type_is_void(dst))
-        return (struct HirValue){};
+        return nullptr;
 
     if (hir_type_is_vector(src) && hir_type_is_vector(dst))
         return codegen_vector_cast(ctx, value, dst);
@@ -850,10 +851,10 @@ static struct HirValue codegen_cast(struct codegen *ctx, struct HirValue value, 
     unreachable();
 }
 
-static struct HirValue codegen_decl_addr(struct codegen *ctx, struct ValueDecl *decl, s64 offset)
+static struct HirValue *codegen_decl_addr(struct codegen *ctx, struct ValueDecl *decl, s64 offset)
 {
-    struct HirValue addr = codegen_get_value(ctx, &decl->decl);
-    if (addr.real) {
+    struct HirValue *addr = codegen_get_value(ctx, &decl->decl);
+    if (addr) {
         assert(offset == 0);
         return addr;
     }
@@ -915,7 +916,7 @@ static struct string_entry *codegen_string_entry(struct codegen *ctx, struct Arr
     return new;
 }
 
-static struct HirValue codegen_array_address(struct codegen *ctx, struct Expr *expr, size_t offset)
+static struct HirValue *codegen_array_address(struct codegen *ctx, struct Expr *expr, size_t offset)
 {
     struct ExprConstant *constant = expr_evaluate(ctx->ast, expr);
     auto array = container_of(constant, struct ArrayConstant, constant);
@@ -926,8 +927,8 @@ static struct HirValue codegen_array_address(struct codegen *ctx, struct Expr *e
     if (entry && entry->global)
         return hir_emit_global(ctx->module, entry->global, offset);
 
-    struct HirValue init = codegen_constant_as(ctx, constant, canon);
-    struct HirGlobal *global = hir_module_global(ctx->module, ".str", init.type, init, MIR_LINKAGE_LOCAL, true, false);
+    struct HirValue *init = codegen_constant_as(ctx, constant, canon);
+    struct HirGlobal *global = hir_module_global(ctx->module, ".str", init->type, init, MIR_LINKAGE_LOCAL, true, false);
 
     if (entry) {
         entry->global = global;
@@ -942,7 +943,7 @@ struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *expr)
     switch (expr->kind) {
     case CompoundLiteralExpr: {
         auto derived = container_of(expr, struct CompoundLiteralExpr, expr);
-        struct HirValue alloca = hir_emit_alloca(&ctx->builder, codegen_type(ctx, derived->type->base));
+        struct HirValue *alloca = hir_emit_alloca(&ctx->builder, codegen_type(ctx, derived->type->base));
         codegen_store_expr(ctx, &derived->init->expr, alloca);
         return lvalue_new(alloca, nullptr);
     }
@@ -990,7 +991,7 @@ struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *expr)
         auto record_ty = container_of(canon, struct RecordType, type);
         struct RecordDecl *record = type_record_decl(record_ty);
 
-        struct HirValue addr;
+        struct HirValue *addr;
         if (derived->IsArrow) {
             addr = codegen_expr(ctx, derived->base);
         } else {
@@ -1016,24 +1017,24 @@ struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *expr)
 
         struct Type *LT = type_canonical(LHS->type->base);
         if (IsArrayType(LT)) {
-            struct HirValue addr = codegen_lvalue(ctx, LHS).addr;
-            struct HirValue index = codegen_expr(ctx, RHS);
+            struct HirValue *addr = codegen_lvalue(ctx, LHS).addr;
+            struct HirValue *index = codegen_expr(ctx, RHS);
             index = codegen_cast(ctx, index, GetIntPtrType(ctx->ast)->base);
             return lvalue_new(hir_emit_get_element(&ctx->builder, addr, index), nullptr);
         }
 
         if (IsPointerType(LT)) {
-            struct HirValue addr = codegen_expr(ctx, LHS);
-            struct HirValue index = codegen_expr(ctx, RHS);
+            struct HirValue *addr = codegen_expr(ctx, LHS);
+            struct HirValue *index = codegen_expr(ctx, RHS);
             index = codegen_cast(ctx, index, GetIntPtrType(ctx->ast)->base);
             return lvalue_new(codegen_ptr_stride(ctx, addr, index), nullptr);
         }
 
         if (IsVectorType(LT)) {
-            struct HirValue addr = codegen_lvalue(ctx, LHS).addr;
-            struct HirValue index = codegen_expr(ctx, RHS);
+            struct HirValue *addr = codegen_lvalue(ctx, LHS).addr;
+            struct HirValue *index = codegen_expr(ctx, RHS);
 
-            auto pointer = container_of(addr.type, struct HirPointerType, type);
+            auto pointer = container_of(addr->type, struct HirPointerType, type);
             auto vector = container_of(pointer->pointee, struct HirVectorType, type);
 
             if (hir_type_is_bool(vector->elem)) {
@@ -1054,9 +1055,9 @@ struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *expr)
     }
 }
 
-static struct HirValue codegen_offsetof_expr(struct codegen *ctx, struct OffsetOfExpr *expr)
+static struct HirValue *codegen_offsetof_expr(struct codegen *ctx, struct OffsetOfExpr *expr)
 {
-    struct HirValue result = codegen_iconst(ctx, expr->type->base, u64_to_mpi(0));
+    struct HirValue *result = codegen_iconst(ctx, expr->type->base, u64_to_mpi(0));
 
     struct OffsetOfNode *it;
     struct QualType *type = expr->base;
@@ -1083,7 +1084,7 @@ static struct HirValue codegen_offsetof_expr(struct codegen *ctx, struct OffsetO
             type = arr_ty->elem;
             u64 elem_size = type_sizeof(ctx->ast, arr_ty->elem->base);
 
-            struct HirValue offset = codegen_expr(ctx, it->index);
+            struct HirValue *offset = codegen_expr(ctx, it->index);
             offset = codegen_cast(ctx, offset, expr->type->base);
 
             offset = hir_emit_mul_imm(&ctx->builder, offset, u64_to_mpi(elem_size));
@@ -1191,7 +1192,7 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct MirBlock
         break;
     }
 
-    struct HirValue value = codegen_expr_to_bool(ctx, expr);
+    struct HirValue *value = codegen_expr_to_bool(ctx, expr);
     hir_emit_brif(&ctx->builder, value, bb_true, bb_false);
 }
 
@@ -1210,18 +1211,18 @@ static struct HirType *codegen_atomic_type(struct codegen *ctx, struct Type *typ
     return hir_type_integer(ctx->module, type_sizeof(ctx->ast, type) * 8, conv->alignment, false, false);
 }
 
-static struct HirValue codegen_atomic_libcall(struct codegen *ctx, const char *name, struct HirType *result,
-                                              struct HirValue args[], size_t count)
+static struct HirValue *codegen_atomic_libcall(struct codegen *ctx, const char *name, struct HirType *result,
+                                               struct HirValue *args[], size_t count)
 {
     struct HirType *pointer = hir_type_pointer(ctx->module, hir_type_void());
 
     struct HirType *params[6];
     for (size_t i = 0; i < count; i++) {
-        if (hir_type_is_pointer(args[i].type)) {
+        if (hir_type_is_pointer(args[i]->type)) {
             args[i] = hir_emit_bitcast(&ctx->builder, args[i], pointer);
         }
 
-        params[i] = args[i].type;
+        params[i] = args[i]->type;
     }
 
     struct HirFunction *function = codegen_get_function(ctx, name);
@@ -1233,18 +1234,18 @@ static struct HirValue codegen_atomic_libcall(struct codegen *ctx, const char *n
     }
 
     bool lvalue[6] = {};
-    struct HirValue callee = hir_emit_function(ctx->module, function);
+    struct HirValue *callee = hir_emit_function(ctx->module, function);
     return hir_emit_call(&ctx->builder, callee, args, lvalue, count);
 }
 
-static struct HirValue codegen_atomic_cast(struct codegen *ctx, struct HirValue value, struct Type *type)
+static struct HirValue *codegen_atomic_cast(struct codegen *ctx, struct HirValue *value, struct Type *type)
 {
     // todo: 6.5.17.3p4 computes E1 += E2 as E1 = E1 + (E2), so a floating E2 must be added before conversion.
     // Clang converts a floating operand to an atomic integer type first, as if the type were unsigned,
     // so this temporarily follows Clang to keep the LLVM IR identical.
 
     struct HirType *conv = codegen_type(ctx, type);
-    if (!hir_type_is_integer(conv) || !hir_type_is_floating(value.type))
+    if (!hir_type_is_integer(conv) || !hir_type_is_floating(value->type))
         return codegen_cast(ctx, value, type);
 
     struct HirType *integer = hir_type_integer(ctx->module, conv->size, conv->alignment, false, false);
@@ -1252,55 +1253,56 @@ static struct HirValue codegen_atomic_cast(struct codegen *ctx, struct HirValue 
     return hir_emit_integral(&ctx->builder, value, conv);
 }
 
-static struct HirValue codegen_atomic_to_memory(struct codegen *ctx, struct HirValue value)
+static struct HirValue *codegen_atomic_to_memory(struct codegen *ctx, struct HirValue *value)
 {
-    if (hir_type_is_bool(value.type))
+    if (hir_type_is_bool(value->type))
         return hir_emit_bool_to_int(&ctx->builder, value, hir_type_u8());
 
     return value;
 }
 
-static struct HirValue codegen_atomic_temporary(struct codegen *ctx, struct Type *type, struct HirValue value)
+static struct HirValue *codegen_atomic_temporary(struct codegen *ctx, struct Type *type, struct HirValue *value)
 {
-    struct HirValue alloca = hir_emit_alloca(&ctx->builder, codegen_type(ctx, type));
+    struct HirValue *alloca = hir_emit_alloca(&ctx->builder, codegen_type(ctx, type));
     codegen_atomic_init(ctx, type, alloca, value);
     return alloca;
 }
 
-static struct HirValue codegen_atomic_to_int(struct codegen *ctx, struct Type *type, struct HirValue value,
-                                             bool cmpxchg)
+static struct HirValue *codegen_atomic_to_int(struct codegen *ctx, struct Type *type, struct HirValue *value,
+                                              bool cmpxchg)
 {
-    if (hir_type_is_bool(value.type) || hir_type_is_integer(value.type) || hir_type_is_pointer(value.type))
+    if (hir_type_is_bool(value->type) || hir_type_is_integer(value->type) || hir_type_is_pointer(value->type))
         return codegen_atomic_to_memory(ctx, value);
 
-    if (hir_type_is_floating(value.type) && value.type != hir_type_f80()) {
+    if (hir_type_is_floating(value->type) && value->type != hir_type_f80()) {
         if (!cmpxchg)
             return value;
 
-        struct HirType *integer = hir_type_integer(ctx->module, value.type->size, value.type->alignment, false, false);
+        struct HirType *integer =
+            hir_type_integer(ctx->module, value->type->size, value->type->alignment, false, false);
         return hir_emit_bitcast(&ctx->builder, value, integer);
     }
 
-    struct HirValue alloca = codegen_atomic_temporary(ctx, type, value);
+    struct HirValue *alloca = codegen_atomic_temporary(ctx, type, value);
     struct HirType *pointer = hir_type_pointer(ctx->module, codegen_atomic_type(ctx, type));
-    struct HirValue addr = hir_emit_bitcast(&ctx->builder, alloca, pointer);
+    struct HirValue *addr = hir_emit_bitcast(&ctx->builder, alloca, pointer);
     return hir_emit_load(&ctx->builder, addr);
 }
 
-static struct HirValue codegen_atomic_from_int(struct codegen *ctx, struct Type *type, struct HirValue value)
+static struct HirValue *codegen_atomic_from_int(struct codegen *ctx, struct Type *type, struct HirValue *value)
 {
     struct HirType *conv = codegen_type(ctx, type);
-    if (value.type == conv || hir_type_is_integer(conv) || hir_type_is_pointer(conv))
+    if (value->type == conv || hir_type_is_integer(conv) || hir_type_is_pointer(conv))
         return value;
 
     if (hir_type_is_bool(conv))
         return hir_emit_int_to_bool(&ctx->builder, value);
 
-    if (hir_type_is_floating(conv) && conv->size == value.type->size)
+    if (hir_type_is_floating(conv) && conv->size == value->type->size)
         return hir_emit_bitcast(&ctx->builder, value, conv);
 
-    struct HirValue alloca = hir_emit_alloca(&ctx->builder, conv);
-    struct HirValue addr = hir_emit_bitcast(&ctx->builder, alloca, hir_type_pointer(ctx->module, value.type));
+    struct HirValue *alloca = hir_emit_alloca(&ctx->builder, conv);
+    struct HirValue *addr = hir_emit_bitcast(&ctx->builder, alloca, hir_type_pointer(ctx->module, value->type));
     hir_emit_store(&ctx->builder, addr, value);
     return hir_emit_load(&ctx->builder, alloca);
 }
@@ -1316,60 +1318,60 @@ static bool codegen_atomic_use_libcall(struct codegen *ctx, struct Type *type)
     return bits > 8 && !is_power_of_2(bits / 8);
 }
 
-static struct HirValue codegen_atomic_lvalue_load(struct codegen *ctx, struct Type *type, struct HirValue addr)
+static struct HirValue *codegen_atomic_lvalue_load(struct codegen *ctx, struct Type *type, struct HirValue *addr)
 {
     if (codegen_atomic_use_libcall(ctx, type)) {
         u64 bytes = type_sizeof(ctx->ast, type);
-        struct HirValue alloca = hir_emit_alloca(&ctx->builder, codegen_type(ctx, type));
-        struct HirValue size = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(bytes));
-        struct HirValue order = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(5));
+        struct HirValue *alloca = hir_emit_alloca(&ctx->builder, codegen_type(ctx, type));
+        struct HirValue *size = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(bytes));
+        struct HirValue *order = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(5));
 
-        struct HirValue args[] = {size, addr, alloca, order};
+        struct HirValue *args[] = {size, addr, alloca, order};
         codegen_atomic_libcall(ctx, "__atomic_load", hir_type_void(), args, 4);
         return hir_emit_load(&ctx->builder, alloca);
     }
 
     struct HirType *pointer = hir_type_pointer(ctx->module, codegen_atomic_type(ctx, type));
-    struct HirValue ptr = hir_emit_bitcast(&ctx->builder, addr, pointer);
+    struct HirValue *ptr = hir_emit_bitcast(&ctx->builder, addr, pointer);
 
-    struct HirValue value = hir_emit_load(&ctx->builder, ptr);
+    struct HirValue *value = hir_emit_load(&ctx->builder, ptr);
     hir_set_ordering(hir_value_inst(value), MIR_ATOMIC_SEQ_CST);
     return codegen_atomic_from_int(ctx, type, value);
 }
 
-static void codegen_atomic_lvalue_store(struct codegen *ctx, struct Type *type, struct HirValue addr,
-                                        struct HirValue value)
+static void codegen_atomic_lvalue_store(struct codegen *ctx, struct Type *type, struct HirValue *addr,
+                                        struct HirValue *value)
 {
     if (codegen_atomic_use_libcall(ctx, type)) {
         u64 bytes = type_sizeof(ctx->ast, type);
-        struct HirValue src = codegen_atomic_temporary(ctx, type, value);
-        struct HirValue size = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(bytes));
-        struct HirValue order = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(5));
+        struct HirValue *src = codegen_atomic_temporary(ctx, type, value);
+        struct HirValue *size = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(bytes));
+        struct HirValue *order = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(5));
 
-        struct HirValue args[] = {size, addr, src, order};
+        struct HirValue *args[] = {size, addr, src, order};
         codegen_atomic_libcall(ctx, "__atomic_store", hir_type_void(), args, 4);
         return;
     }
 
     value = codegen_atomic_to_int(ctx, type, value, false);
-    struct HirValue ptr = hir_emit_bitcast(&ctx->builder, addr, hir_type_pointer(ctx->module, value.type));
+    struct HirValue *ptr = hir_emit_bitcast(&ctx->builder, addr, hir_type_pointer(ctx->module, value->type));
 
     struct MirInst *inst = hir_emit_store(&ctx->builder, ptr, value);
     hir_set_ordering(inst, MIR_ATOMIC_SEQ_CST);
 }
 
-static struct HirValue codegen_atomic_lvalue_cmpxchg(struct codegen *ctx, struct Type *type, struct HirValue addr,
-                                                     struct HirValue expected, struct HirValue desired,
-                                                     struct HirValue *success)
+static struct HirValue *codegen_atomic_lvalue_cmpxchg(struct codegen *ctx, struct Type *type, struct HirValue *addr,
+                                                      struct HirValue *expected, struct HirValue *desired,
+                                                      struct HirValue **success)
 {
     if (codegen_atomic_use_libcall(ctx, type)) {
         u64 bytes = type_sizeof(ctx->ast, type);
-        struct HirValue expected_addr = codegen_atomic_temporary(ctx, type, expected);
-        struct HirValue desired_addr = codegen_atomic_temporary(ctx, type, desired);
-        struct HirValue size = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(bytes));
-        struct HirValue order = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(5));
+        struct HirValue *expected_addr = codegen_atomic_temporary(ctx, type, expected);
+        struct HirValue *desired_addr = codegen_atomic_temporary(ctx, type, desired);
+        struct HirValue *size = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(bytes));
+        struct HirValue *order = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(5));
 
-        struct HirValue args[] = {size, addr, expected_addr, desired_addr, order, order};
+        struct HirValue *args[] = {size, addr, expected_addr, desired_addr, order, order};
         *success = codegen_atomic_libcall(ctx, "__atomic_compare_exchange", hir_type_bool(), args, 6);
         return hir_emit_load(&ctx->builder, expected_addr);
     }
@@ -1377,28 +1379,28 @@ static struct HirValue codegen_atomic_lvalue_cmpxchg(struct codegen *ctx, struct
     expected = codegen_atomic_to_int(ctx, type, expected, true);
     desired = codegen_atomic_to_int(ctx, type, desired, true);
 
-    struct HirValue ptr = hir_emit_bitcast(&ctx->builder, addr, hir_type_pointer(ctx->module, expected.type));
-    struct HirValue old =
+    struct HirValue *ptr = hir_emit_bitcast(&ctx->builder, addr, hir_type_pointer(ctx->module, expected->type));
+    struct HirValue *old =
         hir_emit_atomic_cmpxchg(&ctx->builder, ptr, expected, desired, MIR_ATOMIC_SEQ_CST, MIR_ATOMIC_SEQ_CST, success);
     return codegen_atomic_from_int(ctx, type, old);
 }
 
-static struct HirValue codegen_atomic_loop_begin(struct codegen *ctx, struct HirValue value, struct MirBlock *loop)
+static struct HirValue *codegen_atomic_loop_begin(struct codegen *ctx, struct HirValue *value, struct MirBlock *loop)
 {
     struct MirBlock *begin = ctx->builder.builder.current;
     hir_emit_br(&ctx->builder, loop);
     hir_builder_append(&ctx->builder, loop);
 
-    struct HirValue phi = hir_emit_phi(&ctx->builder, value.type);
+    struct HirValue *phi = hir_emit_phi(&ctx->builder, value->type);
     hir_phi_add_incoming(&ctx->builder, phi, begin, value);
     return phi;
 }
 
-static void codegen_atomic_loop_end(struct codegen *ctx, struct Type *type, struct HirValue addr, struct HirValue phi,
-                                    struct HirValue value, struct MirBlock *loop)
+static void codegen_atomic_loop_end(struct codegen *ctx, struct Type *type, struct HirValue *addr, struct HirValue *phi,
+                                    struct HirValue *value, struct MirBlock *loop)
 {
-    struct HirValue success;
-    struct HirValue old = codegen_atomic_lvalue_cmpxchg(ctx, type, addr, phi, value, &success);
+    struct HirValue *success;
+    struct HirValue *old = codegen_atomic_lvalue_cmpxchg(ctx, type, addr, phi, value, &success);
     old = codegen_atomic_to_memory(ctx, old);
 
     struct MirBlock *cont = hir_block_new(&ctx->builder);
@@ -1409,18 +1411,18 @@ static void codegen_atomic_loop_end(struct codegen *ctx, struct Type *type, stru
     hir_phi_add_incoming(&ctx->builder, phi, current, old);
 }
 
-static struct HirValue codegen_atomic_inc_dec(struct codegen *ctx, struct Expr *sub, bool is_inc, bool is_pre)
+static struct HirValue *codegen_atomic_inc_dec(struct codegen *ctx, struct Expr *sub, bool is_inc, bool is_pre)
 {
     struct Type *type = type_canonical(sub->type->base);
     auto atomic = container_of(type, struct AtomicType, type);
 
     struct Type *canon = type_canonical(atomic->value->base);
     struct HirType *conv = codegen_type(ctx, type);
-    struct HirValue addr = codegen_lvalue(ctx, sub).addr;
+    struct HirValue *addr = codegen_lvalue(ctx, sub).addr;
 
     if (is_inc && IsBoolType(canon)) {
-        struct HirValue one = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(1));
-        struct HirValue ptr = hir_emit_bitcast(&ctx->builder, addr, hir_type_pointer(ctx->module, hir_type_u8()));
+        struct HirValue *one = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(1));
+        struct HirValue *ptr = hir_emit_bitcast(&ctx->builder, addr, hir_type_pointer(ctx->module, hir_type_u8()));
 
         if (is_pre) {
             struct MirInst *inst = hir_emit_store(&ctx->builder, ptr, one);
@@ -1428,11 +1430,11 @@ static struct HirValue codegen_atomic_inc_dec(struct codegen *ctx, struct Expr *
             return hir_emit_bool(ctx->module, true);
         }
 
-        struct HirValue old = hir_emit_atomic_xchg(&ctx->builder, ptr, one, MIR_ATOMIC_SEQ_CST);
+        struct HirValue *old = hir_emit_atomic_xchg(&ctx->builder, ptr, one, MIR_ATOMIC_SEQ_CST);
         return hir_emit_int_to_bool(&ctx->builder, old);
     }
 
-    struct HirValue one = {};
+    struct HirValue *one = nullptr;
     if (IsIntegralType(canon) && !IsBoolType(canon)) {
         one = hir_emit_integer(ctx->module, conv, u64_to_mpi(1));
     } else if (IsFloatingType(canon) && is_power_of_2(conv->size)) {
@@ -1440,7 +1442,7 @@ static struct HirValue codegen_atomic_inc_dec(struct codegen *ctx, struct Expr *
         one = codegen_fconst(ctx, canon, mps_to_mpf(number, mpf_f64));
     }
 
-    if (!hir_value_empty(one)) {
+    if (one) {
         if (is_inc && is_pre)
             return hir_emit_atomic_add_fetch(&ctx->builder, addr, one, MIR_ATOMIC_SEQ_CST);
 
@@ -1453,16 +1455,16 @@ static struct HirValue codegen_atomic_inc_dec(struct codegen *ctx, struct Expr *
         return hir_emit_atomic_fetch_sub(&ctx->builder, addr, one, MIR_ATOMIC_SEQ_CST);
     }
 
-    struct HirValue input = codegen_atomic_lvalue_load(ctx, type, addr);
-    struct HirValue value = codegen_atomic_to_memory(ctx, input);
+    struct HirValue *input = codegen_atomic_lvalue_load(ctx, type, addr);
+    struct HirValue *value = codegen_atomic_to_memory(ctx, input);
 
     struct MirBlock *loop = hir_block_new(&ctx->builder);
-    struct HirValue phi = codegen_atomic_loop_begin(ctx, value, loop);
+    struct HirValue *phi = codegen_atomic_loop_begin(ctx, value, loop);
 
-    struct HirValue next;
+    struct HirValue *next;
     if (IsFloatingType(canon)) {
         struct mps number = s64_to_mps(is_inc ? 1 : -1);
-        struct HirValue step = codegen_fconst(ctx, canon, mps_to_mpf(number, mpf_f64));
+        struct HirValue *step = codegen_fconst(ctx, canon, mps_to_mpf(number, mpf_f64));
         next = hir_emit_add(&ctx->builder, phi, step);
     } else if (IsIntegralType(canon)) {
         // todo: decrementing a false atomic bool must store true (1).
@@ -1470,7 +1472,7 @@ static struct HirValue codegen_atomic_inc_dec(struct codegen *ctx, struct Expr *
         //       so this temporarily follows Clang to keep the LLVM IR identical.
         next = hir_emit_add_imm(&ctx->builder, phi, u64_to_mpi(is_inc ? 1 : -1));
     } else {
-        struct HirValue index = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(is_inc ? 1 : -1));
+        struct HirValue *index = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(is_inc ? 1 : -1));
         next = codegen_ptr_stride(ctx, phi, index);
     }
 
@@ -1478,7 +1480,7 @@ static struct HirValue codegen_atomic_inc_dec(struct codegen *ctx, struct Expr *
     return is_pre ? codegen_atomic_from_int(ctx, type, next) : input;
 }
 
-static struct HirValue codegen_expr_load(struct codegen *ctx, struct Expr *expr)
+static struct HirValue *codegen_expr_load(struct codegen *ctx, struct Expr *expr)
 {
     struct LValue addr = codegen_lvalue(ctx, expr);
     struct Type *canon = type_canonical(expr->type->base);
@@ -1489,38 +1491,38 @@ static struct HirValue codegen_expr_load(struct codegen *ctx, struct Expr *expr)
     return lvalue_load(ctx, addr);
 }
 
-static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr)
+static struct HirValue *codegen_unary(struct codegen *ctx, struct UnaryExpr *expr)
 {
     switch (expr->opcode) {
     case UE_Plus: {
         struct Type *promotion = type_promotion(ctx->ast, expr->sub->type->base);
-        struct HirValue value = codegen_promoted_expr(ctx, expr->sub, promotion);
+        struct HirValue *value = codegen_promoted_expr(ctx, expr->sub, promotion);
         return codegen_cast(ctx, value, expr->type->base);
     }
 
     case UE_Minus: {
         struct Type *promotion = type_promotion(ctx->ast, expr->sub->type->base);
-        struct HirValue value = codegen_promoted_expr(ctx, expr->sub, promotion);
+        struct HirValue *value = codegen_promoted_expr(ctx, expr->sub, promotion);
         value = hir_emit_minus(&ctx->builder, value);
         return codegen_cast(ctx, value, expr->type->base);
     }
 
     case UE_Not: {
-        struct HirValue value = codegen_expr(ctx, expr->sub);
+        struct HirValue *value = codegen_expr(ctx, expr->sub);
         return hir_emit_not(&ctx->builder, value);
     }
 
     case UE_LNot: {
         struct Type *canon = type_canonical(expr->type->base);
         if (IsVectorType(canon)) {
-            struct HirValue value = codegen_expr(ctx, expr->sub);
-            struct HirValue zero = hir_emit_zero(ctx->module, value.type);
+            struct HirValue *value = codegen_expr(ctx, expr->sub);
+            struct HirValue *zero = hir_emit_zero(ctx->module, value->type);
             struct HirType *type = codegen_type(ctx, canon);
             return hir_emit_vec_eq(&ctx->builder, value, zero, type);
         }
 
-        struct HirValue value = codegen_expr_to_bool(ctx, expr->sub);
-        struct HirValue cmp = hir_emit_xor_imm(&ctx->builder, value, u64_to_mpi(1));
+        struct HirValue *value = codegen_expr_to_bool(ctx, expr->sub);
+        struct HirValue *cmp = hir_emit_xor_imm(&ctx->builder, value, u64_to_mpi(1));
         return hir_emit_bool_to_int(&ctx->builder, cmp, codegen_type(ctx, expr->type->base));
     }
 
@@ -1547,22 +1549,22 @@ static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
         }
 
         struct LValue addr = codegen_lvalue(ctx, expr->sub);
-        struct HirValue value = lvalue_load(ctx, addr);
+        struct HirValue *value = lvalue_load(ctx, addr);
 
-        struct HirValue next;
+        struct HirValue *next;
         if (IsFloatingType(canon)) {
             struct mps number = s64_to_mps(is_inc ? 1 : -1);
-            struct HirValue step = codegen_fconst(ctx, canon, mps_to_mpf(number, mpf_f64));
+            struct HirValue *step = codegen_fconst(ctx, canon, mps_to_mpf(number, mpf_f64));
             next = codegen_complex_add(ctx, value, step);
         } else if (is_inc && IsBoolType(canon)) {
             next = hir_emit_bool(ctx->module, true);
         } else if (IsIntegralType(canon)) {
-            struct HirValue step = codegen_iconst(ctx, canon, u64_to_mpi(is_inc ? 1 : -1));
+            struct HirValue *step = codegen_iconst(ctx, canon, u64_to_mpi(is_inc ? 1 : -1));
             next = codegen_complex_add(ctx, value, step);
         } else {
             assert(IsPointerType(canon));
             struct HirType *ty_i32 = hir_type_i32();
-            struct HirValue idx = hir_emit_integer(ctx->module, ty_i32, u64_to_mpi(is_inc ? 1 : -1));
+            struct HirValue *idx = hir_emit_integer(ctx->module, ty_i32, u64_to_mpi(is_inc ? 1 : -1));
 
             next = codegen_ptr_stride(ctx, value, idx);
         }
@@ -1576,7 +1578,7 @@ static struct HirValue codegen_unary(struct codegen *ctx, struct UnaryExpr *expr
     }
 }
 
-static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *expr)
+static struct HirValue *codegen_binary(struct codegen *ctx, struct BinaryExpr *expr)
 {
     struct Type *LT = type_canonical(expr->LHS->type->base);
     struct Type *RT = type_canonical(expr->RHS->type->base);
@@ -1585,8 +1587,8 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
     switch (expr->opcode) {
     case BE_Add: {
         struct Type *promotion = type_promotion(ctx->ast, expr->type->base);
-        struct HirValue LHS = codegen_promoted_expr(ctx, expr->LHS, promotion);
-        struct HirValue RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
+        struct HirValue *LHS = codegen_promoted_expr(ctx, expr->LHS, promotion);
+        struct HirValue *RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
 
         if (IsPointerType(LT) && IsIntegralType(RT)) {
             RHS = codegen_cast(ctx, RHS, GetIntPtrType(ctx->ast)->base);
@@ -1598,18 +1600,18 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
             return codegen_ptr_stride(ctx, RHS, LHS);
         }
 
-        struct HirValue result = codegen_complex_add(ctx, LHS, RHS);
+        struct HirValue *result = codegen_complex_add(ctx, LHS, RHS);
         return codegen_cast(ctx, result, ResultTy);
     }
 
     case BE_Sub: {
         struct Type *promotion = type_promotion(ctx->ast, expr->type->base);
-        struct HirValue LHS = codegen_promoted_expr(ctx, expr->LHS, promotion);
-        struct HirValue RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
+        struct HirValue *LHS = codegen_promoted_expr(ctx, expr->LHS, promotion);
+        struct HirValue *RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
 
         if (IsPointerType(LT) && IsIntegralType(RT)) {
             RHS = codegen_cast(ctx, RHS, GetIntPtrType(ctx->ast)->base);
-            struct HirValue offset = hir_emit_minus(&ctx->builder, RHS);
+            struct HirValue *offset = hir_emit_minus(&ctx->builder, RHS);
             return codegen_ptr_stride(ctx, LHS, offset);
         }
 
@@ -1621,150 +1623,150 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
             auto ptr_ty = container_of(LT, struct PointerType, type);
             u64 step = type_sizeof(ctx->ast, ptr_ty->pointee->base);
 
-            struct HirValue offset = hir_emit_sub(&ctx->builder, LHS, RHS);
+            struct HirValue *offset = hir_emit_sub(&ctx->builder, LHS, RHS);
             return hir_emit_div_imm(&ctx->builder, offset, u64_to_mpi(step));
         }
 
-        struct HirValue result = codegen_complex_sub(ctx, LHS, RHS);
+        struct HirValue *result = codegen_complex_sub(ctx, LHS, RHS);
         return codegen_cast(ctx, result, ResultTy);
     }
 
     case BE_Mul: {
         struct Type *promotion = type_promotion(ctx->ast, expr->type->base);
-        struct HirValue LHS = codegen_promoted_expr(ctx, expr->LHS, promotion);
-        struct HirValue RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
-        struct HirValue result = codegen_complex_mul(ctx, LHS, RHS);
+        struct HirValue *LHS = codegen_promoted_expr(ctx, expr->LHS, promotion);
+        struct HirValue *RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
+        struct HirValue *result = codegen_complex_mul(ctx, LHS, RHS);
         return codegen_cast(ctx, result, ResultTy);
     }
 
     case BE_Div: {
         struct Type *promotion = type_promotion(ctx->ast, expr->type->base);
-        struct HirValue LHS = codegen_promoted_expr(ctx, expr->LHS, promotion);
-        struct HirValue RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
-        struct HirValue result = codegen_complex_div(ctx, LHS, RHS);
+        struct HirValue *LHS = codegen_promoted_expr(ctx, expr->LHS, promotion);
+        struct HirValue *RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
+        struct HirValue *result = codegen_complex_div(ctx, LHS, RHS);
         return codegen_cast(ctx, result, ResultTy);
     }
 
     case BE_Rem: {
-        struct HirValue LHS = codegen_expr(ctx, expr->LHS);
-        struct HirValue RHS = codegen_expr(ctx, expr->RHS);
+        struct HirValue *LHS = codegen_expr(ctx, expr->LHS);
+        struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
         return hir_emit_rem(&ctx->builder, LHS, RHS);
     }
 
     case BE_And: {
-        struct HirValue LHS = codegen_expr(ctx, expr->LHS);
-        struct HirValue RHS = codegen_expr(ctx, expr->RHS);
+        struct HirValue *LHS = codegen_expr(ctx, expr->LHS);
+        struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
         return hir_emit_and(&ctx->builder, LHS, RHS);
     }
 
     case BE_Or: {
-        struct HirValue LHS = codegen_expr(ctx, expr->LHS);
-        struct HirValue RHS = codegen_expr(ctx, expr->RHS);
+        struct HirValue *LHS = codegen_expr(ctx, expr->LHS);
+        struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
         return hir_emit_or(&ctx->builder, LHS, RHS);
     }
 
     case BE_Xor: {
-        struct HirValue LHS = codegen_expr(ctx, expr->LHS);
-        struct HirValue RHS = codegen_expr(ctx, expr->RHS);
+        struct HirValue *LHS = codegen_expr(ctx, expr->LHS);
+        struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
         return hir_emit_xor(&ctx->builder, LHS, RHS);
     }
 
     case BE_Shl: {
-        struct HirValue LHS = codegen_expr(ctx, expr->LHS);
-        struct HirValue RHS = codegen_expr(ctx, expr->RHS);
+        struct HirValue *LHS = codegen_expr(ctx, expr->LHS);
+        struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
         return hir_emit_shl(&ctx->builder, LHS, RHS);
     }
 
     case BE_Shr: {
-        struct HirValue LHS = codegen_expr(ctx, expr->LHS);
-        struct HirValue RHS = codegen_expr(ctx, expr->RHS);
+        struct HirValue *LHS = codegen_expr(ctx, expr->LHS);
+        struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
         return hir_emit_shr(&ctx->builder, LHS, RHS);
     }
 
     case BE_EQ: {
-        struct HirValue LHS = codegen_expr(ctx, expr->LHS);
-        struct HirValue RHS = codegen_expr(ctx, expr->RHS);
+        struct HirValue *LHS = codegen_expr(ctx, expr->LHS);
+        struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
 
         if (IsVectorType(ResultTy)) {
             struct HirType *type = codegen_type(ctx, ResultTy);
             return hir_emit_vec_eq(&ctx->builder, LHS, RHS, type);
         }
 
-        struct HirValue cmp = codegen_complex_eq(ctx, LHS, RHS);
+        struct HirValue *cmp = codegen_complex_eq(ctx, LHS, RHS);
         return codegen_cast(ctx, cmp, ResultTy);
     }
 
     case BE_NE: {
-        struct HirValue LHS = codegen_expr(ctx, expr->LHS);
-        struct HirValue RHS = codegen_expr(ctx, expr->RHS);
+        struct HirValue *LHS = codegen_expr(ctx, expr->LHS);
+        struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
 
         if (IsVectorType(ResultTy)) {
             struct HirType *type = codegen_type(ctx, ResultTy);
             return hir_emit_vec_ne(&ctx->builder, LHS, RHS, type);
         }
 
-        struct HirValue cmp = codegen_complex_ne(ctx, LHS, RHS);
+        struct HirValue *cmp = codegen_complex_ne(ctx, LHS, RHS);
         return codegen_cast(ctx, cmp, ResultTy);
     }
 
     case BE_GT: {
-        struct HirValue LHS = codegen_expr(ctx, expr->LHS);
-        struct HirValue RHS = codegen_expr(ctx, expr->RHS);
+        struct HirValue *LHS = codegen_expr(ctx, expr->LHS);
+        struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
 
         if (IsVectorType(ResultTy)) {
             struct HirType *type = codegen_type(ctx, ResultTy);
             return hir_emit_vec_gt(&ctx->builder, LHS, RHS, type);
         }
 
-        struct HirValue cmp = hir_emit_gt(&ctx->builder, LHS, RHS);
+        struct HirValue *cmp = hir_emit_gt(&ctx->builder, LHS, RHS);
         return codegen_cast(ctx, cmp, ResultTy);
     }
 
     case BE_GE: {
-        struct HirValue LHS = codegen_expr(ctx, expr->LHS);
-        struct HirValue RHS = codegen_expr(ctx, expr->RHS);
+        struct HirValue *LHS = codegen_expr(ctx, expr->LHS);
+        struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
 
         if (IsVectorType(ResultTy)) {
             struct HirType *type = codegen_type(ctx, ResultTy);
             return hir_emit_vec_ge(&ctx->builder, LHS, RHS, type);
         }
 
-        struct HirValue cmp = hir_emit_ge(&ctx->builder, LHS, RHS);
+        struct HirValue *cmp = hir_emit_ge(&ctx->builder, LHS, RHS);
         return codegen_cast(ctx, cmp, ResultTy);
     }
 
     case BE_LT: {
-        struct HirValue LHS = codegen_expr(ctx, expr->LHS);
-        struct HirValue RHS = codegen_expr(ctx, expr->RHS);
+        struct HirValue *LHS = codegen_expr(ctx, expr->LHS);
+        struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
 
         if (IsVectorType(ResultTy)) {
             struct HirType *type = codegen_type(ctx, ResultTy);
             return hir_emit_vec_lt(&ctx->builder, LHS, RHS, type);
         }
 
-        struct HirValue cmp = hir_emit_lt(&ctx->builder, LHS, RHS);
+        struct HirValue *cmp = hir_emit_lt(&ctx->builder, LHS, RHS);
         return codegen_cast(ctx, cmp, ResultTy);
     }
 
     case BE_LE: {
-        struct HirValue LHS = codegen_expr(ctx, expr->LHS);
-        struct HirValue RHS = codegen_expr(ctx, expr->RHS);
+        struct HirValue *LHS = codegen_expr(ctx, expr->LHS);
+        struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
 
         if (IsVectorType(ResultTy)) {
             struct HirType *type = codegen_type(ctx, ResultTy);
             return hir_emit_vec_le(&ctx->builder, LHS, RHS, type);
         }
 
-        struct HirValue cmp = hir_emit_le(&ctx->builder, LHS, RHS);
+        struct HirValue *cmp = hir_emit_le(&ctx->builder, LHS, RHS);
         return codegen_cast(ctx, cmp, ResultTy);
     }
 
     case BE_LAnd:
     case BE_LOr: {
         if (IsVectorType(ResultTy)) {
-            struct HirValue LHS = codegen_expr(ctx, expr->LHS);
-            struct HirValue RHS = codegen_expr(ctx, expr->RHS);
-            struct HirValue zero = hir_emit_zero(ctx->module, LHS.type);
+            struct HirValue *LHS = codegen_expr(ctx, expr->LHS);
+            struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
+            struct HirValue *zero = hir_emit_zero(ctx->module, LHS->type);
 
             struct HirType *type = codegen_type(ctx, ResultTy);
             LHS = hir_emit_vec_ne(&ctx->builder, LHS, zero, type);
@@ -1779,11 +1781,11 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
         bool LHS;
         if (expr_evaluate_bool(ctx->ast, expr->LHS, &LHS)) {
             if ((expr->opcode == BE_LOr) ? LHS : !LHS) {
-                struct HirValue result = hir_emit_bool(ctx->module, expr->opcode == BE_LOr);
+                struct HirValue *result = hir_emit_bool(ctx->module, expr->opcode == BE_LOr);
                 return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, ResultTy));
             }
 
-            struct HirValue result = codegen_expr_to_bool(ctx, expr->RHS);
+            struct HirValue *result = codegen_expr_to_bool(ctx, expr->RHS);
             return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, ResultTy));
         }
 
@@ -1796,18 +1798,18 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
             codegen_branch_expr(ctx, expr->LHS, bb_next, bb_cont);
 
         hir_builder_append(&ctx->builder, bb_next);
-        struct HirValue rhs = codegen_expr_to_bool(ctx, expr->RHS);
+        struct HirValue *rhs = codegen_expr_to_bool(ctx, expr->RHS);
 
         struct MirBlock *pred = ctx->builder.builder.current;
         hir_emit_br(&ctx->builder, bb_cont);
 
         hir_builder_append(&ctx->builder, bb_cont);
-        struct HirValue result = hir_emit_phi(&ctx->builder, hir_type_bool());
-        struct HirValue lhs = hir_emit_bool(ctx->module, expr->opcode == BE_LOr);
+        struct HirValue *result = hir_emit_phi(&ctx->builder, hir_type_bool());
+        struct HirValue *lhs = hir_emit_bool(ctx->module, expr->opcode == BE_LOr);
 
         struct MirBlockPred *it;
         list_for_each_entry (it, &bb_cont->preds, node) {
-            struct HirValue value = (it->block == pred ? rhs : lhs);
+            struct HirValue *value = (it->block == pred ? rhs : lhs);
             hir_phi_add_incoming(&ctx->builder, result, it->block, value);
         }
 
@@ -1819,7 +1821,7 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
         return codegen_expr(ctx, expr->RHS);
 
     case BE_Assign: {
-        struct HirValue RHS = codegen_expr(ctx, expr->RHS);
+        struct HirValue *RHS = codegen_expr(ctx, expr->RHS);
         struct LValue LHS = codegen_lvalue(ctx, expr->LHS);
 
         if (IsAtomicType(LT)) {
@@ -1835,8 +1837,8 @@ static struct HirValue codegen_binary(struct codegen *ctx, struct BinaryExpr *ex
     }
 }
 
-static struct HirValue codegen_compound_scalar(struct codegen *ctx, struct CompoundAssignExpr *expr,
-                                               struct HirValue LHS, struct HirValue RHS)
+static struct HirValue *codegen_compound_scalar(struct codegen *ctx, struct CompoundAssignExpr *expr,
+                                                struct HirValue *LHS, struct HirValue *RHS)
 {
     struct Type *LT = type_canonical(expr->LHS->type->base);
     struct Type *ResultTy = type_canonical(expr->ComputeResultTy->base);
@@ -1851,7 +1853,7 @@ static struct HirValue codegen_compound_scalar(struct codegen *ctx, struct Compo
 
     LHS = codegen_cast(ctx, LHS, ComputeLT);
 
-    struct HirValue result;
+    struct HirValue *result;
     switch (expr->opcode) {
     case BE_MulAssign:
         result = codegen_complex_mul(ctx, LHS, RHS);
@@ -1864,10 +1866,10 @@ static struct HirValue codegen_compound_scalar(struct codegen *ctx, struct Compo
         break;
     case BE_AddAssign:
         if (IsPointerType(ComputeLT)) {
-            struct HirValue offset = codegen_cast(ctx, RHS, GetIntPtrType(ctx->ast)->base);
+            struct HirValue *offset = codegen_cast(ctx, RHS, GetIntPtrType(ctx->ast)->base);
             result = codegen_ptr_stride(ctx, LHS, offset);
         } else if (IsPointerType(ResultTy)) {
-            struct HirValue offset = codegen_cast(ctx, LHS, GetUIntType(ctx->ast)->base);
+            struct HirValue *offset = codegen_cast(ctx, LHS, GetUIntType(ctx->ast)->base);
             offset = codegen_cast(ctx, offset, GetIntPtrType(ctx->ast)->base);
             result = codegen_ptr_stride(ctx, RHS, offset);
         } else {
@@ -1876,7 +1878,7 @@ static struct HirValue codegen_compound_scalar(struct codegen *ctx, struct Compo
         break;
     case BE_SubAssign:
         if (IsPointerType(ResultTy)) {
-            struct HirValue offset = codegen_cast(ctx, RHS, GetIntPtrType(ctx->ast)->base);
+            struct HirValue *offset = codegen_cast(ctx, RHS, GetIntPtrType(ctx->ast)->base);
             offset = hir_emit_minus(&ctx->builder, offset);
             result = codegen_ptr_stride(ctx, LHS, offset);
         } else {
@@ -1905,13 +1907,13 @@ static struct HirValue codegen_compound_scalar(struct codegen *ctx, struct Compo
     return result;
 }
 
-static struct HirValue codegen_compound_atomic(struct codegen *ctx, struct CompoundAssignExpr *expr)
+static struct HirValue *codegen_compound_atomic(struct codegen *ctx, struct CompoundAssignExpr *expr)
 {
     struct Type *LT = type_canonical(expr->LHS->type->base);
     struct Type *promotion = type_promotion(ctx->ast, expr->ComputeResultTy->base);
 
-    struct HirValue RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
-    struct HirValue addr = codegen_lvalue(ctx, expr->LHS).addr;
+    struct HirValue *RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
+    struct HirValue *addr = codegen_lvalue(ctx, expr->LHS).addr;
 
     auto atomic = container_of(LT, struct AtomicType, type);
     struct Type *canon = type_canonical(atomic->value->base);
@@ -1919,27 +1921,27 @@ static struct HirValue codegen_compound_atomic(struct codegen *ctx, struct Compo
     if (!IsBoolType(canon) && IsIntegralType(canon)) {
         switch (expr->opcode) {
         case BE_AddAssign: {
-            struct HirValue amount = codegen_atomic_cast(ctx, RHS, LT);
+            struct HirValue *amount = codegen_atomic_cast(ctx, RHS, LT);
             return hir_emit_atomic_add_fetch(&ctx->builder, addr, amount, MIR_ATOMIC_SEQ_CST);
         }
 
         case BE_SubAssign: {
-            struct HirValue amount = codegen_atomic_cast(ctx, RHS, LT);
+            struct HirValue *amount = codegen_atomic_cast(ctx, RHS, LT);
             return hir_emit_atomic_sub_fetch(&ctx->builder, addr, amount, MIR_ATOMIC_SEQ_CST);
         }
 
         case BE_AndAssign: {
-            struct HirValue amount = codegen_atomic_cast(ctx, RHS, LT);
+            struct HirValue *amount = codegen_atomic_cast(ctx, RHS, LT);
             return hir_emit_atomic_and_fetch(&ctx->builder, addr, amount, MIR_ATOMIC_SEQ_CST);
         }
 
         case BE_XorAssign: {
-            struct HirValue amount = codegen_atomic_cast(ctx, RHS, LT);
+            struct HirValue *amount = codegen_atomic_cast(ctx, RHS, LT);
             return hir_emit_atomic_xor_fetch(&ctx->builder, addr, amount, MIR_ATOMIC_SEQ_CST);
         }
 
         case BE_OrAssign: {
-            struct HirValue amount = codegen_atomic_cast(ctx, RHS, LT);
+            struct HirValue *amount = codegen_atomic_cast(ctx, RHS, LT);
             return hir_emit_atomic_or_fetch(&ctx->builder, addr, amount, MIR_ATOMIC_SEQ_CST);
         }
 
@@ -1948,48 +1950,48 @@ static struct HirValue codegen_compound_atomic(struct codegen *ctx, struct Compo
         }
     }
 
-    struct HirValue value = codegen_atomic_lvalue_load(ctx, LT, addr);
+    struct HirValue *value = codegen_atomic_lvalue_load(ctx, LT, addr);
     value = codegen_atomic_to_memory(ctx, value);
 
     struct MirBlock *loop = hir_block_new(&ctx->builder);
-    struct HirValue phi = codegen_atomic_loop_begin(ctx, value, loop);
+    struct HirValue *phi = codegen_atomic_loop_begin(ctx, value, loop);
 
-    struct HirValue LHS = phi;
-    if (hir_type_is_integer(phi.type)) {
+    struct HirValue *LHS = phi;
+    if (hir_type_is_integer(phi->type)) {
         // todo: a signed atomic integer must be converted to the computation type with its own signedness.
         // Clang converts from an atomic integer type as if it were unsigned,
         // so this temporarily follows Clang to keep the LLVM IR identical.
 
-        struct HirType *type = hir_type_integer(ctx->module, phi.type->size, phi.type->alignment, false, false);
+        struct HirType *type = hir_type_integer(ctx->module, phi->type->size, phi->type->alignment, false, false);
         LHS = hir_emit_integral(&ctx->builder, phi, type);
     }
 
-    struct HirValue result = codegen_compound_scalar(ctx, expr, LHS, RHS);
+    struct HirValue *result = codegen_compound_scalar(ctx, expr, LHS, RHS);
     result = codegen_atomic_cast(ctx, result, LT);
 
     codegen_atomic_loop_end(ctx, LT, addr, phi, result, loop);
     return result;
 }
 
-static struct HirValue codegen_compound_assign(struct codegen *ctx, struct CompoundAssignExpr *expr)
+static struct HirValue *codegen_compound_assign(struct codegen *ctx, struct CompoundAssignExpr *expr)
 {
     struct Type *LT = type_canonical(expr->LHS->type->base);
     if (IsAtomicType(LT))
         return codegen_compound_atomic(ctx, expr);
 
     struct Type *promotion = type_promotion(ctx->ast, expr->ComputeResultTy->base);
-    struct HirValue RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
+    struct HirValue *RHS = codegen_promoted_expr(ctx, expr->RHS, promotion);
 
     struct LValue addr = codegen_lvalue(ctx, expr->LHS);
-    struct HirValue LHS = lvalue_load(ctx, addr);
+    struct HirValue *LHS = lvalue_load(ctx, addr);
 
-    struct HirValue result = codegen_compound_scalar(ctx, expr, LHS, RHS);
+    struct HirValue *result = codegen_compound_scalar(ctx, expr, LHS, RHS);
     result = codegen_cast(ctx, result, LT);
 
     return lvalue_store(ctx, addr, result);
 }
 
-static struct HirValue codegen_stmt_expr(struct codegen *ctx, struct StmtExpr *expr)
+static struct HirValue *codegen_stmt_expr(struct codegen *ctx, struct StmtExpr *expr)
 {
     struct list_head *stmts = &expr->sub->stmts;
 
@@ -2003,58 +2005,58 @@ static struct HirValue codegen_stmt_expr(struct codegen *ctx, struct StmtExpr *e
         codegen_stmt(ctx, it);
     }
 
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_acos(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_acos(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_acos(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_addc(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_addc(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue a = codegen_expr(ctx, arg1);
-    struct HirValue b = codegen_expr(ctx, arg2);
-    struct HirValue c = codegen_expr(ctx, arg3);
-    struct HirValue carryout = codegen_expr(ctx, arg4);
+    struct HirValue *a = codegen_expr(ctx, arg1);
+    struct HirValue *b = codegen_expr(ctx, arg2);
+    struct HirValue *c = codegen_expr(ctx, arg3);
+    struct HirValue *carryout = codegen_expr(ctx, arg4);
 
-    struct HirValue value1 = hir_emit_add_overflow(&ctx->builder, a, b);
-    struct HirValue overflow1 = hir_emit_extract_member(&ctx->builder, value1, 1);
-    struct HirValue result1 = hir_emit_extract_member(&ctx->builder, value1, 0);
+    struct HirValue *value1 = hir_emit_add_overflow(&ctx->builder, a, b);
+    struct HirValue *overflow1 = hir_emit_extract_member(&ctx->builder, value1, 1);
+    struct HirValue *result1 = hir_emit_extract_member(&ctx->builder, value1, 0);
 
-    struct HirValue value2 = hir_emit_add_overflow(&ctx->builder, result1, c);
-    struct HirValue overflow2 = hir_emit_extract_member(&ctx->builder, value2, 1);
-    struct HirValue result2 = hir_emit_extract_member(&ctx->builder, value2, 0);
+    struct HirValue *value2 = hir_emit_add_overflow(&ctx->builder, result1, c);
+    struct HirValue *overflow2 = hir_emit_extract_member(&ctx->builder, value2, 1);
+    struct HirValue *result2 = hir_emit_extract_member(&ctx->builder, value2, 0);
 
-    struct HirValue overflow = hir_emit_or(&ctx->builder, overflow1, overflow2);
-    overflow = hir_emit_bool_to_int(&ctx->builder, overflow, result1.type);
+    struct HirValue *overflow = hir_emit_or(&ctx->builder, overflow1, overflow2);
+    overflow = hir_emit_bool_to_int(&ctx->builder, overflow, result1->type);
 
     hir_emit_store(&ctx->builder, carryout, overflow);
     return result2;
 }
 
-static struct HirValue codegen_builtin_overflow(struct codegen *ctx, struct CallExpr *expr,
-                                                enum BuiltinFunctionClass builtin)
+static struct HirValue *codegen_builtin_overflow(struct codegen *ctx, struct CallExpr *expr,
+                                                 enum BuiltinFunctionClass builtin)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue lhs = codegen_expr(ctx, arg1);
-    struct HirValue rhs = codegen_expr(ctx, arg2);
-    struct HirValue result = codegen_expr(ctx, arg3);
+    struct HirValue *lhs = codegen_expr(ctx, arg1);
+    struct HirValue *rhs = codegen_expr(ctx, arg2);
+    struct HirValue *result = codegen_expr(ctx, arg3);
 
-    struct HirValue pair;
+    struct HirValue *pair;
     switch (builtin) {
     case BI__builtin_add_overflow:
     case BI__builtin_sadd_overflow:
@@ -2087,20 +2089,20 @@ static struct HirValue codegen_builtin_overflow(struct codegen *ctx, struct Call
         unreachable();
     }
 
-    struct HirValue overflow = hir_emit_extract_member(&ctx->builder, pair, 1);
-    struct HirValue value = hir_emit_extract_member(&ctx->builder, pair, 0);
+    struct HirValue *overflow = hir_emit_extract_member(&ctx->builder, pair, 1);
+    struct HirValue *value = hir_emit_extract_member(&ctx->builder, pair, 0);
     hir_emit_store(&ctx->builder, result, value);
     return overflow;
 }
 
-static struct HirValue codegen_builtin_align_down(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_align_down(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct HirValue value = codegen_expr(ctx, arg1);
-    struct HirValue alignment = codegen_expr(ctx, arg2);
-    struct HirType *result_ty = value.type;
+    struct HirValue *value = codegen_expr(ctx, arg1);
+    struct HirValue *alignment = codegen_expr(ctx, arg2);
+    struct HirType *result_ty = value->type;
 
     struct HirType *type = hir_type_u64();
     if (hir_type_is_integer(result_ty)) {
@@ -2110,8 +2112,8 @@ static struct HirValue codegen_builtin_align_down(struct codegen *ctx, struct Ca
     }
 
     alignment = hir_emit_integral(&ctx->builder, alignment, type);
-    struct HirValue offset = hir_emit_sub_imm(&ctx->builder, alignment, u64_to_mpi(1));
-    struct HirValue mask = hir_emit_not(&ctx->builder, offset);
+    struct HirValue *offset = hir_emit_sub_imm(&ctx->builder, alignment, u64_to_mpi(1));
+    struct HirValue *mask = hir_emit_not(&ctx->builder, offset);
 
     if (hir_type_is_pointer(result_ty))
         return hir_emit_ptrmask(&ctx->builder, value, mask);
@@ -2120,14 +2122,14 @@ static struct HirValue codegen_builtin_align_down(struct codegen *ctx, struct Ca
     return hir_emit_integral(&ctx->builder, value, result_ty);
 }
 
-static struct HirValue codegen_builtin_align_up(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_align_up(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct HirValue value = codegen_expr(ctx, arg1);
-    struct HirValue alignment = codegen_expr(ctx, arg2);
-    struct HirType *result_ty = value.type;
+    struct HirValue *value = codegen_expr(ctx, arg1);
+    struct HirValue *alignment = codegen_expr(ctx, arg2);
+    struct HirType *result_ty = value->type;
 
     struct HirType *type = hir_type_u64();
     if (hir_type_is_integer(result_ty)) {
@@ -2137,31 +2139,31 @@ static struct HirValue codegen_builtin_align_up(struct codegen *ctx, struct Call
     }
 
     alignment = hir_emit_integral(&ctx->builder, alignment, type);
-    struct HirValue offset = hir_emit_sub_imm(&ctx->builder, alignment, u64_to_mpi(1));
+    struct HirValue *offset = hir_emit_sub_imm(&ctx->builder, alignment, u64_to_mpi(1));
 
     if (hir_type_is_pointer(result_ty)) {
         value = hir_emit_bitcast(&ctx->builder, value, hir_type_pointer(ctx->module, hir_type_i8()));
         value = hir_emit_ptr_stride(&ctx->builder, value, offset);
-        struct HirValue mask = hir_emit_not(&ctx->builder, offset);
+        struct HirValue *mask = hir_emit_not(&ctx->builder, offset);
         value = hir_emit_ptrmask(&ctx->builder, value, mask);
         return hir_emit_bitcast(&ctx->builder, value, result_ty);
     }
 
     value = hir_emit_add(&ctx->builder, value, offset);
-    struct HirValue mask = hir_emit_not(&ctx->builder, offset);
+    struct HirValue *mask = hir_emit_not(&ctx->builder, offset);
     value = hir_emit_and(&ctx->builder, value, mask);
     return hir_emit_integral(&ctx->builder, value, result_ty);
 }
 
-static struct HirValue codegen_builtin_alloca(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_alloca(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue size = codegen_expr(ctx, arg);
-    struct HirValue addr = hir_emit_alloca_dynamic(&ctx->builder, hir_type_u8(), size, ctx->target->max_alignment);
+    struct HirValue *size = codegen_expr(ctx, arg);
+    struct HirValue *addr = hir_emit_alloca_dynamic(&ctx->builder, hir_type_u8(), size, ctx->target->max_alignment);
     return hir_emit_bitcast(&ctx->builder, addr, codegen_type(ctx, expr->type->base));
 }
 
-static struct HirValue codegen_builtin_alloca_with_align(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_alloca_with_align(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -2170,31 +2172,31 @@ static struct HirValue codegen_builtin_alloca_with_align(struct codegen *ctx, st
     auto alignment = container_of(constant, struct IntegerConstant, constant);
 
     u64 bytes = mps_to_u64(alignment->value) / 8;
-    struct HirValue size = codegen_expr(ctx, arg1);
-    struct HirValue addr = hir_emit_alloca_dynamic(&ctx->builder, hir_type_u8(), size, bytes);
+    struct HirValue *size = codegen_expr(ctx, arg1);
+    struct HirValue *addr = hir_emit_alloca_dynamic(&ctx->builder, hir_type_u8(), size, bytes);
     return hir_emit_bitcast(&ctx->builder, addr, codegen_type(ctx, expr->type->base));
 }
 
-static struct HirValue codegen_builtin_asin(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_asin(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_asin(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_assume_aligned(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_assume_aligned(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
     struct IntegerConstant *alignment = expr_evaluate_integer(ctx->ast, arg2);
 
-    struct HirValue offset = {};
+    struct HirValue *offset = nullptr;
     if (!list_is_head(&arg3->node, &expr->args)) {
         offset = codegen_expr(ctx, arg3);
     }
@@ -2203,72 +2205,72 @@ static struct HirValue codegen_builtin_assume_aligned(struct codegen *ctx, struc
     return ptr;
 }
 
-static struct HirValue codegen_builtin_assume_separate_storage(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_assume_separate_storage(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct HirValue ptr1 = codegen_expr(ctx, arg1);
-    struct HirValue ptr2 = codegen_expr(ctx, arg2);
+    struct HirValue *ptr1 = codegen_expr(ctx, arg1);
+    struct HirValue *ptr2 = codegen_expr(ctx, arg2);
     hir_emit_assume_separate_storage(&ctx->builder, ptr1, ptr2);
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_atan(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atan(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_atan(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_atan2(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atan2(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
-    struct HirValue lhs = codegen_expr(ctx, arg1);
-    struct HirValue rhs = codegen_expr(ctx, arg2);
+    struct HirValue *lhs = codegen_expr(ctx, arg1);
+    struct HirValue *rhs = codegen_expr(ctx, arg2);
     return hir_emit_atan2(&ctx->builder, lhs, rhs);
 }
 
-static struct HirValue codegen_builtin_bcopy(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_bcopy(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue src = codegen_expr(ctx, arg1);
-    struct HirValue dst = codegen_expr(ctx, arg2);
-    struct HirValue len = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_expr(ctx, arg1);
+    struct HirValue *dst = codegen_expr(ctx, arg2);
+    struct HirValue *len = codegen_expr(ctx, arg3);
 
     hir_emit_memmove(&ctx->builder, dst, src, len);
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_bzero(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_bzero(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct HirValue dst = codegen_expr(ctx, arg1);
-    struct HirValue len = codegen_expr(ctx, arg2);
-    struct HirValue zero = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
+    struct HirValue *dst = codegen_expr(ctx, arg1);
+    struct HirValue *len = codegen_expr(ctx, arg2);
+    struct HirValue *zero = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
 
     hir_emit_memset(&ctx->builder, dst, zero, len);
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static bool codegen_constant_integer(struct HirValue value, u64 *result)
+static bool codegen_constant_integer(struct HirValue *value, u64 *result)
 {
-    if (value.real->kind != MIR_VALUE_INTEGER)
+    if (!value->real || value->real->kind != MIR_VALUE_INTEGER)
         return false;
 
-    auto integral = container_of(value.real, struct MirIntegerValue, value);
+    auto integral = container_of(value->real, struct MirIntegerValue, value);
     *result = mpi_to_u64(integral->number);
     return true;
 }
@@ -2279,7 +2281,7 @@ struct atomic_switch {
 };
 
 static struct MirBlock *codegen_atomic_switch_block(struct codegen *ctx, struct atomic_switch *sw,
-                                                    struct HirValue value)
+                                                    struct HirValue *value)
 {
     struct MirBlock *block = hir_block_new(&ctx->builder);
     if (sw->inst) {
@@ -2302,7 +2304,7 @@ static void codegen_atomic_switch_end(struct codegen *ctx, struct atomic_switch 
     hir_builder_append(&ctx->builder, sw->block);
 }
 
-static bool codegen_atomic_order_next(struct codegen *ctx, struct atomic_switch *orders, struct HirValue order,
+static bool codegen_atomic_order_next(struct codegen *ctx, struct atomic_switch *orders, struct HirValue *order,
                                       enum MirAtomicOrdering ordering)
 {
     constexpr enum MirAtomicOrdering orderings[] = {
@@ -2374,11 +2376,11 @@ static const unsigned atomic_opencl_scopes[] = {
 
 static struct atomic_scope_model atomic_opencl_scope = {atomic_opencl_scopes, ARRAY_SIZE(atomic_opencl_scopes)};
 
-static bool codegen_atomic_scope_next(struct codegen *ctx, struct atomic_scope *scopes, struct HirValue scope,
+static bool codegen_atomic_scope_next(struct codegen *ctx, struct atomic_scope *scopes, struct HirValue *scope,
                                       struct atomic_scope_model *model)
 {
     u64 value;
-    bool dispatch = !hir_value_empty(scope) && !codegen_constant_integer(scope, &value);
+    bool dispatch = scope && !codegen_constant_integer(scope, &value);
 
     size_t count = dispatch ? model->count : 1;
     if (scopes->index == count) {
@@ -2400,41 +2402,41 @@ static bool codegen_atomic_scope_next(struct codegen *ctx, struct atomic_scope *
     return true;
 }
 
-static struct HirValue codegen_atomic_alloca(struct codegen *ctx, struct Expr *expr)
+static struct HirValue *codegen_atomic_alloca(struct codegen *ctx, struct Expr *expr)
 {
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue alloca = hir_emit_alloca(&ctx->builder, type);
-    struct HirValue value = codegen_expr(ctx, expr);
+    struct HirValue *alloca = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *value = codegen_expr(ctx, expr);
     hir_emit_store(&ctx->builder, alloca, value);
     return alloca;
 }
 
-static struct HirValue codegen_atomic_offset(struct codegen *ctx, struct Type *type, struct Expr *expr)
+static struct HirValue *codegen_atomic_offset(struct codegen *ctx, struct Type *type, struct Expr *expr)
 {
     struct Type *value = type_canonical(type);
     if (!IsPointerType(value))
         return codegen_atomic_alloca(ctx, expr);
 
     struct Type *size_type = GetSizeType(ctx->ast)->base;
-    struct HirValue offset = codegen_expr(ctx, expr);
+    struct HirValue *offset = codegen_expr(ctx, expr);
     offset = codegen_cast(ctx, offset, size_type);
 
     struct QualType *object = GetPointeeType(value);
     u64 size = type_sizeof(ctx->ast, object->base);
     offset = hir_emit_mul_imm(&ctx->builder, offset, u64_to_mpi(size));
 
-    struct HirValue alloca = hir_emit_alloca(&ctx->builder, offset.type);
+    struct HirValue *alloca = hir_emit_alloca(&ctx->builder, offset->type);
     hir_emit_store(&ctx->builder, alloca, offset);
     return alloca;
 }
 
-static void codegen_atomic_load(struct codegen *ctx, struct Type *type, struct HirValue ptr, struct HirValue dst,
-                                struct HirValue order, struct HirValue scope, struct atomic_scope_model *model)
+static void codegen_atomic_load(struct codegen *ctx, struct Type *type, struct HirValue *ptr, struct HirValue *dst,
+                                struct HirValue *order, struct HirValue *scope, struct atomic_scope_model *model)
 {
     u64 size = type_sizeof(ctx->ast, type);
     if (!is_power_of_2(size) || size > 16) {
-        struct HirValue length = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(size));
-        struct HirValue args[] = {length, ptr, dst, order};
+        struct HirValue *length = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(size));
+        struct HirValue *args[] = {length, ptr, dst, order};
         codegen_atomic_libcall(ctx, "__atomic_load", hir_type_void(), args, 4);
         return;
     }
@@ -2447,7 +2449,7 @@ static void codegen_atomic_load(struct codegen *ctx, struct Type *type, struct H
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, ptr);
+            struct HirValue *value = hir_emit_load(&ctx->builder, ptr);
             hir_set_ordering(hir_value_inst(value), MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -2456,7 +2458,7 @@ static void codegen_atomic_load(struct codegen *ctx, struct Type *type, struct H
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, ptr);
+            struct HirValue *value = hir_emit_load(&ctx->builder, ptr);
             hir_set_ordering(hir_value_inst(value), MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -2465,7 +2467,7 @@ static void codegen_atomic_load(struct codegen *ctx, struct Type *type, struct H
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, ptr);
+            struct HirValue *value = hir_emit_load(&ctx->builder, ptr);
             hir_set_ordering(hir_value_inst(value), MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -2474,80 +2476,80 @@ static void codegen_atomic_load(struct codegen *ctx, struct Type *type, struct H
     codegen_atomic_switch_end(ctx, &orders);
 }
 
-static struct HirValue codegen_builtin_atomic_load_n(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_load_n(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg2);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
-    codegen_atomic_load(ctx, pointee->base, ptr, result, order, (struct HirValue){}, nullptr);
+    codegen_atomic_load(ctx, pointee->base, ptr, result, order, nullptr, nullptr);
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_load_n(struct codegen *ctx, struct CallExpr *expr,
-                                                            struct atomic_scope_model *model)
+static struct HirValue *codegen_builtin_scoped_atomic_load_n(struct codegen *ctx, struct CallExpr *expr,
+                                                             struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg2);
-    struct HirValue scope = codegen_expr(ctx, arg3);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg2);
+    struct HirValue *scope = codegen_expr(ctx, arg3);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
     codegen_atomic_load(ctx, pointee->base, ptr, result, order, scope, model);
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_load(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_load(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue dst = codegen_expr(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *dst = codegen_expr(ctx, arg2);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
-    codegen_atomic_load(ctx, pointee->base, ptr, dst, order, (struct HirValue){}, nullptr);
-    return (struct HirValue){};
+    codegen_atomic_load(ctx, pointee->base, ptr, dst, order, nullptr, nullptr);
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_load(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_load(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue dst = codegen_expr(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *dst = codegen_expr(ctx, arg2);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
     codegen_atomic_load(ctx, pointee->base, ptr, dst, order, scope, &atomic_scope);
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static void codegen_atomic_store(struct codegen *ctx, struct Type *type, struct HirValue ptr, struct HirValue src,
-                                 struct HirValue order, struct HirValue scope, struct atomic_scope_model *model)
+static void codegen_atomic_store(struct codegen *ctx, struct Type *type, struct HirValue *ptr, struct HirValue *src,
+                                 struct HirValue *order, struct HirValue *scope, struct atomic_scope_model *model)
 {
     u64 size = type_sizeof(ctx->ast, type);
     if (!is_power_of_2(size) || size > 16) {
-        struct HirValue length = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(size));
-        struct HirValue args[] = {length, ptr, src, order};
+        struct HirValue *length = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(size));
+        struct HirValue *args[] = {length, ptr, src, order};
         codegen_atomic_libcall(ctx, "__atomic_store", hir_type_void(), args, 4);
         return;
     }
@@ -2560,7 +2562,7 @@ static void codegen_atomic_store(struct codegen *ctx, struct Type *type, struct 
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             struct MirInst *inst = hir_emit_store(&ctx->builder, ptr, value);
             hir_set_ordering(inst, MIR_ATOMIC_RELAXED);
         }
@@ -2569,7 +2571,7 @@ static void codegen_atomic_store(struct codegen *ctx, struct Type *type, struct 
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             struct MirInst *inst = hir_emit_store(&ctx->builder, ptr, value);
             hir_set_ordering(inst, MIR_ATOMIC_RELEASE);
         }
@@ -2578,7 +2580,7 @@ static void codegen_atomic_store(struct codegen *ctx, struct Type *type, struct 
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             struct MirInst *inst = hir_emit_store(&ctx->builder, ptr, value);
             hir_set_ordering(inst, MIR_ATOMIC_SEQ_CST);
         }
@@ -2587,79 +2589,79 @@ static void codegen_atomic_store(struct codegen *ctx, struct Type *type, struct 
     codegen_atomic_switch_end(ctx, &orders);
 }
 
-static struct HirValue codegen_builtin_atomic_store_n(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_store_n(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
-    codegen_atomic_store(ctx, pointee->base, ptr, src, order, (struct HirValue){}, nullptr);
-    return (struct HirValue){};
+    codegen_atomic_store(ctx, pointee->base, ptr, src, order, nullptr, nullptr);
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_store_n(struct codegen *ctx, struct CallExpr *expr,
-                                                             struct atomic_scope_model *model)
+static struct HirValue *codegen_builtin_scoped_atomic_store_n(struct codegen *ctx, struct CallExpr *expr,
+                                                              struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
     codegen_atomic_store(ctx, pointee->base, ptr, src, order, scope, model);
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_atomic_store(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_store(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_expr(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_expr(ctx, arg2);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
-    codegen_atomic_store(ctx, pointee->base, ptr, src, order, (struct HirValue){}, nullptr);
-    return (struct HirValue){};
+    codegen_atomic_store(ctx, pointee->base, ptr, src, order, nullptr, nullptr);
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_store(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_store(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_expr(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_expr(ctx, arg2);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
     codegen_atomic_store(ctx, pointee->base, ptr, src, order, scope, &atomic_scope);
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static void codegen_atomic_exchange(struct codegen *ctx, struct Type *type, struct HirValue ptr, struct HirValue src,
-                                    struct HirValue dst, struct HirValue order, struct HirValue scope,
+static void codegen_atomic_exchange(struct codegen *ctx, struct Type *type, struct HirValue *ptr, struct HirValue *src,
+                                    struct HirValue *dst, struct HirValue *order, struct HirValue *scope,
                                     struct atomic_scope_model *model)
 {
     u64 size = type_sizeof(ctx->ast, type);
     if (!is_power_of_2(size) || size > 16) {
-        struct HirValue length = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(size));
-        struct HirValue args[] = {length, ptr, src, dst, order};
+        struct HirValue *length = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(size));
+        struct HirValue *args[] = {length, ptr, src, dst, order};
         codegen_atomic_libcall(ctx, "__atomic_exchange", hir_type_void(), args, 5);
         return;
     }
@@ -2673,7 +2675,7 @@ static void codegen_atomic_exchange(struct codegen *ctx, struct Type *type, stru
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_xchg(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -2682,7 +2684,7 @@ static void codegen_atomic_exchange(struct codegen *ctx, struct Type *type, stru
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_xchg(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -2691,7 +2693,7 @@ static void codegen_atomic_exchange(struct codegen *ctx, struct Type *type, stru
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_xchg(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -2700,7 +2702,7 @@ static void codegen_atomic_exchange(struct codegen *ctx, struct Type *type, stru
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_xchg(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -2709,7 +2711,7 @@ static void codegen_atomic_exchange(struct codegen *ctx, struct Type *type, stru
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_xchg(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -2718,63 +2720,63 @@ static void codegen_atomic_exchange(struct codegen *ctx, struct Type *type, stru
     codegen_atomic_switch_end(ctx, &orders);
 }
 
-static struct HirValue codegen_builtin_atomic_exchange_n(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_exchange_n(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
-    codegen_atomic_exchange(ctx, pointee->base, ptr, src, result, order, (struct HirValue){}, nullptr);
+    codegen_atomic_exchange(ctx, pointee->base, ptr, src, result, order, nullptr, nullptr);
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_exchange_n(struct codegen *ctx, struct CallExpr *expr,
-                                                                struct atomic_scope_model *model)
+static struct HirValue *codegen_builtin_scoped_atomic_exchange_n(struct codegen *ctx, struct CallExpr *expr,
+                                                                 struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
     codegen_atomic_exchange(ctx, pointee->base, ptr, src, result, order, scope, model);
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_exchange(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_exchange(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_expr(ctx, arg2);
-    struct HirValue dst = codegen_expr(ctx, arg3);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_expr(ctx, arg2);
+    struct HirValue *dst = codegen_expr(ctx, arg3);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
-    codegen_atomic_exchange(ctx, pointee->base, ptr, src, dst, order, (struct HirValue){}, nullptr);
-    return (struct HirValue){};
+    codegen_atomic_exchange(ctx, pointee->base, ptr, src, dst, order, nullptr, nullptr);
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_exchange(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_exchange(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -2782,25 +2784,25 @@ static struct HirValue codegen_builtin_scoped_atomic_exchange(struct codegen *ct
     auto arg4 = list_next_entry(arg3, node);
     auto arg5 = list_next_entry(arg4, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg4);
-    struct HirValue scope = codegen_expr(ctx, arg5);
-    struct HirValue src = codegen_expr(ctx, arg2);
-    struct HirValue dst = codegen_expr(ctx, arg3);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg4);
+    struct HirValue *scope = codegen_expr(ctx, arg5);
+    struct HirValue *src = codegen_expr(ctx, arg2);
+    struct HirValue *dst = codegen_expr(ctx, arg3);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
     codegen_atomic_exchange(ctx, pointee->base, ptr, src, dst, order, scope, &atomic_scope);
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static void codegen_atomic_cmpxchg(struct codegen *ctx, struct HirValue ptr, struct HirValue expected,
-                                   struct HirValue desired, struct HirValue result, bool weak,
+static void codegen_atomic_cmpxchg(struct codegen *ctx, struct HirValue *ptr, struct HirValue *expected,
+                                   struct HirValue *desired, struct HirValue *result, bool weak,
                                    enum MirAtomicOrdering success, enum MirAtomicOrdering failure)
 {
-    struct HirValue value = hir_emit_load(&ctx->builder, expected);
-    struct HirValue replacement = hir_emit_load(&ctx->builder, desired);
+    struct HirValue *value = hir_emit_load(&ctx->builder, expected);
+    struct HirValue *replacement = hir_emit_load(&ctx->builder, desired);
 
-    struct HirValue ok, old;
+    struct HirValue *ok, *old;
     if (weak) {
         old = hir_emit_atomic_cmpxchg_weak(&ctx->builder, ptr, value, replacement, success, failure, &ok);
     } else {
@@ -2819,8 +2821,8 @@ static void codegen_atomic_cmpxchg(struct codegen *ctx, struct HirValue ptr, str
     hir_emit_store(&ctx->builder, result, ok);
 }
 
-static void codegen_atomic_cmpxchg_failure(struct codegen *ctx, struct HirValue ptr, struct HirValue expected,
-                                           struct HirValue desired, struct HirValue result, struct HirValue order,
+static void codegen_atomic_cmpxchg_failure(struct codegen *ctx, struct HirValue *ptr, struct HirValue *expected,
+                                           struct HirValue *desired, struct HirValue *result, struct HirValue *order,
                                            bool weak, enum MirAtomicOrdering success)
 {
     u64 value;
@@ -2852,9 +2854,9 @@ static void codegen_atomic_cmpxchg_failure(struct codegen *ctx, struct HirValue 
     codegen_atomic_switch_end(ctx, &orders);
 }
 
-static void codegen_atomic_cmpxchg_weak(struct codegen *ctx, struct HirValue ptr, struct HirValue expected,
-                                        struct HirValue desired, struct HirValue result, struct HirValue weak,
-                                        struct HirValue order, enum MirAtomicOrdering success)
+static void codegen_atomic_cmpxchg_weak(struct codegen *ctx, struct HirValue *ptr, struct HirValue *expected,
+                                        struct HirValue *desired, struct HirValue *result, struct HirValue *weak,
+                                        struct HirValue *order, enum MirAtomicOrdering success)
 {
     u64 value;
     if (codegen_constant_integer(weak, &value)) {
@@ -2881,18 +2883,18 @@ static void codegen_atomic_cmpxchg_weak(struct codegen *ctx, struct HirValue ptr
     hir_builder_append(&ctx->builder, bb_next);
 }
 
-static struct HirValue codegen_atomic_compare_exchange(struct codegen *ctx, struct Type *type, struct HirValue ptr,
-                                                       struct HirValue expected, struct HirValue desired,
-                                                       struct HirValue weak, struct HirValue order,
-                                                       struct HirValue scope, struct atomic_scope_model *model,
-                                                       struct HirValue failure)
+static struct HirValue *codegen_atomic_compare_exchange(struct codegen *ctx, struct Type *type, struct HirValue *ptr,
+                                                        struct HirValue *expected, struct HirValue *desired,
+                                                        struct HirValue *weak, struct HirValue *order,
+                                                        struct HirValue *scope, struct atomic_scope_model *model,
+                                                        struct HirValue *failure)
 {
-    struct HirValue result = hir_emit_alloca(&ctx->builder, hir_type_bool());
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, hir_type_bool());
 
     u64 size = type_sizeof(ctx->ast, type);
     if (!is_power_of_2(size) || size > 16) {
-        struct HirValue length = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(size));
-        struct HirValue args[] = {length, ptr, expected, desired, order, failure};
+        struct HirValue *length = hir_emit_integer(ctx->module, hir_type_u64(), u64_to_mpi(size));
+        struct HirValue *args[] = {length, ptr, expected, desired, order, failure};
         return codegen_atomic_libcall(ctx, "__atomic_compare_exchange", hir_type_bool(), args, 6);
     }
 
@@ -2947,7 +2949,7 @@ static struct HirValue codegen_atomic_compare_exchange(struct codegen *ctx, stru
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_compare_exchange_n(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_compare_exchange_n(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -2956,63 +2958,19 @@ static struct HirValue codegen_builtin_atomic_compare_exchange_n(struct codegen 
     auto arg5 = list_next_entry(arg4, node);
     auto arg6 = list_next_entry(arg5, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg5);
-    struct HirValue expected = codegen_expr(ctx, arg2);
-    struct HirValue desired = codegen_atomic_alloca(ctx, arg3);
-    struct HirValue failure = codegen_expr(ctx, arg6);
-    struct HirValue weak = codegen_expr(ctx, arg4);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg5);
+    struct HirValue *expected = codegen_expr(ctx, arg2);
+    struct HirValue *desired = codegen_atomic_alloca(ctx, arg3);
+    struct HirValue *failure = codegen_expr(ctx, arg6);
+    struct HirValue *weak = codegen_expr(ctx, arg4);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
-    return codegen_atomic_compare_exchange(ctx, pointee->base, ptr, expected, desired, weak, order, (struct HirValue){},
-                                           nullptr, failure);
+    return codegen_atomic_compare_exchange(ctx, pointee->base, ptr, expected, desired, weak, order, nullptr, nullptr,
+                                           failure);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_compare_exchange_n(struct codegen *ctx, struct CallExpr *expr)
-{
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-    auto arg3 = list_next_entry(arg2, node);
-    auto arg4 = list_next_entry(arg3, node);
-    auto arg5 = list_next_entry(arg4, node);
-    auto arg6 = list_next_entry(arg5, node);
-    auto arg7 = list_next_entry(arg6, node);
-
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg5);
-    struct HirValue scope = codegen_expr(ctx, arg7);
-    struct HirValue expected = codegen_expr(ctx, arg2);
-    struct HirValue desired = codegen_atomic_alloca(ctx, arg3);
-    struct HirValue failure = codegen_expr(ctx, arg6);
-    struct HirValue weak = codegen_expr(ctx, arg4);
-
-    struct QualType *pointee = GetPointeeType(arg1->type->base);
-    return codegen_atomic_compare_exchange(ctx, pointee->base, ptr, expected, desired, weak, order, scope,
-                                           &atomic_scope, failure);
-}
-
-static struct HirValue codegen_builtin_atomic_compare_exchange(struct codegen *ctx, struct CallExpr *expr)
-{
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-    auto arg3 = list_next_entry(arg2, node);
-    auto arg4 = list_next_entry(arg3, node);
-    auto arg5 = list_next_entry(arg4, node);
-    auto arg6 = list_next_entry(arg5, node);
-
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg5);
-    struct HirValue expected = codegen_expr(ctx, arg2);
-    struct HirValue desired = codegen_expr(ctx, arg3);
-    struct HirValue failure = codegen_expr(ctx, arg6);
-    struct HirValue weak = codegen_expr(ctx, arg4);
-
-    struct QualType *pointee = GetPointeeType(arg1->type->base);
-    return codegen_atomic_compare_exchange(ctx, pointee->base, ptr, expected, desired, weak, order, (struct HirValue){},
-                                           nullptr, failure);
-}
-
-static struct HirValue codegen_builtin_scoped_atomic_compare_exchange(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_compare_exchange_n(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -3022,40 +2980,84 @@ static struct HirValue codegen_builtin_scoped_atomic_compare_exchange(struct cod
     auto arg6 = list_next_entry(arg5, node);
     auto arg7 = list_next_entry(arg6, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg5);
-    struct HirValue scope = codegen_expr(ctx, arg7);
-    struct HirValue expected = codegen_expr(ctx, arg2);
-    struct HirValue desired = codegen_expr(ctx, arg3);
-    struct HirValue failure = codegen_expr(ctx, arg6);
-    struct HirValue weak = codegen_expr(ctx, arg4);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg5);
+    struct HirValue *scope = codegen_expr(ctx, arg7);
+    struct HirValue *expected = codegen_expr(ctx, arg2);
+    struct HirValue *desired = codegen_atomic_alloca(ctx, arg3);
+    struct HirValue *failure = codegen_expr(ctx, arg6);
+    struct HirValue *weak = codegen_expr(ctx, arg4);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
     return codegen_atomic_compare_exchange(ctx, pointee->base, ptr, expected, desired, weak, order, scope,
                                            &atomic_scope, failure);
 }
 
-static struct HirValue codegen_atomic_add_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                struct atomic_scope_model *model)
+static struct HirValue *codegen_builtin_atomic_compare_exchange(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+    auto arg4 = list_next_entry(arg3, node);
+    auto arg5 = list_next_entry(arg4, node);
+    auto arg6 = list_next_entry(arg5, node);
+
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg5);
+    struct HirValue *expected = codegen_expr(ctx, arg2);
+    struct HirValue *desired = codegen_expr(ctx, arg3);
+    struct HirValue *failure = codegen_expr(ctx, arg6);
+    struct HirValue *weak = codegen_expr(ctx, arg4);
+
+    struct QualType *pointee = GetPointeeType(arg1->type->base);
+    return codegen_atomic_compare_exchange(ctx, pointee->base, ptr, expected, desired, weak, order, nullptr, nullptr,
+                                           failure);
+}
+
+static struct HirValue *codegen_builtin_scoped_atomic_compare_exchange(struct codegen *ctx, struct CallExpr *expr)
+{
+    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
+    auto arg2 = list_next_entry(arg1, node);
+    auto arg3 = list_next_entry(arg2, node);
+    auto arg4 = list_next_entry(arg3, node);
+    auto arg5 = list_next_entry(arg4, node);
+    auto arg6 = list_next_entry(arg5, node);
+    auto arg7 = list_next_entry(arg6, node);
+
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg5);
+    struct HirValue *scope = codegen_expr(ctx, arg7);
+    struct HirValue *expected = codegen_expr(ctx, arg2);
+    struct HirValue *desired = codegen_expr(ctx, arg3);
+    struct HirValue *failure = codegen_expr(ctx, arg6);
+    struct HirValue *weak = codegen_expr(ctx, arg4);
+
+    struct QualType *pointee = GetPointeeType(arg1->type->base);
+    return codegen_atomic_compare_exchange(ctx, pointee->base, ptr, expected, desired, weak, order, scope,
+                                           &atomic_scope, failure);
+}
+
+static struct HirValue *codegen_atomic_add_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                 struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                 struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_add_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3064,7 +3066,7 @@ static struct HirValue codegen_atomic_add_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_add_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3073,7 +3075,7 @@ static struct HirValue codegen_atomic_add_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_add_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3082,7 +3084,7 @@ static struct HirValue codegen_atomic_add_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_add_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3091,7 +3093,7 @@ static struct HirValue codegen_atomic_add_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_add_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3101,55 +3103,55 @@ static struct HirValue codegen_atomic_add_fetch(struct codegen *ctx, struct Call
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_add_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_add_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_add_fetch(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_add_fetch(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_add_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_add_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_add_fetch(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_and_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_and_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                 struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                 struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_and_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3158,7 +3160,7 @@ static struct HirValue codegen_atomic_and_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_and_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3167,7 +3169,7 @@ static struct HirValue codegen_atomic_and_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_and_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3176,7 +3178,7 @@ static struct HirValue codegen_atomic_and_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_and_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3185,7 +3187,7 @@ static struct HirValue codegen_atomic_and_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_and_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3195,55 +3197,55 @@ static struct HirValue codegen_atomic_and_fetch(struct codegen *ctx, struct Call
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_and_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_and_fetch(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_and_fetch(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_and_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_and_fetch(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_fetch_add(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_add(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                 struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                 struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_add(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3252,7 +3254,7 @@ static struct HirValue codegen_atomic_fetch_add(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_add(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3261,7 +3263,7 @@ static struct HirValue codegen_atomic_fetch_add(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_add(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3270,7 +3272,7 @@ static struct HirValue codegen_atomic_fetch_add(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_add(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3279,7 +3281,7 @@ static struct HirValue codegen_atomic_fetch_add(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_add(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3289,61 +3291,61 @@ static struct HirValue codegen_atomic_fetch_add(struct codegen *ctx, struct Call
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_add(struct codegen *ctx, struct CallExpr *expr, bool is_c11)
+static struct HirValue *codegen_builtin_atomic_fetch_add(struct codegen *ctx, struct CallExpr *expr, bool is_c11)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
 
-    struct HirValue src;
+    struct HirValue *src;
     if (is_c11) {
         src = codegen_atomic_offset(ctx, expr->type->base, arg2);
     } else {
         src = codegen_atomic_alloca(ctx, arg2);
     }
 
-    return codegen_atomic_fetch_add(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_add(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_add(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_add(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_add(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_fetch_and(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_and(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                 struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                 struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_and(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3352,7 +3354,7 @@ static struct HirValue codegen_atomic_fetch_and(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_and(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3361,7 +3363,7 @@ static struct HirValue codegen_atomic_fetch_and(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_and(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3370,7 +3372,7 @@ static struct HirValue codegen_atomic_fetch_and(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_and(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3379,7 +3381,7 @@ static struct HirValue codegen_atomic_fetch_and(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_and(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3389,56 +3391,56 @@ static struct HirValue codegen_atomic_fetch_and(struct codegen *ctx, struct Call
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_and(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_fetch_and(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_fetch_and(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_and(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_and(struct codegen *ctx, struct CallExpr *expr,
-                                                               struct atomic_scope_model *model)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_and(struct codegen *ctx, struct CallExpr *expr,
+                                                                struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_and(ctx, expr, ptr, src, order, scope, model);
 }
 
-static struct HirValue codegen_atomic_fetch_fmaximum(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                     struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                     struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_fmaximum(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                      struct HirValue *src, struct HirValue *order,
+                                                      struct HirValue *scope, struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fmaximum(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3447,7 +3449,7 @@ static struct HirValue codegen_atomic_fetch_fmaximum(struct codegen *ctx, struct
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fmaximum(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3456,7 +3458,7 @@ static struct HirValue codegen_atomic_fetch_fmaximum(struct codegen *ctx, struct
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fmaximum(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3465,7 +3467,7 @@ static struct HirValue codegen_atomic_fetch_fmaximum(struct codegen *ctx, struct
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fmaximum(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3474,7 +3476,7 @@ static struct HirValue codegen_atomic_fetch_fmaximum(struct codegen *ctx, struct
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fmaximum(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3484,56 +3486,56 @@ static struct HirValue codegen_atomic_fetch_fmaximum(struct codegen *ctx, struct
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_fmaximum(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_fetch_fmaximum(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_fetch_fmaximum(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_fmaximum(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_fmaximum(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_fmaximum(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_fmaximum(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_fetch_fmaximum_num(struct codegen *ctx, struct CallExpr *expr,
-                                                         struct HirValue ptr, struct HirValue src,
-                                                         struct HirValue order, struct HirValue scope,
-                                                         struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_fmaximum_num(struct codegen *ctx, struct CallExpr *expr,
+                                                          struct HirValue *ptr, struct HirValue *src,
+                                                          struct HirValue *order, struct HirValue *scope,
+                                                          struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fmaximum_num(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3542,7 +3544,7 @@ static struct HirValue codegen_atomic_fetch_fmaximum_num(struct codegen *ctx, st
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fmaximum_num(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3551,7 +3553,7 @@ static struct HirValue codegen_atomic_fetch_fmaximum_num(struct codegen *ctx, st
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fmaximum_num(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3560,7 +3562,7 @@ static struct HirValue codegen_atomic_fetch_fmaximum_num(struct codegen *ctx, st
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fmaximum_num(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3569,7 +3571,7 @@ static struct HirValue codegen_atomic_fetch_fmaximum_num(struct codegen *ctx, st
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fmaximum_num(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3579,55 +3581,55 @@ static struct HirValue codegen_atomic_fetch_fmaximum_num(struct codegen *ctx, st
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_fmaximum_num(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_fetch_fmaximum_num(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_fetch_fmaximum_num(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_fmaximum_num(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_fmaximum_num(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_fmaximum_num(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_fmaximum_num(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_fetch_fminimum(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                     struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                     struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_fminimum(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                      struct HirValue *src, struct HirValue *order,
+                                                      struct HirValue *scope, struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fminimum(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3636,7 +3638,7 @@ static struct HirValue codegen_atomic_fetch_fminimum(struct codegen *ctx, struct
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fminimum(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3645,7 +3647,7 @@ static struct HirValue codegen_atomic_fetch_fminimum(struct codegen *ctx, struct
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fminimum(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3654,7 +3656,7 @@ static struct HirValue codegen_atomic_fetch_fminimum(struct codegen *ctx, struct
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fminimum(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3663,7 +3665,7 @@ static struct HirValue codegen_atomic_fetch_fminimum(struct codegen *ctx, struct
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fminimum(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3673,56 +3675,56 @@ static struct HirValue codegen_atomic_fetch_fminimum(struct codegen *ctx, struct
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_fminimum(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_fetch_fminimum(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_fetch_fminimum(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_fminimum(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_fminimum(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_fminimum(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_fminimum(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_fetch_fminimum_num(struct codegen *ctx, struct CallExpr *expr,
-                                                         struct HirValue ptr, struct HirValue src,
-                                                         struct HirValue order, struct HirValue scope,
-                                                         struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_fminimum_num(struct codegen *ctx, struct CallExpr *expr,
+                                                          struct HirValue *ptr, struct HirValue *src,
+                                                          struct HirValue *order, struct HirValue *scope,
+                                                          struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fminimum_num(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3731,7 +3733,7 @@ static struct HirValue codegen_atomic_fetch_fminimum_num(struct codegen *ctx, st
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fminimum_num(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3740,7 +3742,7 @@ static struct HirValue codegen_atomic_fetch_fminimum_num(struct codegen *ctx, st
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fminimum_num(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3749,7 +3751,7 @@ static struct HirValue codegen_atomic_fetch_fminimum_num(struct codegen *ctx, st
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fminimum_num(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3758,7 +3760,7 @@ static struct HirValue codegen_atomic_fetch_fminimum_num(struct codegen *ctx, st
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_fminimum_num(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3768,55 +3770,55 @@ static struct HirValue codegen_atomic_fetch_fminimum_num(struct codegen *ctx, st
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_fminimum_num(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_fetch_fminimum_num(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_fetch_fminimum_num(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_fminimum_num(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_fminimum_num(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_fminimum_num(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_fminimum_num(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_fetch_max(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_max(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                 struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                 struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_max(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3825,7 +3827,7 @@ static struct HirValue codegen_atomic_fetch_max(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_max(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3834,7 +3836,7 @@ static struct HirValue codegen_atomic_fetch_max(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_max(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3843,7 +3845,7 @@ static struct HirValue codegen_atomic_fetch_max(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_max(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3852,7 +3854,7 @@ static struct HirValue codegen_atomic_fetch_max(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_max(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3862,56 +3864,56 @@ static struct HirValue codegen_atomic_fetch_max(struct codegen *ctx, struct Call
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_max(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_fetch_max(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_fetch_max(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_max(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_max(struct codegen *ctx, struct CallExpr *expr,
-                                                               struct atomic_scope_model *model)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_max(struct codegen *ctx, struct CallExpr *expr,
+                                                                struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_max(ctx, expr, ptr, src, order, scope, model);
 }
 
-static struct HirValue codegen_atomic_fetch_min(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_min(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                 struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                 struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_min(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3920,7 +3922,7 @@ static struct HirValue codegen_atomic_fetch_min(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_min(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3929,7 +3931,7 @@ static struct HirValue codegen_atomic_fetch_min(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_min(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3938,7 +3940,7 @@ static struct HirValue codegen_atomic_fetch_min(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_min(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3947,7 +3949,7 @@ static struct HirValue codegen_atomic_fetch_min(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_min(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -3957,56 +3959,56 @@ static struct HirValue codegen_atomic_fetch_min(struct codegen *ctx, struct Call
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_min(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_fetch_min(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_fetch_min(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_min(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_min(struct codegen *ctx, struct CallExpr *expr,
-                                                               struct atomic_scope_model *model)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_min(struct codegen *ctx, struct CallExpr *expr,
+                                                                struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_min(ctx, expr, ptr, src, order, scope, model);
 }
 
-static struct HirValue codegen_atomic_fetch_nand(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                 struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                 struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_nand(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                  struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                  struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_nand(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4015,7 +4017,7 @@ static struct HirValue codegen_atomic_fetch_nand(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_nand(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4024,7 +4026,7 @@ static struct HirValue codegen_atomic_fetch_nand(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_nand(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4033,7 +4035,7 @@ static struct HirValue codegen_atomic_fetch_nand(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_nand(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4042,7 +4044,7 @@ static struct HirValue codegen_atomic_fetch_nand(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_nand(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4052,55 +4054,55 @@ static struct HirValue codegen_atomic_fetch_nand(struct codegen *ctx, struct Cal
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_nand(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_fetch_nand(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_fetch_nand(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_nand(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_nand(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_nand(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_nand(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_fetch_or(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                               struct HirValue src, struct HirValue order, struct HirValue scope,
-                                               struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_or(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_or(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4109,7 +4111,7 @@ static struct HirValue codegen_atomic_fetch_or(struct codegen *ctx, struct CallE
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_or(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4118,7 +4120,7 @@ static struct HirValue codegen_atomic_fetch_or(struct codegen *ctx, struct CallE
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_or(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4127,7 +4129,7 @@ static struct HirValue codegen_atomic_fetch_or(struct codegen *ctx, struct CallE
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_or(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4136,7 +4138,7 @@ static struct HirValue codegen_atomic_fetch_or(struct codegen *ctx, struct CallE
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_or(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4146,56 +4148,56 @@ static struct HirValue codegen_atomic_fetch_or(struct codegen *ctx, struct CallE
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_or(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_fetch_or(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_fetch_or(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_or(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_or(struct codegen *ctx, struct CallExpr *expr,
-                                                              struct atomic_scope_model *model)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_or(struct codegen *ctx, struct CallExpr *expr,
+                                                               struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_or(ctx, expr, ptr, src, order, scope, model);
 }
 
-static struct HirValue codegen_atomic_fetch_sub(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_sub(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                 struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                 struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_sub(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4204,7 +4206,7 @@ static struct HirValue codegen_atomic_fetch_sub(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_sub(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4213,7 +4215,7 @@ static struct HirValue codegen_atomic_fetch_sub(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_sub(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4222,7 +4224,7 @@ static struct HirValue codegen_atomic_fetch_sub(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_sub(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4231,7 +4233,7 @@ static struct HirValue codegen_atomic_fetch_sub(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_sub(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4241,61 +4243,61 @@ static struct HirValue codegen_atomic_fetch_sub(struct codegen *ctx, struct Call
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_sub(struct codegen *ctx, struct CallExpr *expr, bool is_c11)
+static struct HirValue *codegen_builtin_atomic_fetch_sub(struct codegen *ctx, struct CallExpr *expr, bool is_c11)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
 
-    struct HirValue src;
+    struct HirValue *src;
     if (is_c11) {
         src = codegen_atomic_offset(ctx, expr->type->base, arg2);
     } else {
         src = codegen_atomic_alloca(ctx, arg2);
     }
 
-    return codegen_atomic_fetch_sub(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_sub(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_sub(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_sub(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_sub(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_fetch_udec(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                 struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                 struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_udec(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                  struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                  struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_udec(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4304,7 +4306,7 @@ static struct HirValue codegen_atomic_fetch_udec(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_udec(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4313,7 +4315,7 @@ static struct HirValue codegen_atomic_fetch_udec(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_udec(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4322,7 +4324,7 @@ static struct HirValue codegen_atomic_fetch_udec(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_udec(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4331,7 +4333,7 @@ static struct HirValue codegen_atomic_fetch_udec(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_udec(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4341,55 +4343,55 @@ static struct HirValue codegen_atomic_fetch_udec(struct codegen *ctx, struct Cal
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_udec(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_fetch_udec(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_fetch_udec(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_udec(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_udec(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_udec(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_udec(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_fetch_uinc(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                 struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                 struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_uinc(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                  struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                  struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_uinc(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4398,7 +4400,7 @@ static struct HirValue codegen_atomic_fetch_uinc(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_uinc(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4407,7 +4409,7 @@ static struct HirValue codegen_atomic_fetch_uinc(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_uinc(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4416,7 +4418,7 @@ static struct HirValue codegen_atomic_fetch_uinc(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_uinc(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4425,7 +4427,7 @@ static struct HirValue codegen_atomic_fetch_uinc(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_uinc(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4435,55 +4437,55 @@ static struct HirValue codegen_atomic_fetch_uinc(struct codegen *ctx, struct Cal
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_uinc(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_fetch_uinc(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_fetch_uinc(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_uinc(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_uinc(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_uinc(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_uinc(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_fetch_xor(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_fetch_xor(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                 struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                 struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_xor(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4492,7 +4494,7 @@ static struct HirValue codegen_atomic_fetch_xor(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_xor(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4501,7 +4503,7 @@ static struct HirValue codegen_atomic_fetch_xor(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_xor(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4510,7 +4512,7 @@ static struct HirValue codegen_atomic_fetch_xor(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_xor(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4519,7 +4521,7 @@ static struct HirValue codegen_atomic_fetch_xor(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_fetch_xor(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4529,56 +4531,56 @@ static struct HirValue codegen_atomic_fetch_xor(struct codegen *ctx, struct Call
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_fetch_xor(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_fetch_xor(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_fetch_xor(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_fetch_xor(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_fetch_xor(struct codegen *ctx, struct CallExpr *expr,
-                                                               struct atomic_scope_model *model)
+static struct HirValue *codegen_builtin_scoped_atomic_fetch_xor(struct codegen *ctx, struct CallExpr *expr,
+                                                                struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_fetch_xor(ctx, expr, ptr, src, order, scope, model);
 }
 
-static struct HirValue codegen_atomic_max_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_max_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                 struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                 struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_max_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4587,7 +4589,7 @@ static struct HirValue codegen_atomic_max_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_max_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4596,7 +4598,7 @@ static struct HirValue codegen_atomic_max_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_max_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4605,7 +4607,7 @@ static struct HirValue codegen_atomic_max_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_max_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4614,7 +4616,7 @@ static struct HirValue codegen_atomic_max_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_max_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4624,55 +4626,55 @@ static struct HirValue codegen_atomic_max_fetch(struct codegen *ctx, struct Call
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_max_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_max_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_max_fetch(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_max_fetch(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_max_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_max_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_max_fetch(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_min_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_min_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                 struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                 struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_min_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4681,7 +4683,7 @@ static struct HirValue codegen_atomic_min_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_min_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4690,7 +4692,7 @@ static struct HirValue codegen_atomic_min_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_min_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4699,7 +4701,7 @@ static struct HirValue codegen_atomic_min_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_min_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4708,7 +4710,7 @@ static struct HirValue codegen_atomic_min_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_min_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4718,55 +4720,55 @@ static struct HirValue codegen_atomic_min_fetch(struct codegen *ctx, struct Call
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_min_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_min_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_min_fetch(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_min_fetch(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_min_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_min_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_min_fetch(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_nand_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                 struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                 struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_nand_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                  struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                  struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_nand_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4775,7 +4777,7 @@ static struct HirValue codegen_atomic_nand_fetch(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_nand_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4784,7 +4786,7 @@ static struct HirValue codegen_atomic_nand_fetch(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_nand_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4793,7 +4795,7 @@ static struct HirValue codegen_atomic_nand_fetch(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_nand_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4802,7 +4804,7 @@ static struct HirValue codegen_atomic_nand_fetch(struct codegen *ctx, struct Cal
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_nand_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4812,55 +4814,55 @@ static struct HirValue codegen_atomic_nand_fetch(struct codegen *ctx, struct Cal
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_nand_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_nand_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_nand_fetch(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_nand_fetch(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_nand_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_nand_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_nand_fetch(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_or_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                               struct HirValue src, struct HirValue order, struct HirValue scope,
-                                               struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_or_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_or_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4869,7 +4871,7 @@ static struct HirValue codegen_atomic_or_fetch(struct codegen *ctx, struct CallE
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_or_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4878,7 +4880,7 @@ static struct HirValue codegen_atomic_or_fetch(struct codegen *ctx, struct CallE
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_or_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4887,7 +4889,7 @@ static struct HirValue codegen_atomic_or_fetch(struct codegen *ctx, struct CallE
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_or_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4896,7 +4898,7 @@ static struct HirValue codegen_atomic_or_fetch(struct codegen *ctx, struct CallE
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_or_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4906,55 +4908,55 @@ static struct HirValue codegen_atomic_or_fetch(struct codegen *ctx, struct CallE
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_or_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_or_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_or_fetch(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_or_fetch(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_or_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_or_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_or_fetch(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_sub_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_sub_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                 struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                 struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_sub_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4963,7 +4965,7 @@ static struct HirValue codegen_atomic_sub_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_sub_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4972,7 +4974,7 @@ static struct HirValue codegen_atomic_sub_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_sub_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4981,7 +4983,7 @@ static struct HirValue codegen_atomic_sub_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_sub_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -4990,7 +4992,7 @@ static struct HirValue codegen_atomic_sub_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_sub_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -5000,55 +5002,55 @@ static struct HirValue codegen_atomic_sub_fetch(struct codegen *ctx, struct Call
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_sub_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_sub_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_sub_fetch(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_sub_fetch(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_sub_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_sub_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_sub_fetch(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_atomic_xor_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue ptr,
-                                                struct HirValue src, struct HirValue order, struct HirValue scope,
-                                                struct atomic_scope_model *model)
+static struct HirValue *codegen_atomic_xor_fetch(struct codegen *ctx, struct CallExpr *expr, struct HirValue *ptr,
+                                                 struct HirValue *src, struct HirValue *order, struct HirValue *scope,
+                                                 struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     struct HirType *atomic = codegen_atomic_type(ctx, arg2->type->base);
     struct HirType *pointer = hir_type_pointer(ctx->module, atomic);
     ptr = hir_emit_bitcast(&ctx->builder, ptr, pointer);
     src = hir_emit_bitcast(&ctx->builder, src, pointer);
-    struct HirValue dst = hir_emit_bitcast(&ctx->builder, result, pointer);
+    struct HirValue *dst = hir_emit_bitcast(&ctx->builder, result, pointer);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_xor_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELAXED);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -5057,7 +5059,7 @@ static struct HirValue codegen_atomic_xor_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_xor_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQUIRE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -5066,7 +5068,7 @@ static struct HirValue codegen_atomic_xor_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_xor_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_RELEASE);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -5075,7 +5077,7 @@ static struct HirValue codegen_atomic_xor_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_xor_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_ACQ_REL);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -5084,7 +5086,7 @@ static struct HirValue codegen_atomic_xor_fetch(struct codegen *ctx, struct Call
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
         struct atomic_scope scopes = {};
         while (codegen_atomic_scope_next(ctx, &scopes, scope, model)) {
-            struct HirValue value = hir_emit_load(&ctx->builder, src);
+            struct HirValue *value = hir_emit_load(&ctx->builder, src);
             value = hir_emit_atomic_xor_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
             hir_emit_store(&ctx->builder, dst, value);
         }
@@ -5094,66 +5096,66 @@ static struct HirValue codegen_atomic_xor_fetch(struct codegen *ctx, struct Call
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_xor_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_xor_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
-    return codegen_atomic_xor_fetch(ctx, expr, ptr, src, order, (struct HirValue){}, nullptr);
+    return codegen_atomic_xor_fetch(ctx, expr, ptr, src, order, nullptr, nullptr);
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_xor_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_xor_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     return codegen_atomic_xor_fetch(ctx, expr, ptr, src, order, scope, &atomic_scope);
 }
 
-static struct HirValue codegen_builtin_atomic_test_and_set(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_test_and_set(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg2);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, hir_type_bool());
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg2);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, hir_type_bool());
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
-        struct HirValue value = hir_emit_atomic_test_and_set(&ctx->builder, ptr, MIR_ATOMIC_RELAXED);
+        struct HirValue *value = hir_emit_atomic_test_and_set(&ctx->builder, ptr, MIR_ATOMIC_RELAXED);
         hir_emit_store(&ctx->builder, result, value);
     }
 
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQUIRE)) {
-        struct HirValue value = hir_emit_atomic_test_and_set(&ctx->builder, ptr, MIR_ATOMIC_ACQUIRE);
+        struct HirValue *value = hir_emit_atomic_test_and_set(&ctx->builder, ptr, MIR_ATOMIC_ACQUIRE);
         hir_emit_store(&ctx->builder, result, value);
     }
 
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELEASE)) {
-        struct HirValue value = hir_emit_atomic_test_and_set(&ctx->builder, ptr, MIR_ATOMIC_RELEASE);
+        struct HirValue *value = hir_emit_atomic_test_and_set(&ctx->builder, ptr, MIR_ATOMIC_RELEASE);
         hir_emit_store(&ctx->builder, result, value);
     }
 
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_ACQ_REL)) {
-        struct HirValue value = hir_emit_atomic_test_and_set(&ctx->builder, ptr, MIR_ATOMIC_ACQ_REL);
+        struct HirValue *value = hir_emit_atomic_test_and_set(&ctx->builder, ptr, MIR_ATOMIC_ACQ_REL);
         hir_emit_store(&ctx->builder, result, value);
     }
 
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_SEQ_CST)) {
-        struct HirValue value = hir_emit_atomic_test_and_set(&ctx->builder, ptr, MIR_ATOMIC_SEQ_CST);
+        struct HirValue *value = hir_emit_atomic_test_and_set(&ctx->builder, ptr, MIR_ATOMIC_SEQ_CST);
         hir_emit_store(&ctx->builder, result, value);
     }
 
@@ -5161,13 +5163,13 @@ static struct HirValue codegen_builtin_atomic_test_and_set(struct codegen *ctx, 
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_atomic_clear(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_clear(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg2);
 
     struct atomic_switch orders = {};
     if (codegen_atomic_order_next(ctx, &orders, order, MIR_ATOMIC_RELAXED)) {
@@ -5183,7 +5185,7 @@ static struct HirValue codegen_builtin_atomic_clear(struct codegen *ctx, struct 
     }
 
     codegen_atomic_switch_end(ctx, &orders);
-    return (struct HirValue){};
+    return nullptr;
 }
 
 static void codegen_atomic_fence(struct codegen *ctx, enum BuiltinFunctionClass builtin,
@@ -5196,12 +5198,12 @@ static void codegen_atomic_fence(struct codegen *ctx, enum BuiltinFunctionClass 
     }
 }
 
-static struct HirValue codegen_builtin_atomic_fence(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_atomic_fence(struct codegen *ctx, struct CallExpr *expr)
 {
     enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue order = codegen_expr(ctx, arg);
+    struct HirValue *order = codegen_expr(ctx, arg);
 
     u64 value;
     if (codegen_constant_integer(order, &value)) {
@@ -5223,7 +5225,7 @@ static struct HirValue codegen_builtin_atomic_fence(struct codegen *ctx, struct 
             break;
         }
 
-        return (struct HirValue){};
+        return nullptr;
     }
 
     struct MirBlock *bb_acquire = hir_block_new(&ctx->builder);
@@ -5258,10 +5260,10 @@ static struct HirValue codegen_builtin_atomic_fence(struct codegen *ctx, struct 
     hir_emit_br(&ctx->builder, bb_next);
 
     hir_builder_append(&ctx->builder, bb_next);
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_hip_atomic_load(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_hip_atomic_load(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -5272,18 +5274,18 @@ static struct HirValue codegen_builtin_hip_atomic_load(struct codegen *ctx, stru
     if (IsAggregateType(type_canonical(pointee->base)))
         report_fatal_error("atomic operation on non-scalar type '%T' is not supported", pointee);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg2);
-    struct HirValue scope = codegen_expr(ctx, arg3);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg2);
+    struct HirValue *scope = codegen_expr(ctx, arg3);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     codegen_atomic_load(ctx, pointee->base, ptr, result, order, scope, &atomic_hip_scope);
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_hip_atomic_store(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_hip_atomic_store(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -5295,16 +5297,16 @@ static struct HirValue codegen_builtin_hip_atomic_store(struct codegen *ctx, str
     if (IsAggregateType(type_canonical(pointee->base)))
         report_fatal_error("atomic operation on non-scalar type '%T' is not supported", pointee);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     codegen_atomic_store(ctx, pointee->base, ptr, src, order, scope, &atomic_hip_scope);
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_hip_atomic_exchange(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_hip_atomic_exchange(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -5316,20 +5318,20 @@ static struct HirValue codegen_builtin_hip_atomic_exchange(struct codegen *ctx, 
     if (IsAggregateType(type_canonical(pointee->base)))
         report_fatal_error("atomic operation on non-scalar type '%T' is not supported", pointee);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_alloca(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_alloca(ctx, arg2);
 
     struct HirType *type = codegen_type(ctx, expr->type->base);
-    struct HirValue result = hir_emit_alloca(&ctx->builder, type);
+    struct HirValue *result = hir_emit_alloca(&ctx->builder, type);
 
     codegen_atomic_exchange(ctx, pointee->base, ptr, src, result, order, scope, &atomic_hip_scope);
     return hir_emit_load(&ctx->builder, result);
 }
 
-static struct HirValue codegen_builtin_hip_atomic_compare_exchange(struct codegen *ctx, struct CallExpr *expr,
-                                                                   bool is_weak)
+static struct HirValue *codegen_builtin_hip_atomic_compare_exchange(struct codegen *ctx, struct CallExpr *expr,
+                                                                    bool is_weak)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -5343,52 +5345,52 @@ static struct HirValue codegen_builtin_hip_atomic_compare_exchange(struct codege
     if (IsAggregateType(type_canonical(pointee->base)))
         report_fatal_error("atomic operation on non-scalar type '%T' is not supported", pointee);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg4);
-    struct HirValue scope = codegen_expr(ctx, arg6);
-    struct HirValue expected = codegen_expr(ctx, arg2);
-    struct HirValue desired = codegen_atomic_alloca(ctx, arg3);
-    struct HirValue failure = codegen_expr(ctx, arg5);
-    struct HirValue weak = hir_emit_bool(ctx->module, is_weak);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg4);
+    struct HirValue *scope = codegen_expr(ctx, arg6);
+    struct HirValue *expected = codegen_expr(ctx, arg2);
+    struct HirValue *desired = codegen_atomic_alloca(ctx, arg3);
+    struct HirValue *failure = codegen_expr(ctx, arg5);
+    struct HirValue *weak = hir_emit_bool(ctx->module, is_weak);
 
     return codegen_atomic_compare_exchange(ctx, pointee->base, ptr, expected, desired, weak, order, scope,
                                            &atomic_hip_scope, failure);
 }
 
-static struct HirValue codegen_builtin_hip_atomic_fetch_add(struct codegen *ctx, struct CallExpr *expr,
-                                                            struct atomic_scope_model *model)
+static struct HirValue *codegen_builtin_hip_atomic_fetch_add(struct codegen *ctx, struct CallExpr *expr,
+                                                             struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_offset(ctx, expr->type->base, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_offset(ctx, expr->type->base, arg2);
 
     return codegen_atomic_fetch_add(ctx, expr, ptr, src, order, scope, model);
 }
 
-static struct HirValue codegen_builtin_hip_atomic_fetch_sub(struct codegen *ctx, struct CallExpr *expr,
-                                                            struct atomic_scope_model *model)
+static struct HirValue *codegen_builtin_hip_atomic_fetch_sub(struct codegen *ctx, struct CallExpr *expr,
+                                                             struct atomic_scope_model *model)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg3);
-    struct HirValue scope = codegen_expr(ctx, arg4);
-    struct HirValue src = codegen_atomic_offset(ctx, expr->type->base, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg3);
+    struct HirValue *scope = codegen_expr(ctx, arg4);
+    struct HirValue *src = codegen_atomic_offset(ctx, expr->type->base, arg2);
 
     return codegen_atomic_fetch_sub(ctx, expr, ptr, src, order, scope, model);
 }
 
-static struct HirValue codegen_builtin_opencl_atomic_compare_exchange(struct codegen *ctx, struct CallExpr *expr,
-                                                                      bool is_weak)
+static struct HirValue *codegen_builtin_opencl_atomic_compare_exchange(struct codegen *ctx, struct CallExpr *expr,
+                                                                       bool is_weak)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -5397,13 +5399,13 @@ static struct HirValue codegen_builtin_opencl_atomic_compare_exchange(struct cod
     auto arg5 = list_next_entry(arg4, node);
     auto arg6 = list_next_entry(arg5, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg4);
-    struct HirValue scope = codegen_expr(ctx, arg6);
-    struct HirValue expected = codegen_expr(ctx, arg2);
-    struct HirValue desired = codegen_atomic_alloca(ctx, arg3);
-    struct HirValue failure = codegen_expr(ctx, arg5);
-    struct HirValue weak = hir_emit_bool(ctx->module, is_weak);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg4);
+    struct HirValue *scope = codegen_expr(ctx, arg6);
+    struct HirValue *expected = codegen_expr(ctx, arg2);
+    struct HirValue *desired = codegen_atomic_alloca(ctx, arg3);
+    struct HirValue *failure = codegen_expr(ctx, arg5);
+    struct HirValue *weak = hir_emit_bool(ctx->module, is_weak);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
     return codegen_atomic_compare_exchange(ctx, pointee->base, ptr, expected, desired, weak, order, scope,
@@ -5421,26 +5423,26 @@ static struct HirType *codegen_sync_type(struct codegen *ctx, struct Type *type)
     return hir_type_integer(ctx->module, size, conv->alignment, false, false);
 }
 
-static struct HirValue codegen_sync_pointer(struct codegen *ctx, struct Expr *expr, struct HirType *integer)
+static struct HirValue *codegen_sync_pointer(struct codegen *ctx, struct Expr *expr, struct HirType *integer)
 {
-    struct HirValue ptr = codegen_expr(ctx, expr);
+    struct HirValue *ptr = codegen_expr(ctx, expr);
     struct HirType *pointer = hir_type_pointer(ctx->module, integer);
     return hir_emit_bitcast(&ctx->builder, ptr, pointer);
 }
 
-static struct HirValue codegen_sync_value(struct codegen *ctx, struct Expr *expr, struct HirType *integer)
+static struct HirValue *codegen_sync_value(struct codegen *ctx, struct Expr *expr, struct HirType *integer)
 {
-    struct HirValue value = codegen_expr(ctx, expr);
-    if (hir_type_is_bool(value.type))
+    struct HirValue *value = codegen_expr(ctx, expr);
+    if (hir_type_is_bool(value->type))
         return hir_emit_bool_to_int(&ctx->builder, value, integer);
 
-    if (hir_type_is_pointer(value.type))
+    if (hir_type_is_pointer(value->type))
         return hir_emit_ptr_to_int(&ctx->builder, value, integer);
 
     return hir_emit_integral(&ctx->builder, value, integer);
 }
 
-static struct HirValue codegen_sync_result(struct codegen *ctx, struct HirValue value, struct Type *type)
+static struct HirValue *codegen_sync_result(struct codegen *ctx, struct HirValue *value, struct Type *type)
 {
     struct HirType *conv = codegen_type(ctx, type);
     if (hir_type_is_bool(conv))
@@ -5452,148 +5454,148 @@ static struct HirValue codegen_sync_result(struct codegen *ctx, struct HirValue 
     return hir_emit_integral(&ctx->builder, value, conv);
 }
 
-static struct HirValue codegen_builtin_sync_add_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_add_and_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_add_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_and_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_and_and_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_and_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_bool_compare_and_swap(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_bool_compare_and_swap(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
     struct HirType *integer = codegen_sync_type(ctx, arg2->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue expected = codegen_sync_value(ctx, arg2, integer);
-    struct HirValue desired = codegen_sync_value(ctx, arg3, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *expected = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *desired = codegen_sync_value(ctx, arg3, integer);
 
-    struct HirValue success;
+    struct HirValue *success;
     hir_emit_atomic_cmpxchg(&ctx->builder, ptr, expected, desired, MIR_ATOMIC_SEQ_CST, MIR_ATOMIC_SEQ_CST, &success);
 
     return success;
 }
 
-static struct HirValue codegen_builtin_sync_fetch_and_add(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_fetch_and_add(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_fetch_add(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_fetch_and_and(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_fetch_and_and(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_fetch_and(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_fetch_and_max(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_fetch_and_max(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_fetch_max(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_fetch_and_min(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_fetch_and_min(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_fetch_min(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_fetch_and_nand(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_fetch_and_nand(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_fetch_nand(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_fetch_and_or(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_fetch_and_or(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_fetch_or(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_fetch_and_sub(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_fetch_and_sub(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_fetch_sub(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_fetch_and_xor(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_fetch_and_xor(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_fetch_xor(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
@@ -5605,97 +5607,97 @@ static void codegen_builtin_sync_lock_release(struct codegen *ctx, struct CallEx
     struct QualType *pointee = GetPointeeType(arg1->type->base);
 
     struct HirType *integer = codegen_sync_type(ctx, pointee->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue zero = hir_emit_zero(ctx->module, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *zero = hir_emit_zero(ctx->module, integer);
 
     struct MirInst *inst = hir_emit_store(&ctx->builder, ptr, zero);
     hir_set_ordering(inst, MIR_ATOMIC_RELEASE);
 }
 
-static struct HirValue codegen_builtin_sync_lock_test_and_set(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_lock_test_and_set(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_xchg(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_nand_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_nand_and_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_nand_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_or_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_or_and_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_or_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_sub_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_sub_and_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_sub_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_val_compare_and_swap(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_val_compare_and_swap(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue expected = codegen_sync_value(ctx, arg2, integer);
-    struct HirValue desired = codegen_sync_value(ctx, arg3, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *expected = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *desired = codegen_sync_value(ctx, arg3, integer);
 
-    struct HirValue success;
-    struct HirValue old = hir_emit_atomic_cmpxchg(&ctx->builder, ptr, expected, desired, MIR_ATOMIC_SEQ_CST,
-                                                  MIR_ATOMIC_SEQ_CST, &success);
+    struct HirValue *success;
+    struct HirValue *old = hir_emit_atomic_cmpxchg(&ctx->builder, ptr, expected, desired, MIR_ATOMIC_SEQ_CST,
+                                                   MIR_ATOMIC_SEQ_CST, &success);
 
     return codegen_sync_result(ctx, old, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_sync_xor_and_fetch(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sync_xor_and_fetch(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct HirType *integer = codegen_sync_type(ctx, expr->type->base);
-    struct HirValue ptr = codegen_sync_pointer(ctx, arg1, integer);
-    struct HirValue value = codegen_sync_value(ctx, arg2, integer);
+    struct HirValue *ptr = codegen_sync_pointer(ctx, arg1, integer);
+    struct HirValue *value = codegen_sync_value(ctx, arg2, integer);
 
     value = hir_emit_atomic_xor_fetch(&ctx->builder, ptr, value, MIR_ATOMIC_SEQ_CST);
     return codegen_sync_result(ctx, value, expr->type->base);
 }
 
-static void codegen_scoped_atomic_fence(struct codegen *ctx, struct HirValue scope, enum MirAtomicOrdering ordering,
+static void codegen_scoped_atomic_fence(struct codegen *ctx, struct HirValue *scope, enum MirAtomicOrdering ordering,
                                         struct MirBlock *next)
 {
     constexpr unsigned scopes[] = {
@@ -5727,13 +5729,13 @@ static void codegen_scoped_atomic_fence(struct codegen *ctx, struct HirValue sco
     }
 }
 
-static struct HirValue codegen_builtin_scoped_atomic_thread_fence(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_scoped_atomic_thread_fence(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct HirValue order = codegen_expr(ctx, arg1);
-    struct HirValue scope = codegen_expr(ctx, arg2);
+    struct HirValue *order = codegen_expr(ctx, arg1);
+    struct HirValue *scope = codegen_expr(ctx, arg2);
 
     u64 value;
     if (codegen_constant_integer(order, &value)) {
@@ -5743,21 +5745,21 @@ static struct HirValue codegen_builtin_scoped_atomic_thread_fence(struct codegen
         };
 
         if (value >= ARRAY_SIZE(orderings))
-            return (struct HirValue){};
+            return nullptr;
 
         if (orderings[value] == MIR_ATOMIC_RELAXED)
-            return (struct HirValue){};
+            return nullptr;
 
         enum MirAtomicOrdering ordering = orderings[value];
         if (codegen_constant_integer(scope, &value)) {
             hir_emit_fence(&ctx->builder, ordering);
-            return (struct HirValue){};
+            return nullptr;
         }
 
         struct MirBlock *bb_next = hir_block_new(&ctx->builder);
         codegen_scoped_atomic_fence(ctx, scope, ordering, bb_next);
         hir_builder_append(&ctx->builder, bb_next);
-        return (struct HirValue){};
+        return nullptr;
     }
 
     struct MirBlock *bb_acquire = hir_block_new(&ctx->builder);
@@ -5788,46 +5790,46 @@ static struct HirValue codegen_builtin_scoped_atomic_thread_fence(struct codegen
     codegen_scoped_atomic_fence(ctx, scope, MIR_ATOMIC_SEQ_CST, bb_cont);
 
     hir_builder_append(&ctx->builder, bb_cont);
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_count_signbit(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_count_signbit(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
-    struct HirValue result = hir_emit_clrsb(&ctx->builder, value);
+    struct HirValue *value = codegen_expr(ctx, arg);
+    struct HirValue *result = hir_emit_clrsb(&ctx->builder, value);
     return codegen_cast(ctx, result, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_count_zero(struct codegen *ctx, struct CallExpr *expr, bool leading)
+static struct HirValue *codegen_builtin_count_zero(struct codegen *ctx, struct CallExpr *expr, bool leading)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg1);
+    struct HirValue *value = codegen_expr(ctx, arg1);
 
     if (list_is_singular(&expr->args)) {
         bool is_zero_poison = target_x86_64(ctx->target);
-        struct HirValue result = leading ? hir_emit_clz(&ctx->builder, value, is_zero_poison)
-                                         : hir_emit_ctz(&ctx->builder, value, is_zero_poison);
+        struct HirValue *result = leading ? hir_emit_clz(&ctx->builder, value, is_zero_poison)
+                                          : hir_emit_ctz(&ctx->builder, value, is_zero_poison);
         return codegen_cast(ctx, result, expr->type->base);
     }
 
     auto arg2 = list_next_entry(arg1, node);
-    struct HirValue result =
+    struct HirValue *result =
         leading ? hir_emit_clz(&ctx->builder, value, true) : hir_emit_ctz(&ctx->builder, value, true);
     result = hir_emit_integral(&ctx->builder, result, hir_type_i32());
 
-    struct HirValue zero = codegen_zero(ctx, arg1->type->base);
-    struct HirValue is_zero = hir_emit_eq(&ctx->builder, value, zero);
-    struct HirValue fallback = codegen_expr(ctx, arg2);
+    struct HirValue *zero = codegen_zero(ctx, arg1->type->base);
+    struct HirValue *is_zero = hir_emit_eq(&ctx->builder, value, zero);
+    struct HirValue *fallback = codegen_expr(ctx, arg2);
 
     result = hir_emit_select(&ctx->builder, is_zero, fallback, result);
     return codegen_cast(ctx, result, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_elementwise_abs(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_elementwise_abs(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
 
     struct Type *scalar = GetScalarType(arg->type->base);
     if (IsFloatingType(scalar))
@@ -5836,15 +5838,15 @@ static struct HirValue codegen_builtin_elementwise_abs(struct codegen *ctx, stru
     return hir_emit_abs(&ctx->builder, value, false);
 }
 
-static struct HirValue codegen_builtin_elementwise_funnel_shift(struct codegen *ctx, struct CallExpr *expr, bool left)
+static struct HirValue *codegen_builtin_elementwise_funnel_shift(struct codegen *ctx, struct CallExpr *expr, bool left)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue lhs = codegen_expr(ctx, arg1);
-    struct HirValue rhs = codegen_expr(ctx, arg2);
-    struct HirValue amount = codegen_expr(ctx, arg3);
+    struct HirValue *lhs = codegen_expr(ctx, arg1);
+    struct HirValue *rhs = codegen_expr(ctx, arg2);
+    struct HirValue *amount = codegen_expr(ctx, arg3);
 
     if (left)
         return hir_emit_fshl(&ctx->builder, lhs, rhs, amount);
@@ -5852,16 +5854,16 @@ static struct HirValue codegen_builtin_elementwise_funnel_shift(struct codegen *
     return hir_emit_fshr(&ctx->builder, lhs, rhs, amount);
 }
 
-static struct HirValue codegen_builtin_elementwise_count_zero(struct codegen *ctx, struct CallExpr *expr, bool leading)
+static struct HirValue *codegen_builtin_elementwise_count_zero(struct codegen *ctx, struct CallExpr *expr, bool leading)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg1);
+    struct HirValue *value = codegen_expr(ctx, arg1);
 
     if (list_is_singular(&expr->args))
         return leading ? hir_emit_clz(&ctx->builder, value, true) : hir_emit_ctz(&ctx->builder, value, true);
 
     auto arg2 = list_next_entry(arg1, node);
-    struct HirValue result =
+    struct HirValue *result =
         leading ? hir_emit_clz(&ctx->builder, value, true) : hir_emit_ctz(&ctx->builder, value, true);
 
     struct Type *canon = type_canonical(arg1->type->base);
@@ -5869,21 +5871,21 @@ static struct HirValue codegen_builtin_elementwise_count_zero(struct codegen *ct
         auto vector = container_of(canon, struct VectorType, type);
         struct HirType *type = hir_type_vector(ctx->module, hir_type_bool(), vector->count);
 
-        struct HirValue zero = codegen_zero(ctx, arg1->type->base);
-        struct HirValue is_zero = hir_emit_vec_eq(&ctx->builder, value, zero, type);
+        struct HirValue *zero = codegen_zero(ctx, arg1->type->base);
+        struct HirValue *is_zero = hir_emit_vec_eq(&ctx->builder, value, zero, type);
 
-        struct HirValue fallback = codegen_expr(ctx, arg2);
+        struct HirValue *fallback = codegen_expr(ctx, arg2);
         return hir_emit_vec_ternary(&ctx->builder, is_zero, fallback, result);
     }
 
-    struct HirValue zero = codegen_zero(ctx, arg1->type->base);
-    struct HirValue is_zero = hir_emit_eq(&ctx->builder, value, zero);
+    struct HirValue *zero = codegen_zero(ctx, arg1->type->base);
+    struct HirValue *is_zero = hir_emit_eq(&ctx->builder, value, zero);
 
-    struct HirValue fallback = codegen_expr(ctx, arg2);
+    struct HirValue *fallback = codegen_expr(ctx, arg2);
     return hir_emit_select(&ctx->builder, is_zero, fallback, result);
 }
 
-static struct HirValue codegen_builtin_constant_p(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_constant_p(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
 
@@ -5898,62 +5900,62 @@ static struct HirValue codegen_builtin_constant_p(struct codegen *ctx, struct Ca
     if (!IsArithmeticType(canon) || IsComplexIntegerType(canon))
         return codegen_iconst(ctx, expr->type->base, u64_to_mpi(0));
 
-    struct HirValue value = codegen_expr(ctx, arg);
-    struct HirValue result = hir_emit_is_constant(&ctx->builder, value);
+    struct HirValue *value = codegen_expr(ctx, arg);
+    struct HirValue *result = hir_emit_is_constant(&ctx->builder, value);
     return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, expr->type->base));
 }
 
-static struct HirValue codegen_builtin_cos(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_cos(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_cos(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_cosh(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_cosh(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_cosh(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_exp(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_exp(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_exp(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_exp10(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_exp10(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_exp10(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_exp2(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_exp2(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_exp2(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_fma(struct codegen *ctx, struct CallExpr *expr, bool always_const)
+static struct HirValue *codegen_builtin_fma(struct codegen *ctx, struct CallExpr *expr, bool always_const)
 {
     if (ctx->ast->driver->math_errno && !always_const)
         return codegen_call(ctx, expr);
@@ -5962,26 +5964,26 @@ static struct HirValue codegen_builtin_fma(struct codegen *ctx, struct CallExpr 
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue val = codegen_expr(ctx, arg1);
-    struct HirValue mul = codegen_expr(ctx, arg2);
-    struct HirValue add = codegen_expr(ctx, arg3);
+    struct HirValue *val = codegen_expr(ctx, arg1);
+    struct HirValue *mul = codegen_expr(ctx, arg2);
+    struct HirValue *add = codegen_expr(ctx, arg3);
 
     return hir_emit_fma(&ctx->builder, val, mul, add);
 }
 
-static struct HirValue codegen_builtin_fmod(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_fmod(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
-    struct HirValue lhs = codegen_expr(ctx, arg1);
-    struct HirValue rhs = codegen_expr(ctx, arg2);
+    struct HirValue *lhs = codegen_expr(ctx, arg1);
+    struct HirValue *rhs = codegen_expr(ctx, arg2);
     return hir_emit_fmod(&ctx->builder, lhs, rhs);
 }
 
-static struct HirValue codegen_builtin_fpclassify(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_fpclassify(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -5995,39 +5997,39 @@ static struct HirValue codegen_builtin_fpclassify(struct codegen *ctx, struct Ca
     struct MirBlock *bb_inf = hir_block_new(&ctx->builder);
     struct MirBlock *bb_finite = hir_block_new(&ctx->builder);
 
-    struct HirValue value = codegen_expr(ctx, arg6);
-    struct HirValue zero = codegen_zero(ctx, arg6->type->base);
-    struct HirValue is_zero = hir_emit_eq(&ctx->builder, value, zero);
-    struct HirValue zero_result = codegen_expr(ctx, arg5);
+    struct HirValue *value = codegen_expr(ctx, arg6);
+    struct HirValue *zero = codegen_zero(ctx, arg6->type->base);
+    struct HirValue *is_zero = hir_emit_eq(&ctx->builder, value, zero);
+    struct HirValue *zero_result = codegen_expr(ctx, arg5);
     struct MirBlock *zero_pred = ctx->builder.builder.current;
     hir_emit_brif(&ctx->builder, is_zero, bb_result, bb_nan);
 
     hir_builder_append(&ctx->builder, bb_nan);
-    struct HirValue is_nan = hir_emit_uno(&ctx->builder, value, value);
-    struct HirValue nan_result = codegen_expr(ctx, arg1);
+    struct HirValue *is_nan = hir_emit_uno(&ctx->builder, value, value);
+    struct HirValue *nan_result = codegen_expr(ctx, arg1);
     struct MirBlock *nan_pred = ctx->builder.builder.current;
     hir_emit_brif(&ctx->builder, is_nan, bb_result, bb_inf);
 
     hir_builder_append(&ctx->builder, bb_inf);
-    struct HirValue magnitude = hir_emit_fabs(&ctx->builder, value);
+    struct HirValue *magnitude = hir_emit_fabs(&ctx->builder, value);
     struct mpf_type semantics = type_float_semantics(ctx->ast, arg6->type->base);
-    struct HirValue infinity = codegen_fconst(ctx, arg6->type->base, mpf_inf(false, semantics));
-    struct HirValue is_inf = hir_emit_eq(&ctx->builder, magnitude, infinity);
-    struct HirValue inf_result = codegen_expr(ctx, arg2);
+    struct HirValue *infinity = codegen_fconst(ctx, arg6->type->base, mpf_inf(false, semantics));
+    struct HirValue *is_inf = hir_emit_eq(&ctx->builder, magnitude, infinity);
+    struct HirValue *inf_result = codegen_expr(ctx, arg2);
     struct MirBlock *inf_pred = ctx->builder.builder.current;
     hir_emit_brif(&ctx->builder, is_inf, bb_result, bb_finite);
 
     hir_builder_append(&ctx->builder, bb_finite);
-    struct HirValue minimum = codegen_fconst(ctx, arg6->type->base, mpf_min_normal(semantics));
-    struct HirValue is_normal = hir_emit_uge(&ctx->builder, magnitude, minimum);
-    struct HirValue normal_result = codegen_expr(ctx, arg3);
-    struct HirValue subnormal_result = codegen_expr(ctx, arg4);
-    struct HirValue finite_result = hir_emit_select(&ctx->builder, is_normal, normal_result, subnormal_result);
+    struct HirValue *minimum = codegen_fconst(ctx, arg6->type->base, mpf_min_normal(semantics));
+    struct HirValue *is_normal = hir_emit_uge(&ctx->builder, magnitude, minimum);
+    struct HirValue *normal_result = codegen_expr(ctx, arg3);
+    struct HirValue *subnormal_result = codegen_expr(ctx, arg4);
+    struct HirValue *finite_result = hir_emit_select(&ctx->builder, is_normal, normal_result, subnormal_result);
     struct MirBlock *finite_pred = ctx->builder.builder.current;
     hir_emit_br(&ctx->builder, bb_result);
 
     hir_builder_append(&ctx->builder, bb_result);
-    struct HirValue result = hir_emit_phi(&ctx->builder, codegen_type(ctx, expr->type->base));
+    struct HirValue *result = hir_emit_phi(&ctx->builder, codegen_type(ctx, expr->type->base));
     hir_phi_add_incoming(&ctx->builder, result, zero_pred, zero_result);
     hir_phi_add_incoming(&ctx->builder, result, nan_pred, nan_result);
     hir_phi_add_incoming(&ctx->builder, result, inf_pred, inf_result);
@@ -6036,38 +6038,38 @@ static struct HirValue codegen_builtin_fpclassify(struct codegen *ctx, struct Ca
     return result;
 }
 
-static struct HirValue codegen_builtin_is_aligned(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_is_aligned(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct HirValue value = codegen_expr(ctx, arg1);
-    struct HirValue alignment = codegen_expr(ctx, arg2);
+    struct HirValue *value = codegen_expr(ctx, arg1);
+    struct HirValue *alignment = codegen_expr(ctx, arg2);
 
-    struct HirValue mask;
-    if (hir_type_is_pointer(value.type)) {
+    struct HirValue *mask;
+    if (hir_type_is_pointer(value->type)) {
         alignment = hir_emit_integral(&ctx->builder, alignment, hir_type_u64());
         mask = hir_emit_sub_imm(&ctx->builder, alignment, u64_to_mpi(1));
         value = hir_emit_ptr_to_int(&ctx->builder, value, hir_type_u64());
     } else {
-        auto integer = container_of(value.type, struct HirIntegerType, type);
+        auto integer = container_of(value->type, struct HirIntegerType, type);
         struct HirType *type =
-            hir_type_integer(ctx->module, value.type->size, value.type->alignment, integer->IsBitInt, false);
+            hir_type_integer(ctx->module, value->type->size, value->type->alignment, integer->IsBitInt, false);
 
         alignment = hir_emit_integral(&ctx->builder, alignment, type);
         mask = hir_emit_sub_imm(&ctx->builder, alignment, u64_to_mpi(1));
         value = hir_emit_integral(&ctx->builder, value, type);
     }
 
-    struct HirValue result = hir_emit_and(&ctx->builder, value, mask);
-    return hir_emit_eq(&ctx->builder, result, hir_emit_zero(ctx->module, result.type));
+    struct HirValue *result = hir_emit_and(&ctx->builder, value, mask);
+    return hir_emit_eq(&ctx->builder, result, hir_emit_zero(ctx->module, result->type));
 }
 
-static struct HirValue codegen_builtin_isfpclass(struct codegen *ctx, struct CallExpr *expr, u32 mask)
+static struct HirValue *codegen_builtin_isfpclass(struct codegen *ctx, struct CallExpr *expr, u32 mask)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
-    struct HirValue result = hir_emit_is_fp_class(&ctx->builder, value, mask);
+    struct HirValue *value = codegen_expr(ctx, arg);
+    struct HirValue *result = hir_emit_is_fp_class(&ctx->builder, value, mask);
     return hir_emit_bool_to_int(&ctx->builder, result, codegen_type(ctx, expr->type->base));
 }
 
@@ -6089,15 +6091,15 @@ static enum BuiltinFunctionClass codegen_builtin_function(struct CallExpr *expr)
     return container_of(attr, struct BuiltinAttr, attr)->builtin;
 }
 
-static struct HirValue codegen_builtin_float_compare(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_float_compare(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct HirValue lhs = codegen_expr(ctx, arg1);
-    struct HirValue rhs = codegen_expr(ctx, arg2);
+    struct HirValue *lhs = codegen_expr(ctx, arg1);
+    struct HirValue *rhs = codegen_expr(ctx, arg2);
 
-    struct HirValue cmp;
+    struct HirValue *cmp;
     switch (codegen_builtin_function(expr)) {
     case BI__builtin_isgreater:
         cmp = hir_emit_gt(&ctx->builder, lhs, rhs);
@@ -6124,105 +6126,105 @@ static struct HirValue codegen_builtin_float_compare(struct codegen *ctx, struct
     return hir_emit_bool_to_int(&ctx->builder, cmp, codegen_type(ctx, expr->type->base));
 }
 
-static struct HirValue codegen_builtin_isinf_sign(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_isinf_sign(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
-    struct HirValue magnitude = hir_emit_fabs(&ctx->builder, value);
+    struct HirValue *value = codegen_expr(ctx, arg);
+    struct HirValue *magnitude = hir_emit_fabs(&ctx->builder, value);
     struct mpf_type semantics = type_float_semantics(ctx->ast, arg->type->base);
-    struct HirValue infinity = codegen_fconst(ctx, arg->type->base, mpf_inf(false, semantics));
-    struct HirValue is_infinity = hir_emit_eq(&ctx->builder, magnitude, infinity);
+    struct HirValue *infinity = codegen_fconst(ctx, arg->type->base, mpf_inf(false, semantics));
+    struct HirValue *is_infinity = hir_emit_eq(&ctx->builder, magnitude, infinity);
 
-    struct HirType *type = hir_type_integer(ctx->module, value.type->size, value.type->alignment, false, true);
-    struct HirValue cast = hir_emit_bitcast(&ctx->builder, value, type);
-    struct HirValue is_negative = hir_emit_lt(&ctx->builder, cast, hir_emit_zero(ctx->module, type));
+    struct HirType *type = hir_type_integer(ctx->module, value->type->size, value->type->alignment, false, true);
+    struct HirValue *cast = hir_emit_bitcast(&ctx->builder, value, type);
+    struct HirValue *is_negative = hir_emit_lt(&ctx->builder, cast, hir_emit_zero(ctx->module, type));
 
-    struct HirValue zero = codegen_zero(ctx, expr->type->base);
-    struct HirValue negative_one = codegen_iconst(ctx, expr->type->base, u64_to_mpi(-1));
-    struct HirValue positive_one = codegen_iconst(ctx, expr->type->base, u64_to_mpi(1));
-    struct HirValue sign = hir_emit_select(&ctx->builder, is_negative, negative_one, positive_one);
+    struct HirValue *zero = codegen_zero(ctx, expr->type->base);
+    struct HirValue *negative_one = codegen_iconst(ctx, expr->type->base, u64_to_mpi(-1));
+    struct HirValue *positive_one = codegen_iconst(ctx, expr->type->base, u64_to_mpi(1));
+    struct HirValue *sign = hir_emit_select(&ctx->builder, is_negative, negative_one, positive_one);
     return hir_emit_select(&ctx->builder, is_infinity, sign, zero);
 }
 
-static struct HirValue codegen_builtin_ldexp(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_ldexp(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
-    struct HirValue value = codegen_expr(ctx, arg1);
-    struct HirValue exp = codegen_expr(ctx, arg2);
+    struct HirValue *value = codegen_expr(ctx, arg1);
+    struct HirValue *exp = codegen_expr(ctx, arg2);
     return hir_emit_ldexp(&ctx->builder, value, exp);
 }
 
-static struct HirValue codegen_builtin_llrint(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_llrint(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_llrint(&ctx->builder, value, codegen_type(ctx, expr->type->base));
 }
 
-static struct HirValue codegen_builtin_llround(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_llround(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_llround(&ctx->builder, value, codegen_type(ctx, expr->type->base));
 }
 
-static struct HirValue codegen_builtin_log(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_log(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_log(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_log10(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_log10(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_log10(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_log2(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_log2(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_log2(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_lrint(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_lrint(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_lrint(&ctx->builder, value, codegen_type(ctx, expr->type->base));
 }
 
-static struct HirValue codegen_builtin_lround(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_lround(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_lround(&ctx->builder, value, codegen_type(ctx, expr->type->base));
 }
 
@@ -6244,15 +6246,15 @@ static bool codegen_builtin_chk(struct codegen *ctx, struct Expr *len, struct Ex
     return size_num == u64(-1) || len_num <= size_num;
 }
 
-static bool codegen_builtin_memcpy(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
+static bool codegen_builtin_memcpy(struct codegen *ctx, struct CallExpr *expr, struct HirValue **result)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue dst = codegen_expr(ctx, arg1);
-    struct HirValue src = codegen_expr(ctx, arg2);
-    struct HirValue len = codegen_expr(ctx, arg3);
+    struct HirValue *dst = codegen_expr(ctx, arg1);
+    struct HirValue *src = codegen_expr(ctx, arg2);
+    struct HirValue *len = codegen_expr(ctx, arg3);
     len = codegen_cast(ctx, len, GetSizeType(ctx->ast)->base);
 
     *result = dst;
@@ -6260,7 +6262,7 @@ static bool codegen_builtin_memcpy(struct codegen *ctx, struct CallExpr *expr, s
     return true;
 }
 
-static bool codegen_builtin_memcpy_chk(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
+static bool codegen_builtin_memcpy_chk(struct codegen *ctx, struct CallExpr *expr, struct HirValue **result)
 {
     auto dst = list_first_entry(&expr->args, struct Expr, node);
     auto src = list_next_entry(dst, node);
@@ -6273,14 +6275,14 @@ static bool codegen_builtin_memcpy_chk(struct codegen *ctx, struct CallExpr *exp
     return codegen_builtin_memcpy(ctx, expr, result);
 }
 
-static struct HirValue codegen_builtin_memcpy_inline(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_memcpy_inline(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue dst = codegen_expr(ctx, arg1);
-    struct HirValue src = codegen_expr(ctx, arg2);
+    struct HirValue *dst = codegen_expr(ctx, arg1);
+    struct HirValue *src = codegen_expr(ctx, arg2);
 
     struct ExprConstant *constant = expr_evaluate(ctx->ast, arg3);
     auto len = container_of(constant, struct IntegerConstant, constant);
@@ -6288,34 +6290,34 @@ static struct HirValue codegen_builtin_memcpy_inline(struct codegen *ctx, struct
     u64 size = mps_to_u64(len->value);
     hir_emit_memcpy_inline(&ctx->builder, dst, src, size);
 
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_mempcpy(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_mempcpy(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue dst = codegen_expr(ctx, arg1);
-    struct HirValue src = codegen_expr(ctx, arg2);
-    struct HirValue len = codegen_expr(ctx, arg3);
+    struct HirValue *dst = codegen_expr(ctx, arg1);
+    struct HirValue *src = codegen_expr(ctx, arg2);
+    struct HirValue *len = codegen_expr(ctx, arg3);
     hir_emit_memcpy(&ctx->builder, dst, src, len);
 
-    struct HirValue addr = hir_emit_bitcast(&ctx->builder, dst, hir_type_pointer(ctx->module, hir_type_u8()));
-    struct HirValue end = hir_emit_ptr_stride(&ctx->builder, addr, len);
+    struct HirValue *addr = hir_emit_bitcast(&ctx->builder, dst, hir_type_pointer(ctx->module, hir_type_u8()));
+    struct HirValue *end = hir_emit_ptr_stride(&ctx->builder, addr, len);
     return hir_emit_bitcast(&ctx->builder, end, codegen_type(ctx, expr->type->base));
 }
 
-static bool codegen_builtin_memmove(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
+static bool codegen_builtin_memmove(struct codegen *ctx, struct CallExpr *expr, struct HirValue **result)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue dst = codegen_expr(ctx, arg1);
-    struct HirValue src = codegen_expr(ctx, arg2);
-    struct HirValue len = codegen_expr(ctx, arg3);
+    struct HirValue *dst = codegen_expr(ctx, arg1);
+    struct HirValue *src = codegen_expr(ctx, arg2);
+    struct HirValue *len = codegen_expr(ctx, arg3);
     len = codegen_cast(ctx, len, GetSizeType(ctx->ast)->base);
 
     *result = dst;
@@ -6323,7 +6325,7 @@ static bool codegen_builtin_memmove(struct codegen *ctx, struct CallExpr *expr, 
     return true;
 }
 
-static bool codegen_builtin_memmove_chk(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
+static bool codegen_builtin_memmove_chk(struct codegen *ctx, struct CallExpr *expr, struct HirValue **result)
 {
     auto dst = list_first_entry(&expr->args, struct Expr, node);
     auto src = list_next_entry(dst, node);
@@ -6336,17 +6338,17 @@ static bool codegen_builtin_memmove_chk(struct codegen *ctx, struct CallExpr *ex
     return codegen_builtin_memmove(ctx, expr, result);
 }
 
-static bool codegen_builtin_memset(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
+static bool codegen_builtin_memset(struct codegen *ctx, struct CallExpr *expr, struct HirValue **result)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue dst = codegen_expr(ctx, arg1);
-    struct HirValue src = codegen_expr(ctx, arg2);
+    struct HirValue *dst = codegen_expr(ctx, arg1);
+    struct HirValue *src = codegen_expr(ctx, arg2);
     src = codegen_cast(ctx, src, GetUCharType(ctx->ast)->base);
 
-    struct HirValue len = codegen_expr(ctx, arg3);
+    struct HirValue *len = codegen_expr(ctx, arg3);
     len = codegen_cast(ctx, len, GetSizeType(ctx->ast)->base);
 
     *result = dst;
@@ -6354,7 +6356,7 @@ static bool codegen_builtin_memset(struct codegen *ctx, struct CallExpr *expr, s
     return true;
 }
 
-static bool codegen_builtin_memset_chk(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
+static bool codegen_builtin_memset_chk(struct codegen *ctx, struct CallExpr *expr, struct HirValue **result)
 {
     auto dst = list_first_entry(&expr->args, struct Expr, node);
     auto value = list_next_entry(dst, node);
@@ -6367,14 +6369,14 @@ static bool codegen_builtin_memset_chk(struct codegen *ctx, struct CallExpr *exp
     return codegen_builtin_memset(ctx, expr, result);
 }
 
-static struct HirValue codegen_builtin_memset_inline(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_memset_inline(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue dst = codegen_expr(ctx, arg1);
-    struct HirValue val = codegen_expr(ctx, arg2);
+    struct HirValue *dst = codegen_expr(ctx, arg1);
+    struct HirValue *val = codegen_expr(ctx, arg2);
     val = codegen_cast(ctx, val, GetUCharType(ctx->ast)->base);
 
     struct ExprConstant *constant = expr_evaluate(ctx->ast, arg3);
@@ -6383,10 +6385,10 @@ static struct HirValue codegen_builtin_memset_inline(struct codegen *ctx, struct
     u64 size = mps_to_u64(len->value);
     hir_emit_memset_inline(&ctx->builder, dst, val, size);
 
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_object_size(struct codegen *ctx, struct CallExpr *expr, bool dynamic)
+static struct HirValue *codegen_builtin_object_size(struct codegen *ctx, struct CallExpr *expr, bool dynamic)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -6401,46 +6403,46 @@ static struct HirValue codegen_builtin_object_size(struct codegen *ctx, struct C
     if (mps_to_s64(integral->value) == 3)
         return hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(0));
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
     return hir_emit_object_size(&ctx->builder, ptr, mps_to_s64(integral->value) & 2, dynamic);
 }
 
-static struct HirValue codegen_builtin_parity(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_parity(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
-    struct HirValue result = hir_emit_parity(&ctx->builder, value);
+    struct HirValue *value = codegen_expr(ctx, arg);
+    struct HirValue *result = hir_emit_parity(&ctx->builder, value);
     return codegen_cast(ctx, result, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_popcount(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_popcount(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
-    struct HirValue result = hir_emit_popcnt(&ctx->builder, value);
+    struct HirValue *value = codegen_expr(ctx, arg);
+    struct HirValue *result = hir_emit_popcnt(&ctx->builder, value);
     return codegen_cast(ctx, result, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_pow(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_pow(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
-    struct HirValue lhs = codegen_expr(ctx, arg1);
-    struct HirValue rhs = codegen_expr(ctx, arg2);
+    struct HirValue *lhs = codegen_expr(ctx, arg1);
+    struct HirValue *rhs = codegen_expr(ctx, arg2);
     return hir_emit_pow(&ctx->builder, lhs, rhs);
 }
 
-static struct HirValue codegen_builtin_reduce_assoc_fadd(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_reduce_assoc_fadd(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
 
-    struct HirValue value = codegen_expr(ctx, arg1);
+    struct HirValue *value = codegen_expr(ctx, arg1);
     struct HirType *type = codegen_type(ctx, expr->type->base);
 
-    struct HirValue start;
+    struct HirValue *start;
     if (list_is_singular(&expr->args)) {
         struct mpf zero = f64_to_mpf(-0.0, mpf_f64);
         start = hir_emit_float(ctx->module, type, zero);
@@ -6452,30 +6454,30 @@ static struct HirValue codegen_builtin_reduce_assoc_fadd(struct codegen *ctx, st
     return hir_emit_reduce_fadd(&ctx->builder, start, value);
 }
 
-static struct HirValue codegen_builtin_signbit(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_signbit(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
 
-    struct HirType *type = hir_type_integer(ctx->module, value.type->size, value.type->alignment, false, true);
-    struct HirValue cast = hir_emit_bitcast(&ctx->builder, value, type);
+    struct HirType *type = hir_type_integer(ctx->module, value->type->size, value->type->alignment, false, true);
+    struct HirValue *cast = hir_emit_bitcast(&ctx->builder, value, type);
 
-    struct HirValue zero = hir_emit_zero(ctx->module, type);
-    struct HirValue sign = hir_emit_lt(&ctx->builder, cast, zero);
+    struct HirValue *zero = hir_emit_zero(ctx->module, type);
+    struct HirValue *sign = hir_emit_lt(&ctx->builder, cast, zero);
     return hir_emit_bool_to_int(&ctx->builder, sign, codegen_type(ctx, expr->type->base));
 }
 
-static struct HirValue codegen_builtin_sin(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sin(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_sin(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_sincos(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sincos(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
@@ -6484,19 +6486,19 @@ static struct HirValue codegen_builtin_sincos(struct codegen *ctx, struct CallEx
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue value = codegen_expr(ctx, arg1);
-    struct HirValue sinp = codegen_expr(ctx, arg2);
-    struct HirValue cosp = codegen_expr(ctx, arg3);
+    struct HirValue *value = codegen_expr(ctx, arg1);
+    struct HirValue *sinp = codegen_expr(ctx, arg2);
+    struct HirValue *cosp = codegen_expr(ctx, arg3);
 
-    struct HirValue cos;
-    struct HirValue sin = hir_emit_sincos(&ctx->builder, value, &cos);
+    struct HirValue *cos;
+    struct HirValue *sin = hir_emit_sincos(&ctx->builder, value, &cos);
 
     hir_emit_store(&ctx->builder, sinp, sin);
     hir_emit_store(&ctx->builder, cosp, cos);
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_sincospi(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sincospi(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
@@ -6505,169 +6507,169 @@ static struct HirValue codegen_builtin_sincospi(struct codegen *ctx, struct Call
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue value = codegen_expr(ctx, arg1);
-    struct HirValue sinp = codegen_expr(ctx, arg2);
-    struct HirValue cosp = codegen_expr(ctx, arg3);
+    struct HirValue *value = codegen_expr(ctx, arg1);
+    struct HirValue *sinp = codegen_expr(ctx, arg2);
+    struct HirValue *cosp = codegen_expr(ctx, arg3);
 
-    struct HirValue cos;
-    struct HirValue sin = hir_emit_sincospi(&ctx->builder, value, &cos);
+    struct HirValue *cos;
+    struct HirValue *sin = hir_emit_sincospi(&ctx->builder, value, &cos);
 
     hir_emit_store(&ctx->builder, sinp, sin);
     hir_emit_store(&ctx->builder, cosp, cos);
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static struct HirValue codegen_builtin_sinh(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sinh(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_sinh(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_sqrt(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_sqrt(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_sqrt(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_stdc_bit_ceil(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_stdc_bit_ceil(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
 
     struct MirBlock *bb_small = ctx->builder.builder.current;
     struct MirBlock *bb_large = hir_block_new(&ctx->builder);
     struct MirBlock *bb_next = hir_block_new(&ctx->builder);
 
-    struct HirValue one = hir_emit_integer(ctx->module, value.type, u64_to_mpi(1));
+    struct HirValue *one = hir_emit_integer(ctx->module, value->type, u64_to_mpi(1));
     hir_emit_brif(&ctx->builder, hir_emit_le(&ctx->builder, value, one), bb_next, bb_large);
 
     hir_builder_append(&ctx->builder, bb_large);
-    struct HirValue count = hir_emit_clz(&ctx->builder, hir_emit_sub(&ctx->builder, value, one), false);
-    struct HirValue width = hir_emit_integer(ctx->module, value.type, u64_to_mpi(value.type->size - 1));
-    struct HirValue shift = hir_emit_sub(&ctx->builder, width, count);
-    struct HirValue two = hir_emit_integer(ctx->module, value.type, u64_to_mpi(2));
+    struct HirValue *count = hir_emit_clz(&ctx->builder, hir_emit_sub(&ctx->builder, value, one), false);
+    struct HirValue *width = hir_emit_integer(ctx->module, value->type, u64_to_mpi(value->type->size - 1));
+    struct HirValue *shift = hir_emit_sub(&ctx->builder, width, count);
+    struct HirValue *two = hir_emit_integer(ctx->module, value->type, u64_to_mpi(2));
     value = hir_emit_shl(&ctx->builder, two, shift);
     hir_emit_br(&ctx->builder, bb_next);
 
     hir_builder_append(&ctx->builder, bb_next);
-    struct HirValue result = hir_emit_phi(&ctx->builder, value.type);
+    struct HirValue *result = hir_emit_phi(&ctx->builder, value->type);
     hir_phi_add_incoming(&ctx->builder, result, bb_small, one);
     hir_phi_add_incoming(&ctx->builder, result, bb_large, value);
     return result;
 }
 
-static struct HirValue codegen_builtin_stdc_bit_floor(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_stdc_bit_floor(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
-    struct HirValue zero = hir_emit_zero(ctx->module, value.type);
-    struct HirValue one = hir_emit_integer(ctx->module, value.type, u64_to_mpi(1));
-    struct HirValue count = hir_emit_clz(&ctx->builder, value, true);
-    struct HirValue width = hir_emit_integer(ctx->module, value.type, u64_to_mpi(value.type->size - 1));
-    struct HirValue shift = hir_emit_sub(&ctx->builder, width, count);
-    struct HirValue floor = hir_emit_shl(&ctx->builder, one, shift);
+    struct HirValue *value = codegen_expr(ctx, arg);
+    struct HirValue *zero = hir_emit_zero(ctx->module, value->type);
+    struct HirValue *one = hir_emit_integer(ctx->module, value->type, u64_to_mpi(1));
+    struct HirValue *count = hir_emit_clz(&ctx->builder, value, true);
+    struct HirValue *width = hir_emit_integer(ctx->module, value->type, u64_to_mpi(value->type->size - 1));
+    struct HirValue *shift = hir_emit_sub(&ctx->builder, width, count);
+    struct HirValue *floor = hir_emit_shl(&ctx->builder, one, shift);
     return hir_emit_select(&ctx->builder, hir_emit_eq(&ctx->builder, value, zero), zero, floor);
 }
 
-static struct HirValue codegen_builtin_stdc_bit_width(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_stdc_bit_width(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
-    struct HirValue width = hir_emit_integer(ctx->module, value.type, u64_to_mpi(value.type->size));
+    struct HirValue *value = codegen_expr(ctx, arg);
+    struct HirValue *width = hir_emit_integer(ctx->module, value->type, u64_to_mpi(value->type->size));
     value = hir_emit_sub(&ctx->builder, width, hir_emit_clz(&ctx->builder, value, false));
     return codegen_cast(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_stdc_count_zeros(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_stdc_count_zeros(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
-    struct HirValue width = hir_emit_integer(ctx->module, value.type, u64_to_mpi(value.type->size));
+    struct HirValue *value = codegen_expr(ctx, arg);
+    struct HirValue *width = hir_emit_integer(ctx->module, value->type, u64_to_mpi(value->type->size));
     value = hir_emit_sub(&ctx->builder, width, hir_emit_popcnt(&ctx->builder, value));
     return codegen_cast(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_stdc_first_leading_one(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_stdc_first_leading_one(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
-    struct HirValue count = hir_emit_clz(&ctx->builder, value, false);
+    struct HirValue *value = codegen_expr(ctx, arg);
+    struct HirValue *count = hir_emit_clz(&ctx->builder, value, false);
     count = hir_emit_add_imm(&ctx->builder, count, u64_to_mpi(1));
-    struct HirValue zero = hir_emit_zero(ctx->module, value.type);
+    struct HirValue *zero = hir_emit_zero(ctx->module, value->type);
     value = hir_emit_select(&ctx->builder, hir_emit_eq(&ctx->builder, value, zero), zero, count);
     return codegen_cast(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_stdc_first_leading_zero(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_stdc_first_leading_zero(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     value = hir_emit_not(&ctx->builder, value);
-    struct HirValue count = hir_emit_clz(&ctx->builder, value, false);
+    struct HirValue *count = hir_emit_clz(&ctx->builder, value, false);
     count = hir_emit_add_imm(&ctx->builder, count, u64_to_mpi(1));
-    struct HirValue zero = hir_emit_zero(ctx->module, value.type);
+    struct HirValue *zero = hir_emit_zero(ctx->module, value->type);
     value = hir_emit_select(&ctx->builder, hir_emit_eq(&ctx->builder, value, zero), zero, count);
     return codegen_cast(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_stdc_first_trailing_one(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_stdc_first_trailing_one(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
-    struct HirValue count = hir_emit_ctz(&ctx->builder, value, false);
+    struct HirValue *value = codegen_expr(ctx, arg);
+    struct HirValue *count = hir_emit_ctz(&ctx->builder, value, false);
     count = hir_emit_add_imm(&ctx->builder, count, u64_to_mpi(1));
-    struct HirValue zero = hir_emit_zero(ctx->module, value.type);
+    struct HirValue *zero = hir_emit_zero(ctx->module, value->type);
     value = hir_emit_select(&ctx->builder, hir_emit_eq(&ctx->builder, value, zero), zero, count);
     return codegen_cast(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_stdc_first_trailing_zero(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_stdc_first_trailing_zero(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     value = hir_emit_not(&ctx->builder, value);
-    struct HirValue count = hir_emit_ctz(&ctx->builder, value, false);
+    struct HirValue *count = hir_emit_ctz(&ctx->builder, value, false);
     count = hir_emit_add_imm(&ctx->builder, count, u64_to_mpi(1));
-    struct HirValue zero = hir_emit_zero(ctx->module, value.type);
+    struct HirValue *zero = hir_emit_zero(ctx->module, value->type);
     value = hir_emit_select(&ctx->builder, hir_emit_eq(&ctx->builder, value, zero), zero, count);
     return codegen_cast(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_stdc_has_single_bit(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_stdc_has_single_bit(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
-    struct HirValue count = hir_emit_popcnt(&ctx->builder, value);
+    struct HirValue *value = codegen_expr(ctx, arg);
+    struct HirValue *count = hir_emit_popcnt(&ctx->builder, value);
     value = hir_emit_eq_imm(&ctx->builder, count, u64_to_mpi(1));
     return codegen_cast(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_stdc_leading_ones(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_stdc_leading_ones(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     value = hir_emit_not(&ctx->builder, value);
     value = hir_emit_clz(&ctx->builder, value, false);
     return codegen_cast(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_stdc_leading_zeros(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_stdc_leading_zeros(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     value = hir_emit_clz(&ctx->builder, value, false);
     return codegen_cast(ctx, value, expr->type->base);
 }
 
-static bool codegen_builtin_stdc_memreverse8(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
+static bool codegen_builtin_stdc_memreverse8(struct codegen *ctx, struct CallExpr *expr, struct HirValue **result)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -6681,105 +6683,105 @@ static bool codegen_builtin_stdc_memreverse8(struct codegen *ctx, struct CallExp
 
     if (size <= 1) {
         codegen_ignored_expr(ctx, arg2);
-        *result = (struct HirValue){};
+        *result = nullptr;
         return true;
     }
 
     if (size != 2 && size != 4 && size != 8)
         return false;
 
-    struct HirValue ptr = codegen_expr(ctx, arg2);
-    auto pointer = container_of(ptr.type, struct HirPointerType, type);
+    struct HirValue *ptr = codegen_expr(ctx, arg2);
+    auto pointer = container_of(ptr->type, struct HirPointerType, type);
 
     struct HirType *type = hir_type_integer(ctx->module, size * 8, pointer->pointee->alignment, false, false);
-    struct HirValue addr = hir_emit_bitcast(&ctx->builder, ptr, hir_type_pointer(ctx->module, type));
+    struct HirValue *addr = hir_emit_bitcast(&ctx->builder, ptr, hir_type_pointer(ctx->module, type));
 
-    struct HirValue value = hir_emit_load(&ctx->builder, addr);
+    struct HirValue *value = hir_emit_load(&ctx->builder, addr);
     value = hir_emit_bswap(&ctx->builder, value);
     hir_emit_store(&ctx->builder, addr, value);
 
-    *result = (struct HirValue){};
+    *result = nullptr;
     return true;
 }
 
-static struct HirValue codegen_builtin_stdc_trailing_ones(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_stdc_trailing_ones(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     value = hir_emit_not(&ctx->builder, value);
     value = hir_emit_ctz(&ctx->builder, value, false);
     return codegen_cast(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_stdc_trailing_zeros(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_stdc_trailing_zeros(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     value = hir_emit_ctz(&ctx->builder, value, false);
     return codegen_cast(ctx, value, expr->type->base);
 }
 
-static struct HirValue codegen_builtin_subc(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_subc(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
     auto arg4 = list_next_entry(arg3, node);
 
-    struct HirValue a = codegen_expr(ctx, arg1);
-    struct HirValue b = codegen_expr(ctx, arg2);
-    struct HirValue c = codegen_expr(ctx, arg3);
-    struct HirValue borrowout = codegen_expr(ctx, arg4);
+    struct HirValue *a = codegen_expr(ctx, arg1);
+    struct HirValue *b = codegen_expr(ctx, arg2);
+    struct HirValue *c = codegen_expr(ctx, arg3);
+    struct HirValue *borrowout = codegen_expr(ctx, arg4);
 
-    struct HirValue pair1 = hir_emit_sub_overflow(&ctx->builder, a, b);
-    struct HirValue overflow1 = hir_emit_extract_member(&ctx->builder, pair1, 1);
-    struct HirValue result1 = hir_emit_extract_member(&ctx->builder, pair1, 0);
-    struct HirValue pair2 = hir_emit_sub_overflow(&ctx->builder, result1, c);
-    struct HirValue overflow2 = hir_emit_extract_member(&ctx->builder, pair2, 1);
-    struct HirValue result2 = hir_emit_extract_member(&ctx->builder, pair2, 0);
+    struct HirValue *pair1 = hir_emit_sub_overflow(&ctx->builder, a, b);
+    struct HirValue *overflow1 = hir_emit_extract_member(&ctx->builder, pair1, 1);
+    struct HirValue *result1 = hir_emit_extract_member(&ctx->builder, pair1, 0);
+    struct HirValue *pair2 = hir_emit_sub_overflow(&ctx->builder, result1, c);
+    struct HirValue *overflow2 = hir_emit_extract_member(&ctx->builder, pair2, 1);
+    struct HirValue *result2 = hir_emit_extract_member(&ctx->builder, pair2, 0);
 
-    struct HirValue overflow = hir_emit_or(&ctx->builder, overflow1, overflow2);
-    overflow = hir_emit_bool_to_int(&ctx->builder, overflow, result1.type);
+    struct HirValue *overflow = hir_emit_or(&ctx->builder, overflow1, overflow2);
+    overflow = hir_emit_bool_to_int(&ctx->builder, overflow, result1->type);
 
     hir_emit_store(&ctx->builder, borrowout, overflow);
     return result2;
 }
 
-static struct HirValue codegen_builtin_trivially_relocate(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_trivially_relocate(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
     auto arg3 = list_next_entry(arg2, node);
 
-    struct HirValue dst = codegen_expr(ctx, arg1);
-    struct HirValue src = codegen_expr(ctx, arg2);
-    struct HirValue count = codegen_expr(ctx, arg3);
+    struct HirValue *dst = codegen_expr(ctx, arg1);
+    struct HirValue *src = codegen_expr(ctx, arg2);
+    struct HirValue *count = codegen_expr(ctx, arg3);
 
     struct QualType *pointee = GetPointeeType(expr->type->base);
     u64 size = type_sizeof(ctx->ast, pointee->base);
 
-    struct HirValue len = hir_emit_mul_imm(&ctx->builder, count, u64_to_mpi(size));
+    struct HirValue *len = hir_emit_mul_imm(&ctx->builder, count, u64_to_mpi(size));
     hir_emit_memmove(&ctx->builder, dst, src, len);
     return dst;
 }
 
-static struct HirValue codegen_builtin_tan(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_tan(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_tan(&ctx->builder, value);
 }
 
-static struct HirValue codegen_builtin_tanh(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_tanh(struct codegen *ctx, struct CallExpr *expr)
 {
     if (ctx->ast->driver->math_errno)
         return codegen_call(ctx, expr);
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue value = codegen_expr(ctx, arg);
+    struct HirValue *value = codegen_expr(ctx, arg);
     return hir_emit_tanh(&ctx->builder, value);
 }
 
@@ -6805,22 +6807,22 @@ static struct HirFunction *codegen_atomic_is_lock_free_function(struct codegen *
     return function;
 }
 
-static struct HirValue codegen_builtin_c11_atomic_is_lock_free(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_c11_atomic_is_lock_free(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-    struct HirValue size = codegen_expr(ctx, arg);
+    struct HirValue *size = codegen_expr(ctx, arg);
 
-    struct HirValue null = hir_emit_zero(ctx->module, hir_type_pointer(ctx->module, hir_type_void()));
-    struct HirValue callee = hir_emit_function(ctx->module, codegen_atomic_is_lock_free_function(ctx));
+    struct HirValue *null = hir_emit_zero(ctx->module, hir_type_pointer(ctx->module, hir_type_void()));
+    struct HirValue *callee = hir_emit_function(ctx->module, codegen_atomic_is_lock_free_function(ctx));
 
     bool lvalue[] = {false, false};
-    struct HirValue args[] = {size, null};
+    struct HirValue *args[] = {size, null};
 
     return hir_emit_call(&ctx->builder, callee, args, lvalue, 2);
 }
 
-static struct HirValue codegen_builtin_c11_atomic_compare_exchange(struct codegen *ctx, struct CallExpr *expr,
-                                                                   bool is_weak)
+static struct HirValue *codegen_builtin_c11_atomic_compare_exchange(struct codegen *ctx, struct CallExpr *expr,
+                                                                    bool is_weak)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -6828,32 +6830,32 @@ static struct HirValue codegen_builtin_c11_atomic_compare_exchange(struct codege
     auto arg4 = list_next_entry(arg3, node);
     auto arg5 = list_next_entry(arg4, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue order = codegen_expr(ctx, arg4);
-    struct HirValue expected = codegen_expr(ctx, arg2);
-    struct HirValue desired = codegen_atomic_alloca(ctx, arg3);
-    struct HirValue failure = codegen_expr(ctx, arg5);
-    struct HirValue weak = hir_emit_bool(ctx->module, is_weak);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *order = codegen_expr(ctx, arg4);
+    struct HirValue *expected = codegen_expr(ctx, arg2);
+    struct HirValue *desired = codegen_atomic_alloca(ctx, arg3);
+    struct HirValue *failure = codegen_expr(ctx, arg5);
+    struct HirValue *weak = hir_emit_bool(ctx->module, is_weak);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
-    return codegen_atomic_compare_exchange(ctx, pointee->base, ptr, expected, desired, weak, order, (struct HirValue){},
-                                           nullptr, failure);
+    return codegen_atomic_compare_exchange(ctx, pointee->base, ptr, expected, desired, weak, order, nullptr, nullptr,
+                                           failure);
 }
 
-static struct HirValue codegen_builtin_c11_atomic_init(struct codegen *ctx, struct CallExpr *expr)
+static struct HirValue *codegen_builtin_c11_atomic_init(struct codegen *ctx, struct CallExpr *expr)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
-    struct HirValue ptr = codegen_expr(ctx, arg1);
-    struct HirValue value = codegen_expr(ctx, arg2);
+    struct HirValue *ptr = codegen_expr(ctx, arg1);
+    struct HirValue *value = codegen_expr(ctx, arg2);
 
     struct QualType *pointee = GetPointeeType(arg1->type->base);
     codegen_atomic_init(ctx, pointee->base, ptr, value);
-    return (struct HirValue){};
+    return nullptr;
 }
 
-static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct HirValue *result)
+static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, struct HirValue **result)
 {
     enum BuiltinFunctionClass builtin = codegen_builtin_function(expr);
     if (builtin == BI_NONE)
@@ -6885,7 +6887,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIlabs:
     case BIllabs: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_abs(&ctx->builder, value, true);
         return true;
     }
@@ -6995,9 +6997,9 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BI__builtin_assume: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr_to_bool(ctx, arg);
+        struct HirValue *value = codegen_expr_to_bool(ctx, arg);
         hir_emit_assume(&ctx->builder, value);
-        *result = (struct HirValue){};
+        *result = nullptr;
         return true;
     }
 
@@ -7411,7 +7413,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_bitreverseg:
     case BI__builtin_elementwise_bitreverse: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_bitrev(&ctx->builder, value);
         return true;
     }
@@ -7421,7 +7423,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_bswap64:
     case BI__builtin_bswapg: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_bswap(&ctx->builder, value);
         return true;
     }
@@ -7459,9 +7461,9 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_stdarg_start:
     case BI__builtin_va_start: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue ptr = codegen_va_list(ctx, arg);
+        struct HirValue *ptr = codegen_va_list(ctx, arg);
         hir_emit_va_start(&ctx->builder, ptr);
-        *result = (struct HirValue){};
+        *result = nullptr;
         return true;
     }
 
@@ -7478,7 +7480,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_canonicalizel:
     case BI__builtin_canonicalizef16: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_canonicalize(&ctx->builder, value);
         return true;
     }
@@ -7576,7 +7578,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIceil:
     case BIceill: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_ceil(&ctx->builder, value);
         return true;
     }
@@ -7596,7 +7598,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIcimag:
     case BIcimagl: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_complex_imag(&ctx->builder, value);
         return true;
     }
@@ -7632,8 +7634,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_complex: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue real = codegen_expr(ctx, arg1);
-        struct HirValue imag = codegen_expr(ctx, arg2);
+        struct HirValue *real = codegen_expr(ctx, arg1);
+        struct HirValue *imag = codegen_expr(ctx, arg2);
         *result = hir_emit_complex_create(&ctx->builder, real, imag);
         return true;
     }
@@ -7645,9 +7647,9 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIconj:
     case BIconjl: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
-        struct HirValue real = hir_emit_complex_real(&ctx->builder, value);
-        struct HirValue imag = hir_emit_complex_imag(&ctx->builder, value);
+        struct HirValue *value = codegen_expr(ctx, arg);
+        struct HirValue *real = hir_emit_complex_real(&ctx->builder, value);
+        struct HirValue *imag = hir_emit_complex_imag(&ctx->builder, value);
         imag = hir_emit_minus(&ctx->builder, imag);
         *result = hir_emit_complex_create(&ctx->builder, real, imag);
         return true;
@@ -7667,8 +7669,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIcopysignl: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue value = codegen_expr(ctx, arg1);
-        struct HirValue sign = codegen_expr(ctx, arg2);
+        struct HirValue *value = codegen_expr(ctx, arg1);
+        struct HirValue *sign = codegen_expr(ctx, arg2);
         *result = hir_emit_fcopysign(&ctx->builder, value, sign);
         return true;
     }
@@ -7722,7 +7724,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIcreal:
     case BIcreall: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_complex_real(&ctx->builder, value);
         return true;
     }
@@ -7791,7 +7793,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BI__builtin_elementwise_acos: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_acos(&ctx->builder, value);
         return true;
     }
@@ -7799,22 +7801,22 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_add_sat: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_add_sat(&ctx->builder, lhs, rhs);
         return true;
     }
 
     case BI__builtin_elementwise_asin: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_asin(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_atan: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_atan(&ctx->builder, value);
         return true;
     }
@@ -7822,22 +7824,22 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_atan2: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_atan2(&ctx->builder, lhs, rhs);
         return true;
     }
 
     case BI__builtin_elementwise_canonicalize: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_canonicalize(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_ceil: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_ceil(&ctx->builder, value);
         return true;
     }
@@ -7845,8 +7847,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_clmul: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_clmul(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -7858,22 +7860,22 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_copysign: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_fcopysign(&ctx->builder, lhs, rhs);
         return true;
     }
 
     case BI__builtin_elementwise_cos: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_cos(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_cosh: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_cosh(&ctx->builder, value);
         return true;
     }
@@ -7884,28 +7886,28 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BI__builtin_elementwise_exp: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_exp(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_exp10: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_exp10(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_exp2: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_exp2(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_floor: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_floor(&ctx->builder, value);
         return true;
     }
@@ -7914,9 +7916,9 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
         auto arg3 = list_next_entry(arg2, node);
-        struct HirValue value = codegen_expr(ctx, arg1);
-        struct HirValue mul = codegen_expr(ctx, arg2);
-        struct HirValue add = codegen_expr(ctx, arg3);
+        struct HirValue *value = codegen_expr(ctx, arg1);
+        struct HirValue *mul = codegen_expr(ctx, arg2);
+        struct HirValue *add = codegen_expr(ctx, arg3);
         *result = hir_emit_fma(&ctx->builder, value, mul, add);
         return true;
     }
@@ -7924,8 +7926,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_fmod: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_fmod(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -7941,29 +7943,29 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_ldexp: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_ldexp(&ctx->builder, lhs, rhs);
         return true;
     }
 
     case BI__builtin_elementwise_log: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_log(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_log10: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_log10(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_log2: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_log2(&ctx->builder, value);
         return true;
     }
@@ -7971,8 +7973,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_max: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_max(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -7980,8 +7982,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_maximum: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_fmaximum(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -7989,8 +7991,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_maximumnum: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_fmaximumnum(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -7998,8 +8000,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_maxnum: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_fmaxnum(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -8007,8 +8009,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_min: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_min(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -8016,8 +8018,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_minimum: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_fminimum(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -8025,8 +8027,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_minimumnum: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_fminimumnum(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -8034,15 +8036,15 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_minnum: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_fminnum(&ctx->builder, lhs, rhs);
         return true;
     }
 
     case BI__builtin_elementwise_nearbyint: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_nearbyint(&ctx->builder, value);
         return true;
     }
@@ -8050,8 +8052,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_pdep: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_pdep(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -8059,15 +8061,15 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_pext: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_pext(&ctx->builder, lhs, rhs);
         return true;
     }
 
     case BI__builtin_elementwise_popcount: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_popcnt(&ctx->builder, value);
         return true;
     }
@@ -8075,50 +8077,50 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_pow: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_pow(&ctx->builder, lhs, rhs);
         return true;
     }
 
     case BI__builtin_elementwise_rint: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_rint(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_round: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_round(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_roundeven: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_roundeven(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_sin: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_sin(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_sinh: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_sinh(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_sqrt: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_sqrt(&ctx->builder, value);
         return true;
     }
@@ -8126,29 +8128,29 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_elementwise_sub_sat: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_sub_sat(&ctx->builder, lhs, rhs);
         return true;
     }
 
     case BI__builtin_elementwise_tan: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_tan(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_tanh: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_tanh(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_elementwise_trunc: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_trunc(&ctx->builder, value);
         return true;
     }
@@ -8232,7 +8234,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIfabs:
     case BIfabsl: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_fabs(&ctx->builder, value);
         return true;
     }
@@ -8250,7 +8252,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_ffsl:
     case BI__builtin_ffsll: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_ffs(&ctx->builder, value);
         return true;
     }
@@ -8270,7 +8272,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIfloor:
     case BIfloorl: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_floor(&ctx->builder, value);
         return true;
     }
@@ -8299,8 +8301,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIfmaxl: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_fmaxnum(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -8315,8 +8317,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIfmaximum_numl: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_fmaximumnum(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -8331,8 +8333,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIfminl: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_fminnum(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -8347,8 +8349,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIfminimum_numl: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue lhs = codegen_expr(ctx, arg1);
-        struct HirValue rhs = codegen_expr(ctx, arg2);
+        struct HirValue *lhs = codegen_expr(ctx, arg1);
+        struct HirValue *rhs = codegen_expr(ctx, arg2);
         *result = hir_emit_fminimumnum(&ctx->builder, lhs, rhs);
         return true;
     }
@@ -8375,8 +8377,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_frexpf128: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue value = codegen_expr(ctx, arg1);
-        struct HirValue ptr = codegen_expr(ctx, arg2);
+        struct HirValue *value = codegen_expr(ctx, arg1);
+        struct HirValue *ptr = codegen_expr(ctx, arg2);
         *result = hir_emit_frexp(&ctx->builder, value, ptr);
         return true;
     }
@@ -8661,8 +8663,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BImodfl: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue value = codegen_expr(ctx, arg1);
-        struct HirValue ptr = codegen_expr(ctx, arg2);
+        struct HirValue *value = codegen_expr(ctx, arg1);
+        struct HirValue *ptr = codegen_expr(ctx, arg2);
         *result = hir_emit_modf(&ctx->builder, value, ptr);
         return true;
     }
@@ -8695,7 +8697,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BInearbyint:
     case BInearbyintl: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_nearbyint(&ctx->builder, value);
         return true;
     }
@@ -8761,22 +8763,22 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_powil: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue num = codegen_expr(ctx, arg1);
-        struct HirValue exp = codegen_expr(ctx, arg2);
+        struct HirValue *num = codegen_expr(ctx, arg1);
+        struct HirValue *exp = codegen_expr(ctx, arg2);
         *result = hir_emit_powi(&ctx->builder, num, exp);
         return true;
     }
 
     case BI__builtin_reduce_add: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_reduce_add(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_reduce_and: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_reduce_and(&ctx->builder, value);
         return true;
     }
@@ -8788,57 +8790,57 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_reduce_in_order_fadd: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue value = codegen_expr(ctx, arg1);
-        struct HirValue start = codegen_expr(ctx, arg2);
+        struct HirValue *value = codegen_expr(ctx, arg1);
+        struct HirValue *start = codegen_expr(ctx, arg2);
         *result = hir_emit_reduce_fadd(&ctx->builder, start, value);
         return true;
     }
 
     case BI__builtin_reduce_max: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_reduce_max(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_reduce_maximum: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_reduce_fmaximum(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_reduce_min: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_reduce_min(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_reduce_minimum: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_reduce_fminimum(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_reduce_mul: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_reduce_mul(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_reduce_or: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_reduce_or(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_reduce_xor: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_reduce_xor(&ctx->builder, value);
         return true;
     }
@@ -8870,7 +8872,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIrint:
     case BIrintl: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_rint(&ctx->builder, value);
         return true;
     }
@@ -8882,8 +8884,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_stdc_rotate_left: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue value = codegen_expr(ctx, arg1);
-        struct HirValue amount = codegen_expr(ctx, arg2);
+        struct HirValue *value = codegen_expr(ctx, arg1);
+        struct HirValue *amount = codegen_expr(ctx, arg2);
         *result = hir_emit_rotate_left(&ctx->builder, value, amount);
         return true;
     }
@@ -8895,8 +8897,8 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__builtin_stdc_rotate_right: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue value = codegen_expr(ctx, arg1);
-        struct HirValue amount = codegen_expr(ctx, arg2);
+        struct HirValue *value = codegen_expr(ctx, arg1);
+        struct HirValue *amount = codegen_expr(ctx, arg2);
         *result = hir_emit_rotate_right(&ctx->builder, value, amount);
         return true;
     }
@@ -8910,7 +8912,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIround:
     case BIroundl: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_round(&ctx->builder, value);
         return true;
     }
@@ -8924,7 +8926,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BIroundeven:
     case BIroundevenl: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_roundeven(&ctx->builder, value);
         return true;
     }
@@ -9234,7 +9236,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BI__sync_lock_release_8:
     case BI__sync_lock_release_16:
         codegen_builtin_sync_lock_release(ctx, expr);
-        *result = (struct HirValue){};
+        *result = nullptr;
         return true;
 
     case BI__sync_lock_test_and_set:
@@ -9281,7 +9283,7 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
 
     case BI__sync_synchronize:
         hir_emit_fence(&ctx->builder, MIR_ATOMIC_SEQ_CST);
-        *result = (struct HirValue){};
+        *result = nullptr;
         return true;
 
     case BI__sync_val_compare_and_swap:
@@ -9350,31 +9352,31 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BItrunc:
     case BItruncl: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue value = codegen_expr(ctx, arg);
+        struct HirValue *value = codegen_expr(ctx, arg);
         *result = hir_emit_trunc(&ctx->builder, value);
         return true;
     }
 
     case BI__builtin_unreachable:
         hir_emit_unreachable(&ctx->builder);
-        *result = (struct HirValue){};
+        *result = nullptr;
         return true;
 
     case BI__builtin_va_copy: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
-        struct HirValue dst = codegen_va_list(ctx, arg1);
-        struct HirValue src = codegen_va_list(ctx, arg2);
+        struct HirValue *dst = codegen_va_list(ctx, arg1);
+        struct HirValue *src = codegen_va_list(ctx, arg2);
         hir_emit_va_copy(&ctx->builder, dst, src);
-        *result = (struct HirValue){};
+        *result = nullptr;
         return true;
     }
 
     case BI__builtin_va_end: {
         auto arg = list_first_entry(&expr->args, struct Expr, node);
-        struct HirValue ptr = codegen_va_list(ctx, arg);
+        struct HirValue *ptr = codegen_va_list(ctx, arg);
         hir_emit_va_end(&ctx->builder, ptr);
-        *result = (struct HirValue){};
+        *result = nullptr;
         return true;
     }
 
@@ -9507,10 +9509,10 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     }
 }
 
-static struct HirValue codegen_shuffle_vector(struct codegen *ctx, struct ShuffleVectorExpr *expr)
+static struct HirValue *codegen_shuffle_vector(struct codegen *ctx, struct ShuffleVectorExpr *expr)
 {
-    struct HirValue lhs = codegen_expr(ctx, expr->LHS);
-    struct HirValue rhs = codegen_expr(ctx, expr->RHS);
+    struct HirValue *lhs = codegen_expr(ctx, expr->LHS);
+    struct HirValue *rhs = codegen_expr(ctx, expr->RHS);
 
     if (expr->count == 0)
         return hir_emit_vec_shuffle_dynamic(&ctx->builder, lhs, rhs);
@@ -9518,9 +9520,9 @@ static struct HirValue codegen_shuffle_vector(struct codegen *ctx, struct Shuffl
     return hir_emit_vec_shuffle(&ctx->builder, lhs, rhs, expr->indices, expr->count);
 }
 
-static struct HirValue codegen_convert_vector(struct codegen *ctx, struct ConvertVectorExpr *expr)
+static struct HirValue *codegen_convert_vector(struct codegen *ctx, struct ConvertVectorExpr *expr)
 {
-    struct HirValue value = codegen_expr(ctx, expr->sub);
+    struct HirValue *value = codegen_expr(ctx, expr->sub);
     struct HirType *type = codegen_type(ctx, expr->type->base);
 
     struct Type *src = GetScalarType(expr->sub->type->base);
@@ -9530,7 +9532,7 @@ static struct HirValue codegen_convert_vector(struct codegen *ctx, struct Conver
         if (IsBoolType(src))
             return value;
 
-        struct HirValue zero = hir_emit_zero(ctx->module, value.type);
+        struct HirValue *zero = hir_emit_zero(ctx->module, value->type);
         return hir_emit_vec_ne(&ctx->builder, value, zero, type);
     }
 
@@ -9546,7 +9548,7 @@ static struct HirValue codegen_convert_vector(struct codegen *ctx, struct Conver
                                : hir_emit_integral(&ctx->builder, value, type);
 }
 
-static struct HirValue codegen_conditional_expr(struct codegen *ctx, struct Expr *expr)
+static struct HirValue *codegen_conditional_expr(struct codegen *ctx, struct Expr *expr)
 {
     struct Type *canon = type_canonical(expr->type->base);
     switch (expr->kind) {
@@ -9555,9 +9557,9 @@ static struct HirValue codegen_conditional_expr(struct codegen *ctx, struct Expr
 
         struct Type *CondTy = type_canonical(derived->Cond->type->base);
         if (IsVectorType(CondTy)) {
-            struct HirValue cond = codegen_expr(ctx, derived->Cond);
-            struct HirValue lhs = codegen_expr(ctx, derived->LHS);
-            struct HirValue rhs = codegen_expr(ctx, derived->RHS);
+            struct HirValue *cond = codegen_expr(ctx, derived->Cond);
+            struct HirValue *lhs = codegen_expr(ctx, derived->LHS);
+            struct HirValue *rhs = codegen_expr(ctx, derived->RHS);
             return hir_emit_vec_ternary(&ctx->builder, cond, lhs, rhs);
         }
 
@@ -9569,11 +9571,11 @@ static struct HirValue codegen_conditional_expr(struct codegen *ctx, struct Expr
         struct ExprConstant *RHS = expr_evaluate(ctx->ast, derived->RHS);
 
         if (!IsComplexType(canon) && IsCompileTimeConstant(LHS) && IsCompileTimeConstant(RHS)) {
-            struct HirValue cond = codegen_expr_to_bool(ctx, derived->Cond);
+            struct HirValue *cond = codegen_expr_to_bool(ctx, derived->Cond);
             (void)hir_emit_bool_to_int(&ctx->builder, cond, hir_type_i64());
 
-            struct HirValue lhs = codegen_expr(ctx, derived->LHS);
-            struct HirValue rhs = codegen_expr(ctx, derived->RHS);
+            struct HirValue *lhs = codegen_expr(ctx, derived->LHS);
+            struct HirValue *rhs = codegen_expr(ctx, derived->RHS);
             return hir_emit_select(&ctx->builder, cond, lhs, rhs);
         }
 
@@ -9582,7 +9584,7 @@ static struct HirValue codegen_conditional_expr(struct codegen *ctx, struct Expr
         struct MirBlock *bb_cont = hir_block_new(&ctx->builder);
         codegen_branch_expr(ctx, derived->Cond, bb_then, bb_else);
 
-        struct HirValue lhs = {};
+        struct HirValue *lhs = nullptr;
         struct MirBlock *lhs_from = nullptr;
 
         if (!list_empty(&bb_then->preds)) {
@@ -9592,7 +9594,7 @@ static struct HirValue codegen_conditional_expr(struct codegen *ctx, struct Expr
             hir_emit_br(&ctx->builder, bb_cont);
         }
 
-        struct HirValue rhs = {};
+        struct HirValue *rhs = nullptr;
         struct MirBlock *rhs_from = nullptr;
 
         if (!list_empty(&bb_else->preds)) {
@@ -9610,7 +9612,7 @@ static struct HirValue codegen_conditional_expr(struct codegen *ctx, struct Expr
         if (rhs_from == nullptr)
             return lhs;
 
-        struct HirValue result = {};
+        struct HirValue *result = nullptr;
         if (!IsVoidType(canon)) {
             struct HirType *type = codegen_type(ctx, canon);
             result = hir_emit_phi(&ctx->builder, type);
@@ -9630,8 +9632,8 @@ static struct HirValue codegen_conditional_expr(struct codegen *ctx, struct Expr
             return codegen_expr(ctx, result);
         }
 
-        struct HirValue cond = codegen_expr(ctx, derived->Cond);
-        struct HirValue cast = codegen_cast(ctx, cond, GetBoolType(ctx->ast)->base);
+        struct HirValue *cond = codegen_expr(ctx, derived->Cond);
+        struct HirValue *cast = codegen_cast(ctx, cond, GetBoolType(ctx->ast)->base);
 
         struct MirBlock *bb_then = hir_block_new(&ctx->builder);
         struct MirBlock *bb_else = hir_block_new(&ctx->builder);
@@ -9639,18 +9641,18 @@ static struct HirValue codegen_conditional_expr(struct codegen *ctx, struct Expr
         hir_emit_brif(&ctx->builder, cast, bb_then, bb_else);
 
         hir_builder_append(&ctx->builder, bb_then);
-        struct HirValue lhs = codegen_cast(ctx, cond, derived->type->base);
+        struct HirValue *lhs = codegen_cast(ctx, cond, derived->type->base);
         struct MirBlock *lhs_pred = ctx->builder.builder.current;
         hir_emit_br(&ctx->builder, bb_cont);
 
         hir_builder_append(&ctx->builder, bb_else);
-        struct HirValue rhs = codegen_expr(ctx, derived->RHS);
+        struct HirValue *rhs = codegen_expr(ctx, derived->RHS);
         struct MirBlock *rhs_pred = ctx->builder.builder.current;
         hir_emit_br(&ctx->builder, bb_cont);
 
         hir_builder_append(&ctx->builder, bb_cont);
 
-        struct HirValue result = {};
+        struct HirValue *result = nullptr;
         if (!IsVoidType(canon)) {
             struct HirType *type = codegen_type(ctx, canon);
             result = hir_emit_phi(&ctx->builder, type);
@@ -9666,28 +9668,28 @@ static struct HirValue codegen_conditional_expr(struct codegen *ctx, struct Expr
     }
 }
 
-static struct HirValue complex_load(struct codegen *ctx, struct HirValue addr, bool ignore_real, bool ignore_imag)
+static struct HirValue *complex_load(struct codegen *ctx, struct HirValue *addr, bool ignore_real, bool ignore_imag)
 {
-    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    auto pointer = container_of(addr->type, struct HirPointerType, type);
     auto complex = container_of(pointer->pointee, struct HirComplexType, type);
 
-    struct HirValue real = hir_emit_zero(ctx->module, complex->elem);
-    struct HirValue imag = hir_emit_zero(ctx->module, complex->elem);
+    struct HirValue *real = hir_emit_zero(ctx->module, complex->elem);
+    struct HirValue *imag = hir_emit_zero(ctx->module, complex->elem);
 
     if (!ignore_real) {
-        struct HirValue part = hir_emit_complex_real_ptr(&ctx->builder, addr);
+        struct HirValue *part = hir_emit_complex_real_ptr(&ctx->builder, addr);
         real = hir_emit_load(&ctx->builder, part);
     }
 
     if (!ignore_imag) {
-        struct HirValue part = hir_emit_complex_imag_ptr(&ctx->builder, addr);
+        struct HirValue *part = hir_emit_complex_imag_ptr(&ctx->builder, addr);
         imag = hir_emit_load(&ctx->builder, part);
     }
 
     return hir_emit_complex_create(&ctx->builder, real, imag);
 }
 
-static struct HirValue codegen_complex_expr(struct codegen *ctx, struct Expr *expr, bool ignore_real, bool ignore_imag)
+static struct HirValue *codegen_complex_expr(struct codegen *ctx, struct Expr *expr, bool ignore_real, bool ignore_imag)
 {
     struct QualType *canon = type_desugar(ctx->ast, expr->type);
     assert(IsComplexType(canon->base));
@@ -9738,8 +9740,8 @@ static struct HirValue codegen_complex_expr(struct codegen *ctx, struct Expr *ex
 
         auto first = list_first_entry(&derived->inits, struct Expr, node);
         auto second = list_next_entry(first, node);
-        struct HirValue real = codegen_expr(ctx, first);
-        struct HirValue imag = codegen_expr(ctx, second);
+        struct HirValue *real = codegen_expr(ctx, first);
+        struct HirValue *imag = codegen_expr(ctx, second);
         return hir_emit_complex_create(&ctx->builder, real, imag);
     }
 
@@ -9749,18 +9751,18 @@ static struct HirValue codegen_complex_expr(struct codegen *ctx, struct Expr *ex
 
         struct Type *src = type_canonical(derived->sub->type->base);
         if (IsComplexType(src)) {
-            struct HirValue value = codegen_complex_expr(ctx, derived->sub, ignore_real, ignore_imag);
+            struct HirValue *value = codegen_complex_expr(ctx, derived->sub, ignore_real, ignore_imag);
             return codegen_complex_cast(ctx, value, canon->base);
         }
 
-        struct HirValue value = codegen_expr(ctx, derived->sub);
+        struct HirValue *value = codegen_expr(ctx, derived->sub);
         return codegen_cast(ctx, value, canon->base);
     }
 
     case UnaryExpr: {
         auto derived = container_of(expr, struct UnaryExpr, expr);
         if (derived->opcode == UE_Deref) {
-            struct HirValue addr = codegen_expr(ctx, derived->sub);
+            struct HirValue *addr = codegen_expr(ctx, derived->sub);
             if (canon->quals & TQ_VOLATILE) {
                 ignore_real = false;
                 ignore_imag = false;
@@ -9791,15 +9793,15 @@ static struct HirValue codegen_complex_expr(struct codegen *ctx, struct Expr *ex
 
     case StmtExpr: {
         auto derived = container_of(expr, struct StmtExpr, expr);
-        struct HirValue value = codegen_stmt_expr(ctx, derived);
-        struct HirValue addr = hir_emit_alloca(&ctx->builder, codegen_type(ctx, derived->type->base));
+        struct HirValue *value = codegen_stmt_expr(ctx, derived);
+        struct HirValue *addr = hir_emit_alloca(&ctx->builder, codegen_type(ctx, derived->type->base));
         lvalue_store(ctx, lvalue_new(addr, nullptr), value);
         return complex_load(ctx, addr, ignore_real, ignore_imag);
     }
 
     case CallExpr: {
         auto derived = container_of(expr, struct CallExpr, expr);
-        struct HirValue result;
+        struct HirValue *result;
         if (codegen_builtin_expr(ctx, derived, &result))
             return result;
 
@@ -9808,7 +9810,7 @@ static struct HirValue codegen_complex_expr(struct codegen *ctx, struct Expr *ex
 
     case VaArgExpr: {
         auto derived = container_of(expr, struct VaArgExpr, expr);
-        struct HirValue addr = codegen_va_list(ctx, derived->sub);
+        struct HirValue *addr = codegen_va_list(ctx, derived->sub);
         struct HirType *type = codegen_type(ctx, derived->type->base);
         return hir_emit_va_arg(&ctx->builder, addr, type);
     }
@@ -9817,7 +9819,7 @@ static struct HirValue codegen_complex_expr(struct codegen *ctx, struct Expr *ex
         unreachable();
     }
 
-    struct HirValue addr = codegen_lvalue(ctx, expr).addr;
+    struct HirValue *addr = codegen_lvalue(ctx, expr).addr;
     if (canon->quals & TQ_VOLATILE) {
         ignore_real = false;
         ignore_imag = false;
@@ -9826,18 +9828,18 @@ static struct HirValue codegen_complex_expr(struct codegen *ctx, struct Expr *ex
     return complex_load(ctx, addr, ignore_real, ignore_imag);
 }
 
-static struct HirValue codegen_vector_init(struct codegen *ctx, struct InitListExpr *expr)
+static struct HirValue *codegen_vector_init(struct codegen *ctx, struct InitListExpr *expr)
 {
     struct HirType *type = codegen_type(ctx, expr->type->base);
     auto vector = container_of(type, struct HirVectorType, type);
 
     u32 index = 0;
-    struct HirValue result = hir_emit_poison(ctx->module, type);
+    struct HirValue *result = hir_emit_poison(ctx->module, type);
 
     struct Expr *it;
     list_for_each_entry (it, &expr->inits, node) {
-        struct HirValue value = codegen_expr(ctx, it);
-        if (hir_type_is_vector(value.type)) {
+        struct HirValue *value = codegen_expr(ctx, it);
+        if (hir_type_is_vector(value->type)) {
             s32 *mask = arena_bump(&ctx->arena, vector->count * sizeof(s32));
             for (u32 i = 0; i < vector->count; i++)
                 mask[i] = i;
@@ -9847,19 +9849,19 @@ static struct HirValue codegen_vector_init(struct codegen *ctx, struct InitListE
             return hir_emit_vec_shuffle(&ctx->builder, value, result, mask, vector->count);
         }
 
-        struct HirValue lane = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(index++));
+        struct HirValue *lane = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(index++));
         result = hir_emit_vec_insert(&ctx->builder, result, value, lane);
     }
 
     while (index < vector->count) {
-        struct HirValue lane = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(index++));
+        struct HirValue *lane = hir_emit_integer(ctx->module, hir_type_i32(), u64_to_mpi(index++));
         result = hir_emit_vec_insert(&ctx->builder, result, hir_emit_zero(ctx->module, vector->elem), lane);
     }
 
     return result;
 }
 
-static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *expr)
+static struct HirValue *codegen_scalar_expr(struct codegen *ctx, struct Expr *expr)
 {
     struct Type *canon = type_canonical(expr->type->base);
     assert(!IsAggregateType(canon) && !IsComplexType(canon));
@@ -9871,11 +9873,11 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
         auto derived = container_of(expr, struct StmtExpr, expr);
         if (IsVoidType(derived->type->base)) {
             codegen_stmt_expr(ctx, derived);
-            return (struct HirValue){};
+            return nullptr;
         }
 
-        struct HirValue result = codegen_stmt_expr(ctx, derived);
-        struct HirValue alloca = hir_emit_alloca(&ctx->builder, codegen_type(ctx, derived->type->base));
+        struct HirValue *result = codegen_stmt_expr(ctx, derived);
+        struct HirValue *alloca = hir_emit_alloca(&ctx->builder, codegen_type(ctx, derived->type->base));
         lvalue_store(ctx, lvalue_new(alloca, nullptr), result);
         return lvalue_load(ctx, lvalue_new(alloca, nullptr));
     }
@@ -9918,12 +9920,12 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
 
         if (IsVoidType(derived->type->base)) {
             codegen_ignored_expr(ctx, derived->sub);
-            return (struct HirValue){};
+            return nullptr;
         }
 
         if (derived->opcode == CE_ArrayToPointerDecay) {
-            struct HirValue value = codegen_lvalue(ctx, derived->sub).addr;
-            struct HirValue index = codegen_iconst(ctx, GetIntPtrType(ctx->ast)->base, u64_to_mpi(0));
+            struct HirValue *value = codegen_lvalue(ctx, derived->sub).addr;
+            struct HirValue *index = codegen_iconst(ctx, GetIntPtrType(ctx->ast)->base, u64_to_mpi(0));
             return hir_emit_get_element(&ctx->builder, value, index);
         }
 
@@ -9931,11 +9933,11 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
             return codegen_lvalue(ctx, derived->sub).addr;
 
         if (derived->opcode == CE_IntegralComplexToReal || derived->opcode == CE_FloatingComplexToReal) {
-            struct HirValue value = codegen_complex_expr(ctx, derived->sub, false, true);
+            struct HirValue *value = codegen_complex_expr(ctx, derived->sub, false, true);
             return codegen_cast(ctx, value, derived->type->base);
         }
 
-        struct HirValue value = codegen_expr(ctx, derived->sub);
+        struct HirValue *value = codegen_expr(ctx, derived->sub);
         if (derived->opcode == CE_VectorSplat) {
             struct HirType *type = codegen_type(ctx, canon);
             return hir_emit_vec_splat(&ctx->builder, value, type);
@@ -10030,8 +10032,8 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
 
         struct Type *LT = type_canonical(derived->LHS->type->base);
         if (IsVectorType(LT)) {
-            struct HirValue value = codegen_expr(ctx, derived->LHS);
-            struct HirValue index = codegen_expr(ctx, derived->RHS);
+            struct HirValue *value = codegen_expr(ctx, derived->LHS);
+            struct HirValue *index = codegen_expr(ctx, derived->RHS);
             return hir_emit_vec_extract(&ctx->builder, value, index);
         }
 
@@ -10045,7 +10047,7 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
 
     case VaArgExpr: {
         auto derived = container_of(expr, struct VaArgExpr, expr);
-        struct HirValue addr = codegen_va_list(ctx, derived->sub);
+        struct HirValue *addr = codegen_va_list(ctx, derived->sub);
         struct HirType *type = codegen_type(ctx, derived->type->base);
         return hir_emit_va_arg(&ctx->builder, addr, type);
     }
@@ -10068,7 +10070,7 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
     case CallExpr: {
         auto derived = container_of(expr, struct CallExpr, expr);
 
-        struct HirValue result;
+        struct HirValue *result;
         if (codegen_builtin_expr(ctx, derived, &result))
             return result;
 
@@ -10080,7 +10082,7 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
     }
 }
 
-struct HirValue codegen_expr(struct codegen *ctx, struct Expr *expr)
+struct HirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
 {
     struct Type *canon = type_canonical(expr->type->base);
     if (IsAtomicType(canon)) {
@@ -10093,7 +10095,7 @@ struct HirValue codegen_expr(struct codegen *ctx, struct Expr *expr)
 
     if (IsAggregateType(canon)) {
         struct HirType *type = codegen_type(ctx, expr->type->base);
-        struct HirValue addr = hir_emit_alloca(&ctx->builder, type);
+        struct HirValue *addr = hir_emit_alloca(&ctx->builder, type);
 
         struct AggValueSlot slot;
         value_slot_init(&slot, addr, false);
@@ -10135,7 +10137,7 @@ void codegen_ignored_expr(struct codegen *ctx, struct Expr *expr)
     codegen_scalar_expr(ctx, expr);
 }
 
-static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConstant *constant, struct Type *type)
+static struct HirValue *codegen_constant_as(struct codegen *ctx, struct ExprConstant *constant, struct Type *type)
 {
     struct Type *canon = type_canonical(type);
     if (IsAtomicType(canon)) {
@@ -10151,7 +10153,7 @@ static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConst
         auto derived = container_of(constant, struct VectorConstant, constant);
 
         auto vector = container_of(canon, struct VectorType, type);
-        struct HirValue *elems = arena_bump(&ctx->arena, derived->count * sizeof(struct HirValue));
+        struct HirValue **elems = arena_bump(&ctx->arena, derived->count * sizeof(struct HirValue *));
 
         for (size_t i = 0; i < derived->count; i++)
             elems[i] = codegen_constant_as(ctx, derived->elems[i], vector->elem->base);
@@ -10178,8 +10180,8 @@ static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConst
         auto derived = container_of(constant, struct ComplexIntegerConstant, constant);
         auto complex = container_of(canon, struct ComplexType, type);
         struct Type *elem = complex->elem->base;
-        struct HirValue real = codegen_iconst(ctx, elem, derived->real.mpi);
-        struct HirValue imag = codegen_iconst(ctx, elem, derived->imag.mpi);
+        struct HirValue *real = codegen_iconst(ctx, elem, derived->real.mpi);
+        struct HirValue *imag = codegen_iconst(ctx, elem, derived->imag.mpi);
         return hir_emit_complex(ctx->module, real, imag);
     }
 
@@ -10187,8 +10189,8 @@ static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConst
         auto derived = container_of(constant, struct ComplexFloatingConstant, constant);
         auto complex = container_of(canon, struct ComplexType, type);
         struct Type *elem = complex->elem->base;
-        struct HirValue real = codegen_fconst(ctx, elem, derived->real);
-        struct HirValue imag = codegen_fconst(ctx, elem, derived->imag);
+        struct HirValue *real = codegen_fconst(ctx, elem, derived->real);
+        struct HirValue *imag = codegen_fconst(ctx, elem, derived->imag);
         return hir_emit_complex(ctx->module, real, imag);
     }
 
@@ -10205,7 +10207,7 @@ static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConst
             count = arr_ty->size;
         }
 
-        struct HirValue *elems = arena_bump(&ctx->arena, num_elems * sizeof(struct HirValue));
+        struct HirValue **elems = arena_bump(&ctx->arena, num_elems * sizeof(struct HirValue *));
         for (size_t i = 0; i < num_elems; i++) {
             elems[i] = codegen_constant_as(ctx, derived->elems[i], elem);
         }
@@ -10223,7 +10225,7 @@ static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConst
         if (!decl)
             return codegen_zero(ctx, canon);
 
-        struct HirValue field = codegen_constant_as(ctx, derived->member, decl->type->base);
+        struct HirValue *field = codegen_constant_as(ctx, derived->member, decl->type->base);
         return hir_emit_union(ctx->module, codegen_type(ctx, canon), field);
     }
 
@@ -10233,7 +10235,7 @@ static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConst
         auto record_ty = container_of(canon, struct RecordType, type);
         struct RecordDecl *record = type_record_decl(record_ty);
 
-        struct HirValue *fields = arena_bump(&ctx->arena, record->num_fields * sizeof(struct HirValue));
+        struct HirValue **fields = arena_bump(&ctx->arena, record->num_fields * sizeof(struct HirValue *));
 
         struct ValueDecl *it = nullptr;
         while ((it = record_next(it, record))) {
@@ -10260,14 +10262,14 @@ static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConst
     }
 }
 
-struct HirValue codegen_constexpr(struct codegen *ctx, struct Expr *expr)
+struct HirValue *codegen_constexpr(struct codegen *ctx, struct Expr *expr)
 {
     struct ExprConstant *constant = expr_evaluate(ctx->ast, expr);
     return codegen_constant_as(ctx, constant, expr->type->base);
 }
 
-struct HirValue codegen_expr_to_bool(struct codegen *ctx, struct Expr *expr)
+struct HirValue *codegen_expr_to_bool(struct codegen *ctx, struct Expr *expr)
 {
-    struct HirValue value = codegen_expr(ctx, expr);
+    struct HirValue *value = codegen_expr(ctx, expr);
     return codegen_cast(ctx, value, GetBoolType(ctx->ast)->base);
 }

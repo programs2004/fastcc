@@ -21,9 +21,9 @@ static bool hir_type_is_vec3(struct HirType *type)
     return vector->count == 3 && !hir_type_is_bool(vector->elem);
 }
 
-static struct HirValue codegen_load_scalar(struct codegen *ctx, struct HirValue addr)
+static struct HirValue *codegen_load_scalar(struct codegen *ctx, struct HirValue *addr)
 {
-    auto pointer = container_of(addr.type, struct HirPointerType, type);
+    auto pointer = container_of(addr->type, struct HirPointerType, type);
     if (!hir_type_is_vec3(pointer->pointee))
         return hir_emit_load(&ctx->builder, addr);
 
@@ -32,31 +32,31 @@ static struct HirValue codegen_load_scalar(struct codegen *ctx, struct HirValue 
     struct HirType *memory_ptr = hir_type_pointer(ctx->module, memory);
 
     addr = hir_emit_bitcast(&ctx->builder, addr, memory_ptr);
-    struct HirValue value = hir_emit_load(&ctx->builder, addr);
+    struct HirValue *value = hir_emit_load(&ctx->builder, addr);
 
-    struct HirValue poison = hir_emit_poison(ctx->module, memory);
+    struct HirValue *poison = hir_emit_poison(ctx->module, memory);
     return hir_emit_vec_shuffle(&ctx->builder, value, poison, (s32[]){0, 1, 2}, 3);
 }
 
-void codegen_store_scalar(struct codegen *ctx, struct HirValue addr, struct HirValue value)
+void codegen_store_scalar(struct codegen *ctx, struct HirValue *addr, struct HirValue *value)
 {
-    if (!hir_type_is_vec3(value.type)) {
+    if (!hir_type_is_vec3(value->type)) {
         hir_emit_store(&ctx->builder, addr, value);
         return;
     }
 
-    auto vector = container_of(value.type, struct HirVectorType, type);
+    auto vector = container_of(value->type, struct HirVectorType, type);
     struct HirType *memory = hir_type_vector(ctx->module, vector->elem, 4);
     struct HirType *memory_ptr = hir_type_pointer(ctx->module, memory);
 
-    struct HirValue undef = hir_emit_undef(ctx->module, value.type);
+    struct HirValue *undef = hir_emit_undef(ctx->module, value->type);
     value = hir_emit_vec_shuffle(&ctx->builder, value, undef, (s32[]){0, 1, 2, 3}, 4);
 
     addr = hir_emit_bitcast(&ctx->builder, addr, memory_ptr);
     hir_emit_store(&ctx->builder, addr, value);
 }
 
-void value_slot_init(struct AggValueSlot *slot, struct HirValue addr, bool aliased)
+void value_slot_init(struct AggValueSlot *slot, struct HirValue *addr, bool aliased)
 {
     slot->addr = addr;
     slot->zeroed = false;
@@ -67,65 +67,64 @@ void value_slot_ignore(struct AggValueSlot *slot)
 {
     slot->zeroed = false;
     slot->potentially_aliased = false;
-    slot->addr.type = nullptr;
-    slot->addr.real = nullptr;
+    slot->addr = nullptr;
 }
 
 void value_slot_ensure(struct codegen *ctx, struct Expr *expr, struct AggValueSlot *slot)
 {
-    if (hir_value_empty(slot->addr)) {
-        struct HirValue addr = hir_emit_alloca(&ctx->builder, codegen_type(ctx, expr->type->base));
+    if (!slot->addr) {
+        struct HirValue *addr = hir_emit_alloca(&ctx->builder, codegen_type(ctx, expr->type->base));
         value_slot_init(slot, addr, false);
     }
 }
 
 void codegen_zero_init(struct codegen *ctx, struct LValue dst)
 {
-    auto pointer = container_of(dst.addr.type, struct HirPointerType, type);
+    auto pointer = container_of(dst.addr->type, struct HirPointerType, type);
 
     struct HirType *type = pointer->pointee;
     if (dst.bitfield)
         type = dst.bitfield->type;
 
     if (hir_type_is_scalar(type)) {
-        struct HirValue zero = hir_emit_zero(ctx->module, type);
+        struct HirValue *zero = hir_emit_zero(ctx->module, type);
         lvalue_store(ctx, dst, zero);
     } else {
         u64 size = ALIGN(DIV_ROUND_UP(type->size, 8), type->alignment);
-        struct HirValue val = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
-        struct HirValue len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
+        struct HirValue *val = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
+        struct HirValue *len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
         hir_emit_memset(&ctx->builder, dst.addr, val, len);
     }
 }
 
-struct HirValue lvalue_load(struct codegen *ctx, struct LValue lvalue)
+struct HirValue *lvalue_load(struct codegen *ctx, struct LValue lvalue)
 {
     if (lvalue.bitfield)
         return hir_emit_get_bitfield(&ctx->builder, lvalue.addr, lvalue.bitfield);
 
-    if (!hir_value_empty(lvalue.index)) {
-        struct HirValue vector = hir_emit_load(&ctx->builder, lvalue.addr);
+    if (lvalue.index) {
+        struct HirValue *vector = hir_emit_load(&ctx->builder, lvalue.addr);
         return hir_emit_vec_extract(&ctx->builder, vector, lvalue.index);
     }
 
     return codegen_load_scalar(ctx, lvalue.addr);
 }
 
-struct HirValue lvalue_store(struct codegen *ctx, struct LValue lvalue, struct HirValue value)
+struct HirValue *lvalue_store(struct codegen *ctx, struct LValue lvalue, struct HirValue *value)
 {
     if (lvalue.bitfield)
         return hir_emit_set_bitfield(&ctx->builder, lvalue.addr, value, lvalue.bitfield);
 
-    if (!hir_value_empty(lvalue.index)) {
-        struct HirValue vector = hir_emit_load(&ctx->builder, lvalue.addr);
+    if (lvalue.index) {
+        struct HirValue *vector = hir_emit_load(&ctx->builder, lvalue.addr);
         vector = hir_emit_vec_insert(&ctx->builder, vector, value, lvalue.index);
         hir_emit_store(&ctx->builder, lvalue.addr, vector);
         return value;
     }
 
-    if (hir_type_is_complex(value.type)) {
-        struct HirValue real = hir_emit_complex_real_ptr(&ctx->builder, lvalue.addr);
-        struct HirValue imag = hir_emit_complex_imag_ptr(&ctx->builder, lvalue.addr);
+    if (hir_type_is_complex(value->type)) {
+        struct HirValue *real = hir_emit_complex_real_ptr(&ctx->builder, lvalue.addr);
+        struct HirValue *imag = hir_emit_complex_imag_ptr(&ctx->builder, lvalue.addr);
         hir_emit_store(&ctx->builder, real, hir_emit_complex_real(&ctx->builder, value));
         hir_emit_store(&ctx->builder, imag, hir_emit_complex_imag(&ctx->builder, value));
         return value;
@@ -135,14 +134,14 @@ struct HirValue lvalue_store(struct codegen *ctx, struct LValue lvalue, struct H
     return value;
 }
 
-static struct LValue codegen_member_path(struct codegen *ctx, struct HirValue addr, struct FieldDecl **paths,
+static struct LValue codegen_member_path(struct codegen *ctx, struct HirValue *addr, struct FieldDecl **paths,
                                          size_t num_paths)
 {
     struct BitFieldInfo *bitfield = nullptr;
     for (size_t i = 0; i < num_paths; i++) {
         struct FieldDecl *path = paths[i];
 
-        auto ptr_ty = container_of(addr.type, struct HirPointerType, type);
+        auto ptr_ty = container_of(addr->type, struct HirPointerType, type);
         addr = hir_emit_get_member(&ctx->builder, addr, path->index);
 
         if (i == num_paths - 1) {
@@ -157,7 +156,7 @@ static struct LValue codegen_member_path(struct codegen *ctx, struct HirValue ad
     return lvalue_new(addr, bitfield);
 }
 
-struct LValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, struct HirValue ptr)
+struct LValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, struct HirValue *ptr)
 {
     if (decl->kind == FieldDecl) {
         auto field = container_of(decl, struct FieldDecl, decl);
@@ -182,20 +181,20 @@ static struct Expr *expr_lvalue(struct Expr *expr)
     return cast->sub;
 }
 
-static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, bool **hasLV)
+static struct HirValue **codegen_call_arguments(struct codegen *ctx, struct CallExpr *expr, bool **hasLV)
 {
     size_t index = 0;
     size_t count = list_count_nodes(&expr->args);
 
     *hasLV = arena_bump(&ctx->arena, count * sizeof(bool));
-    struct HirValue *args = arena_bump(&ctx->arena, count * sizeof(struct HirValue));
+    struct HirValue **args = arena_bump(&ctx->arena, count * sizeof(struct HirValue *));
 
     struct Expr *it;
     list_for_each_entry (it, &expr->args, node) {
         struct Expr *expr = expr_lvalue(it);
         struct HirType *type = codegen_type(ctx, it->type->base);
 
-        struct HirValue value;
+        struct HirValue *value;
         if (expr && hir_type_is_aggregate(type)) {
             value = codegen_lvalue(ctx, expr).addr;
         } else {
@@ -212,11 +211,11 @@ static struct HirValue *codegen_call_arguments(struct codegen *ctx, struct CallE
     return args;
 }
 
-struct HirValue codegen_call(struct codegen *ctx, struct CallExpr *expr)
+struct HirValue *codegen_call(struct codegen *ctx, struct CallExpr *expr)
 {
     struct Type *canon = type_canonical(expr->callee->type->base);
 
-    struct HirValue callee;
+    struct HirValue *callee;
     if (IsFunctionProtoType(canon)) {
         callee = codegen_lvalue(ctx, expr->callee).addr;
     } else {
@@ -226,10 +225,10 @@ struct HirValue codegen_call(struct codegen *ctx, struct CallExpr *expr)
     struct FunctionDecl *fn_decl = call_function_definition(expr);
 
     bool *hasLV;
-    struct HirValue *args = codegen_call_arguments(ctx, expr, &hasLV);
+    struct HirValue **args = codegen_call_arguments(ctx, expr, &hasLV);
 
     size_t num_args = list_count_nodes(&expr->args);
-    struct HirValue result = hir_emit_call(&ctx->builder, callee, args, hasLV, num_args);
+    struct HirValue *result = hir_emit_call(&ctx->builder, callee, args, hasLV, num_args);
 
     if (fn_decl && fn_decl->is_noreturn)
         hir_emit_unreachable(&ctx->builder);
@@ -343,21 +342,21 @@ void codegen_put_block(struct codegen *ctx, struct Decl *key, struct MirBlock *a
 
 struct value_entry {
     struct Decl *key;
-    struct HirValue value;
+    struct HirValue *value;
     struct hlist_node node;
 };
 
-struct HirValue codegen_get_value(struct codegen *ctx, struct Decl *key)
+struct HirValue *codegen_get_value(struct codegen *ctx, struct Decl *key)
 {
     struct value_entry *entry;
     hash_for_each_possible (ctx->values, entry, node, (uintptr_t)key) {
         if (entry->key == key)
             return entry->value;
     }
-    return (struct HirValue){};
+    return nullptr;
 }
 
-void codegen_put_value(struct codegen *ctx, struct Decl *key, struct HirValue addr)
+void codegen_put_value(struct codegen *ctx, struct Decl *key, struct HirValue *addr)
 {
     struct value_entry *entry;
     hash_for_each_possible (ctx->values, entry, node, (uintptr_t)key) {

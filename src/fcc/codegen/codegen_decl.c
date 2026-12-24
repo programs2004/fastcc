@@ -43,7 +43,7 @@ static const char *codegen_builtin_function_name(const char *symbol)
 static void codegen_store_params(struct codegen *ctx, struct FunctionDecl *decl)
 {
     size_t index = 0;
-    struct HirValue *params = hir_function_params(&ctx->builder);
+    struct HirValue **params = hir_function_params(&ctx->builder);
 
     struct ParmVarDecl *it = nullptr;
     while ((it = params_next(ctx->ast, it, decl))) {
@@ -85,7 +85,7 @@ struct HirGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
         const char *name = codegen_global_name(&def->redecl, &is_asm_label);
         struct HirType *type = codegen_type(ctx, def->type->base);
 
-        struct HirValue init = {};
+        struct HirValue *init = nullptr;
         if (def->expr)
             init = codegen_constexpr(ctx, def->expr);
 
@@ -164,9 +164,9 @@ static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl
     codegen_enter_function(ctx, decl);
 
     if (decl->has_implicit_return_zero) {
-        struct HirValue result = hir_function_result(&ctx->builder);
-        struct HirType *type = container_of(result.type, struct HirPointerType, type)->pointee;
-        struct HirValue zero = hir_emit_zero(ctx->module, type);
+        struct HirValue *result = hir_function_result(&ctx->builder);
+        struct HirType *type = container_of(result->type, struct HirPointerType, type)->pointee;
+        struct HirValue *zero = hir_emit_zero(ctx->module, type);
         hir_emit_store(&ctx->builder, result, zero);
     }
 

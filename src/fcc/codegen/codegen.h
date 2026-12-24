@@ -29,35 +29,35 @@ struct codegen {
 
 void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule *module);
 
-void codegen_store_scalar(struct codegen *ctx, struct HirValue addr, struct HirValue value);
+void codegen_store_scalar(struct codegen *ctx, struct HirValue *addr, struct HirValue *value);
 
 struct LValue {
-    struct HirValue addr;
-    struct HirValue index;
+    struct HirValue *addr;
+    struct HirValue *index;
     struct BitFieldInfo *bitfield;
 };
 
-static inline struct LValue lvalue_new(struct HirValue addr, struct BitFieldInfo *bitfield)
+static inline struct LValue lvalue_new(struct HirValue *addr, struct BitFieldInfo *bitfield)
 {
     return (struct LValue){.addr = addr, .bitfield = bitfield};
 }
 
-static inline struct LValue lvalue_vector_element(struct HirValue addr, struct HirValue index)
+static inline struct LValue lvalue_vector_element(struct HirValue *addr, struct HirValue *index)
 {
     return (struct LValue){.addr = addr, .index = index};
 }
 
-struct HirValue lvalue_load(struct codegen *ctx, struct LValue lvalue);
+struct HirValue *lvalue_load(struct codegen *ctx, struct LValue lvalue);
 
-struct HirValue lvalue_store(struct codegen *ctx, struct LValue lvalue, struct HirValue value);
+struct HirValue *lvalue_store(struct codegen *ctx, struct LValue lvalue, struct HirValue *value);
 
 struct AggValueSlot {
     bool zeroed;
     bool potentially_aliased;
-    struct HirValue addr;
+    struct HirValue *addr;
 };
 
-void value_slot_init(struct AggValueSlot *slot, struct HirValue addr, bool aliased);
+void value_slot_init(struct AggValueSlot *slot, struct HirValue *addr, bool aliased);
 
 void value_slot_ignore(struct AggValueSlot *slot);
 
@@ -103,9 +103,9 @@ void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct MirBlock *bb
 
 void break_pop(struct codegen *ctx);
 
-struct LValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, struct HirValue ptr);
+struct LValue codegen_member(struct codegen *ctx, struct ValueDecl *decl, struct HirValue *ptr);
 
-struct HirValue codegen_call(struct codegen *ctx, struct CallExpr *expr);
+struct HirValue *codegen_call(struct codegen *ctx, struct CallExpr *expr);
 
 struct HirType *codegen_get_type(struct codegen *ctx, struct RecordDecl *key);
 
@@ -115,9 +115,9 @@ struct MirBlock *codegen_get_block(struct codegen *ctx, struct Decl *key);
 
 void codegen_put_block(struct codegen *ctx, struct Decl *key, struct MirBlock *addr);
 
-struct HirValue codegen_get_value(struct codegen *ctx, struct Decl *key);
+struct HirValue *codegen_get_value(struct codegen *ctx, struct Decl *key);
 
-void codegen_put_value(struct codegen *ctx, struct Decl *key, struct HirValue addr);
+void codegen_put_value(struct codegen *ctx, struct Decl *key, struct HirValue *addr);
 
 struct HirGlobal *codegen_get_global(struct codegen *ctx, struct Decl *key);
 
