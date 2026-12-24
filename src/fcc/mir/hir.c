@@ -2888,66 +2888,6 @@ struct HirValue hir_emit_rem(struct HirBuilder *ctx, struct HirValue lhs, struct
     return hir_value(inst, lhs.type);
 }
 
-static struct MirValue *build_fmuladd(struct HirBuilder *ctx, struct MirInst *mul, struct MirValue *add, bool neg_mul,
-                                      bool neg_add)
-{
-    struct MirValue *lhs = mir_get_operand(mul, 0);
-    if (neg_mul)
-        lhs = mir_emit_fneg(&ctx->builder, lhs);
-
-    if (neg_add)
-        add = mir_emit_fneg(&ctx->builder, add);
-
-    struct MirValue *result = mir_emit_fmuladd(&ctx->builder, lhs, mir_get_operand(mul, 1), add);
-    mir_builder_unlink(&ctx->builder, ctx->builder.current, mul);
-
-    return result;
-}
-
-static struct MirValue *try_emit_fmuladd(struct HirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs, bool sub)
-{
-    struct MirValue *LHS = lhs;
-    struct MirValue *RHS = rhs;
-
-    bool NegLHS = false;
-    struct MirInst *LHSUnOp = mir_emit_inst(LHS);
-    if (LHSUnOp != nullptr && LHSUnOp->kind == MIR_INST_FNEG && LHS->num_uses == 0) {
-        struct MirValue *operand = mir_get_operand(LHSUnOp, 0);
-        if (operand->num_uses == 1) {
-            LHS = operand;
-            NegLHS = true;
-        }
-    }
-
-    bool NegRHS = false;
-    struct MirInst *RHSUnOp = mir_emit_inst(RHS);
-    if (RHSUnOp != nullptr && RHSUnOp->kind == MIR_INST_FNEG && RHS->num_uses == 0) {
-        struct MirValue *operand = mir_get_operand(RHSUnOp, 0);
-        if (operand->num_uses == 1) {
-            RHS = operand;
-            NegRHS = true;
-        }
-    }
-
-    struct MirInst *LHSBinOp = mir_emit_inst(LHS);
-    if (LHSBinOp != nullptr && LHSBinOp->kind == MIR_INST_FMUL && (LHS->num_uses == 0 || NegLHS)) {
-        if (NegLHS)
-            mir_builder_unlink(&ctx->builder, ctx->builder.current, LHSUnOp);
-
-        return build_fmuladd(ctx, LHSBinOp, rhs, NegLHS, sub);
-    }
-
-    struct MirInst *RHSBinOp = mir_emit_inst(RHS);
-    if (RHSBinOp != nullptr && RHSBinOp->kind == MIR_INST_FMUL && (RHS->num_uses == 0 || NegRHS)) {
-        if (NegRHS)
-            mir_builder_unlink(&ctx->builder, ctx->builder.current, RHSUnOp);
-
-        return build_fmuladd(ctx, RHSBinOp, lhs, sub != NegRHS, false);
-    }
-
-    return nullptr;
-}
-
 struct HirValue hir_emit_add(struct HirBuilder *ctx, struct HirValue lhs, struct HirValue rhs)
 {
     struct HirType *lane = hir_type_scalar(lhs.type);
@@ -2982,8 +2922,7 @@ struct HirValue hir_emit_add(struct HirBuilder *ctx, struct HirValue lhs, struct
 
     struct MirValue *inst;
     if (hir_type_is_floating(elem)) {
-        struct MirValue *fmuladd = try_emit_fmuladd(ctx, lhs.real, rhs.real, false);
-        inst = fmuladd ?: mir_emit_fadd(&ctx->builder, lhs.real, rhs.real);
+        inst = mir_emit_fadd(&ctx->builder, lhs.real, rhs.real);
     } else {
         inst = mir_emit_iadd(&ctx->builder, lhs.real, rhs.real);
     }
@@ -3023,8 +2962,7 @@ struct HirValue hir_emit_sub(struct HirBuilder *ctx, struct HirValue lhs, struct
 
     struct MirValue *inst;
     if (hir_type_is_floating(elem)) {
-        struct MirValue *fmuladd = try_emit_fmuladd(ctx, lhs.real, rhs.real, true);
-        inst = fmuladd ?: mir_emit_fsub(&ctx->builder, lhs.real, rhs.real);
+        inst = mir_emit_fsub(&ctx->builder, lhs.real, rhs.real);
     } else {
         inst = mir_emit_isub(&ctx->builder, lhs.real, rhs.real);
     }
@@ -4386,6 +4324,15 @@ struct HirValue hir_emit_fmod(struct HirBuilder *ctx, struct HirValue lhs, struc
         report_fatal_error("HIR 'fmod' requires floating-point or floating-point vector operands of the same type");
 
     return hir_value(mir_emit_frem(&ctx->builder, lhs.real, rhs.real), lhs.type);
+}
+
+struct HirValue hir_emit_fmuladd(struct HirBuilder *ctx, struct HirValue a, struct HirValue b, struct HirValue c)
+{
+    struct HirType *lane = hir_type_scalar(a.type);
+    if (!hir_type_is_floating(lane) || !hir_type_equal(a.type, b.type) || !hir_type_equal(a.type, c.type))
+        report_fatal_error("HIR 'fmuladd' requires floating-point or floating-point vector operands of the same type");
+
+    return hir_value(mir_emit_fmuladd(&ctx->builder, a.real, b.real, c.real), a.type);
 }
 
 struct HirValue hir_emit_floor(struct HirBuilder *ctx, struct HirValue value)

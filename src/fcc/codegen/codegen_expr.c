@@ -152,10 +152,81 @@ static struct HirValue codegen_scalar_expr(struct codegen *ctx, struct Expr *exp
 
 static struct HirValue codegen_constant_as(struct codegen *ctx, struct ExprConstant *constant, struct Type *type);
 
+static struct HirValue codegen_build_fmuladd(struct codegen *ctx, struct MirInst *mul, struct HirValue add,
+                                             bool neg_mul, bool neg_add)
+{
+    struct HirValue lhs = {add.type, mir_get_operand(mul, 0), nullptr};
+    struct HirValue rhs = {add.type, mir_get_operand(mul, 1), nullptr};
+
+    if (neg_mul)
+        lhs = hir_emit_minus(&ctx->builder, lhs);
+
+    if (neg_add)
+        add = hir_emit_minus(&ctx->builder, add);
+
+    struct HirValue result = hir_emit_fmuladd(&ctx->builder, lhs, rhs, add);
+    mir_builder_unlink(&ctx->builder.builder, ctx->builder.builder.current, mul);
+    return result;
+}
+
+static struct HirValue codegen_try_fmuladd(struct codegen *ctx, struct HirValue lhs, struct HirValue rhs, bool sub)
+{
+    if (hir_type_is_complex(lhs.type))
+        return (struct HirValue){};
+
+    struct MirValue *LHS = lhs.real;
+    struct MirValue *RHS = rhs.real;
+
+    bool NegLHS = false;
+    struct MirInst *LHSUnOp = mir_emit_inst(LHS);
+
+    if (LHSUnOp != nullptr && LHSUnOp->kind == MIR_INST_FNEG && LHS->num_uses == 0) {
+        struct MirValue *operand = mir_get_operand(LHSUnOp, 0);
+        if (operand->num_uses == 1) {
+            LHS = operand;
+            NegLHS = true;
+        }
+    }
+
+    bool NegRHS = false;
+    struct MirInst *RHSUnOp = mir_emit_inst(RHS);
+
+    if (RHSUnOp != nullptr && RHSUnOp->kind == MIR_INST_FNEG && RHS->num_uses == 0) {
+        struct MirValue *operand = mir_get_operand(RHSUnOp, 0);
+        if (operand->num_uses == 1) {
+            RHS = operand;
+            NegRHS = true;
+        }
+    }
+
+    struct MirInst *LHSBinOp = mir_emit_inst(LHS);
+    if (LHSBinOp != nullptr && LHSBinOp->kind == MIR_INST_FMUL && (LHS->num_uses == 0 || NegLHS)) {
+        if (NegLHS)
+            mir_builder_unlink(&ctx->builder.builder, ctx->builder.builder.current, LHSUnOp);
+
+        return codegen_build_fmuladd(ctx, LHSBinOp, rhs, NegLHS, sub);
+    }
+
+    struct MirInst *RHSBinOp = mir_emit_inst(RHS);
+    if (RHSBinOp != nullptr && RHSBinOp->kind == MIR_INST_FMUL && (RHS->num_uses == 0 || NegRHS)) {
+        if (NegRHS)
+            mir_builder_unlink(&ctx->builder.builder, ctx->builder.builder.current, RHSUnOp);
+
+        return codegen_build_fmuladd(ctx, RHSBinOp, lhs, sub != NegRHS, false);
+    }
+
+    return (struct HirValue){};
+}
+
 static struct HirValue codegen_complex_add(struct codegen *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    if (hir_type_is_complex(lhs.type) == hir_type_is_complex(rhs.type))
+    if (hir_type_is_complex(lhs.type) == hir_type_is_complex(rhs.type)) {
+        struct HirValue fmuladd = codegen_try_fmuladd(ctx, lhs, rhs, false);
+        if (fmuladd.real)
+            return fmuladd;
+
         return hir_emit_add(&ctx->builder, lhs, rhs);
+    }
 
     struct HirValue real, imag;
     if (hir_type_is_complex(lhs.type)) {
@@ -180,8 +251,13 @@ static struct HirValue codegen_complex_add(struct codegen *ctx, struct HirValue 
 
 static struct HirValue codegen_complex_sub(struct codegen *ctx, struct HirValue lhs, struct HirValue rhs)
 {
-    if (hir_type_is_complex(lhs.type) == hir_type_is_complex(rhs.type))
+    if (hir_type_is_complex(lhs.type) == hir_type_is_complex(rhs.type)) {
+        struct HirValue fmuladd = codegen_try_fmuladd(ctx, lhs, rhs, true);
+        if (fmuladd.real)
+            return fmuladd;
+
         return hir_emit_sub(&ctx->builder, lhs, rhs);
+    }
 
     struct HirValue real, imag;
     if (hir_type_is_complex(lhs.type)) {
