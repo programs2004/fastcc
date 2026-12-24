@@ -302,6 +302,11 @@ unsigned int elementwise_clzg_u32_fallback(unsigned int value, unsigned int fall
     return __builtin_elementwise_clzg(value, fallback);
 }
 
+unsigned int elementwise_clzg_u32_zero_fallback(unsigned int fallback)
+{
+    return __builtin_elementwise_clzg(0u, fallback);
+}
+
 unsigned int elementwise_ctzg_u32(unsigned int value)
 {
     return __builtin_elementwise_ctzg(value);
@@ -452,6 +457,11 @@ uint4 elementwise_clzg_uint4(uint4 value)
 uint4 elementwise_clzg_uint4_fallback(uint4 value, uint4 fallback)
 {
     return __builtin_elementwise_clzg(value, fallback);
+}
+
+uint4 elementwise_clzg_uint4_zero_fallback(uint4 fallback)
+{
+    return __builtin_elementwise_clzg((uint4){0u, 0u, 0u, 0u}, fallback);
 }
 
 ext_int3 elementwise_ctzg_ext_int3(ext_int3 value)
