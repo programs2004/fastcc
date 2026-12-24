@@ -55,6 +55,11 @@ int clzg_u_fallback(unsigned int value)
     return __builtin_clzg(value, 32);
 }
 
+int clzg_u_zero_fallback(int fallback)
+{
+    return __builtin_clzg(0u, fallback);
+}
+
 int clzg_ul(unsigned long value)
 {
     return __builtin_clzg(value);

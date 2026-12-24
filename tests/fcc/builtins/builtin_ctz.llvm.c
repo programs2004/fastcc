@@ -70,6 +70,11 @@ int ctzg_u_zero_fallback(void)
     return __builtin_ctzg(0u, 32);
 }
 
+int ctzg_u_zero_fallback_value(int fallback)
+{
+    return __builtin_ctzg(0u, fallback);
+}
+
 int ctzg_ul(unsigned long value)
 {
     return __builtin_ctzg(value);

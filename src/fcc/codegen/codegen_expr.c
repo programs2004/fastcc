@@ -5812,11 +5812,6 @@ static struct HirValue codegen_builtin_count_zero(struct codegen *ctx, struct Ca
     }
 
     auto arg2 = list_next_entry(arg1, node);
-    if (mir_value_is_zero(value.real)) {
-        struct HirValue fallback = codegen_expr(ctx, arg2);
-        return codegen_cast(ctx, fallback, expr->type->base);
-    }
-
     struct HirValue result =
         leading ? hir_emit_clz(&ctx->builder, value, true) : hir_emit_ctz(&ctx->builder, value, true);
     result = hir_emit_integral(&ctx->builder, result, hir_type_i32());
@@ -5866,9 +5861,6 @@ static struct HirValue codegen_builtin_elementwise_count_zero(struct codegen *ct
         return leading ? hir_emit_clz(&ctx->builder, value, true) : hir_emit_ctz(&ctx->builder, value, true);
 
     auto arg2 = list_next_entry(arg1, node);
-    if (mir_value_is_zero(value.real))
-        return codegen_expr(ctx, arg2);
-
     struct HirValue result =
         leading ? hir_emit_clz(&ctx->builder, value, true) : hir_emit_ctz(&ctx->builder, value, true);
 
