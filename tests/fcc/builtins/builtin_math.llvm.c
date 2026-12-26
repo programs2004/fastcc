@@ -351,6 +351,16 @@ _Float16 frexpf16_builtin(_Float16 value, int *exp)
     return __builtin_frexpf16(value, exp);
 }
 
+void frexp_unused(double value, int *exp)
+{
+    __builtin_frexp(value, exp);
+}
+
+double frexp_load(double value, int *exp)
+{
+    return __builtin_frexp(value, exp) + *exp;
+}
+
 float ldexpf_builtin(float value, int exp)
 {
     return __builtin_ldexpf(value, exp);
@@ -444,6 +454,16 @@ double modf_builtin(double value, double *integral)
 long double modfl_builtin(long double value, long double *integral)
 {
     return __builtin_modfl(value, integral);
+}
+
+void modf_unused(double value, double *integral)
+{
+    __builtin_modf(value, integral);
+}
+
+double modf_load(double value, double *integral)
+{
+    return __builtin_modf(value, integral) - *integral;
 }
 
 float powf_builtin(float lhs, float rhs)

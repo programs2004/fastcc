@@ -276,11 +276,8 @@ struct HirValue {
         HIR_VALUE_INST,
     } kind;
 
-    size_t num_uses;
     struct HirType *type;
 };
-
-struct HirValue *hir_emit_bool(struct HirModule *ctx, bool value);
 
 struct HirValue *hir_emit_zero(struct HirModule *ctx, struct HirType *type);
 
@@ -297,9 +294,11 @@ struct HirIntegerValue {
     struct mpi number;
 };
 
-struct HirValue *hir_emit_pointer(struct HirModule *ctx, struct HirType *type, struct mpi value);
+struct HirValue *hir_emit_bool(struct HirModule *ctx, bool value);
 
 struct HirValue *hir_emit_integer(struct HirModule *ctx, struct HirType *type, struct mpi value);
+
+struct HirValue *hir_emit_pointer(struct HirModule *ctx, struct HirType *type, struct mpi value);
 
 struct HirFloatValue {
     union {
@@ -667,7 +666,7 @@ struct HirInst {
         HIR_ATOMIC_SEQ_CST,
     } ordering : 3;
 
-    struct HirValue *result;
+    size_t num_uses;
     struct list_head node;
 };
 
@@ -677,6 +676,7 @@ struct HirInstValue {
         struct HirValue value;
     };
 
+    size_t index;
     struct HirInst *inst;
 };
 
@@ -686,18 +686,9 @@ void hir_value_erase(struct HirValue *value);
 
 void hir_set_ordering(struct HirInst *inst, enum HirAtomicOrdering ordering);
 
-struct HirParamsInst {
-    union {
-        struct HirInst;
-        struct HirInst inst;
-    };
-
-    struct HirValue *params[];
-};
+struct HirValue **hir_function_params(struct HirBuilder *ctx);
 
 struct HirValue *hir_function_result(struct HirBuilder *ctx);
-
-struct HirValue **hir_function_params(struct HirBuilder *ctx);
 
 struct HirUnaryInst {
     union {
@@ -738,6 +729,15 @@ struct HirAbsInst {
 
 struct HirValue *hir_emit_abs(struct HirBuilder *ctx, struct HirValue *value, bool poison);
 
+struct HirAllocaInst {
+    union {
+        struct HirInst;
+        struct HirInst inst;
+    };
+
+    struct HirType *type;
+};
+
 struct HirValue *hir_emit_alloca(struct HirBuilder *ctx, struct HirType *type);
 
 struct HirAllocaDynamicInst {
@@ -747,6 +747,7 @@ struct HirAllocaDynamicInst {
     };
 
     u64 alignment;
+    struct HirType *type;
     struct HirValue *count;
 };
 
@@ -812,7 +813,6 @@ struct HirCmpXchgInst {
     struct HirValue *addr;
     struct HirValue *expected;
     struct HirValue *desired;
-    struct HirValue *success;
 };
 
 struct HirValue *hir_emit_atomic_cmpxchg(struct HirBuilder *ctx, struct HirValue *addr, struct HirValue *expected,
@@ -933,11 +933,14 @@ struct HirValue *hir_emit_add_sat(struct HirBuilder *ctx, struct HirValue *lhs, 
 
 struct HirValue *hir_emit_sub_sat(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs);
 
-struct HirValue *hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs);
+struct HirValue *hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs,
+                                       struct HirValue **overflow);
 
-struct HirValue *hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs);
+struct HirValue *hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs,
+                                       struct HirValue **overflow);
 
-struct HirValue *hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs);
+struct HirValue *hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs,
+                                       struct HirValue **overflow);
 
 struct HirValue *hir_emit_clrsb(struct HirBuilder *ctx, struct HirValue *value);
 
@@ -1010,6 +1013,16 @@ struct HirValue *hir_emit_call(struct HirBuilder *ctx, struct HirValue *callee, 
                                size_t count);
 
 struct HirValue *hir_emit_canonicalize(struct HirBuilder *ctx, struct HirValue *value);
+
+struct HirCastInst {
+    union {
+        struct HirInst;
+        struct HirInst inst;
+    };
+
+    struct HirType *type;
+    struct HirValue *value;
+};
 
 struct HirValue *hir_emit_bitcast(struct HirBuilder *ctx, struct HirValue *value, struct HirType *type);
 
@@ -1311,17 +1324,7 @@ struct HirInst *hir_emit_memset_inline(struct HirBuilder *ctx, struct HirValue *
 struct HirInst *hir_emit_memset(struct HirBuilder *ctx, struct HirValue *dst, struct HirValue *val,
                                 struct HirValue *len);
 
-struct HirModfInst {
-    union {
-        struct HirInst;
-        struct HirInst inst;
-    };
-
-    struct HirValue *value;
-    struct HirValue *iptr;
-};
-
-struct HirValue *hir_emit_modf(struct HirBuilder *ctx, struct HirValue *value, struct HirValue *iptr);
+struct HirValue *hir_emit_modf(struct HirBuilder *ctx, struct HirValue *value, struct HirValue **integral);
 
 struct HirValue *hir_emit_nearbyint(struct HirBuilder *ctx, struct HirValue *value);
 
@@ -1348,6 +1351,7 @@ struct HirPhiInst {
         struct HirInst inst;
     };
 
+    struct HirType *type;
     struct list_head incomings;
 };
 
@@ -1454,16 +1458,6 @@ struct HirValue *hir_emit_shl(struct HirBuilder *ctx, struct HirValue *lhs, stru
 
 struct HirValue *hir_emit_shr(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs);
 
-struct HirSinCosInst {
-    union {
-        struct HirInst;
-        struct HirInst inst;
-    };
-
-    struct HirValue *value;
-    struct HirValue *cos;
-};
-
 struct HirValue *hir_emit_sincos(struct HirBuilder *ctx, struct HirValue *value, struct HirValue **cos);
 
 struct HirValue *hir_emit_sincospi(struct HirBuilder *ctx, struct HirValue *value, struct HirValue **cos);
@@ -1557,6 +1551,17 @@ struct HirInst *hir_emit_va_end(struct HirBuilder *ctx, struct HirValue *addr);
 
 struct HirInst *hir_emit_va_start(struct HirBuilder *ctx, struct HirValue *addr);
 
+struct HirVecCompareInst {
+    union {
+        struct HirInst;
+        struct HirInst inst;
+    };
+
+    struct HirType *type;
+    struct HirValue *lhs;
+    struct HirValue *rhs;
+};
+
 struct HirValue *hir_emit_vec_lt(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs,
                                  struct HirType *type);
 
@@ -1611,6 +1616,8 @@ struct HirVecShuffleInst {
 
     struct HirValue *vec1;
     struct HirValue *vec2;
+
+    u32 count;
     s32 indices[];
 };
 
@@ -1712,22 +1719,25 @@ static inline struct HirValue *hir_emit_sub_sat_imm(struct HirBuilder *ctx, stru
     return hir_emit_sub_sat(ctx, lhs, rhs);
 }
 
-static inline struct HirValue *hir_emit_add_overflow_imm(struct HirBuilder *ctx, struct HirValue *lhs, struct mpi imm)
+static inline struct HirValue *hir_emit_add_overflow_imm(struct HirBuilder *ctx, struct HirValue *lhs, struct mpi imm,
+                                                         struct HirValue **overflow)
 {
     struct HirValue *rhs = hir_emit_integer(ctx->module, lhs->type, imm);
-    return hir_emit_add_overflow(ctx, lhs, rhs);
+    return hir_emit_add_overflow(ctx, lhs, rhs, overflow);
 }
 
-static inline struct HirValue *hir_emit_sub_overflow_imm(struct HirBuilder *ctx, struct HirValue *lhs, struct mpi imm)
+static inline struct HirValue *hir_emit_sub_overflow_imm(struct HirBuilder *ctx, struct HirValue *lhs, struct mpi imm,
+                                                         struct HirValue **overflow)
 {
     struct HirValue *rhs = hir_emit_integer(ctx->module, lhs->type, imm);
-    return hir_emit_sub_overflow(ctx, lhs, rhs);
+    return hir_emit_sub_overflow(ctx, lhs, rhs, overflow);
 }
 
-static inline struct HirValue *hir_emit_mul_overflow_imm(struct HirBuilder *ctx, struct HirValue *lhs, struct mpi imm)
+static inline struct HirValue *hir_emit_mul_overflow_imm(struct HirBuilder *ctx, struct HirValue *lhs, struct mpi imm,
+                                                         struct HirValue **overflow)
 {
     struct HirValue *rhs = hir_emit_integer(ctx->module, lhs->type, imm);
-    return hir_emit_mul_overflow(ctx, lhs, rhs);
+    return hir_emit_mul_overflow(ctx, lhs, rhs, overflow);
 }
 
 static inline struct HirValue *hir_emit_clmul_imm(struct HirBuilder *ctx, struct HirValue *lhs, struct mpi imm)

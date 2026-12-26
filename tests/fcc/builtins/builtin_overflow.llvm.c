@@ -26,6 +26,13 @@ _Bool mul_overflow(long x, long y, long *result)
     return __builtin_mul_overflow(x, y, result);
 }
 
+void overflow_unused(int x, int y, int *result)
+{
+    __builtin_add_overflow(x, y, result);
+    __builtin_sub_overflow(x, y, result);
+    __builtin_mul_overflow(x, y, result);
+}
+
 _Bool uadd_overflow(unsigned x, unsigned y, unsigned *result)
 {
     return __builtin_uadd_overflow(x, y, result);

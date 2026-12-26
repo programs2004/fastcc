@@ -187,9 +187,11 @@ static struct HirValue *codegen_try_fmuladd(struct codegen *ctx, struct HirValue
     bool NegLHS = false;
     struct HirInst *LHSUnOp = hir_value_inst(lhs);
 
-    if (LHSUnOp != nullptr && LHSUnOp->kind == HIR_INST_MINUS && lhs->num_uses == 0) {
+    if (LHSUnOp != nullptr && LHSUnOp->kind == HIR_INST_MINUS && LHSUnOp->num_uses == 0) {
         struct HirValue *operand = container_of(LHSUnOp, struct HirUnaryInst, inst)->value;
-        if (operand->num_uses == 1) {
+
+        struct HirInst *inst = hir_value_inst(operand);
+        if (inst != nullptr && inst->num_uses == 1) {
             LHS = operand;
             NegLHS = true;
         }
@@ -198,16 +200,18 @@ static struct HirValue *codegen_try_fmuladd(struct codegen *ctx, struct HirValue
     bool NegRHS = false;
     struct HirInst *RHSUnOp = hir_value_inst(rhs);
 
-    if (RHSUnOp != nullptr && RHSUnOp->kind == HIR_INST_MINUS && rhs->num_uses == 0) {
+    if (RHSUnOp != nullptr && RHSUnOp->kind == HIR_INST_MINUS && RHSUnOp->num_uses == 0) {
         struct HirValue *operand = container_of(RHSUnOp, struct HirUnaryInst, inst)->value;
-        if (operand->num_uses == 1) {
+
+        struct HirInst *inst = hir_value_inst(operand);
+        if (inst != nullptr && inst->num_uses == 1) {
             RHS = operand;
             NegRHS = true;
         }
     }
 
     struct HirInst *LHSBinOp = hir_value_inst(LHS);
-    if (LHSBinOp != nullptr && LHSBinOp->kind == HIR_INST_MUL && (LHS->num_uses == 0 || NegLHS)) {
+    if (LHSBinOp != nullptr && LHSBinOp->kind == HIR_INST_MUL && (LHSBinOp->num_uses == 0 || NegLHS)) {
         if (NegLHS)
             hir_value_erase(lhs);
 
@@ -215,7 +219,7 @@ static struct HirValue *codegen_try_fmuladd(struct codegen *ctx, struct HirValue
     }
 
     struct HirInst *RHSBinOp = hir_value_inst(RHS);
-    if (RHSBinOp != nullptr && RHSBinOp->kind == HIR_INST_MUL && (RHS->num_uses == 0 || NegRHS)) {
+    if (RHSBinOp != nullptr && RHSBinOp->kind == HIR_INST_MUL && (RHSBinOp->num_uses == 0 || NegRHS)) {
         if (NegRHS)
             hir_value_erase(rhs);
 
@@ -2049,13 +2053,9 @@ static struct HirValue *codegen_builtin_addc(struct codegen *ctx, struct CallExp
     struct HirValue *c = codegen_expr(ctx, arg3);
     struct HirValue *carryout = codegen_expr(ctx, arg4);
 
-    struct HirValue *value1 = hir_emit_add_overflow(&ctx->builder, a, b);
-    struct HirValue *overflow1 = hir_emit_extract_member(&ctx->builder, value1, 1);
-    struct HirValue *result1 = hir_emit_extract_member(&ctx->builder, value1, 0);
-
-    struct HirValue *value2 = hir_emit_add_overflow(&ctx->builder, result1, c);
-    struct HirValue *overflow2 = hir_emit_extract_member(&ctx->builder, value2, 1);
-    struct HirValue *result2 = hir_emit_extract_member(&ctx->builder, value2, 0);
+    struct HirValue *overflow1, *overflow2;
+    struct HirValue *result1 = hir_emit_add_overflow(&ctx->builder, a, b, &overflow1);
+    struct HirValue *result2 = hir_emit_add_overflow(&ctx->builder, result1, c, &overflow2);
 
     struct HirValue *overflow = hir_emit_or(&ctx->builder, overflow1, overflow2);
     overflow = hir_emit_bool_to_int(&ctx->builder, overflow, result1->type);
@@ -2075,7 +2075,7 @@ static struct HirValue *codegen_builtin_overflow(struct codegen *ctx, struct Cal
     struct HirValue *rhs = codegen_expr(ctx, arg2);
     struct HirValue *result = codegen_expr(ctx, arg3);
 
-    struct HirValue *pair;
+    struct HirValue *value, *overflow;
     switch (builtin) {
     case BI__builtin_add_overflow:
     case BI__builtin_sadd_overflow:
@@ -2084,7 +2084,7 @@ static struct HirValue *codegen_builtin_overflow(struct codegen *ctx, struct Cal
     case BI__builtin_uadd_overflow:
     case BI__builtin_uaddl_overflow:
     case BI__builtin_uaddll_overflow:
-        pair = hir_emit_add_overflow(&ctx->builder, lhs, rhs);
+        value = hir_emit_add_overflow(&ctx->builder, lhs, rhs, &overflow);
         break;
     case BI__builtin_mul_overflow:
     case BI__builtin_smul_overflow:
@@ -2093,7 +2093,7 @@ static struct HirValue *codegen_builtin_overflow(struct codegen *ctx, struct Cal
     case BI__builtin_umul_overflow:
     case BI__builtin_umull_overflow:
     case BI__builtin_umulll_overflow:
-        pair = hir_emit_mul_overflow(&ctx->builder, lhs, rhs);
+        value = hir_emit_mul_overflow(&ctx->builder, lhs, rhs, &overflow);
         break;
     case BI__builtin_ssub_overflow:
     case BI__builtin_ssubl_overflow:
@@ -2102,14 +2102,12 @@ static struct HirValue *codegen_builtin_overflow(struct codegen *ctx, struct Cal
     case BI__builtin_usub_overflow:
     case BI__builtin_usubl_overflow:
     case BI__builtin_usubll_overflow:
-        pair = hir_emit_sub_overflow(&ctx->builder, lhs, rhs);
+        value = hir_emit_sub_overflow(&ctx->builder, lhs, rhs, &overflow);
         break;
     default:
         unreachable();
     }
 
-    struct HirValue *overflow = hir_emit_extract_member(&ctx->builder, pair, 1);
-    struct HirValue *value = hir_emit_extract_member(&ctx->builder, pair, 0);
     hir_emit_store(&ctx->builder, result, value);
     return overflow;
 }
@@ -6752,12 +6750,9 @@ static struct HirValue *codegen_builtin_subc(struct codegen *ctx, struct CallExp
     struct HirValue *c = codegen_expr(ctx, arg3);
     struct HirValue *borrowout = codegen_expr(ctx, arg4);
 
-    struct HirValue *pair1 = hir_emit_sub_overflow(&ctx->builder, a, b);
-    struct HirValue *overflow1 = hir_emit_extract_member(&ctx->builder, pair1, 1);
-    struct HirValue *result1 = hir_emit_extract_member(&ctx->builder, pair1, 0);
-    struct HirValue *pair2 = hir_emit_sub_overflow(&ctx->builder, result1, c);
-    struct HirValue *overflow2 = hir_emit_extract_member(&ctx->builder, pair2, 1);
-    struct HirValue *result2 = hir_emit_extract_member(&ctx->builder, pair2, 0);
+    struct HirValue *overflow1, *overflow2;
+    struct HirValue *result1 = hir_emit_sub_overflow(&ctx->builder, a, b, &overflow1);
+    struct HirValue *result2 = hir_emit_sub_overflow(&ctx->builder, result1, c, &overflow2);
 
     struct HirValue *overflow = hir_emit_or(&ctx->builder, overflow1, overflow2);
     overflow = hir_emit_bool_to_int(&ctx->builder, overflow, result1->type);
@@ -8682,9 +8677,14 @@ static bool codegen_builtin_expr(struct codegen *ctx, struct CallExpr *expr, str
     case BImodfl: {
         auto arg1 = list_first_entry(&expr->args, struct Expr, node);
         auto arg2 = list_next_entry(arg1, node);
+
         struct HirValue *value = codegen_expr(ctx, arg1);
-        struct HirValue *ptr = codegen_expr(ctx, arg2);
-        *result = hir_emit_modf(&ctx->builder, value, ptr);
+        struct HirValue *addr = codegen_expr(ctx, arg2);
+
+        struct HirValue *integral;
+        *result = hir_emit_modf(&ctx->builder, value, &integral);
+
+        hir_emit_store(&ctx->builder, addr, integral);
         return true;
     }
 

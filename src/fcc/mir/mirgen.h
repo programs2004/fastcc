@@ -17,6 +17,7 @@ struct Mirgen {
     struct FunctionInfo *abi;
 
     DECLARE_HASHTABLE(entries, 16);
+    DECLARE_HASHTABLE(results, 16);
 };
 
 void mirgen_module(struct MirModule *ctx, struct HirModule *module);

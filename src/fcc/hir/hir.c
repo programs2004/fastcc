@@ -388,52 +388,6 @@ static struct BitFieldInfo *hir_union_bitfield(struct HirModule *ctx, struct Hir
     return new;
 }
 
-static bool hir_bitfield_nonzero(struct HirFieldInfo *field)
-{
-    return field->IsBitField && field->size != 0;
-}
-
-struct BitFieldStorage hir_bitfield_storage(struct HirRecordType *type, struct HirFieldInfo *field)
-{
-    u64 lo = field->offset;
-
-    struct HirFieldInfo *it = field;
-    list_for_each_entry_continue_reverse (it, &type->fields, node) {
-        if (!hir_bitfield_nonzero(it) || it->size + it->offset != lo)
-            break;
-
-        lo = it->offset;
-    }
-
-    lo = ALIGN_DOWN(lo, 8);
-
-    u64 hi = field->size + field->offset;
-    u64 boundary = hir_type_sizeof(&type->type) * 8;
-
-    it = field;
-    list_for_each_entry_continue (it, &type->fields, node) {
-        if (!hir_bitfield_nonzero(it) || it->offset != hi) {
-            boundary = it->offset;
-            break;
-        }
-
-        hi = it->size + it->offset;
-    }
-
-    while (lo < hi) {
-        u64 available = boundary - lo;
-        assert(available >= 8);
-
-        u64 size = max(zu(8), min(roundup_pow_of_two(hi - lo), rounddown_pow_of_two(available)));
-        if (field->offset < size + lo)
-            return (struct BitFieldStorage){size, lo};
-
-        lo += size;
-    }
-
-    unreachable();
-}
-
 static struct BitFieldInfo *hir_struct_bitfield(struct HirModule *ctx, struct HirRecordType *record,
                                                 struct HirFieldInfo *field)
 {
@@ -493,6 +447,52 @@ struct HirType *hir_type_union(struct HirModule *ctx, u64 size, u64 alignment)
     return &new->type;
 }
 
+static bool hir_bitfield_nonzero(struct HirFieldInfo *field)
+{
+    return field->IsBitField && field->size != 0;
+}
+
+struct BitFieldStorage hir_bitfield_storage(struct HirRecordType *type, struct HirFieldInfo *field)
+{
+    u64 lo = field->offset;
+
+    struct HirFieldInfo *it = field;
+    list_for_each_entry_continue_reverse (it, &type->fields, node) {
+        if (!hir_bitfield_nonzero(it) || it->size + it->offset != lo)
+            break;
+
+        lo = it->offset;
+    }
+
+    lo = ALIGN_DOWN(lo, 8);
+
+    u64 hi = field->size + field->offset;
+    u64 boundary = hir_type_sizeof(&type->type) * 8;
+
+    it = field;
+    list_for_each_entry_continue (it, &type->fields, node) {
+        if (!hir_bitfield_nonzero(it) || it->offset != hi) {
+            boundary = it->offset;
+            break;
+        }
+
+        hi = it->size + it->offset;
+    }
+
+    while (lo < hi) {
+        u64 available = boundary - lo;
+        assert(available >= 8);
+
+        u64 size = max(zu(8), min(roundup_pow_of_two(hi - lo), rounddown_pow_of_two(available)));
+        if (field->offset < size + lo)
+            return (struct BitFieldStorage){size, lo};
+
+        lo += size;
+    }
+
+    unreachable();
+}
+
 struct HirType *hir_type_vector(struct HirModule *ctx, struct HirType *elem, u32 count)
 {
     struct target *target = ctx->target;
@@ -530,7 +530,6 @@ static void hir_value_init(struct HirValue *new, enum HirValueKind kind, struct 
 {
     new->kind = kind;
     new->type = type;
-    new->num_uses = 0;
 }
 
 static struct HirValue *hir_value_new(struct HirModule *ctx, enum HirValueKind kind, struct HirType *type)
@@ -594,10 +593,10 @@ struct HirValue *hir_emit_bool(struct HirModule *ctx, bool value)
     return hir_emit_integer(ctx, hir_type_bool(), mpi_new(1, value, 0));
 }
 
-struct HirValue *hir_emit_pointer(struct HirModule *ctx, struct HirType *type, struct mpi value)
+struct HirValue *hir_emit_integer(struct HirModule *ctx, struct HirType *type, struct mpi value)
 {
-    if (!hir_type_is_pointer(type))
-        report_fatal_error("HIR 'pointer' requires a pointer type");
+    if (!hir_type_is_bool_or_integer(type))
+        report_fatal_error("HIR 'integer' requires a bool or scalar integer type");
 
     struct HirIntegerValue *new = arena_bump(&ctx->arena, sizeof *new);
     hir_value_init(&new->value, HIR_VALUE_INTEGER, type);
@@ -605,10 +604,10 @@ struct HirValue *hir_emit_pointer(struct HirModule *ctx, struct HirType *type, s
     return &new->value;
 }
 
-struct HirValue *hir_emit_integer(struct HirModule *ctx, struct HirType *type, struct mpi value)
+struct HirValue *hir_emit_pointer(struct HirModule *ctx, struct HirType *type, struct mpi value)
 {
-    if (!hir_type_is_bool_or_integer(type))
-        report_fatal_error("HIR 'integer' requires a bool or scalar integer type");
+    if (!hir_type_is_pointer(type))
+        report_fatal_error("HIR 'pointer' requires a pointer type");
 
     struct HirIntegerValue *new = arena_bump(&ctx->arena, sizeof *new);
     hir_value_init(&new->value, HIR_VALUE_INTEGER, type);
@@ -754,15 +753,6 @@ struct HirValue *hir_emit_vector(struct HirModule *ctx, struct HirType *type, st
     return &new->value;
 }
 
-struct HirValue *hir_emit_global(struct HirModule *ctx, struct HirGlobal *global, s64 offset)
-{
-    struct HirGlobalValue *new = arena_bump(&ctx->arena, sizeof *new);
-    hir_value_init(&new->value, HIR_VALUE_GLOBAL, hir_type_pointer(ctx, global->type));
-    new->offset = offset;
-    new->global = global;
-    return &new->value;
-}
-
 struct symbol_entry {
     size_t index;
     const char *symbol;
@@ -821,11 +811,12 @@ struct HirGlobal *hir_module_global(struct HirModule *ctx, const char *name, str
     return new;
 }
 
-struct HirValue *hir_emit_function(struct HirModule *ctx, struct HirFunction *function)
+struct HirValue *hir_emit_global(struct HirModule *ctx, struct HirGlobal *global, s64 offset)
 {
-    struct HirFunctionValue *new = arena_bump(&ctx->arena, sizeof *new);
-    hir_value_init(&new->value, HIR_VALUE_FUNCTION, hir_type_pointer(ctx, &function->type->type));
-    new->function = function;
+    struct HirGlobalValue *new = arena_bump(&ctx->arena, sizeof *new);
+    hir_value_init(&new->value, HIR_VALUE_GLOBAL, hir_type_pointer(ctx, global->type));
+    new->offset = offset;
+    new->global = global;
     return &new->value;
 }
 
@@ -842,6 +833,14 @@ struct HirFunction *hir_module_function(struct HirModule *ctx, struct HirFunctio
     INIT_LIST_HEAD(&new->blocks);
     list_add_tail(&new->node, &ctx->functions);
     return new;
+}
+
+struct HirValue *hir_emit_function(struct HirModule *ctx, struct HirFunction *function)
+{
+    struct HirFunctionValue *new = arena_bump(&ctx->arena, sizeof *new);
+    hir_value_init(&new->value, HIR_VALUE_FUNCTION, hir_type_pointer(ctx, &function->type->type));
+    new->function = function;
+    return &new->value;
 }
 
 void hir_builder_init(struct HirBuilder *ctx, struct HirModule *module, struct HirFunction *function)
@@ -885,41 +884,42 @@ struct HirInst *hir_value_inst(struct HirValue *value)
     return container_of(value, struct HirInstValue, value)->inst;
 }
 
+static void hir_value_add_uses(struct HirValue *value, s64 count)
+{
+    if (value->kind == HIR_VALUE_COMPLEX) {
+        auto complex = container_of(value, struct HirComplexValue, value);
+        hir_value_add_uses(complex->real, count);
+        hir_value_add_uses(complex->imag, count);
+    }
+
+    struct HirInst *inst = hir_value_inst(value);
+    if (inst) {
+        inst->num_uses += count;
+    }
+}
+
 void hir_value_erase(struct HirValue *value)
 {
     struct HirInst *inst = hir_value_inst(value);
-    if (!inst || value->num_uses != 0)
+    if (!inst || inst->num_uses != 0)
         report_fatal_error("HIR 'value_erase' requires an unused instruction result");
-
-    struct HirValue *operands[2];
-    size_t count = 0;
 
     switch (inst->kind) {
     case HIR_INST_MINUS: {
         auto derived = container_of(inst, struct HirUnaryInst, inst);
-        operands[count++] = derived->value;
+        hir_value_add_uses(derived->value, -1);
         break;
     }
 
     case HIR_INST_MUL: {
         auto derived = container_of(inst, struct HirBinaryInst, inst);
-        operands[count++] = derived->lhs;
-        operands[count++] = derived->rhs;
+        hir_value_add_uses(derived->lhs, -1);
+        hir_value_add_uses(derived->rhs, -1);
         break;
     }
 
     default:
         report_fatal_error("HIR 'value_erase' requires the result of 'mul' or 'minus'");
-    }
-
-    for (size_t i = 0; i < count; i++) {
-        if (operands[i]->kind == HIR_VALUE_COMPLEX) {
-            auto complex = container_of(operands[i], struct HirComplexValue, value);
-            complex->real->num_uses--;
-            complex->imag->num_uses--;
-        }
-
-        operands[i]->num_uses--;
     }
 
     list_del(&inst->node);
@@ -958,7 +958,7 @@ static bool block_terminated(struct HirBuilder *ctx)
 static void hir_inst_init(struct HirInst *new, enum HirInstKind kind, struct list_head *next)
 {
     new->kind = kind;
-    new->result = nullptr;
+    new->num_uses = 0;
     new->ordering = HIR_ATOMIC_NONE;
     list_add_tail(&new->node, next);
 }
@@ -966,30 +966,22 @@ static void hir_inst_init(struct HirInst *new, enum HirInstKind kind, struct lis
 static void hir_emit_use(struct HirValue **dest, struct HirValue *value)
 {
     *dest = value;
-    if (!value)
-        return;
-
-    if (value->kind == HIR_VALUE_COMPLEX) {
-        auto complex = container_of(value, struct HirComplexValue, value);
-        complex->real->num_uses++;
-        complex->imag->num_uses++;
-    }
-
-    value->num_uses++;
+    if (value)
+        hir_value_add_uses(value, 1);
 }
 
-static struct HirValue *hir_inst_value(struct HirModule *ctx, struct HirInst *inst, struct HirType *type)
+static struct HirValue *hir_inst_value(struct HirModule *ctx, struct HirInst *inst, struct HirType *type, size_t index)
 {
     struct HirInstValue *new = arena_bump(&ctx->arena, sizeof *new);
     hir_value_init(&new->value, HIR_VALUE_INST, type);
     new->inst = inst;
+    new->index = index;
     return &new->value;
 }
 
 static struct HirValue *hir_emit_new(struct HirModule *ctx, struct HirInst *inst, struct HirType *type)
 {
-    inst->result = hir_inst_value(ctx, inst, type);
-    return inst->result;
+    return hir_inst_value(ctx, inst, type, 0);
 }
 
 struct HirValue **hir_function_params(struct HirBuilder *ctx)
@@ -997,15 +989,16 @@ struct HirValue **hir_function_params(struct HirBuilder *ctx)
     struct HirModule *module = ctx->module;
     struct HirFunctionType *type = ctx->function->type;
 
-    struct HirParamsInst *new = arena_bump(&module->arena, struct_size(new, params, type->count));
-    hir_inst_init(&new->inst, HIR_INST_PARAMS, &ctx->current->insts);
+    struct HirInst *new = arena_bump(&module->arena, sizeof *new);
+    hir_inst_init(new, HIR_INST_PARAMS, &ctx->current->insts);
 
+    struct HirValue **params = arena_bump(&module->arena, type->count * sizeof(struct HirValue *));
     for (size_t i = 0; i < type->count; i++) {
         struct HirType *pointer = hir_type_pointer(module, type->params[i]);
-        new->params[i] = hir_inst_value(module, &new->inst, pointer);
+        params[i] = hir_inst_value(module, new, pointer, i);
     }
 
-    return new->params;
+    return params;
 }
 
 struct HirValue *hir_function_result(struct HirBuilder *ctx)
@@ -1098,9 +1091,10 @@ struct HirValue *hir_emit_alloca(struct HirBuilder *ctx, struct HirType *type)
     auto block = list_last_entry(&ctx->function->blocks, struct HirBlock, node);
     struct list_head *next = block_terminated(ctx) ? block->insts.prev : &block->insts;
 
-    struct HirInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    hir_inst_init(new, HIR_INST_ALLOCA, next);
-    return hir_emit_new(ctx->module, new, hir_type_pointer(ctx->module, type));
+    struct HirAllocaInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    hir_inst_init(&new->inst, HIR_INST_ALLOCA, next);
+    new->type = type;
+    return hir_emit_new(ctx->module, &new->inst, hir_type_pointer(ctx->module, type));
 }
 
 struct HirValue *hir_emit_alloca_dynamic(struct HirBuilder *ctx, struct HirType *type, struct HirValue *count,
@@ -1118,6 +1112,7 @@ struct HirValue *hir_emit_alloca_dynamic(struct HirBuilder *ctx, struct HirType 
 
     struct HirAllocaDynamicInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     hir_inst_init(&new->inst, HIR_INST_ALLOCA_DYNAMIC, &ctx->current->insts);
+    new->type = type;
     new->alignment = alignment;
     hir_emit_use(&new->count, count);
     return hir_emit_new(ctx->module, &new->inst, pointer);
@@ -1215,9 +1210,8 @@ struct HirValue *hir_emit_atomic_cmpxchg(struct HirBuilder *ctx, struct HirValue
     hir_emit_use(&new->expected, expected);
     hir_emit_use(&new->desired, desired);
 
-    new->success = hir_inst_value(ctx->module, &new->inst, hir_type_bool());
-    *success = new->success;
-    return hir_emit_new(ctx->module, &new->inst, expected->type);
+    *success = hir_inst_value(ctx->module, &new->inst, hir_type_bool(), 1);
+    return hir_inst_value(ctx->module, &new->inst, expected->type, 0);
 }
 
 struct HirValue *hir_emit_atomic_cmpxchg_weak(struct HirBuilder *ctx, struct HirValue *addr, struct HirValue *expected,
@@ -1247,9 +1241,8 @@ struct HirValue *hir_emit_atomic_cmpxchg_weak(struct HirBuilder *ctx, struct Hir
     hir_emit_use(&new->expected, expected);
     hir_emit_use(&new->desired, desired);
 
-    new->success = hir_inst_value(ctx->module, &new->inst, hir_type_bool());
-    *success = new->success;
-    return hir_emit_new(ctx->module, &new->inst, expected->type);
+    *success = hir_inst_value(ctx->module, &new->inst, hir_type_bool(), 1);
+    return hir_inst_value(ctx->module, &new->inst, expected->type, 0);
 }
 
 struct HirInst *hir_emit_fence(struct HirBuilder *ctx, enum HirAtomicOrdering ordering)
@@ -1854,7 +1847,24 @@ struct HirValue *hir_emit_sub_sat(struct HirBuilder *ctx, struct HirValue *lhs, 
     return hir_binary(ctx, HIR_INST_SUB_SAT, lhs->type, lhs, rhs);
 }
 
-struct HirValue *hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs)
+static struct HirValue *hir_emit_overflow(struct HirBuilder *ctx, enum HirInstKind kind, struct HirValue *lhs,
+                                          struct HirValue *rhs, struct HirValue **overflow)
+{
+    if (block_terminated(ctx)) {
+        *overflow = hir_value_new(ctx->module, HIR_VALUE_POISON, hir_type_bool());
+        return hir_value_new(ctx->module, HIR_VALUE_POISON, lhs->type);
+    }
+
+    struct HirBinaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    hir_inst_init(&new->inst, kind, &ctx->current->insts);
+    hir_emit_use(&new->lhs, lhs);
+    hir_emit_use(&new->rhs, rhs);
+    *overflow = hir_inst_value(ctx->module, &new->inst, hir_type_bool(), 1);
+    return hir_inst_value(ctx->module, &new->inst, lhs->type, 0);
+}
+
+struct HirValue *hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs,
+                                       struct HirValue **overflow)
 {
     if (!hir_type_is_bool_or_integer(lhs->type))
         report_fatal_error("HIR 'add_overflow' requires bool or scalar integer operands");
@@ -1862,22 +1872,11 @@ struct HirValue *hir_emit_add_overflow(struct HirBuilder *ctx, struct HirValue *
     if (!hir_type_equal(lhs->type, rhs->type))
         report_fatal_error("HIR 'add_overflow' requires operands of the same type");
 
-    u64 offset = hir_type_sizeof(lhs->type) * 8;
-    u64 size = ALIGN(offset + 8, lhs->type->alignment * 8);
-
-    struct HirType *type = hir_type_struct(ctx->module, size, lhs->type->alignment);
-    auto record = container_of(type, struct HirRecordType, type);
-
-    struct HirFieldInfo *result = hir_type_field(ctx->module, lhs->type, 0, 0, false, false);
-    list_add_tail(&result->node, &record->fields);
-
-    struct HirFieldInfo *overflow = hir_type_field(ctx->module, hir_type_bool(), 0, offset, false, false);
-    list_add_tail(&overflow->node, &record->fields);
-
-    return hir_binary(ctx, HIR_INST_ADD_OVERFLOW, type, lhs, rhs);
+    return hir_emit_overflow(ctx, HIR_INST_ADD_OVERFLOW, lhs, rhs, overflow);
 }
 
-struct HirValue *hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs)
+struct HirValue *hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs,
+                                       struct HirValue **overflow)
 {
     if (!hir_type_is_bool_or_integer(lhs->type))
         report_fatal_error("HIR 'sub_overflow' requires bool or scalar integer operands");
@@ -1885,22 +1884,11 @@ struct HirValue *hir_emit_sub_overflow(struct HirBuilder *ctx, struct HirValue *
     if (!hir_type_equal(lhs->type, rhs->type))
         report_fatal_error("HIR 'sub_overflow' requires operands of the same type");
 
-    u64 offset = hir_type_sizeof(lhs->type) * 8;
-    u64 size = ALIGN(offset + 8, lhs->type->alignment * 8);
-
-    struct HirType *type = hir_type_struct(ctx->module, size, lhs->type->alignment);
-    auto record = container_of(type, struct HirRecordType, type);
-
-    struct HirFieldInfo *result = hir_type_field(ctx->module, lhs->type, 0, 0, false, false);
-    list_add_tail(&result->node, &record->fields);
-
-    struct HirFieldInfo *overflow = hir_type_field(ctx->module, hir_type_bool(), 0, offset, false, false);
-    list_add_tail(&overflow->node, &record->fields);
-
-    return hir_binary(ctx, HIR_INST_SUB_OVERFLOW, type, lhs, rhs);
+    return hir_emit_overflow(ctx, HIR_INST_SUB_OVERFLOW, lhs, rhs, overflow);
 }
 
-struct HirValue *hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs)
+struct HirValue *hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs,
+                                       struct HirValue **overflow)
 {
     if (!hir_type_is_bool_or_integer(lhs->type))
         report_fatal_error("HIR 'mul_overflow' requires bool or scalar integer operands");
@@ -1908,19 +1896,7 @@ struct HirValue *hir_emit_mul_overflow(struct HirBuilder *ctx, struct HirValue *
     if (!hir_type_equal(lhs->type, rhs->type))
         report_fatal_error("HIR 'mul_overflow' requires operands of the same type");
 
-    u64 offset = hir_type_sizeof(lhs->type) * 8;
-    u64 size = ALIGN(offset + 8, lhs->type->alignment * 8);
-
-    struct HirType *type = hir_type_struct(ctx->module, size, lhs->type->alignment);
-    auto record = container_of(type, struct HirRecordType, type);
-
-    struct HirFieldInfo *result = hir_type_field(ctx->module, lhs->type, 0, 0, false, false);
-    list_add_tail(&result->node, &record->fields);
-
-    struct HirFieldInfo *overflow = hir_type_field(ctx->module, hir_type_bool(), 0, offset, false, false);
-    list_add_tail(&overflow->node, &record->fields);
-
-    return hir_binary(ctx, HIR_INST_MUL_OVERFLOW, type, lhs, rhs);
+    return hir_emit_overflow(ctx, HIR_INST_MUL_OVERFLOW, lhs, rhs, overflow);
 }
 
 struct HirValue *hir_emit_clrsb(struct HirBuilder *ctx, struct HirValue *value)
@@ -2094,6 +2070,19 @@ struct HirValue *hir_emit_canonicalize(struct HirBuilder *ctx, struct HirValue *
     return hir_unary(ctx, HIR_INST_CANONICALIZE, value->type, value);
 }
 
+static struct HirValue *hir_cast(struct HirBuilder *ctx, enum HirInstKind kind, struct HirType *type,
+                                 struct HirValue *value)
+{
+    if (block_terminated(ctx))
+        return hir_value_new(ctx->module, HIR_VALUE_POISON, type);
+
+    struct HirCastInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    hir_inst_init(&new->inst, kind, &ctx->current->insts);
+    new->type = type;
+    hir_emit_use(&new->value, value);
+    return hir_emit_new(ctx->module, &new->inst, type);
+}
+
 static bool hir_type_bitcastable(struct HirType *type)
 {
     struct HirType *lane = hir_type_scalar(type);
@@ -2136,7 +2125,7 @@ struct HirValue *hir_emit_bitcast(struct HirBuilder *ctx, struct HirValue *value
         return hir_emit_pointer(ctx->module, type, constant->number);
     }
 
-    return hir_unary(ctx, HIR_INST_BITCAST, type, value);
+    return hir_cast(ctx, HIR_INST_BITCAST, type, value);
 }
 
 struct HirValue *hir_emit_int_to_ptr(struct HirBuilder *ctx, struct HirValue *value, struct HirType *type)
@@ -2150,7 +2139,7 @@ struct HirValue *hir_emit_int_to_ptr(struct HirBuilder *ctx, struct HirValue *va
         return hir_emit_pointer(ctx->module, type, number);
     }
 
-    return hir_unary(ctx, HIR_INST_INT_TO_PTR, type, value);
+    return hir_cast(ctx, HIR_INST_INT_TO_PTR, type, value);
 }
 
 struct HirValue *hir_emit_ptr_to_int(struct HirBuilder *ctx, struct HirValue *value, struct HirType *type)
@@ -2163,7 +2152,7 @@ struct HirValue *hir_emit_ptr_to_int(struct HirBuilder *ctx, struct HirValue *va
         return hir_emit_integer(ctx->module, type, constant->number);
     }
 
-    return hir_unary(ctx, HIR_INST_PTR_TO_INT, type, value);
+    return hir_cast(ctx, HIR_INST_PTR_TO_INT, type, value);
 }
 
 struct HirValue *hir_emit_ptr_to_bool(struct HirBuilder *ctx, struct HirValue *value)
@@ -2202,7 +2191,7 @@ struct HirValue *hir_emit_integral(struct HirBuilder *ctx, struct HirValue *valu
         return hir_emit_integer(ctx->module, type, number);
     }
 
-    return hir_unary(ctx, HIR_INST_INTEGRAL, type, value);
+    return hir_cast(ctx, HIR_INST_INTEGRAL, type, value);
 }
 
 struct HirValue *hir_emit_int_to_bool(struct HirBuilder *ctx, struct HirValue *value)
@@ -2232,7 +2221,7 @@ struct HirValue *hir_emit_int_to_float(struct HirBuilder *ctx, struct HirValue *
         return hir_emit_float(ctx->module, type, mps_to_mpf(integer, hir_float_semantics(type)));
     }
 
-    return hir_unary(ctx, HIR_INST_INT_TO_FLOAT, type, value);
+    return hir_cast(ctx, HIR_INST_INT_TO_FLOAT, type, value);
 }
 
 struct HirValue *hir_emit_float_to_int(struct HirBuilder *ctx, struct HirValue *value, struct HirType *type)
@@ -2262,7 +2251,7 @@ struct HirValue *hir_emit_float_to_int(struct HirBuilder *ctx, struct HirValue *
         return hir_emit_integer(ctx->module, type, integer.mpi);
     }
 
-    return hir_unary(ctx, HIR_INST_FLOAT_TO_INT, type, value);
+    return hir_cast(ctx, HIR_INST_FLOAT_TO_INT, type, value);
 }
 
 static bool hir_parse_normal_floating(struct HirValue *value, struct mpf *number)
@@ -2297,7 +2286,7 @@ struct HirValue *hir_emit_bool_to_int(struct HirBuilder *ctx, struct HirValue *v
         return hir_emit_integer(ctx->module, type, number);
     }
 
-    return hir_unary(ctx, HIR_INST_BOOL_TO_INT, type, value);
+    return hir_cast(ctx, HIR_INST_BOOL_TO_INT, type, value);
 }
 
 struct HirValue *hir_emit_floating(struct HirBuilder *ctx, struct HirValue *value, struct HirType *type)
@@ -2316,7 +2305,7 @@ struct HirValue *hir_emit_floating(struct HirBuilder *ctx, struct HirValue *valu
     if (hir_parse_floating(value, &number))
         return hir_emit_float(ctx->module, type, number);
 
-    return hir_unary(ctx, HIR_INST_FLOATING, type, value);
+    return hir_cast(ctx, HIR_INST_FLOATING, type, value);
 }
 
 struct HirValue *hir_emit_float_to_complex(struct HirBuilder *ctx, struct HirValue *value, struct HirType *type)
@@ -2357,7 +2346,7 @@ struct HirValue *hir_emit_float_complex(struct HirBuilder *ctx, struct HirValue 
     if (hir_type_equal(value->type, type))
         return value;
 
-    return hir_unary(ctx, HIR_INST_FLOAT_COMPLEX, type, value);
+    return hir_cast(ctx, HIR_INST_FLOAT_COMPLEX, type, value);
 }
 
 struct HirValue *hir_emit_float_complex_to_int_complex(struct HirBuilder *ctx, struct HirValue *value,
@@ -2367,7 +2356,7 @@ struct HirValue *hir_emit_float_complex_to_int_complex(struct HirBuilder *ctx, s
         report_fatal_error(
             "HIR 'float_complex_to_int_complex' requires a floating-point complex operand and an integer complex type");
 
-    return hir_unary(ctx, HIR_INST_FLOAT_COMPLEX_TO_INT_COMPLEX, type, value);
+    return hir_cast(ctx, HIR_INST_FLOAT_COMPLEX_TO_INT_COMPLEX, type, value);
 }
 
 struct HirValue *hir_emit_int_to_complex(struct HirBuilder *ctx, struct HirValue *value, struct HirType *type)
@@ -2407,7 +2396,7 @@ struct HirValue *hir_emit_int_complex(struct HirBuilder *ctx, struct HirValue *v
     if (hir_type_equal(value->type, type))
         return value;
 
-    return hir_unary(ctx, HIR_INST_INT_COMPLEX, type, value);
+    return hir_cast(ctx, HIR_INST_INT_COMPLEX, type, value);
 }
 
 struct HirValue *hir_emit_int_complex_to_float_complex(struct HirBuilder *ctx, struct HirValue *value,
@@ -2417,7 +2406,7 @@ struct HirValue *hir_emit_int_complex_to_float_complex(struct HirBuilder *ctx, s
         report_fatal_error(
             "HIR 'int_complex_to_float_complex' requires an integer complex operand and a floating-point complex type");
 
-    return hir_unary(ctx, HIR_INST_INT_COMPLEX_TO_FLOAT_COMPLEX, type, value);
+    return hir_cast(ctx, HIR_INST_INT_COMPLEX_TO_FLOAT_COMPLEX, type, value);
 }
 
 struct HirValue *hir_emit_bool_to_float(struct HirBuilder *ctx, struct HirValue *value, struct HirType *type)
@@ -2435,7 +2424,7 @@ struct HirValue *hir_emit_bool_to_float(struct HirBuilder *ctx, struct HirValue 
         return hir_emit_float(ctx->module, type, mps_to_mpf(integer, hir_float_semantics(type)));
     }
 
-    return hir_unary(ctx, HIR_INST_BOOL_TO_FLOAT, type, value);
+    return hir_cast(ctx, HIR_INST_BOOL_TO_FLOAT, type, value);
 }
 
 struct HirValue *hir_emit_ceil(struct HirBuilder *ctx, struct HirValue *value)
@@ -3110,7 +3099,7 @@ struct HirValue *hir_emit_llrint(struct HirBuilder *ctx, struct HirValue *value,
     if (!hir_type_is_floating(value->type) || !hir_type_is_integer(type))
         report_fatal_error("HIR 'llrint' requires a scalar floating-point operand and a scalar integer type");
 
-    return hir_unary(ctx, HIR_INST_LLRINT, type, value);
+    return hir_cast(ctx, HIR_INST_LLRINT, type, value);
 }
 
 struct HirValue *hir_emit_llround(struct HirBuilder *ctx, struct HirValue *value, struct HirType *type)
@@ -3118,7 +3107,7 @@ struct HirValue *hir_emit_llround(struct HirBuilder *ctx, struct HirValue *value
     if (!hir_type_is_floating(value->type) || !hir_type_is_integer(type))
         report_fatal_error("HIR 'llround' requires a scalar floating-point operand and a scalar integer type");
 
-    return hir_unary(ctx, HIR_INST_LLROUND, type, value);
+    return hir_cast(ctx, HIR_INST_LLROUND, type, value);
 }
 
 struct HirValue *hir_emit_ldexp(struct HirBuilder *ctx, struct HirValue *value, struct HirValue *exp)
@@ -3182,7 +3171,7 @@ struct HirValue *hir_emit_lrint(struct HirBuilder *ctx, struct HirValue *value, 
     if (!hir_type_is_floating(value->type) || !hir_type_is_integer(type))
         report_fatal_error("HIR 'lrint' requires a scalar floating-point operand and a scalar integer type");
 
-    return hir_unary(ctx, HIR_INST_LRINT, type, value);
+    return hir_cast(ctx, HIR_INST_LRINT, type, value);
 }
 
 struct HirValue *hir_emit_lround(struct HirBuilder *ctx, struct HirValue *value, struct HirType *type)
@@ -3190,7 +3179,7 @@ struct HirValue *hir_emit_lround(struct HirBuilder *ctx, struct HirValue *value,
     if (!hir_type_is_floating(value->type) || !hir_type_is_integer(type))
         report_fatal_error("HIR 'lround' requires a scalar floating-point operand and a scalar integer type");
 
-    return hir_unary(ctx, HIR_INST_LROUND, type, value);
+    return hir_cast(ctx, HIR_INST_LROUND, type, value);
 }
 
 struct HirInst *hir_emit_memcpy_inline(struct HirBuilder *ctx, struct HirValue *dst, struct HirValue *src, u64 len)
@@ -3293,23 +3282,27 @@ struct HirInst *hir_emit_memset(struct HirBuilder *ctx, struct HirValue *dst, st
     return &new->inst;
 }
 
-struct HirValue *hir_emit_modf(struct HirBuilder *ctx, struct HirValue *value, struct HirValue *iptr)
+static struct HirValue *hir_unary_pair(struct HirBuilder *ctx, enum HirInstKind kind, struct HirValue *value,
+                                       struct HirValue **result2)
+{
+    if (block_terminated(ctx)) {
+        *result2 = hir_value_new(ctx->module, HIR_VALUE_POISON, value->type);
+        return hir_value_new(ctx->module, HIR_VALUE_POISON, value->type);
+    }
+
+    struct HirUnaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    hir_inst_init(&new->inst, kind, &ctx->current->insts);
+    hir_emit_use(&new->value, value);
+    *result2 = hir_inst_value(ctx->module, &new->inst, value->type, 1);
+    return hir_inst_value(ctx->module, &new->inst, value->type, 0);
+}
+
+struct HirValue *hir_emit_modf(struct HirBuilder *ctx, struct HirValue *value, struct HirValue **integral)
 {
     if (!hir_type_is_floating(value->type))
         report_fatal_error("HIR 'modf' requires a scalar floating-point operand");
 
-    struct HirType *pointee = hir_type_pointee(iptr->type);
-    if (!pointee || !hir_type_equal(pointee, value->type))
-        report_fatal_error("HIR 'modf' requires a pointer to the operand type for the integral part");
-
-    if (block_terminated(ctx))
-        return hir_value_new(ctx->module, HIR_VALUE_POISON, value->type);
-
-    struct HirModfInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    hir_inst_init(&new->inst, HIR_INST_MODF, &ctx->current->insts);
-    hir_emit_use(&new->value, value);
-    hir_emit_use(&new->iptr, iptr);
-    return hir_emit_new(ctx->module, &new->inst, value->type);
+    return hir_unary_pair(ctx, HIR_INST_MODF, value, integral);
 }
 
 struct HirValue *hir_emit_nearbyint(struct HirBuilder *ctx, struct HirValue *value)
@@ -3363,6 +3356,7 @@ struct HirValue *hir_emit_phi(struct HirBuilder *ctx, struct HirType *type)
 
     struct HirPhiInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     hir_inst_init(&new->inst, HIR_INST_PHI, &ctx->current->insts);
+    new->type = type;
     INIT_LIST_HEAD(&new->incomings);
     return hir_emit_new(ctx->module, &new->inst, type);
 }
@@ -3694,18 +3688,7 @@ struct HirValue *hir_emit_sincos(struct HirBuilder *ctx, struct HirValue *value,
     if (!hir_type_is_floating(lane))
         report_fatal_error("HIR 'sincos' requires a floating-point or floating-point vector operand");
 
-    if (block_terminated(ctx)) {
-        *cos = hir_value_new(ctx->module, HIR_VALUE_POISON, value->type);
-        return hir_value_new(ctx->module, HIR_VALUE_POISON, value->type);
-    }
-
-    struct HirSinCosInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    hir_inst_init(&new->inst, HIR_INST_SINCOS, &ctx->current->insts);
-    hir_emit_use(&new->value, value);
-
-    new->cos = hir_inst_value(ctx->module, &new->inst, value->type);
-    *cos = new->cos;
-    return hir_emit_new(ctx->module, &new->inst, value->type);
+    return hir_unary_pair(ctx, HIR_INST_SINCOS, value, cos);
 }
 
 struct HirValue *hir_emit_sincospi(struct HirBuilder *ctx, struct HirValue *value, struct HirValue **cos)
@@ -3714,18 +3697,7 @@ struct HirValue *hir_emit_sincospi(struct HirBuilder *ctx, struct HirValue *valu
     if (!hir_type_is_floating(lane))
         report_fatal_error("HIR 'sincospi' requires a floating-point or floating-point vector operand");
 
-    if (block_terminated(ctx)) {
-        *cos = hir_value_new(ctx->module, HIR_VALUE_POISON, value->type);
-        return hir_value_new(ctx->module, HIR_VALUE_POISON, value->type);
-    }
-
-    struct HirSinCosInst *new = arena_bump(&ctx->module->arena, sizeof *new);
-    hir_inst_init(&new->inst, HIR_INST_SINCOSPI, &ctx->current->insts);
-    hir_emit_use(&new->value, value);
-
-    new->cos = hir_inst_value(ctx->module, &new->inst, value->type);
-    *cos = new->cos;
-    return hir_emit_new(ctx->module, &new->inst, value->type);
+    return hir_unary_pair(ctx, HIR_INST_SINCOSPI, value, cos);
 }
 
 struct HirValue *hir_emit_sin(struct HirBuilder *ctx, struct HirValue *value)
@@ -3941,6 +3913,20 @@ struct HirInst *hir_emit_va_start(struct HirBuilder *ctx, struct HirValue *addr)
     return &new->inst;
 }
 
+static struct HirValue *hir_vec_compare(struct HirBuilder *ctx, enum HirInstKind kind, struct HirType *type,
+                                        struct HirValue *lhs, struct HirValue *rhs)
+{
+    if (block_terminated(ctx))
+        return hir_value_new(ctx->module, HIR_VALUE_POISON, type);
+
+    struct HirVecCompareInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    hir_inst_init(&new->inst, kind, &ctx->current->insts);
+    new->type = type;
+    hir_emit_use(&new->lhs, lhs);
+    hir_emit_use(&new->rhs, rhs);
+    return hir_emit_new(ctx->module, &new->inst, type);
+}
+
 struct HirValue *hir_emit_vec_lt(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs,
                                  struct HirType *type)
 {
@@ -3951,7 +3937,7 @@ struct HirValue *hir_emit_vec_lt(struct HirBuilder *ctx, struct HirValue *lhs, s
     if (!hir_type_is_bool_or_integer(lane) || !hir_type_same_shape(lhs->type, type))
         report_fatal_error("HIR 'vec_lt' requires a bool or integer vector type with the same number of lanes");
 
-    return hir_binary(ctx, HIR_INST_VEC_LT, type, lhs, rhs);
+    return hir_vec_compare(ctx, HIR_INST_VEC_LT, type, lhs, rhs);
 }
 
 struct HirValue *hir_emit_vec_le(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs,
@@ -3964,7 +3950,7 @@ struct HirValue *hir_emit_vec_le(struct HirBuilder *ctx, struct HirValue *lhs, s
     if (!hir_type_is_bool_or_integer(lane) || !hir_type_same_shape(lhs->type, type))
         report_fatal_error("HIR 'vec_le' requires a bool or integer vector type with the same number of lanes");
 
-    return hir_binary(ctx, HIR_INST_VEC_LE, type, lhs, rhs);
+    return hir_vec_compare(ctx, HIR_INST_VEC_LE, type, lhs, rhs);
 }
 
 struct HirValue *hir_emit_vec_gt(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs,
@@ -3977,7 +3963,7 @@ struct HirValue *hir_emit_vec_gt(struct HirBuilder *ctx, struct HirValue *lhs, s
     if (!hir_type_is_bool_or_integer(lane) || !hir_type_same_shape(lhs->type, type))
         report_fatal_error("HIR 'vec_gt' requires a bool or integer vector type with the same number of lanes");
 
-    return hir_binary(ctx, HIR_INST_VEC_GT, type, lhs, rhs);
+    return hir_vec_compare(ctx, HIR_INST_VEC_GT, type, lhs, rhs);
 }
 
 struct HirValue *hir_emit_vec_ge(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs,
@@ -3990,7 +3976,7 @@ struct HirValue *hir_emit_vec_ge(struct HirBuilder *ctx, struct HirValue *lhs, s
     if (!hir_type_is_bool_or_integer(lane) || !hir_type_same_shape(lhs->type, type))
         report_fatal_error("HIR 'vec_ge' requires a bool or integer vector type with the same number of lanes");
 
-    return hir_binary(ctx, HIR_INST_VEC_GE, type, lhs, rhs);
+    return hir_vec_compare(ctx, HIR_INST_VEC_GE, type, lhs, rhs);
 }
 
 struct HirValue *hir_emit_vec_eq(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs,
@@ -4003,7 +3989,7 @@ struct HirValue *hir_emit_vec_eq(struct HirBuilder *ctx, struct HirValue *lhs, s
     if (!hir_type_is_bool_or_integer(lane) || !hir_type_same_shape(lhs->type, type))
         report_fatal_error("HIR 'vec_eq' requires a bool or integer vector type with the same number of lanes");
 
-    return hir_binary(ctx, HIR_INST_VEC_EQ, type, lhs, rhs);
+    return hir_vec_compare(ctx, HIR_INST_VEC_EQ, type, lhs, rhs);
 }
 
 struct HirValue *hir_emit_vec_ne(struct HirBuilder *ctx, struct HirValue *lhs, struct HirValue *rhs,
@@ -4016,7 +4002,7 @@ struct HirValue *hir_emit_vec_ne(struct HirBuilder *ctx, struct HirValue *lhs, s
     if (!hir_type_is_bool_or_integer(lane) || !hir_type_same_shape(lhs->type, type))
         report_fatal_error("HIR 'vec_ne' requires a bool or integer vector type with the same number of lanes");
 
-    return hir_binary(ctx, HIR_INST_VEC_NE, type, lhs, rhs);
+    return hir_vec_compare(ctx, HIR_INST_VEC_NE, type, lhs, rhs);
 }
 
 struct HirValue *hir_emit_vec_extract(struct HirBuilder *ctx, struct HirValue *vec, struct HirValue *index)
@@ -4082,6 +4068,7 @@ struct HirValue *hir_emit_vec_shuffle(struct HirBuilder *ctx, struct HirValue *v
     hir_inst_init(&new->inst, HIR_INST_VEC_SHUFFLE, &ctx->current->insts);
     hir_emit_use(&new->vec1, vec1);
     hir_emit_use(&new->vec2, vec2);
+    new->count = count;
     memcpy(new->indices, indices, count * sizeof(s32));
     return hir_emit_new(ctx->module, &new->inst, type);
 }
@@ -4092,7 +4079,7 @@ struct HirValue *hir_emit_vec_splat(struct HirBuilder *ctx, struct HirValue *val
     if (!hir_type_is_vector(type) || !hir_type_equal(value->type, lane))
         report_fatal_error("HIR 'vec_splat' requires a vector type whose element type is the value type");
 
-    return hir_unary(ctx, HIR_INST_VEC_SPLAT, type, value);
+    return hir_cast(ctx, HIR_INST_VEC_SPLAT, type, value);
 }
 
 struct HirValue *hir_emit_vec_ternary(struct HirBuilder *ctx, struct HirValue *cond, struct HirValue *lhs,

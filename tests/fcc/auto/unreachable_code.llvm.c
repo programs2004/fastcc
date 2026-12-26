@@ -74,6 +74,21 @@ int overflow_after_return(int c, int *p)
     c = __builtin_add_overflow(c, c, p);
 }
 
+int compare_and_swap_after_return(int c, int *p)
+{
+    return c;
+    c = __sync_val_compare_and_swap(p, c, 1);
+    c = __sync_bool_compare_and_swap(p, c, 1);
+}
+
+double math_after_return(double value, double *p, int *exp)
+{
+    return value;
+    value = __builtin_frexp(value, exp);
+    value = __builtin_modf(value, p);
+    __builtin_sincos(value, p, p);
+}
+
 int loop_after_continue(int c)
 {
     for (int i = 0; i < c; i++) {
