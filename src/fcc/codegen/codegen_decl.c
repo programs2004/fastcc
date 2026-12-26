@@ -72,13 +72,13 @@ struct HirGlobal *codegen_get_or_create_global(struct codegen *ctx, struct VarDe
 
     struct HirGlobal *global = codegen_get_global(ctx, &def->decl);
     if (!global) {
-        enum MirLinkageKind linkage;
+        enum HirLinkageKind linkage;
         if (def->is_static || (def->is_constexpr && def->is_file_scope)) {
-            linkage = MIR_LINKAGE_LOCAL;
+            linkage = HIR_LINKAGE_LOCAL;
         } else if (def->is_extern) {
-            linkage = MIR_LINKAGE_IMPORT;
+            linkage = HIR_LINKAGE_IMPORT;
         } else {
-            linkage = MIR_LINKAGE_EXPORT;
+            linkage = HIR_LINKAGE_EXPORT;
         }
 
         bool is_asm_label;
@@ -121,17 +121,17 @@ struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct F
     if (!fn) {
         bool always_inline = def->body && attrs_lookup(&def->attrs, AlwaysInlineAttr);
 
-        enum MirLinkageKind linkage;
+        enum HirLinkageKind linkage;
         if (def->body == nullptr) {
-            linkage = MIR_LINKAGE_IMPORT;
+            linkage = HIR_LINKAGE_IMPORT;
         } else if (def->is_static) {
-            linkage = MIR_LINKAGE_LOCAL;
+            linkage = HIR_LINKAGE_LOCAL;
         } else if (def->is_extern) {
-            linkage = MIR_LINKAGE_EXPORT;
+            linkage = HIR_LINKAGE_EXPORT;
         } else if (def->is_inline) {
-            linkage = MIR_LINKAGE_IMPORT;
+            linkage = HIR_LINKAGE_IMPORT;
         } else {
-            linkage = MIR_LINKAGE_EXPORT;
+            linkage = HIR_LINKAGE_EXPORT;
         }
 
         struct HirFunctionType *type = codegen_function_type(ctx, proto_ty);
@@ -146,22 +146,11 @@ struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct F
     return fn;
 }
 
-static void codegen_enter_function(struct codegen *ctx, struct FunctionDecl *fn_decl)
-{
-    struct HirFunction *fn = codegen_get_or_create_function(ctx, fn_decl);
-    hir_builder_init(&ctx->builder, ctx->module, fn);
-    ctx->fn_decl = fn_decl;
-}
-
-static void codegen_leave_function(struct codegen *ctx)
-{
-    ctx->fn_decl = nullptr;
-    hir_builder_dispose(&ctx->builder);
-}
-
 static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl)
 {
-    codegen_enter_function(ctx, decl);
+    struct HirFunction *fn = codegen_get_or_create_function(ctx, decl);
+    hir_builder_init(&ctx->builder, ctx->module, fn);
+    ctx->fn_decl = decl;
 
     if (decl->has_implicit_return_zero) {
         struct HirValue *result = hir_function_result(&ctx->builder);
@@ -173,8 +162,8 @@ static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl
     codegen_store_params(ctx, decl);
     codegen_stmt(ctx, decl->body);
 
+    hir_emit_return_implicit(&ctx->builder);
     codegen_del_deferred(ctx, decl);
-    codegen_leave_function(ctx);
 }
 
 static bool should_emit_global(struct VarDecl *decl)

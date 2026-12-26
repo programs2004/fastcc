@@ -1072,6 +1072,7 @@ void mir_builder_unlink(struct MirBuilder *ctx, struct MirBlock *block, struct M
 struct MirBlock *mir_block_new(struct MirBuilder *ctx)
 {
     struct MirBlock *new = arena_bump(&ctx->module->arena, sizeof *new);
+    INIT_LIST_HEAD(&new->node);
     INIT_LIST_HEAD(&new->insts);
     INIT_LIST_HEAD(&new->preds);
     return new;
@@ -2476,6 +2477,7 @@ struct MirValue *mir_emit_fadd(struct MirBuilder *ctx, struct MirValue *lhs, str
 
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b)) {
+        // note: an identity operand keeps a signaling NaN, which mpf_add would quiet.
         if (mir_is_fzero(lhs, true))
             return rhs;
 
@@ -2515,6 +2517,7 @@ struct MirValue *mir_emit_fsub(struct MirBuilder *ctx, struct MirValue *lhs, str
 
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b)) {
+        // note: an identity operand keeps a signaling NaN, which mpf_sub would quiet.
         if (mir_is_fzero(rhs, false))
             return lhs;
 
@@ -2579,6 +2582,7 @@ struct MirValue *mir_emit_fmul(struct MirBuilder *ctx, struct MirValue *lhs, str
 
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b)) {
+        // note: an identity operand keeps a signaling NaN, which mpf_mul would quiet.
         if (mir_is_fone(lhs))
             return rhs;
 
@@ -2650,6 +2654,7 @@ struct MirValue *mir_emit_fdiv(struct MirBuilder *ctx, struct MirValue *lhs, str
 
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b)) {
+        // note: an identity operand keeps a signaling NaN, which mpf_div would quiet.
         if (mir_is_fone(rhs))
             return lhs;
 

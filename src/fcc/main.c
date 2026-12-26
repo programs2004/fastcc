@@ -2,6 +2,7 @@
 #include "codegen.h"
 #include "lirgen.h"
 #include "loader.h"
+#include "mirgen.h"
 #include "parser.h"
 
 #include <errno.h>
@@ -68,24 +69,28 @@ static int compile_obj(struct driver *driver, struct source *src, const char *pa
         goto cleanup;
     }
 
-    struct HirModule module;
-    hir_module_init(&module, &driver->target);
+    struct HirModule hir;
+    hir_module_init(&hir, &driver->target);
 
     struct codegen codegen;
-    codegen_init(&codegen, &ast, &module);
+    codegen_init(&codegen, &ast, &hir);
 
     codegen_translation_unit(&codegen, unit);
     DisposeASTContext(&ast);
 
+    struct MirModule mir;
+    mirgen_module(&mir, &hir);
+    hir_module_dispose(&hir);
+
     if (driver->use_llvm) {
         const char *output_path = path ? path : setext(driver, src->path, llvm_output_ext(driver));
-        llvm_emit(&module.module, driver, output_path);
-        hir_module_dispose(&module);
+        llvm_emit(&mir, driver, output_path);
+        mir_module_dispose(&mir);
     } else {
         const char *output_path = path ? path : setext(driver, src->path, driver->asm_only ? "clif" : "o");
         struct LirModule lir;
-        lirgen_module(&lir, &module.module);
-        hir_module_dispose(&module);
+        lirgen_module(&lir, &mir);
+        mir_module_dispose(&mir);
 
         cranelift_emit(&lir, driver, output_path);
         lir_module_dispose(&lir);

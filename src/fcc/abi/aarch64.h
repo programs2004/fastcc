@@ -2,11 +2,12 @@
 #define AARCH64_H
 
 #include "abi.h"
+#include "mirgen.h"
 
 struct ArgInfo aarch64_classify_return(struct HirModule *ctx, struct HirType *type);
 
 void aarch64_compute_info(struct HirModule *ctx, struct FunctionInfo *info);
 
-struct HirValue *aarch64_emit_va_arg(struct HirBuilder *ctx, struct HirValue *addr, struct HirType *type);
+struct MirgenValue *aarch64_emit_va_arg(struct Mirgen *ctx, struct MirgenValue *addr, struct HirType *type);
 
 #endif

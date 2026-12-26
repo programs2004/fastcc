@@ -56,10 +56,10 @@ struct ArgInfo abi_init_ignore(void)
 
 struct ArgInfo abi_return_info(struct HirModule *ctx, struct HirType *type)
 {
-    if (target_x86_64(ctx->module.target))
+    if (target_x86_64(ctx->target))
         return x86_classify_return(ctx, type);
 
-    if (target_aarch64(ctx->module.target))
+    if (target_aarch64(ctx->target))
         return aarch64_classify_return(ctx, type);
 
     unreachable();
@@ -78,12 +78,12 @@ struct FunctionInfo *abi_function_info(struct HirModule *ctx, struct HirType *re
         new->args[i].type = args[i];
     }
 
-    if (target_x86_64(ctx->module.target)) {
+    if (target_x86_64(ctx->target)) {
         x86_compute_info(ctx, new);
         return new;
     }
 
-    if (target_aarch64(ctx->module.target)) {
+    if (target_aarch64(ctx->target)) {
         aarch64_compute_info(ctx, new);
         return new;
     }

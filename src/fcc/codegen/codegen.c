@@ -236,7 +236,7 @@ struct HirValue *codegen_call(struct codegen *ctx, struct CallExpr *expr)
     return result;
 }
 
-static void break_push(struct codegen *ctx, struct break_ctx *brk, enum break_kind kind, struct MirBlock *bb_break)
+static void break_push(struct codegen *ctx, struct break_ctx *brk, enum break_kind kind, struct HirBlock *bb_break)
 {
     brk->kind = kind;
     brk->prev = ctx->brk;
@@ -244,14 +244,14 @@ static void break_push(struct codegen *ctx, struct break_ctx *brk, enum break_ki
     ctx->brk = brk;
 }
 
-void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct MirBlock *bb_break, struct MirBlock *bb_continue)
+void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct HirBlock *bb_break, struct HirBlock *bb_continue)
 {
     break_push(ctx, &loop->brk, BREAK_LOOP, bb_break);
     loop->bb_continue = bb_continue;
 }
 
-void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct MirBlock *bb_break, struct MirBlock *bb_default,
-                 struct SwitchInst *inst)
+void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct HirBlock *bb_break, struct HirBlock *bb_default,
+                 struct HirSwitchInst *inst)
 {
     break_push(ctx, &sw->brk, BREAK_SWITCH, bb_break);
     sw->inst = inst;
@@ -328,13 +328,13 @@ void codegen_put_type(struct codegen *ctx, struct RecordDecl *key, struct HirTyp
     found->value = type;
 }
 
-struct MirBlock *codegen_get_block(struct codegen *ctx, struct Decl *key)
+struct HirBlock *codegen_get_block(struct codegen *ctx, struct Decl *key)
 {
     struct decl_entry *found = decl_get(ctx->blocks, HASH_BITS(ctx->blocks), key);
     return found ? found->value : nullptr;
 }
 
-void codegen_put_block(struct codegen *ctx, struct Decl *key, struct MirBlock *addr)
+void codegen_put_block(struct codegen *ctx, struct Decl *key, struct HirBlock *addr)
 {
     struct decl_entry *found = decl_put(ctx, ctx->blocks, HASH_BITS(ctx->blocks), key);
     found->value = addr;

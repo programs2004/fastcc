@@ -240,7 +240,7 @@ static struct HirType *classify_small_argument(struct HirModule *ctx, struct Hir
 
 static struct ArgInfo classify_scalar(struct HirModule *ctx, struct HirType *type)
 {
-    if (!target_darwin(ctx->module.target))
+    if (!target_darwin(ctx->target))
         return abi_init_direct(nullptr, 0);
 
     if (type->size >= 32)
@@ -391,32 +391,29 @@ static void classify_va_arg(struct HirType *type, struct ArgInfo *abi, size_t *n
     *num_gp = type_aligned(coercion, alignment) / 8;
 }
 
-static struct HirValue *imm32(struct HirBuilder *ctx, u32 imm)
+static struct MirgenValue *va_arg_offset(struct Mirgen *ctx, struct MirgenValue *addr, struct MirValue *offset)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
-    return hir_emit_integer(module, hir_type_i32(), u64_to_mpi(imm));
+    struct MirValue *result = mir_emit_ptradd(&ctx->builder, addr->real, offset);
+    return mirgen_value_new(ctx, result, addr->type);
 }
 
-static struct HirValue *imm64(struct HirBuilder *ctx, u64 imm)
+static struct MirgenValue *va_arg_offset_imm(struct Mirgen *ctx, struct MirgenValue *addr, u64 offset)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
-    return hir_emit_integer(module, hir_type_i64(), u64_to_mpi(imm));
+    return va_arg_offset(ctx, addr, mir_emit_integer(ctx->module, mir_type_i64(), u64_to_mpi(offset)));
 }
 
-static struct HirValue *emit_ptradd(struct HirBuilder *ctx, struct HirValue *addr, struct HirValue *offset)
+static struct MirgenValue *va_arg_align(struct Mirgen *ctx, struct MirgenValue *addr, u64 alignment)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct HirType *ty_ptr = hir_type_pointer(module, hir_type_u8());
-    struct HirValue *value = hir_emit_bitcast(ctx, addr, ty_ptr);
-    struct HirValue *result = hir_emit_ptr_stride(ctx, value, offset);
-    return hir_emit_bitcast(ctx, result, addr->type);
+    struct MirValue *bias = mir_emit_integer(ctx->module, mir_type_i32(), u64_to_mpi(alignment - 1));
+    struct MirValue *mask = mir_emit_integer(ctx->module, mir_type_i64(), u64_to_mpi(-alignment));
+
+    addr = va_arg_offset(ctx, addr, bias);
+    return mirgen_value_new(ctx, mir_emit_ptrmask(&ctx->builder, addr->real, mask), addr->type);
 }
 
-static struct HirValue *va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue *addr, struct HirType *type)
+static struct MirgenValue *va_arg_aapcs64(struct Mirgen *ctx, struct MirgenValue *addr, struct HirType *type)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
-    struct ArgInfo abi = aarch64_classify_argument(module, type);
-
+    struct ArgInfo abi = aarch64_classify_argument(ctx->source, type);
     if (abi.kind == Ignore)
         return nullptr;
 
@@ -425,139 +422,121 @@ static struct HirValue *va_arg_aapcs64(struct HirBuilder *ctx, struct HirValue *
     classify_va_arg(type, &abi, &num_gp, &num_fp, &member);
 
     bool indirect = (abi.kind == Indirect);
-    struct HirType *ty_result = hir_type_pointer(module, type);
+    struct HirType *ty_result = hir_type_pointer(ctx->source, type);
 
-    if (indirect)
-        ty_result = hir_type_pointer(module, ty_result);
+    if (indirect) {
+        ty_result = hir_type_pointer(ctx->source, ty_result);
+    }
 
-    struct MirBlock *bb_step = hir_block_new(ctx);
-    struct MirBlock *bb_register = hir_block_new(ctx);
-    struct MirBlock *bb_overflow = hir_block_new(ctx);
-    struct MirBlock *bb_cont = hir_block_new(ctx);
+    struct MirBlock *bb_step = mir_block_new(&ctx->builder);
+    struct MirBlock *bb_register = mir_block_new(&ctx->builder);
+    struct MirBlock *bb_overflow = mir_block_new(&ctx->builder);
+    struct MirBlock *bb_cont = mir_block_new(&ctx->builder);
 
     const bool is_fpr = num_fp > 0;
-    struct HirValue *reg_offs_p = hir_emit_get_member(ctx, addr, is_fpr ? 4 : 3);
-    struct HirValue *reg_offs = hir_emit_load(ctx, reg_offs_p);
+    struct MirgenValue *reg_offs_p = mirgen_get_member(ctx, addr, is_fpr ? 4 : 3);
+    struct MirgenValue *reg_offs = mirgen_load(ctx, reg_offs_p);
+    struct MirValue *offset = reg_offs->real;
 
-    struct HirValue *is_overflow = hir_emit_ge_imm(ctx, reg_offs, u64_to_mpi(0));
-    hir_emit_brif(ctx, is_overflow, bb_overflow, bb_step);
+    struct MirValue *is_overflow = mir_emit_icmp_sge_imm(&ctx->builder, offset, u64_to_mpi(0));
+    mir_emit_brif(&ctx->builder, is_overflow, bb_overflow, bb_step);
 
-    hir_builder_append(ctx, bb_step);
+    mir_builder_append(&ctx->builder, bb_step);
     u64 alignment = max(type->alignment, u64(8));
 
     if (!is_fpr && !indirect && alignment > 8) {
-        reg_offs = hir_emit_add_imm(ctx, reg_offs, u64_to_mpi(alignment - 1));
-        reg_offs = hir_emit_and_imm(ctx, reg_offs, u64_to_mpi(-alignment));
+        offset = mir_emit_iadd_imm(&ctx->builder, offset, u64_to_mpi(alignment - 1));
+        offset = mir_emit_band_imm(&ctx->builder, offset, u64_to_mpi(-alignment));
     }
 
-    struct HirValue *next = hir_emit_add_imm(ctx, reg_offs, u64_to_mpi(is_fpr ? num_fp * 16 : num_gp * 8));
-    hir_emit_store(ctx, reg_offs_p, next);
+    u64 reg_size = is_fpr ? num_fp * 16 : num_gp * 8;
+    struct MirValue *next = mir_emit_iadd_imm(&ctx->builder, offset, u64_to_mpi(reg_size));
+    mirgen_store(ctx, reg_offs_p, mirgen_value_new(ctx, next, reg_offs->type));
 
-    struct HirValue *is_register = hir_emit_le_imm(ctx, next, u64_to_mpi(0));
-    hir_emit_brif(ctx, is_register, bb_register, bb_overflow);
+    struct MirValue *is_register = mir_emit_icmp_sle_imm(&ctx->builder, next, u64_to_mpi(0));
+    mir_emit_brif(&ctx->builder, is_register, bb_register, bb_overflow);
 
-    hir_builder_append(ctx, bb_register);
-    struct HirValue *reg_top_p = hir_emit_get_member(ctx, addr, is_fpr ? 2 : 1);
-    struct HirValue *reg_top = hir_emit_load(ctx, reg_top_p);
-    struct HirValue *reg_addr = emit_ptradd(ctx, reg_top, reg_offs);
+    mir_builder_append(&ctx->builder, bb_register);
+    struct MirgenValue *reg_top_p = mirgen_get_member(ctx, addr, is_fpr ? 2 : 1);
+    struct MirgenValue *reg_addr = va_arg_offset(ctx, mirgen_load(ctx, reg_top_p), offset);
 
     if (num_fp > 1) {
-        struct HirValue *result = hir_emit_alloca(ctx, abi.coercion);
+        struct MirgenValue *result = mirgen_alloca(ctx, abi.coercion);
+        reg_addr = mirgen_bitcast(ctx, reg_addr, hir_type_pointer(ctx->source, member));
 
         for (size_t i = 0; i < num_fp; i++) {
-            struct HirValue *src = emit_ptradd(ctx, reg_addr, imm64(ctx, i * 16));
-            src = hir_emit_bitcast(ctx, src, hir_type_pointer(module, member));
+            struct MirgenValue *src = va_arg_offset_imm(ctx, reg_addr, i * 16);
 
-            struct HirValue *dst = hir_emit_get_element(ctx, result, imm64(ctx, i));
-            struct HirValue *value = hir_emit_load(ctx, src);
-            hir_emit_store(ctx, dst, value);
+            struct MirValue *index = mir_emit_integer(ctx->module, mir_type_i64(), u64_to_mpi(i));
+            struct MirgenValue *dst = mirgen_get_element(ctx, result, index);
+            mirgen_store(ctx, dst, mirgen_load(ctx, src));
         }
 
-        reg_addr = hir_emit_bitcast(ctx, result, ty_result);
-    } else {
-        reg_addr = hir_emit_bitcast(ctx, reg_addr, ty_result);
+        reg_addr = result;
     }
 
     struct MirBlock *register_pred = ctx->builder.current;
-    hir_emit_br(ctx, bb_cont);
+    mir_emit_br(&ctx->builder, bb_cont);
 
-    hir_builder_append(ctx, bb_overflow);
-    struct HirValue *stack_p = hir_emit_get_member(ctx, addr, 0);
-    struct HirValue *stack = hir_emit_load(ctx, stack_p);
+    mir_builder_append(&ctx->builder, bb_overflow);
+    struct MirgenValue *stack_p = mirgen_get_member(ctx, addr, 0);
+    struct MirgenValue *stack = mirgen_load(ctx, stack_p);
 
     if (!indirect && alignment > 8) {
-        stack = emit_ptradd(ctx, stack, imm32(ctx, alignment - 1));
-        stack = hir_emit_ptrmask(ctx, stack, imm64(ctx, -alignment));
+        stack = va_arg_align(ctx, stack, alignment);
     }
 
     u64 size = indirect ? 8 : type_aligned(type, alignment);
-    struct HirValue *next_stack = emit_ptradd(ctx, stack, imm64(ctx, size));
-    hir_emit_store(ctx, stack_p, next_stack);
+    mirgen_store(ctx, stack_p, va_arg_offset_imm(ctx, stack, size));
 
-    stack = hir_emit_bitcast(ctx, stack, ty_result);
     struct MirBlock *overflow_pred = ctx->builder.current;
-    hir_emit_br(ctx, bb_cont);
+    mir_emit_br(&ctx->builder, bb_cont);
 
-    hir_builder_append(ctx, bb_cont);
+    mir_builder_append(&ctx->builder, bb_cont);
 
-    struct HirValue *result = hir_emit_phi(ctx, ty_result);
-    hir_phi_add_incoming(ctx, result, register_pred, reg_addr);
-    hir_phi_add_incoming(ctx, result, overflow_pred, stack);
+    struct MirValue *phi = mir_emit_phi(&ctx->builder, mirgen_type(ctx, ty_result));
+    mir_phi_add_incoming(&ctx->builder, phi, register_pred, reg_addr->real);
+    mir_phi_add_incoming(&ctx->builder, phi, overflow_pred, stack->real);
 
-    if (indirect) {
-        result = hir_emit_load(ctx, result);
-    }
-
-    return result;
+    struct MirgenValue *result = mirgen_value_new(ctx, phi, ty_result);
+    return indirect ? mirgen_load(ctx, result) : result;
 }
 
-static struct HirValue *va_arg_apple_aapcs64(struct HirBuilder *ctx, struct HirValue *addr, struct HirType *type)
+static struct MirgenValue *va_arg_apple_aapcs64(struct Mirgen *ctx, struct MirgenValue *addr, struct HirType *type)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
+    struct HirType *ty_result = hir_type_pointer(ctx->source, type);
 
     // note: MIR's va_arg doesn't support aggregates or illegal vector types like LLVM.
     bool illegal = hir_type_is_vector(type) && !type_legal_vector(container_of(type, struct HirVectorType, type));
     if (hir_type_is_scalar(type) && !illegal) {
-        struct HirValue *alloca = hir_emit_alloca(ctx, type);
-        struct MirType *conv = hir_type_convert(module, type);
-        struct MirValue *value = mir_emit_va_arg(&ctx->builder, addr->real, conv, type->alignment);
+        struct MirgenValue *alloca = mirgen_alloca(ctx, type);
+        struct MirValue *value = mir_emit_va_arg(&ctx->builder, addr->real, mirgen_type(ctx, type), type->alignment);
         mir_emit_store(&ctx->builder, alloca->real, value, type->alignment);
         return alloca;
     }
 
-    struct ArgInfo abi = aarch64_classify_argument(module, type);
+    struct ArgInfo abi = aarch64_classify_argument(ctx->source, type);
     if (abi.kind == Ignore)
         return nullptr;
 
-    struct HirValue *result = hir_emit_load(ctx, addr);
+    struct MirgenValue *result = mirgen_load(ctx, addr);
     if (abi.kind == Indirect) {
-        struct HirValue *next = emit_ptradd(ctx, result, imm64(ctx, 8));
-        hir_emit_store(ctx, addr, next);
-
-        struct HirType *ty_ptr = hir_type_pointer(module, type);
-        result = hir_emit_bitcast(ctx, result, hir_type_pointer(module, ty_ptr));
-
-        return hir_emit_load(ctx, result);
+        mirgen_store(ctx, addr, va_arg_offset_imm(ctx, result, 8));
+        return mirgen_load(ctx, mirgen_bitcast(ctx, result, hir_type_pointer(ctx->source, ty_result)));
     }
 
     u64 alignment = max(type->alignment, u64(8));
     if (alignment > 8) {
-        result = emit_ptradd(ctx, result, imm32(ctx, alignment - 1));
-        result = hir_emit_ptrmask(ctx, result, imm64(ctx, -alignment));
+        result = va_arg_align(ctx, result, alignment);
     }
 
-    u64 size = type_aligned(type, alignment);
-    struct HirValue *next = emit_ptradd(ctx, result, imm64(ctx, size));
-    hir_emit_store(ctx, addr, next);
-
-    result = hir_emit_bitcast(ctx, result, hir_type_pointer(module, type));
-    return result;
+    mirgen_store(ctx, addr, va_arg_offset_imm(ctx, result, type_aligned(type, alignment)));
+    return mirgen_bitcast(ctx, result, ty_result);
 }
 
-struct HirValue *aarch64_emit_va_arg(struct HirBuilder *ctx, struct HirValue *addr, struct HirType *type)
+struct MirgenValue *aarch64_emit_va_arg(struct Mirgen *ctx, struct MirgenValue *addr, struct HirType *type)
 {
-    auto module = container_of(ctx->builder.module, struct HirModule, module);
-    if (target_apple_aarch64(module->module.target))
+    if (target_apple_aarch64(ctx->module->target))
         return va_arg_apple_aapcs64(ctx, addr, type);
 
     return va_arg_aapcs64(ctx, addr, type);

@@ -1,9 +1,10 @@
 file(GLOB LIBFCC_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/abi/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/ast/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/codegen/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/hir/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/lir/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mir/*.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/mir/abi/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/lexer/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/parser/*.c"
 )

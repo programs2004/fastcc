@@ -41,9 +41,9 @@ static void codegen_if(struct codegen *ctx, struct IfStmt *stmt)
         return;
     }
 
-    struct MirBlock *bb_then = hir_block_new(&ctx->builder);
-    struct MirBlock *bb_else = stmt->else_stmt ? hir_block_new(&ctx->builder) : nullptr;
-    struct MirBlock *bb_next = hir_block_new(&ctx->builder);
+    struct HirBlock *bb_then = hir_block_new(&ctx->builder);
+    struct HirBlock *bb_else = stmt->else_stmt ? hir_block_new(&ctx->builder) : nullptr;
+    struct HirBlock *bb_next = hir_block_new(&ctx->builder);
     codegen_branch_expr(ctx, stmt->cond, bb_then, bb_else ? bb_else : bb_next);
 
     if (!list_empty(&bb_then->preds)) {
@@ -66,10 +66,10 @@ static void codegen_while(struct codegen *ctx, struct WhileStmt *stmt)
     bool cond;
     bool is_const_true = expr_evaluate_bool(ctx->ast, stmt->cond, &cond) && cond;
 
-    struct MirBlock *bb_cond = !is_const_true ? hir_block_new(&ctx->builder) : nullptr;
-    struct MirBlock *bb_body = hir_block_new(&ctx->builder);
-    struct MirBlock *bb_next = hir_block_new(&ctx->builder);
-    struct MirBlock *bb_cont = !is_const_true ? bb_cond : bb_body;
+    struct HirBlock *bb_cond = !is_const_true ? hir_block_new(&ctx->builder) : nullptr;
+    struct HirBlock *bb_body = hir_block_new(&ctx->builder);
+    struct HirBlock *bb_next = hir_block_new(&ctx->builder);
+    struct HirBlock *bb_cont = !is_const_true ? bb_cond : bb_body;
 
     struct loop_ctx loop;
     loop_push(ctx, &loop, bb_next, bb_cont);
@@ -96,10 +96,10 @@ static void codegen_do(struct codegen *ctx, struct DoStmt *stmt)
     bool cond;
     bool is_const_false = expr_evaluate_bool(ctx->ast, stmt->cond, &cond) && !cond;
 
-    struct MirBlock *bb_body = hir_block_new(&ctx->builder);
-    struct MirBlock *bb_cond = !is_const_false ? hir_block_new(&ctx->builder) : nullptr;
-    struct MirBlock *bb_next = hir_block_new(&ctx->builder);
-    struct MirBlock *bb_cont = !is_const_false ? bb_cond : bb_next;
+    struct HirBlock *bb_body = hir_block_new(&ctx->builder);
+    struct HirBlock *bb_cond = !is_const_false ? hir_block_new(&ctx->builder) : nullptr;
+    struct HirBlock *bb_next = hir_block_new(&ctx->builder);
+    struct HirBlock *bb_cont = !is_const_false ? bb_cond : bb_next;
 
     struct loop_ctx loop;
     loop_push(ctx, &loop, bb_next, bb_cont);
@@ -125,13 +125,13 @@ static void codegen_for(struct codegen *ctx, struct ForStmt *stmt)
 {
     codegen_stmt(ctx, stmt->init);
 
-    struct MirBlock *bb_cond = stmt->cond ? hir_block_new(&ctx->builder) : nullptr;
-    struct MirBlock *bb_body = hir_block_new(&ctx->builder);
-    struct MirBlock *bb_iter = stmt->iter ? hir_block_new(&ctx->builder) : nullptr;
-    struct MirBlock *bb_next = hir_block_new(&ctx->builder);
+    struct HirBlock *bb_cond = stmt->cond ? hir_block_new(&ctx->builder) : nullptr;
+    struct HirBlock *bb_body = hir_block_new(&ctx->builder);
+    struct HirBlock *bb_iter = stmt->iter ? hir_block_new(&ctx->builder) : nullptr;
+    struct HirBlock *bb_next = hir_block_new(&ctx->builder);
 
-    struct MirBlock *bb_loop = bb_cond ? bb_cond : bb_body;
-    struct MirBlock *bb_cont = bb_iter ? bb_iter : bb_loop;
+    struct HirBlock *bb_loop = bb_cond ? bb_cond : bb_body;
+    struct HirBlock *bb_cont = bb_iter ? bb_iter : bb_loop;
 
     struct loop_ctx loop;
     loop_push(ctx, &loop, bb_next, bb_cont);
@@ -161,12 +161,12 @@ static void codegen_for(struct codegen *ctx, struct ForStmt *stmt)
 
 static void codegen_switch(struct codegen *ctx, struct SwitchStmt *stmt)
 {
-    struct MirBlock *bb_next = hir_block_new(&ctx->builder);
-    struct MirBlock *bb_default = stmt->has_default ? hir_block_new(&ctx->builder) : bb_next;
+    struct HirBlock *bb_next = hir_block_new(&ctx->builder);
+    struct HirBlock *bb_default = stmt->has_default ? hir_block_new(&ctx->builder) : bb_next;
 
     struct HirValue *cond = codegen_expr(ctx, stmt->cond);
-    struct MirInst *inst = hir_emit_switch(&ctx->builder, cond, bb_default);
-    auto sw_inst = container_of(inst, struct SwitchInst, inst);
+    struct HirInst *inst = hir_emit_switch(&ctx->builder, cond, bb_default);
+    auto sw_inst = container_of(inst, struct HirSwitchInst, inst);
 
     struct switch_ctx sw_ctx;
     switch_push(ctx, &sw_ctx, bb_next, bb_default, sw_inst);
@@ -200,7 +200,7 @@ static void codegen_var_init(struct codegen *ctx, struct VarDecl *var, struct Hi
             struct HirValue *init = codegen_constexpr(ctx, var->expr);
 
             const char *sym = fcc_aprintf(&ctx->arena, "__const.%s.%s", ctx->fn_decl->symbol, var->symbol);
-            struct HirGlobal *global = hir_module_global(ctx->module, sym, type, init, MIR_LINKAGE_LOCAL, true, false);
+            struct HirGlobal *global = hir_module_global(ctx->module, sym, type, init, HIR_LINKAGE_LOCAL, true, false);
 
             struct HirValue *src = hir_emit_global(ctx->module, global, 0);
             struct HirValue *len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
@@ -237,7 +237,7 @@ static void codegen_decl_stmt(struct codegen *ctx, struct DeclStmt *stmt)
             if (var->expr)
                 init = codegen_constexpr(ctx, var->expr);
 
-            struct HirGlobal *global = hir_module_global(ctx->module, sym, type, init, MIR_LINKAGE_LOCAL, false, false);
+            struct HirGlobal *global = hir_module_global(ctx->module, sym, type, init, HIR_LINKAGE_LOCAL, false, false);
             codegen_put_global(ctx, it, global);
             continue;
         }
@@ -364,7 +364,7 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *stmt)
         auto derived = container_of(stmt, struct LabelStmt, stmt);
         struct LabelDecl *label = derived->decl;
 
-        struct MirBlock *bb_label = codegen_get_block(ctx, &label->decl);
+        struct HirBlock *bb_label = codegen_get_block(ctx, &label->decl);
         if (!bb_label) {
             bb_label = hir_block_new(&ctx->builder);
             codegen_put_block(ctx, &label->decl, bb_label);
@@ -380,7 +380,7 @@ void codegen_stmt(struct codegen *ctx, struct Stmt *stmt)
         auto derived = container_of(stmt, struct GotoStmt, stmt);
         struct LabelDecl *label = derived->target_decl;
 
-        struct MirBlock *bb_label = codegen_get_block(ctx, &label->decl);
+        struct HirBlock *bb_label = codegen_get_block(ctx, &label->decl);
         if (!bb_label) {
             bb_label = hir_block_new(&ctx->builder);
             codegen_put_block(ctx, &label->decl, bb_label);

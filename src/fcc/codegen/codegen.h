@@ -72,7 +72,7 @@ struct break_ctx {
     } kind;
 
     struct break_ctx *prev;
-    struct MirBlock *bb_break;
+    struct HirBlock *bb_break;
 };
 
 struct loop_ctx {
@@ -81,10 +81,10 @@ struct loop_ctx {
         struct break_ctx brk;
     };
 
-    struct MirBlock *bb_continue;
+    struct HirBlock *bb_continue;
 };
 
-void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct MirBlock *bb_break, struct MirBlock *bb_continue);
+void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct HirBlock *bb_break, struct HirBlock *bb_continue);
 
 struct switch_ctx {
     union {
@@ -93,13 +93,13 @@ struct switch_ctx {
     };
 
     struct CaseStmt *entry;
-    struct SwitchInst *inst;
-    struct MirBlock *bb_case;
-    struct MirBlock *bb_default;
+    struct HirSwitchInst *inst;
+    struct HirBlock *bb_case;
+    struct HirBlock *bb_default;
 };
 
-void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct MirBlock *bb_break, struct MirBlock *bb_default,
-                 struct SwitchInst *inst);
+void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct HirBlock *bb_break, struct HirBlock *bb_default,
+                 struct HirSwitchInst *inst);
 
 void break_pop(struct codegen *ctx);
 
@@ -111,9 +111,9 @@ struct HirType *codegen_get_type(struct codegen *ctx, struct RecordDecl *key);
 
 void codegen_put_type(struct codegen *ctx, struct RecordDecl *key, struct HirType *type);
 
-struct MirBlock *codegen_get_block(struct codegen *ctx, struct Decl *key);
+struct HirBlock *codegen_get_block(struct codegen *ctx, struct Decl *key);
 
-void codegen_put_block(struct codegen *ctx, struct Decl *key, struct MirBlock *addr);
+void codegen_put_block(struct codegen *ctx, struct Decl *key, struct HirBlock *addr);
 
 struct HirValue *codegen_get_value(struct codegen *ctx, struct Decl *key);
 

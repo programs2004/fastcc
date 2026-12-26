@@ -27,12 +27,13 @@ set(FCC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fbe
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/abi
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/ast
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/codegen
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/hir
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/lexer
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/lir
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/mir
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/mir/abi
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fcc/parser
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fpp/driver
