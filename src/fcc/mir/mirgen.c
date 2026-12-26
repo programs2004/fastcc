@@ -1705,20 +1705,14 @@ static void function_epilog(struct Mirgen *ctx)
 static void function_return_block(struct Mirgen *ctx)
 {
     struct MirBlock *bb_return = ctx->epilog;
-    if (!list_empty(&bb_return->node)) {
-        mir_builder_switch(&ctx->builder, bb_return);
-        return;
-    }
-
-    if (list_empty(&bb_return->preds))
+    if (!list_empty(&bb_return->node) || list_empty(&bb_return->preds))
         return;
 
     if (list_is_singular(&bb_return->preds)) {
         auto pred = list_first_entry(&bb_return->preds, struct MirBlockPred, node);
-        mir_builder_switch(&ctx->builder, pred->block);
-
         auto inst = list_last_entry(&pred->block->insts, struct MirInst, node);
         mir_builder_unlink(&ctx->builder, pred->block, inst);
+        mir_builder_switch(&ctx->builder, pred->block);
         return;
     }
 
@@ -2792,6 +2786,7 @@ static void mirgen_emit_return_implicit(struct Mirgen *ctx)
     if (list_empty(&current->insts) && list_empty(&ctx->epilog->node)) {
         mir_block_replace(ctx->epilog, current);
         ctx->epilog = current;
+        function_epilog(ctx);
         return;
     }
 
