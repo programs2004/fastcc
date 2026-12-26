@@ -356,6 +356,7 @@ struct LirValue *lir_value_new(struct LirModule *module, struct LirInst *inst, s
 void lir_builder_init(struct LirBuilder *ctx, struct LirModule *module, struct LirFunction *function)
 {
     ctx->insert = nullptr;
+    ctx->current = nullptr;
     ctx->module = module;
     ctx->function = function;
 }
@@ -369,24 +370,33 @@ struct LirBlock *lir_block_new(struct LirBuilder *ctx)
 
 void lir_builder_append(struct LirBuilder *ctx, struct LirBlock *block)
 {
+    if (ctx->insert)
+        report_fatal_error("LIR block must end with a terminator");
+
     lir_builder_switch(ctx, block);
     list_add_tail(&block->node, &ctx->function->blocks);
 }
 
 void lir_builder_insert(struct LirBuilder *ctx, struct LirBlock *block)
 {
-    auto current = container_of(ctx->insert, struct LirBlock, insts);
-    list_add(&block->node, &current->node);
+    if (ctx->insert)
+        report_fatal_error("LIR block must end with a terminator");
+
+    list_add(&block->node, &ctx->current->node);
     lir_builder_switch(ctx, block);
 }
 
 void lir_builder_switch(struct LirBuilder *ctx, struct LirBlock *block)
 {
-    ctx->insert = &block->insts;
+    ctx->current = block;
+    ctx->insert = block->insts.prev;
 }
 
 static void lir_inst_init(struct LirBuilder *ctx, struct LirInst *new, enum LirInstKind kind)
 {
+    if (!ctx->insert)
+        report_fatal_error("LIR instruction must not follow a terminator");
+
     new->kind = kind;
     list_add_tail(&new->node, ctx->insert);
 }
@@ -395,6 +405,7 @@ struct LirInst *lir_emit_trap(struct LirBuilder *ctx)
 {
     struct LirInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, new, LIR_INST_TRAP);
+    ctx->insert = nullptr;
     return new;
 }
 
@@ -417,6 +428,7 @@ struct LirInst *lir_emit_jump(struct LirBuilder *ctx, struct LirBlock *block)
     struct LirJumpInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, &new->inst, LIR_INST_JUMP);
     new->block = block;
+    ctx->insert = nullptr;
     return &new->inst;
 }
 
@@ -431,6 +443,8 @@ struct LirInst *lir_emit_brif(struct LirBuilder *ctx, struct LirValue *cond, str
     new->cond = cond;
     new->then_block = then_block;
     new->else_block = else_block;
+
+    ctx->insert = nullptr;
     return &new->inst;
 }
 
@@ -446,6 +460,8 @@ struct LirInst *lir_emit_br_table(struct LirBuilder *ctx, struct LirValue *index
     new->index = index;
     new->else_block = else_block;
     memcpy(new->blocks, blocks, count * sizeof(struct LirBlock *));
+
+    ctx->insert = nullptr;
     return &new->inst;
 }
 
@@ -462,6 +478,8 @@ struct LirInst *lir_emit_return(struct LirBuilder *ctx, struct LirValue *values[
     struct LirReturnInst *new = arena_bump(&ctx->module->arena, struct_size(new, values, count));
     lir_inst_init(ctx, &new->inst, LIR_INST_RETURN);
     memcpy(new->values, values, count * sizeof(struct LirValue *));
+
+    ctx->insert = nullptr;
     return &new->inst;
 }
 

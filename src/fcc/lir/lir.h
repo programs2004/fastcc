@@ -195,6 +195,7 @@ struct LirValue {
 struct LirValue *lir_value_new(struct LirModule *module, struct LirInst *inst, struct LirType *type, size_t index);
 
 struct LirBuilder {
+    struct LirBlock *current;
     struct list_head *insert;
     struct LirModule *module;
     struct LirFunction *function;
