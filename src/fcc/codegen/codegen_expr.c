@@ -578,17 +578,13 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
         struct HirBlock *bb_next = hir_block_new(&ctx->builder);
         codegen_branch_expr(ctx, derived->Cond, bb_then, bb_else);
 
-        if (!list_empty(&bb_then->preds)) {
-            hir_builder_append(&ctx->builder, bb_then);
-            codegen_aggregate_expr(ctx, derived->LHS, dst);
-            hir_emit_br(&ctx->builder, bb_next);
-        }
+        hir_builder_append(&ctx->builder, bb_then);
+        codegen_aggregate_expr(ctx, derived->LHS, dst);
+        hir_emit_br(&ctx->builder, bb_next);
 
-        if (!list_empty(&bb_else->preds)) {
-            hir_builder_append(&ctx->builder, bb_else);
-            codegen_aggregate_expr(ctx, derived->RHS, dst);
-            hir_emit_br(&ctx->builder, bb_next);
-        }
+        hir_builder_append(&ctx->builder, bb_else);
+        codegen_aggregate_expr(ctx, derived->RHS, dst);
+        hir_emit_br(&ctx->builder, bb_next);
 
         hir_builder_append(&ctx->builder, bb_next);
         return;
@@ -1194,15 +1190,11 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct HirBlock
         struct HirBlock *bb_else = hir_block_new(&ctx->builder);
         codegen_branch_expr(ctx, derived->Cond, bb_then, bb_else);
 
-        if (!list_empty(&bb_then->preds)) {
-            hir_builder_append(&ctx->builder, bb_then);
-            codegen_branch_expr(ctx, derived->LHS, bb_true, bb_false);
-        }
+        hir_builder_append(&ctx->builder, bb_then);
+        codegen_branch_expr(ctx, derived->LHS, bb_true, bb_false);
 
-        if (!list_empty(&bb_else->preds)) {
-            hir_builder_append(&ctx->builder, bb_else);
-            codegen_branch_expr(ctx, derived->RHS, bb_true, bb_false);
-        }
+        hir_builder_append(&ctx->builder, bb_else);
+        codegen_branch_expr(ctx, derived->RHS, bb_true, bb_false);
         return;
     }
 
@@ -9603,40 +9595,24 @@ static struct HirValue *codegen_conditional_expr(struct codegen *ctx, struct Exp
         struct HirBlock *bb_cont = hir_block_new(&ctx->builder);
         codegen_branch_expr(ctx, derived->Cond, bb_then, bb_else);
 
-        struct HirValue *lhs = nullptr;
-        struct HirBlock *lhs_from = nullptr;
+        hir_builder_append(&ctx->builder, bb_then);
+        struct HirValue *lhs = codegen_expr(ctx, derived->LHS);
+        struct HirBlock *lhs_pred = ctx->builder.current;
+        hir_emit_br(&ctx->builder, bb_cont);
 
-        if (!list_empty(&bb_then->preds)) {
-            hir_builder_append(&ctx->builder, bb_then);
-            lhs = codegen_expr(ctx, derived->LHS);
-            lhs_from = ctx->builder.current;
-            hir_emit_br(&ctx->builder, bb_cont);
-        }
-
-        struct HirValue *rhs = nullptr;
-        struct HirBlock *rhs_from = nullptr;
-
-        if (!list_empty(&bb_else->preds)) {
-            hir_builder_append(&ctx->builder, bb_else);
-            rhs = codegen_expr(ctx, derived->RHS);
-            rhs_from = ctx->builder.current;
-            hir_emit_br(&ctx->builder, bb_cont);
-        }
+        hir_builder_append(&ctx->builder, bb_else);
+        struct HirValue *rhs = codegen_expr(ctx, derived->RHS);
+        struct HirBlock *rhs_pred = ctx->builder.current;
+        hir_emit_br(&ctx->builder, bb_cont);
 
         hir_builder_append(&ctx->builder, bb_cont);
-
-        if (lhs_from == nullptr)
-            return rhs;
-
-        if (rhs_from == nullptr)
-            return lhs;
 
         struct HirValue *result = nullptr;
         if (!IsVoidType(canon)) {
             struct HirType *type = codegen_type(ctx, canon);
             result = hir_emit_phi(&ctx->builder, type);
-            hir_phi_add_incoming(&ctx->builder, result, lhs_from, lhs);
-            hir_phi_add_incoming(&ctx->builder, result, rhs_from, rhs);
+            hir_phi_add_incoming(&ctx->builder, result, lhs_pred, lhs);
+            hir_phi_add_incoming(&ctx->builder, result, rhs_pred, rhs);
         }
 
         return result;

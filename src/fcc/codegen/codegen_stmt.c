@@ -46,13 +46,11 @@ static void codegen_if(struct codegen *ctx, struct IfStmt *stmt)
     struct HirBlock *bb_next = hir_block_new(&ctx->builder);
     codegen_branch_expr(ctx, stmt->cond, bb_then, bb_else ? bb_else : bb_next);
 
-    if (!list_empty(&bb_then->preds)) {
-        hir_builder_append(&ctx->builder, bb_then);
-        codegen_stmt(ctx, stmt->then_stmt);
-        hir_emit_br(&ctx->builder, bb_next);
-    }
+    hir_builder_append(&ctx->builder, bb_then);
+    codegen_stmt(ctx, stmt->then_stmt);
+    hir_emit_br(&ctx->builder, bb_next);
 
-    if (stmt->else_stmt && !list_empty(&bb_else->preds)) {
+    if (stmt->else_stmt) {
         hir_builder_append(&ctx->builder, bb_else);
         codegen_stmt(ctx, stmt->else_stmt);
         hir_emit_br(&ctx->builder, bb_next);

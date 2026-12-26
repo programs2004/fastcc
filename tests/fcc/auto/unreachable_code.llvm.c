@@ -100,3 +100,72 @@ int loop_after_continue(int c)
 
     return c;
 }
+[[noreturn]] void stop(void);
+
+double multiply_add_after_noreturn(double a, double b, double c)
+{
+    return a * b + (stop(), c);
+}
+
+int conditional_after_noreturn(int c, int a, int b)
+{
+    return (stop(), c) ? a : b;
+}
+
+int conditional_operand_after_noreturn(int c, int a, int b)
+{
+    return ((stop(), c) ? a : b) & 1;
+}
+
+int conditional_operand_after_return(int c, int a, int b)
+{
+    return c;
+    c = (c ? a : b) & 1;
+    c += c ? a : 3;
+}
+
+int noreturn_conditional_arms(int c, int a, int b)
+{
+    return (c ? (stop(), a) : (stop(), b)) & 1;
+}
+
+int increment_after_noreturn(int *p)
+{
+    return ++*(stop(), p);
+}
+
+int atomic_compound_after_noreturn(_Atomic int *p, int c)
+{
+    return *p += (stop(), c);
+}
+
+int atomic_increment_after_noreturn(_Atomic float *p)
+{
+    return (*(stop(), p))++;
+}
+
+int overflow_after_noreturn(int a, int b, int *p)
+{
+    return __builtin_mul_overflow(a, (stop(), b), p);
+}
+
+double modf_after_noreturn(double value, double *p)
+{
+    return __builtin_modf((stop(), value), p);
+}
+
+int exchange_after_noreturn(int *p, int *expected, int c)
+{
+    return __atomic_compare_exchange_n(p, expected, (stop(), c), 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+}
+
+int initializer_after_noreturn(int c)
+{
+    struct Large large = { { (stop(), c), 1, 2 } };
+    return large.a[1];
+}
+
+int member_after_noreturn(struct Small *p)
+{
+    return ({ stop(); p; })->b;
+}
