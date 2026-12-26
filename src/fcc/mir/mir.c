@@ -479,17 +479,17 @@ static void mir_emit_init(struct MirValue *new, enum MirValueKind kind, struct M
     new->num_uses = 0;
 }
 
-struct MirValue *mir_emit_poison(struct MirModule *ctx, struct MirType *type)
-{
-    struct MirValue *new = arena_bump(&ctx->arena, sizeof *new);
-    mir_emit_init(new, MIR_VALUE_POISON, type);
-    return new;
-}
-
 struct MirValue *mir_emit_undef(struct MirModule *ctx, struct MirType *type)
 {
     struct MirValue *new = arena_bump(&ctx->arena, sizeof *new);
     mir_emit_init(new, MIR_VALUE_UNDEF, type);
+    return new;
+}
+
+struct MirValue *mir_emit_poison(struct MirModule *ctx, struct MirType *type)
+{
+    struct MirValue *new = arena_bump(&ctx->arena, sizeof *new);
+    mir_emit_init(new, MIR_VALUE_POISON, type);
     return new;
 }
 
@@ -965,7 +965,6 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
     case MIR_INST_ROUNDEVEN:
     case MIR_INST_RINT:
     case MIR_INST_NEARBYINT:
-    case MIR_INST_FREXP:
     case MIR_INST_MODF:
     case MIR_INST_FNEG:
     case MIR_INST_INEG:
@@ -1041,6 +1040,13 @@ static void mir_inst_drop(struct MirBlock *block, struct MirInst *inst)
         mir_emit_unuse(derived->cond);
         mir_emit_unuse(derived->then_value);
         mir_emit_unuse(derived->else_value);
+        break;
+    }
+
+    case MIR_INST_FREXP: {
+        auto derived = container_of(inst, struct FrexpInst, inst);
+        mir_emit_unuse(derived->value);
+        mir_emit_unuse(derived->exp);
         break;
     }
 
@@ -1343,6 +1349,12 @@ static struct MirValue **mir_inst_operand(struct MirInst *inst, size_t index)
         return index == 0 ? &derived->cond : index == 1 ? &derived->then_value : &derived->else_value;
     }
 
+    case MIR_INST_FREXP: {
+        assert(index < 2);
+        auto derived = container_of(inst, struct FrexpInst, inst);
+        return index == 0 ? &derived->value : &derived->exp;
+    }
+
     case MIR_INST_FMA:
     case MIR_INST_FMULADD: {
         assert(index < 3);
@@ -1476,7 +1488,6 @@ static struct MirValue **mir_inst_operand(struct MirInst *inst, size_t index)
     case MIR_INST_ROUNDEVEN:
     case MIR_INST_RINT:
     case MIR_INST_NEARBYINT:
-    case MIR_INST_FREXP:
     case MIR_INST_MODF:
     case MIR_INST_FNEG:
     case MIR_INST_INEG:
@@ -1755,12 +1766,19 @@ void mir_switch_add_case(struct MirBuilder *ctx, struct SwitchInst *inst, struct
     list_add_tail(&pred->node, &block->preds);
 }
 
-static struct MirValue *mir_emit_new(struct MirModule *module, struct MirInst *inst, struct MirType *type)
+static struct MirValue *mir_inst_value(struct MirModule *module, struct MirInst *inst, struct MirType *type,
+                                       size_t index)
 {
     struct MirInstValue *new = arena_bump(&module->arena, sizeof *new);
     mir_emit_init(&new->value, MIR_VALUE_INST, type);
     new->inst = inst;
+    new->index = index;
     return &new->value;
+}
+
+static struct MirValue *mir_emit_new(struct MirModule *module, struct MirInst *inst, struct MirType *type)
+{
+    return mir_inst_value(module, inst, type, 0);
 }
 
 static struct MirValue *mir_unary_type(struct MirBuilder *ctx, enum MirInstKind kind, struct MirType *type,
@@ -1973,14 +1991,17 @@ struct MirValue *mir_emit_tanh(struct MirBuilder *ctx, struct MirValue *value)
     return mir_unary_type(ctx, MIR_INST_TANH, value->type, value);
 }
 
-static struct MirValue *mir_unary_pair(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *value)
+static struct MirValue *mir_unary_pair(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *value,
+                                       struct MirValue **result2)
 {
-    struct MirType *fields[] = {value->type, value->type};
-    struct MirType *type = &mir_type_struct(ctx->module, fields, 2, false)->type;
-    return mir_unary_type(ctx, kind, type, value);
+    struct UnaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(&new->inst, kind, &ctx->current->insts);
+    mir_emit_use(&new->value, value);
+    *result2 = mir_inst_value(ctx->module, &new->inst, value->type, 1);
+    return mir_inst_value(ctx->module, &new->inst, value->type, 0);
 }
 
-struct MirValue *mir_emit_sincos(struct MirBuilder *ctx, struct MirValue *value)
+struct MirValue *mir_emit_sincos(struct MirBuilder *ctx, struct MirValue *value, struct MirValue **cos)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -1989,10 +2010,10 @@ struct MirValue *mir_emit_sincos(struct MirBuilder *ctx, struct MirValue *value)
     if (!mir_type_is_floating(lane))
         report_fatal_error("MIR 'sincos' requires a floating-point or floating-point vector operand");
 
-    return mir_unary_pair(ctx, MIR_INST_SINCOS, value);
+    return mir_unary_pair(ctx, MIR_INST_SINCOS, value, cos);
 }
 
-struct MirValue *mir_emit_sincospi(struct MirBuilder *ctx, struct MirValue *value)
+struct MirValue *mir_emit_sincospi(struct MirBuilder *ctx, struct MirValue *value, struct MirValue **cos)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -2001,10 +2022,10 @@ struct MirValue *mir_emit_sincospi(struct MirBuilder *ctx, struct MirValue *valu
     if (!mir_type_is_floating(lane))
         report_fatal_error("MIR 'sincospi' requires a floating-point or floating-point vector operand");
 
-    return mir_unary_pair(ctx, MIR_INST_SINCOSPI, value);
+    return mir_unary_pair(ctx, MIR_INST_SINCOSPI, value, cos);
 }
 
-struct MirValue *mir_emit_modf(struct MirBuilder *ctx, struct MirValue *value)
+struct MirValue *mir_emit_modf(struct MirBuilder *ctx, struct MirValue *value, struct MirValue **integral)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -2013,7 +2034,7 @@ struct MirValue *mir_emit_modf(struct MirBuilder *ctx, struct MirValue *value)
     if (!mir_type_is_floating(lane))
         report_fatal_error("MIR 'modf' requires a floating-point or floating-point vector operand");
 
-    return mir_unary_pair(ctx, MIR_INST_MODF, value);
+    return mir_unary_pair(ctx, MIR_INST_MODF, value, integral);
 }
 
 struct MirValue *mir_emit_exp(struct MirBuilder *ctx, struct MirValue *value)
@@ -2050,19 +2071,6 @@ struct MirValue *mir_emit_exp10(struct MirBuilder *ctx, struct MirValue *value)
         report_fatal_error("MIR 'exp10' requires a floating-point or floating-point vector operand");
 
     return mir_unary_type(ctx, MIR_INST_EXP10, value->type, value);
-}
-
-struct MirValue *mir_emit_frexp(struct MirBuilder *ctx, struct MirValue *value)
-{
-    if (block_terminated(ctx))
-        return nullptr;
-
-    if (!mir_type_is_floating(value->type))
-        report_fatal_error("MIR 'frexp' requires a scalar floating-point operand");
-
-    struct MirType *fields[] = {value->type, mir_type_i32()};
-    struct MirType *type = &mir_type_struct(ctx->module, fields, 2, false)->type;
-    return mir_unary_type(ctx, MIR_INST_FREXP, type, value);
 }
 
 struct MirValue *mir_emit_log(struct MirBuilder *ctx, struct MirValue *value)
@@ -3557,14 +3565,18 @@ struct MirValue *mir_emit_pdep(struct MirBuilder *ctx, struct MirValue *lhs, str
 }
 
 static struct MirValue *mir_emit_overflow(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *lhs,
-                                          struct MirValue *rhs)
+                                          struct MirValue *rhs, struct MirValue **overflow)
 {
-    struct MirType *fields[] = {lhs->type, mir_type_i1()};
-    struct MirType *type = &mir_type_struct(ctx->module, fields, 2, false)->type;
-    return mir_binary(ctx, kind, type, lhs, rhs);
+    struct BinaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(&new->inst, kind, &ctx->current->insts);
+    mir_emit_use(&new->lhs, lhs);
+    mir_emit_use(&new->rhs, rhs);
+    *overflow = mir_inst_value(ctx->module, &new->inst, mir_type_i1(), 1);
+    return mir_inst_value(ctx->module, &new->inst, lhs->type, 0);
 }
 
-struct MirValue *mir_emit_sadd_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_sadd_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs,
+                                        struct MirValue **overflow)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -3572,10 +3584,11 @@ struct MirValue *mir_emit_sadd_overflow(struct MirBuilder *ctx, struct MirValue 
     if (!mir_type_is_integer(lhs->type) || !mir_type_equal(lhs->type, rhs->type))
         report_fatal_error("MIR 'sadd_overflow' requires scalar integer operands of the same type");
 
-    return mir_emit_overflow(ctx, MIR_INST_SADD_OVERFLOW, lhs, rhs);
+    return mir_emit_overflow(ctx, MIR_INST_SADD_OVERFLOW, lhs, rhs, overflow);
 }
 
-struct MirValue *mir_emit_uadd_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_uadd_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs,
+                                        struct MirValue **overflow)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -3583,10 +3596,11 @@ struct MirValue *mir_emit_uadd_overflow(struct MirBuilder *ctx, struct MirValue 
     if (!mir_type_is_integer(lhs->type) || !mir_type_equal(lhs->type, rhs->type))
         report_fatal_error("MIR 'uadd_overflow' requires scalar integer operands of the same type");
 
-    return mir_emit_overflow(ctx, MIR_INST_UADD_OVERFLOW, lhs, rhs);
+    return mir_emit_overflow(ctx, MIR_INST_UADD_OVERFLOW, lhs, rhs, overflow);
 }
 
-struct MirValue *mir_emit_ssub_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_ssub_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs,
+                                        struct MirValue **overflow)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -3594,10 +3608,11 @@ struct MirValue *mir_emit_ssub_overflow(struct MirBuilder *ctx, struct MirValue 
     if (!mir_type_is_integer(lhs->type) || !mir_type_equal(lhs->type, rhs->type))
         report_fatal_error("MIR 'ssub_overflow' requires scalar integer operands of the same type");
 
-    return mir_emit_overflow(ctx, MIR_INST_SSUB_OVERFLOW, lhs, rhs);
+    return mir_emit_overflow(ctx, MIR_INST_SSUB_OVERFLOW, lhs, rhs, overflow);
 }
 
-struct MirValue *mir_emit_usub_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_usub_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs,
+                                        struct MirValue **overflow)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -3605,10 +3620,11 @@ struct MirValue *mir_emit_usub_overflow(struct MirBuilder *ctx, struct MirValue 
     if (!mir_type_is_integer(lhs->type) || !mir_type_equal(lhs->type, rhs->type))
         report_fatal_error("MIR 'usub_overflow' requires scalar integer operands of the same type");
 
-    return mir_emit_overflow(ctx, MIR_INST_USUB_OVERFLOW, lhs, rhs);
+    return mir_emit_overflow(ctx, MIR_INST_USUB_OVERFLOW, lhs, rhs, overflow);
 }
 
-struct MirValue *mir_emit_smul_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_smul_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs,
+                                        struct MirValue **overflow)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -3616,10 +3632,11 @@ struct MirValue *mir_emit_smul_overflow(struct MirBuilder *ctx, struct MirValue 
     if (!mir_type_is_integer(lhs->type) || !mir_type_equal(lhs->type, rhs->type))
         report_fatal_error("MIR 'smul_overflow' requires scalar integer operands of the same type");
 
-    return mir_emit_overflow(ctx, MIR_INST_SMUL_OVERFLOW, lhs, rhs);
+    return mir_emit_overflow(ctx, MIR_INST_SMUL_OVERFLOW, lhs, rhs, overflow);
 }
 
-struct MirValue *mir_emit_umul_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
+struct MirValue *mir_emit_umul_overflow(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs,
+                                        struct MirValue **overflow)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -3627,7 +3644,7 @@ struct MirValue *mir_emit_umul_overflow(struct MirBuilder *ctx, struct MirValue 
     if (!mir_type_is_integer(lhs->type) || !mir_type_equal(lhs->type, rhs->type))
         report_fatal_error("MIR 'umul_overflow' requires scalar integer operands of the same type");
 
-    return mir_emit_overflow(ctx, MIR_INST_UMUL_OVERFLOW, lhs, rhs);
+    return mir_emit_overflow(ctx, MIR_INST_UMUL_OVERFLOW, lhs, rhs, overflow);
 }
 
 struct MirValue *mir_emit_sadd_sat(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
@@ -3916,27 +3933,27 @@ struct MirInst *mir_emit_store(struct MirBuilder *ctx, struct MirValue *dst, str
 
 static struct MirValue *mir_emit_cmpxchg_impl(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *addr,
                                               struct MirValue *expected, struct MirValue *desired, u64 alignment,
-                                              enum MirAtomicOrdering success, enum MirAtomicOrdering failure)
+                                              enum MirAtomicOrdering success_ordering,
+                                              enum MirAtomicOrdering failure_ordering, struct MirValue **success)
 {
     struct CmpXchgInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     mir_inst_init(&new->inst, kind, &ctx->current->insts);
 
-    new->failure = failure;
-    new->ordering = success;
+    new->failure = failure_ordering;
+    new->ordering = success_ordering;
     new->alignment = alignment;
 
     mir_emit_use(&new->addr, addr);
     mir_emit_use(&new->expected, expected);
     mir_emit_use(&new->desired, desired);
 
-    struct MirType *fields[] = {expected->type, mir_type_i1()};
-    struct MirType *type = &mir_type_struct(ctx->module, fields, 2, false)->type;
-    return mir_emit_new(ctx->module, &new->inst, type);
+    *success = mir_inst_value(ctx->module, &new->inst, mir_type_i1(), 1);
+    return mir_inst_value(ctx->module, &new->inst, expected->type, 0);
 }
 
 struct MirValue *mir_emit_cmpxchg(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *expected,
-                                  struct MirValue *desired, u64 alignment, enum MirAtomicOrdering success,
-                                  enum MirAtomicOrdering failure)
+                                  struct MirValue *desired, u64 alignment, enum MirAtomicOrdering success_ordering,
+                                  enum MirAtomicOrdering failure_ordering, struct MirValue **success)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -3950,16 +3967,18 @@ struct MirValue *mir_emit_cmpxchg(struct MirBuilder *ctx, struct MirValue *addr,
     if (!mir_type_equal(expected->type, desired->type))
         report_fatal_error("MIR 'cmpxchg' requires values of the same type");
 
-    if (failure != MIR_ATOMIC_RELAXED && failure != MIR_ATOMIC_ACQUIRE && failure != MIR_ATOMIC_SEQ_CST)
+    if (failure_ordering != MIR_ATOMIC_RELAXED && failure_ordering != MIR_ATOMIC_ACQUIRE &&
+        failure_ordering != MIR_ATOMIC_SEQ_CST)
         report_fatal_error("MIR 'cmpxchg' requires a relaxed, acquire or seq_cst failure ordering");
 
-    mir_check_atomic("cmpxchg", expected->type, alignment, success);
-    return mir_emit_cmpxchg_impl(ctx, MIR_INST_CMPXCHG, addr, expected, desired, alignment, success, failure);
+    mir_check_atomic("cmpxchg", expected->type, alignment, success_ordering);
+    return mir_emit_cmpxchg_impl(ctx, MIR_INST_CMPXCHG, addr, expected, desired, alignment, success_ordering,
+                                 failure_ordering, success);
 }
 
 struct MirValue *mir_emit_cmpxchg_weak(struct MirBuilder *ctx, struct MirValue *addr, struct MirValue *expected,
-                                       struct MirValue *desired, u64 alignment, enum MirAtomicOrdering success,
-                                       enum MirAtomicOrdering failure)
+                                       struct MirValue *desired, u64 alignment, enum MirAtomicOrdering success_ordering,
+                                       enum MirAtomicOrdering failure_ordering, struct MirValue **success)
 {
     if (block_terminated(ctx))
         return nullptr;
@@ -3973,11 +3992,13 @@ struct MirValue *mir_emit_cmpxchg_weak(struct MirBuilder *ctx, struct MirValue *
     if (!mir_type_equal(expected->type, desired->type))
         report_fatal_error("MIR 'cmpxchg_weak' requires values of the same type");
 
-    if (failure != MIR_ATOMIC_RELAXED && failure != MIR_ATOMIC_ACQUIRE && failure != MIR_ATOMIC_SEQ_CST)
+    if (failure_ordering != MIR_ATOMIC_RELAXED && failure_ordering != MIR_ATOMIC_ACQUIRE &&
+        failure_ordering != MIR_ATOMIC_SEQ_CST)
         report_fatal_error("MIR 'cmpxchg_weak' requires a relaxed, acquire or seq_cst failure ordering");
 
-    mir_check_atomic("cmpxchg_weak", expected->type, alignment, success);
-    return mir_emit_cmpxchg_impl(ctx, MIR_INST_CMPXCHG_WEAK, addr, expected, desired, alignment, success, failure);
+    mir_check_atomic("cmpxchg_weak", expected->type, alignment, success_ordering);
+    return mir_emit_cmpxchg_impl(ctx, MIR_INST_CMPXCHG_WEAK, addr, expected, desired, alignment, success_ordering,
+                                 failure_ordering, success);
 }
 
 static struct MirValue *mir_emit_atomic_rmw(struct MirBuilder *ctx, enum MirInstKind kind, struct MirValue *addr,
@@ -5079,6 +5100,28 @@ struct MirInst *mir_emit_memset_inline(struct MirBuilder *ctx, struct MirValue *
         report_fatal_error("MIR 'memset_inline' requires a power-of-two alignment");
 
     return mir_emit_memset_impl(ctx, MIR_INST_MEMSET_INLINE, dst, val, len, alignment);
+}
+
+struct MirValue *mir_emit_frexp(struct MirBuilder *ctx, struct MirValue *value, struct MirValue *exp, u64 alignment)
+{
+    if (block_terminated(ctx))
+        return nullptr;
+
+    if (!mir_type_is_floating(value->type))
+        report_fatal_error("MIR 'frexp' requires a scalar floating-point operand");
+
+    if (!mir_type_is_pointer(exp->type))
+        report_fatal_error("MIR 'frexp' requires a pointer address for the exponent");
+
+    if (!is_power_of_2(alignment))
+        report_fatal_error("MIR 'frexp' requires a power-of-two alignment");
+
+    struct FrexpInst *new = arena_bump(&ctx->module->arena, sizeof *new);
+    mir_inst_init(&new->inst, MIR_INST_FREXP, &ctx->current->insts);
+    new->alignment = alignment;
+    mir_emit_use(&new->value, value);
+    mir_emit_use(&new->exp, exp);
+    return mir_emit_new(ctx->module, &new->inst, value->type);
 }
 
 struct MirValue *mir_emit_fma(struct MirBuilder *ctx, struct MirValue *a, struct MirValue *b, struct MirValue *c)

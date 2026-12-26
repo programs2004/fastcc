@@ -2111,14 +2111,6 @@ static struct MirgenValue *mirgen_emit_atomic_test_and_set(struct Mirgen *ctx, s
     return mirgen_value_new(ctx, mirgen_int_to_bool(ctx, old), inst->result->type);
 }
 
-static struct MirgenValue *cmpxchg_result(struct Mirgen *ctx, struct HirCmpXchgInst *inst, struct MirValue *pair)
-{
-    struct MirValue *old = mir_emit_extract_member(&ctx->builder, pair, 0);
-    struct MirValue *success = mir_emit_extract_member(&ctx->builder, pair, 1);
-    mirgen_put(ctx, inst->success, mirgen_value_new(ctx, success, inst->success->type));
-    return mirgen_value_new(ctx, old, inst->result->type);
-}
-
 static struct MirgenValue *mirgen_emit_atomic_cmpxchg(struct Mirgen *ctx, struct HirCmpXchgInst *inst)
 {
     struct MirValue *addr = mirgen_scalar(ctx, inst->addr);
@@ -2126,11 +2118,15 @@ static struct MirgenValue *mirgen_emit_atomic_cmpxchg(struct Mirgen *ctx, struct
     struct MirValue *desired = mirgen_scalar(ctx, inst->desired);
 
     u64 alignment = hir_type_pointee(inst->addr->type)->alignment;
-    enum MirAtomicOrdering success = mirgen_ordering(inst->ordering);
+    enum MirAtomicOrdering ordering = mirgen_ordering(inst->ordering);
     enum MirAtomicOrdering failure = mirgen_ordering(inst->failure_ordering);
 
-    struct MirValue *pair = mir_emit_cmpxchg(&ctx->builder, addr, expected, desired, alignment, success, failure);
-    return cmpxchg_result(ctx, inst, pair);
+    struct MirValue *success;
+    struct MirValue *old =
+        mir_emit_cmpxchg(&ctx->builder, addr, expected, desired, alignment, ordering, failure, &success);
+
+    mirgen_put(ctx, inst->success, mirgen_value_new(ctx, success, inst->success->type));
+    return mirgen_value_new(ctx, old, inst->result->type);
 }
 
 static struct MirgenValue *mirgen_emit_atomic_cmpxchg_weak(struct Mirgen *ctx, struct HirCmpXchgInst *inst)
@@ -2140,11 +2136,15 @@ static struct MirgenValue *mirgen_emit_atomic_cmpxchg_weak(struct Mirgen *ctx, s
     struct MirValue *desired = mirgen_scalar(ctx, inst->desired);
 
     u64 alignment = hir_type_pointee(inst->addr->type)->alignment;
-    enum MirAtomicOrdering success = mirgen_ordering(inst->ordering);
+    enum MirAtomicOrdering ordering = mirgen_ordering(inst->ordering);
     enum MirAtomicOrdering failure = mirgen_ordering(inst->failure_ordering);
 
-    struct MirValue *pair = mir_emit_cmpxchg_weak(&ctx->builder, addr, expected, desired, alignment, success, failure);
-    return cmpxchg_result(ctx, inst, pair);
+    struct MirValue *success;
+    struct MirValue *old =
+        mir_emit_cmpxchg_weak(&ctx->builder, addr, expected, desired, alignment, ordering, failure, &success);
+
+    mirgen_put(ctx, inst->success, mirgen_value_new(ctx, success, inst->success->type));
+    return mirgen_value_new(ctx, old, inst->result->type);
 }
 
 static struct MirValue *mirgen_atomic_add(struct Mirgen *ctx, struct HirAtomicRMWInst *inst)
@@ -2652,7 +2652,11 @@ static u32 struct_member_index(struct MirStructType *type, struct HirFieldInfo *
 
 static struct MirgenValue *mirgen_emit_extract_member(struct Mirgen *ctx, struct HirExtractMemberInst *inst)
 {
-    struct MirValue *record = mirgen_scalar(ctx, inst->record);
+    struct MirgenValue *pair = mirgen_value(ctx, inst->record);
+    if (pair->imag)
+        return mirgen_value_new(ctx, inst->index == 0 ? pair->real : pair->imag, inst->result->type);
+
+    struct MirValue *record = pair->real;
     auto struct_ty = container_of(record->type, struct MirStructType, type);
     auto record_ty = container_of(inst->record->type, struct HirRecordType, type);
 
@@ -2671,15 +2675,6 @@ static struct MirgenValue *mirgen_emit_extract_member(struct Mirgen *ctx, struct
     }
 
     return mirgen_value_new(ctx, member, type);
-}
-
-static struct MirgenValue *mirgen_emit_frexp(struct Mirgen *ctx, struct HirFrexpInst *inst)
-{
-    struct MirValue *result = mir_emit_frexp(&ctx->builder, mirgen_scalar(ctx, inst->value));
-    struct MirgenValue *addr = mirgen_value(ctx, inst->exp);
-    struct MirValue *exp = mir_emit_extract_member(&ctx->builder, result, 1);
-    mirgen_store(ctx, addr, mirgen_value_new(ctx, exp, hir_type_pointee(addr->type)));
-    return mirgen_value_new(ctx, mir_emit_extract_member(&ctx->builder, result, 0), inst->result->type);
 }
 
 static struct MirgenValue *mirgen_emit_get_bitfield(struct Mirgen *ctx, struct HirGetBitfieldInst *inst)
@@ -2732,9 +2727,10 @@ static struct MirgenValue *mirgen_emit_insert_member(struct Mirgen *ctx, struct 
 static struct MirgenValue *mirgen_emit_modf(struct Mirgen *ctx, struct HirModfInst *inst)
 {
     struct HirType *type = inst->result->type;
-    struct MirValue *result = mir_emit_modf(&ctx->builder, mirgen_scalar(ctx, inst->value));
-    struct MirValue *fraction = mir_emit_extract_member(&ctx->builder, result, 0);
-    struct MirValue *integral = mir_emit_extract_member(&ctx->builder, result, 1);
+    struct MirValue *value = mirgen_scalar(ctx, inst->value);
+
+    struct MirValue *integral;
+    struct MirValue *fraction = mir_emit_modf(&ctx->builder, value, &integral);
     mirgen_store(ctx, mirgen_value(ctx, inst->iptr), mirgen_value_new(ctx, integral, type));
     return mirgen_value_new(ctx, fraction, type);
 }
@@ -2887,14 +2883,6 @@ static struct MirValue *shift_amount(struct Mirgen *ctx, struct HirBinaryInst *i
         return mir_emit_uextend(&ctx->builder, amount, type);
 
     return amount;
-}
-
-static struct MirgenValue *sincos_result(struct Mirgen *ctx, struct HirSinCosInst *inst, struct MirValue *pair)
-{
-    struct MirValue *sin = mir_emit_extract_member(&ctx->builder, pair, 0);
-    struct MirValue *cos = mir_emit_extract_member(&ctx->builder, pair, 1);
-    mirgen_put(ctx, inst->cos, mirgen_value_new(ctx, cos, inst->cos->type));
-    return mirgen_value_new(ctx, sin, inst->result->type);
 }
 
 static bool hir_value_is_constant(struct HirValue *value)
@@ -3098,14 +3086,14 @@ static struct MirgenValue *mirgen_inst(struct Mirgen *ctx, struct HirInst *inst)
         struct MirValue *lhs = mirgen_scalar(ctx, derived->lhs);
         struct MirValue *rhs = mirgen_scalar(ctx, derived->rhs);
 
-        struct MirValue *value;
+        struct MirValue *value, *overflow;
         if (hir_type_signed(type)) {
-            value = mir_emit_sadd_overflow(&ctx->builder, lhs, rhs);
+            value = mir_emit_sadd_overflow(&ctx->builder, lhs, rhs, &overflow);
         } else {
-            value = mir_emit_uadd_overflow(&ctx->builder, lhs, rhs);
+            value = mir_emit_uadd_overflow(&ctx->builder, lhs, rhs, &overflow);
         }
 
-        return mirgen_value_new(ctx, value, inst->result->type);
+        return mirgen_complex_new(ctx, value, overflow, inst->result->type);
     }
 
     case HIR_INST_ADD_SAT: {
@@ -3661,7 +3649,10 @@ static struct MirgenValue *mirgen_inst(struct Mirgen *ctx, struct HirInst *inst)
 
     case HIR_INST_FREXP: {
         auto derived = container_of(inst, struct HirFrexpInst, inst);
-        return mirgen_emit_frexp(ctx, derived);
+        u64 alignment = hir_type_pointee(derived->exp->type)->alignment;
+        struct MirValue *value = mirgen_scalar(ctx, derived->value);
+        struct MirValue *exp = mirgen_scalar(ctx, derived->exp);
+        return mirgen_value_new(ctx, mir_emit_frexp(&ctx->builder, value, exp, alignment), inst->result->type);
     }
 
     case HIR_INST_FSHL: {
@@ -3995,14 +3986,14 @@ static struct MirgenValue *mirgen_inst(struct Mirgen *ctx, struct HirInst *inst)
         struct MirValue *lhs = mirgen_scalar(ctx, derived->lhs);
         struct MirValue *rhs = mirgen_scalar(ctx, derived->rhs);
 
-        struct MirValue *value;
+        struct MirValue *value, *overflow;
         if (hir_type_signed(type)) {
-            value = mir_emit_smul_overflow(&ctx->builder, lhs, rhs);
+            value = mir_emit_smul_overflow(&ctx->builder, lhs, rhs, &overflow);
         } else {
-            value = mir_emit_umul_overflow(&ctx->builder, lhs, rhs);
+            value = mir_emit_umul_overflow(&ctx->builder, lhs, rhs, &overflow);
         }
 
-        return mirgen_value_new(ctx, value, inst->result->type);
+        return mirgen_complex_new(ctx, value, overflow, inst->result->type);
     }
 
     case HIR_INST_NE: {
@@ -4304,13 +4295,23 @@ static struct MirgenValue *mirgen_inst(struct Mirgen *ctx, struct HirInst *inst)
     case HIR_INST_SINCOS: {
         auto derived = container_of(inst, struct HirSinCosInst, inst);
         struct MirValue *value = mirgen_scalar(ctx, derived->value);
-        return sincos_result(ctx, derived, mir_emit_sincos(&ctx->builder, value));
+
+        struct MirValue *cos;
+        struct MirValue *sin = mir_emit_sincos(&ctx->builder, value, &cos);
+
+        mirgen_put(ctx, derived->cos, mirgen_value_new(ctx, cos, derived->cos->type));
+        return mirgen_value_new(ctx, sin, inst->result->type);
     }
 
     case HIR_INST_SINCOSPI: {
         auto derived = container_of(inst, struct HirSinCosInst, inst);
         struct MirValue *value = mirgen_scalar(ctx, derived->value);
-        return sincos_result(ctx, derived, mir_emit_sincospi(&ctx->builder, value));
+
+        struct MirValue *cos;
+        struct MirValue *sin = mir_emit_sincospi(&ctx->builder, value, &cos);
+
+        mirgen_put(ctx, derived->cos, mirgen_value_new(ctx, cos, derived->cos->type));
+        return mirgen_value_new(ctx, sin, inst->result->type);
     }
 
     case HIR_INST_SINH: {
@@ -4342,14 +4343,14 @@ static struct MirgenValue *mirgen_inst(struct Mirgen *ctx, struct HirInst *inst)
         struct MirValue *lhs = mirgen_scalar(ctx, derived->lhs);
         struct MirValue *rhs = mirgen_scalar(ctx, derived->rhs);
 
-        struct MirValue *value;
+        struct MirValue *value, *overflow;
         if (hir_type_signed(type)) {
-            value = mir_emit_ssub_overflow(&ctx->builder, lhs, rhs);
+            value = mir_emit_ssub_overflow(&ctx->builder, lhs, rhs, &overflow);
         } else {
-            value = mir_emit_usub_overflow(&ctx->builder, lhs, rhs);
+            value = mir_emit_usub_overflow(&ctx->builder, lhs, rhs, &overflow);
         }
 
-        return mirgen_value_new(ctx, value, inst->result->type);
+        return mirgen_complex_new(ctx, value, overflow, inst->result->type);
     }
 
     case HIR_INST_SUB_SAT: {
