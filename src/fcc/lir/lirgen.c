@@ -19,8 +19,6 @@ struct Lirgen {
     struct arena arena;
     struct LirModule *module;
     struct LirBuilder builder;
-
-    struct list_head blocks;
     DECLARE_HASHTABLE(entries, 16);
 };
 
@@ -71,25 +69,15 @@ static void *lirgen_get(struct Lirgen *ctx, const void *key)
     return value;
 }
 
-struct LirgenBlock {
-    struct MirBlock *source;
-    struct LirBlock *target;
-    struct list_head node;
-};
-
 static struct LirBlock *lirgen_block(struct Lirgen *ctx, struct MirBlock *block)
 {
-    struct LirgenBlock *entry = lirgen_lookup(ctx, block);
-    if (entry)
-        return entry->target;
+    struct LirBlock *found = lirgen_lookup(ctx, block);
+    if (found)
+        return found;
 
-    struct LirgenBlock *new = arena_bump(&ctx->arena, sizeof *new);
-    new->source = block;
-    new->target = lir_block_new(&ctx->builder);
-    list_add_tail(&new->node, &ctx->blocks);
-
+    struct LirBlock *new = lir_block_new(&ctx->builder);
     lirgen_put(ctx, block, new);
-    return new->target;
+    return new;
 }
 
 struct LirgenValues {
@@ -5459,31 +5447,30 @@ static bool lirgen_block_branches_to(struct LirBlock *block, struct LirBlock *ta
     }
 }
 
-static void lirgen_emit_phi_incomings(struct Lirgen *ctx, struct LirBlock *block, struct PhiInst *phi)
+static void lirgen_emit_phi_incomings(struct Lirgen *ctx, struct MirFunction *function, struct MirBlock *block,
+                                      struct PhiInst *phi)
 {
+    struct LirBlock *target = lirgen_get(ctx, block);
     struct LirgenValues *results = lirgen_get(ctx, &phi->inst);
 
     struct MirPhiIncoming *it;
     list_for_each_entry (it, &phi->incomings, node) {
-        struct LirgenBlock *entry = lirgen_lookup(ctx, it->block);
-        if (!entry)
-            continue;
-
-        struct LirBlock *pred = entry->target;
+        struct LirBlock *pred = lirgen_get(ctx, it->block);
         ctx->builder.insert = pred->insts.prev;
 
         // note: lowering a terminator can split it into several blocks that branch to the same successor,
         //       so every one of them becomes a predecessor of the phi.
 
         struct list_head *end = &ctx->builder.function->blocks;
-        if (!list_is_last(&entry->node, &ctx->blocks)) {
-            auto next = list_next_entry(entry, node);
-            end = &next->target->node;
+        if (!list_is_last(&it->block->node, &function->blocks)) {
+            auto next = list_next_entry(it->block, node);
+            struct LirBlock *next_block = lirgen_get(ctx, next);
+            end = &next_block->node;
         }
 
         struct LirgenValues *values = lirgen_values(ctx, it->value);
         list_for_each_entry_from (pred, end, node) {
-            if (!lirgen_block_branches_to(pred, block))
+            if (!lirgen_block_branches_to(pred, target))
                 continue;
 
             for (size_t i = 0; i < results->count; i++) {
@@ -5501,7 +5488,6 @@ static void lirgen_function(struct Lirgen *ctx, struct MirFunction *function)
     struct LirFunction *found = lirgen_get(ctx, function);
     lir_builder_init(&ctx->builder, ctx->module, found);
 
-    INIT_LIST_HEAD(&ctx->blocks);
     auto entry = list_first_entry(&function->blocks, struct MirBlock, node);
     struct LirBlock *start = lirgen_block(ctx, entry);
     lir_builder_switch(&ctx->builder, start);
@@ -5513,10 +5499,9 @@ static void lirgen_function(struct Lirgen *ctx, struct MirFunction *function)
         lirgen_emit_param(ctx, param, &index);
     }
 
-    struct LirgenBlock *it;
-    list_for_each_entry (it, &ctx->blocks, node) {
-        struct MirBlock *block = it->source;
-        lir_builder_append(&ctx->builder, it->target);
+    struct MirBlock *block;
+    list_for_each_entry (block, &function->blocks, node) {
+        lir_builder_append(&ctx->builder, lirgen_get(ctx, block));
 
         struct MirInst *inst;
         list_for_each_entry (inst, &block->insts, node) {
@@ -5527,16 +5512,14 @@ static void lirgen_function(struct Lirgen *ctx, struct MirFunction *function)
         }
     }
 
-    list_for_each_entry (it, &ctx->blocks, node) {
-        struct MirBlock *block = it->source;
-
+    list_for_each_entry (block, &function->blocks, node) {
         struct MirInst *inst;
         list_for_each_entry (inst, &block->insts, node) {
             if (inst->kind != MIR_INST_PHI)
                 break;
 
             auto phi = container_of(inst, struct PhiInst, inst);
-            lirgen_emit_phi_incomings(ctx, it->target, phi);
+            lirgen_emit_phi_incomings(ctx, function, block, phi);
         }
     }
 }

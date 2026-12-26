@@ -113,7 +113,6 @@ static void cl_module_dispose(struct CLModule *ctx)
 
 struct CLBuilder {
     struct arena arena;
-    struct list_head pending;
     DECLARE_HASHTABLE(blocks, 10);
     DECLARE_HASHTABLE(results, 12);
 
@@ -124,10 +123,9 @@ struct CLBuilder {
 };
 
 struct CLBlockEntry {
-    struct LirBlock *key;
+    const struct LirBlock *key;
     CraneliftBlock value;
-    struct list_head node;
-    struct hlist_node hnode;
+    struct hlist_node node;
 };
 
 struct CLResultEntry {
@@ -169,7 +167,6 @@ static void cl_builder_init(struct CLBuilder *ctx, struct CLModule *module, stru
     hash_init(ctx->blocks);
     hash_init(ctx->results);
     arena_init(&ctx->arena);
-    INIT_LIST_HEAD(&ctx->pending);
 
     ctx->module = module;
     ctx->function = function;
@@ -2274,7 +2271,7 @@ static void cl_block_params(struct CLBuilder *ctx, struct LirBlock *block)
 static CraneliftBlock cl_block(struct CLBuilder *ctx, struct LirBlock *block)
 {
     struct CLBlockEntry *it;
-    hash_for_each_possible (ctx->blocks, it, hnode, (uintptr_t)block) {
+    hash_for_each_possible (ctx->blocks, it, node, (uintptr_t)block) {
         if (it->key == block)
             return it->value;
     }
@@ -2282,8 +2279,7 @@ static CraneliftBlock cl_block(struct CLBuilder *ctx, struct LirBlock *block)
     struct CLBlockEntry *new = arena_bump(&ctx->arena, sizeof *new);
     new->key = block;
     new->value = cranelift_create_block(ctx->builder);
-    hash_add(ctx->blocks, &new->hnode, (uintptr_t)block);
-    list_add_tail(&new->node, &ctx->pending);
+    hash_add(ctx->blocks, &new->node, (uintptr_t)block);
 
     struct LirBlock *entry = list_first_entry(&ctx->function->blocks, struct LirBlock, node);
     if (block == entry) {
@@ -2398,12 +2394,8 @@ static void cl_emit_functions(struct CLModule *ctx)
         struct CLBuilder builder;
         cl_builder_init(&builder, ctx, function);
 
-        auto entry = list_first_entry(&function->blocks, struct LirBlock, node);
-        cl_block(&builder, entry);
-
-        struct CLBlockEntry *it;
-        list_for_each_entry (it, &builder.pending, node) {
-            struct LirBlock *block = it->key;
+        struct LirBlock *block;
+        list_for_each_entry (block, &function->blocks, node) {
             cl_builder_append(&builder, block);
 
             struct LirInst *inst;
