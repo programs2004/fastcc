@@ -569,23 +569,23 @@ struct LirValue *lir_emit_urem(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_srem(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
-struct LirInst *lir_emit_uadd_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
-                                       struct LirValue *results[static 2]);
+struct LirValue *lir_emit_uadd_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                        struct LirValue **overflow);
 
-struct LirInst *lir_emit_sadd_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
-                                       struct LirValue *results[static 2]);
+struct LirValue *lir_emit_sadd_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                        struct LirValue **overflow);
 
-struct LirInst *lir_emit_usub_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
-                                       struct LirValue *results[static 2]);
+struct LirValue *lir_emit_usub_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                        struct LirValue **overflow);
 
-struct LirInst *lir_emit_ssub_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
-                                       struct LirValue *results[static 2]);
+struct LirValue *lir_emit_ssub_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                        struct LirValue **overflow);
 
-struct LirInst *lir_emit_umul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
-                                       struct LirValue *results[static 2]);
+struct LirValue *lir_emit_umul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                        struct LirValue **overflow);
 
-struct LirInst *lir_emit_smul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
-                                       struct LirValue *results[static 2]);
+struct LirValue *lir_emit_smul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                        struct LirValue **overflow);
 
 struct LirValue *lir_emit_band(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs);
 
@@ -1078,46 +1078,46 @@ static inline struct LirValue *lir_emit_srem_imm(struct LirBuilder *ctx, struct 
     return lir_emit_srem(ctx, lhs, rhs);
 }
 
-static inline struct LirInst *lir_emit_uadd_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
-                                                         struct LirValue *results[static 2])
+static inline struct LirValue *lir_emit_uadd_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
+                                                          struct LirValue **overflow)
 {
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
-    return lir_emit_uadd_overflow(ctx, lhs, rhs, results);
+    return lir_emit_uadd_overflow(ctx, lhs, rhs, overflow);
 }
 
-static inline struct LirInst *lir_emit_sadd_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
-                                                         struct LirValue *results[static 2])
+static inline struct LirValue *lir_emit_sadd_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
+                                                          struct LirValue **overflow)
 {
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
-    return lir_emit_sadd_overflow(ctx, lhs, rhs, results);
+    return lir_emit_sadd_overflow(ctx, lhs, rhs, overflow);
 }
 
-static inline struct LirInst *lir_emit_usub_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
-                                                         struct LirValue *results[static 2])
+static inline struct LirValue *lir_emit_usub_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
+                                                          struct LirValue **overflow)
 {
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
-    return lir_emit_usub_overflow(ctx, lhs, rhs, results);
+    return lir_emit_usub_overflow(ctx, lhs, rhs, overflow);
 }
 
-static inline struct LirInst *lir_emit_ssub_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
-                                                         struct LirValue *results[static 2])
+static inline struct LirValue *lir_emit_ssub_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
+                                                          struct LirValue **overflow)
 {
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
-    return lir_emit_ssub_overflow(ctx, lhs, rhs, results);
+    return lir_emit_ssub_overflow(ctx, lhs, rhs, overflow);
 }
 
-static inline struct LirInst *lir_emit_umul_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
-                                                         struct LirValue *results[static 2])
+static inline struct LirValue *lir_emit_umul_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
+                                                          struct LirValue **overflow)
 {
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
-    return lir_emit_umul_overflow(ctx, lhs, rhs, results);
+    return lir_emit_umul_overflow(ctx, lhs, rhs, overflow);
 }
 
-static inline struct LirInst *lir_emit_smul_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
-                                                         struct LirValue *results[static 2])
+static inline struct LirValue *lir_emit_smul_overflow_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm,
+                                                          struct LirValue **overflow)
 {
     struct LirValue *rhs = lir_emit_iconst(ctx, lhs->type, imm);
-    return lir_emit_smul_overflow(ctx, lhs, rhs, results);
+    return lir_emit_smul_overflow(ctx, lhs, rhs, overflow);
 }
 
 static inline struct LirValue *lir_emit_band_imm(struct LirBuilder *ctx, struct LirValue *lhs, struct mpi imm)

@@ -997,70 +997,69 @@ struct LirValue *lir_emit_srem(struct LirBuilder *ctx, struct LirValue *lhs, str
     return lir_binary(ctx, LIR_INST_SREM, lhs->type, lhs, rhs);
 }
 
-static struct LirInst *lir_emit_overflow(struct LirBuilder *ctx, enum LirInstKind kind, struct LirValue *lhs,
-                                         struct LirValue *rhs, struct LirValue *results[static 2])
+static struct LirValue *lir_emit_overflow(struct LirBuilder *ctx, enum LirInstKind kind, struct LirValue *lhs,
+                                          struct LirValue *rhs, struct LirValue **overflow)
 {
     struct LirBinaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, &new->inst, kind);
     new->lhs = lhs;
     new->rhs = rhs;
-    results[0] = lir_value_new(ctx->module, &new->inst, lhs->type, 0);
-    results[1] = lir_value_new(ctx->module, &new->inst, lir_type_i8(), 1);
-    return &new->inst;
+    *overflow = lir_value_new(ctx->module, &new->inst, lir_type_i8(), 1);
+    return lir_value_new(ctx->module, &new->inst, lhs->type, 0);
 }
 
-struct LirInst *lir_emit_uadd_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
-                                       struct LirValue *results[static 2])
+struct LirValue *lir_emit_uadd_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                        struct LirValue **overflow)
 {
     if (!lir_type_is_integral(lhs->type) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'uadd_overflow' requires scalar integer operands of the same type");
 
-    return lir_emit_overflow(ctx, LIR_INST_UADD_OVERFLOW, lhs, rhs, results);
+    return lir_emit_overflow(ctx, LIR_INST_UADD_OVERFLOW, lhs, rhs, overflow);
 }
 
-struct LirInst *lir_emit_sadd_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
-                                       struct LirValue *results[static 2])
+struct LirValue *lir_emit_sadd_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                        struct LirValue **overflow)
 {
     if (!lir_type_is_integral(lhs->type) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'sadd_overflow' requires scalar integer operands of the same type");
 
-    return lir_emit_overflow(ctx, LIR_INST_SADD_OVERFLOW, lhs, rhs, results);
+    return lir_emit_overflow(ctx, LIR_INST_SADD_OVERFLOW, lhs, rhs, overflow);
 }
 
-struct LirInst *lir_emit_usub_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
-                                       struct LirValue *results[static 2])
+struct LirValue *lir_emit_usub_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                        struct LirValue **overflow)
 {
     if (!lir_type_is_integral(lhs->type) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'usub_overflow' requires scalar integer operands of the same type");
 
-    return lir_emit_overflow(ctx, LIR_INST_USUB_OVERFLOW, lhs, rhs, results);
+    return lir_emit_overflow(ctx, LIR_INST_USUB_OVERFLOW, lhs, rhs, overflow);
 }
 
-struct LirInst *lir_emit_ssub_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
-                                       struct LirValue *results[static 2])
+struct LirValue *lir_emit_ssub_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                        struct LirValue **overflow)
 {
     if (!lir_type_is_integral(lhs->type) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'ssub_overflow' requires scalar integer operands of the same type");
 
-    return lir_emit_overflow(ctx, LIR_INST_SSUB_OVERFLOW, lhs, rhs, results);
+    return lir_emit_overflow(ctx, LIR_INST_SSUB_OVERFLOW, lhs, rhs, overflow);
 }
 
-struct LirInst *lir_emit_umul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
-                                       struct LirValue *results[static 2])
+struct LirValue *lir_emit_umul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                        struct LirValue **overflow)
 {
     if (!lir_type_is_integral(lhs->type) || lhs->type == lir_type_i128() || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'umul_overflow' requires scalar integer operands of the same type of i8 to i64");
 
-    return lir_emit_overflow(ctx, LIR_INST_UMUL_OVERFLOW, lhs, rhs, results);
+    return lir_emit_overflow(ctx, LIR_INST_UMUL_OVERFLOW, lhs, rhs, overflow);
 }
 
-struct LirInst *lir_emit_smul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
-                                       struct LirValue *results[static 2])
+struct LirValue *lir_emit_smul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
+                                        struct LirValue **overflow)
 {
     if (!lir_type_is_integral(lhs->type) || lhs->type == lir_type_i128() || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'smul_overflow' requires scalar integer operands of the same type of i8 to i64");
 
-    return lir_emit_overflow(ctx, LIR_INST_SMUL_OVERFLOW, lhs, rhs, results);
+    return lir_emit_overflow(ctx, LIR_INST_SMUL_OVERFLOW, lhs, rhs, overflow);
 }
 
 struct LirValue *lir_emit_band(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)

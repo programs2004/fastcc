@@ -791,36 +791,34 @@ static struct LirValue *lirgen_zext(struct Lirgen *ctx, struct MirType *type, st
     return lir_emit_band(&ctx->builder, value, lirgen_iconst(ctx, value->type, mask));
 }
 
-static void lirgen_sadd_overflow(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs, struct LirValue *rhs,
-                                 struct LirValue *values[])
+static struct LirValue *lirgen_sadd_overflow(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs,
+                                             struct LirValue *rhs, struct LirValue **overflow)
 {
     struct LirValue *a = lirgen_sext(ctx, type, lhs);
     struct LirValue *b = lirgen_sext(ctx, type, rhs);
 
-    if (mir_type_bitsof(type) == lir_type_sizeof(a->type) * 8) {
-        lir_emit_sadd_overflow(&ctx->builder, a, b, values);
-        return;
-    }
+    if (mir_type_bitsof(type) == lir_type_sizeof(a->type) * 8)
+        return lir_emit_sadd_overflow(&ctx->builder, a, b, overflow);
 
     struct LirValue *sum = lir_emit_iadd(&ctx->builder, a, b);
-    values[0] = sum;
-    values[1] = lir_emit_icmp_ne(&ctx->builder, sum, lirgen_sext(ctx, type, sum));
+    *overflow = lir_emit_icmp_ne(&ctx->builder, sum, lirgen_sext(ctx, type, sum));
+
+    return sum;
 }
 
-static void lirgen_ssub_overflow(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs, struct LirValue *rhs,
-                                 struct LirValue *values[])
+static struct LirValue *lirgen_ssub_overflow(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs,
+                                             struct LirValue *rhs, struct LirValue **overflow)
 {
     struct LirValue *a = lirgen_sext(ctx, type, lhs);
     struct LirValue *b = lirgen_sext(ctx, type, rhs);
 
-    if (mir_type_bitsof(type) == lir_type_sizeof(a->type) * 8) {
-        lir_emit_ssub_overflow(&ctx->builder, a, b, values);
-        return;
-    }
+    if (mir_type_bitsof(type) == lir_type_sizeof(a->type) * 8)
+        return lir_emit_ssub_overflow(&ctx->builder, a, b, overflow);
 
     struct LirValue *sub = lir_emit_isub(&ctx->builder, a, b);
-    values[0] = sub;
-    values[1] = lir_emit_icmp_ne(&ctx->builder, sub, lirgen_sext(ctx, type, sub));
+    *overflow = lir_emit_icmp_ne(&ctx->builder, sub, lirgen_sext(ctx, type, sub));
+
+    return sub;
 }
 
 struct LirgenCaseRange {
@@ -836,36 +834,34 @@ static int lirgen_case_compare(const void *lhs, const void *rhs)
     return mpi_ucmp((*a)->value, (*b)->value);
 }
 
-static void lirgen_uadd_overflow(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs, struct LirValue *rhs,
-                                 struct LirValue *values[])
+static struct LirValue *lirgen_uadd_overflow(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs,
+                                             struct LirValue *rhs, struct LirValue **overflow)
 {
     struct LirValue *a = lirgen_zext(ctx, type, lhs);
     struct LirValue *b = lirgen_zext(ctx, type, rhs);
 
-    if (mir_type_bitsof(type) == lir_type_sizeof(a->type) * 8) {
-        lir_emit_uadd_overflow(&ctx->builder, a, b, values);
-        return;
-    }
+    if (mir_type_bitsof(type) == lir_type_sizeof(a->type) * 8)
+        return lir_emit_uadd_overflow(&ctx->builder, a, b, overflow);
 
     struct LirValue *sum = lir_emit_iadd(&ctx->builder, a, b);
-    values[0] = sum;
-    values[1] = lir_emit_icmp_ne(&ctx->builder, sum, lirgen_zext(ctx, type, sum));
+    *overflow = lir_emit_icmp_ne(&ctx->builder, sum, lirgen_zext(ctx, type, sum));
+
+    return sum;
 }
 
-static void lirgen_usub_overflow(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs, struct LirValue *rhs,
-                                 struct LirValue *values[])
+static struct LirValue *lirgen_usub_overflow(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs,
+                                             struct LirValue *rhs, struct LirValue **overflow)
 {
     struct LirValue *a = lirgen_zext(ctx, type, lhs);
     struct LirValue *b = lirgen_zext(ctx, type, rhs);
 
-    if (mir_type_bitsof(type) == lir_type_sizeof(a->type) * 8) {
-        lir_emit_usub_overflow(&ctx->builder, a, b, values);
-        return;
-    }
+    if (mir_type_bitsof(type) == lir_type_sizeof(a->type) * 8)
+        return lir_emit_usub_overflow(&ctx->builder, a, b, overflow);
 
     struct LirValue *sub = lir_emit_isub(&ctx->builder, a, b);
-    values[0] = sub;
-    values[1] = lir_emit_icmp_ne(&ctx->builder, sub, lirgen_zext(ctx, type, sub));
+    *overflow = lir_emit_icmp_ne(&ctx->builder, sub, lirgen_zext(ctx, type, sub));
+
+    return sub;
 }
 
 static u32 mir_type_lanes(struct MirType *type)
@@ -3596,8 +3592,8 @@ static void lirgen_emit_return(struct Lirgen *ctx, struct ReturnInst *inst)
 static struct LirValue *lirgen_sadd_sat(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs,
                                         struct LirValue *rhs)
 {
-    struct LirValue *values[2];
-    lirgen_sadd_overflow(ctx, type, lhs, rhs, values);
+    struct LirValue *overflow;
+    struct LirValue *sum = lirgen_sadd_overflow(ctx, type, lhs, rhs, &overflow);
 
     u64 bits = mir_type_bitsof(type);
     struct LirValue *value = lirgen_sext(ctx, type, lhs);
@@ -3606,7 +3602,7 @@ static struct LirValue *lirgen_sadd_sat(struct Lirgen *ctx, struct MirType *type
 
     struct LirValue *negative = lir_emit_icmp_slt(&ctx->builder, value, lirgen_zero(ctx, value->type));
     struct LirValue *bound = lir_emit_select(&ctx->builder, negative, minimum, maximum);
-    return lir_emit_select(&ctx->builder, values[1], bound, values[0]);
+    return lir_emit_select(&ctx->builder, overflow, bound, sum);
 }
 
 static struct LirgenValues *lirgen_emit_sadd_sat(struct Lirgen *ctx, struct BinaryInst *inst)
@@ -3758,26 +3754,31 @@ static struct LirgenValues *lirgen_emit_smin(struct Lirgen *ctx, struct BinaryIn
     return values;
 }
 
-static void lirgen_emit_smul_overflow(struct Lirgen *ctx, struct BinaryInst *inst, struct LirValue *values[])
+static struct LirValue *lirgen_emit_smul_overflow(struct Lirgen *ctx, struct BinaryInst *inst,
+                                                  struct LirValue **overflow)
 {
     struct LirValue *a = lirgen_sext(ctx, inst->lhs->type, lirgen_value(ctx, inst->lhs));
     struct LirValue *b = lirgen_sext(ctx, inst->rhs->type, lirgen_value(ctx, inst->rhs));
 
-    auto type = container_of(inst->lhs->type, struct MirIntegerType, type);
+    struct LirValue *value;
     if (a->type != lir_type_i128()) {
-        lir_emit_smul_overflow(&ctx->builder, a, b, values);
+        value = lir_emit_smul_overflow(&ctx->builder, a, b, overflow);
     } else {
         struct LirValue *high = lir_emit_smulhi(&ctx->builder, a, b);
-        values[0] = lir_emit_imul(&ctx->builder, a, b);
-        struct LirValue *sign = lir_emit_sshr_imm(&ctx->builder, values[0], u64_to_mpi(127));
-        values[1] = lir_emit_icmp_ne(&ctx->builder, high, sign);
+        value = lir_emit_imul(&ctx->builder, a, b);
+
+        struct LirValue *sign = lir_emit_sshr_imm(&ctx->builder, value, u64_to_mpi(127));
+        *overflow = lir_emit_icmp_ne(&ctx->builder, high, sign);
     }
 
+    auto type = container_of(inst->lhs->type, struct MirIntegerType, type);
     if (type->size != lir_type_sizeof(a->type) * 8) {
-        struct LirValue *extended = lirgen_sext(ctx, inst->lhs->type, values[0]);
-        struct LirValue *overflow = lir_emit_icmp_ne(&ctx->builder, values[0], extended);
-        values[1] = lir_emit_bor(&ctx->builder, values[1], overflow);
+        struct LirValue *extended = lirgen_sext(ctx, inst->lhs->type, value);
+        struct LirValue *wrapped = lir_emit_icmp_ne(&ctx->builder, value, extended);
+        *overflow = lir_emit_bor(&ctx->builder, *overflow, wrapped);
     }
+
+    return value;
 }
 
 static struct LirgenValues *lirgen_emit_sqrt(struct Lirgen *ctx, struct UnaryInst *derived)
@@ -3841,8 +3842,8 @@ static struct LirgenValues *lirgen_emit_sshr(struct Lirgen *ctx, struct BinaryIn
 static struct LirValue *lirgen_ssub_sat(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs,
                                         struct LirValue *rhs)
 {
-    struct LirValue *values[2];
-    lirgen_ssub_overflow(ctx, type, lhs, rhs, values);
+    struct LirValue *overflow;
+    struct LirValue *sub = lirgen_ssub_overflow(ctx, type, lhs, rhs, &overflow);
 
     u64 bits = mir_type_bitsof(type);
     struct LirValue *value = lirgen_sext(ctx, type, lhs);
@@ -3851,7 +3852,7 @@ static struct LirValue *lirgen_ssub_sat(struct Lirgen *ctx, struct MirType *type
 
     struct LirValue *negative = lir_emit_icmp_slt(&ctx->builder, value, lirgen_zero(ctx, value->type));
     struct LirValue *bound = lir_emit_select(&ctx->builder, negative, minimum, maximum);
-    return lir_emit_select(&ctx->builder, values[1], bound, values[0]);
+    return lir_emit_select(&ctx->builder, overflow, bound, sub);
 }
 
 static struct LirgenValues *lirgen_emit_ssub_sat(struct Lirgen *ctx, struct BinaryInst *inst)
@@ -4004,11 +4005,11 @@ static struct LirgenValues *lirgen_emit_trunc(struct Lirgen *ctx, struct UnaryIn
 static struct LirValue *lirgen_uadd_sat(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs,
                                         struct LirValue *rhs)
 {
-    struct LirValue *values[2];
-    lirgen_uadd_overflow(ctx, type, lhs, rhs, values);
+    struct LirValue *overflow;
+    struct LirValue *sum = lirgen_uadd_overflow(ctx, type, lhs, rhs, &overflow);
 
-    struct LirValue *maximum = lir_emit_iconst(&ctx->builder, values[0]->type, mpi_umax_new(mir_type_bitsof(type)));
-    return lir_emit_select(&ctx->builder, values[1], maximum, values[0]);
+    struct LirValue *maximum = lir_emit_iconst(&ctx->builder, sum->type, mpi_umax_new(mir_type_bitsof(type)));
+    return lir_emit_select(&ctx->builder, overflow, maximum, sum);
 }
 
 static struct LirgenValues *lirgen_emit_uadd_sat(struct Lirgen *ctx, struct BinaryInst *inst)
@@ -4066,25 +4067,29 @@ static struct LirgenValues *lirgen_emit_umin(struct Lirgen *ctx, struct BinaryIn
     return values;
 }
 
-static void lirgen_emit_umul_overflow(struct Lirgen *ctx, struct BinaryInst *inst, struct LirValue *values[])
+static struct LirValue *lirgen_emit_umul_overflow(struct Lirgen *ctx, struct BinaryInst *inst,
+                                                  struct LirValue **overflow)
 {
     struct LirValue *a = lirgen_zext(ctx, inst->lhs->type, lirgen_value(ctx, inst->lhs));
     struct LirValue *b = lirgen_zext(ctx, inst->rhs->type, lirgen_value(ctx, inst->rhs));
 
-    auto type = container_of(inst->lhs->type, struct MirIntegerType, type);
+    struct LirValue *value;
     if (a->type != lir_type_i128()) {
-        lir_emit_umul_overflow(&ctx->builder, a, b, values);
+        value = lir_emit_umul_overflow(&ctx->builder, a, b, overflow);
     } else {
         struct LirValue *high = lir_emit_umulhi(&ctx->builder, a, b);
-        values[0] = lir_emit_imul(&ctx->builder, a, b);
-        values[1] = lir_emit_icmp_ne(&ctx->builder, high, lirgen_zero(ctx, a->type));
+        value = lir_emit_imul(&ctx->builder, a, b);
+        *overflow = lir_emit_icmp_ne(&ctx->builder, high, lirgen_zero(ctx, a->type));
     }
 
+    auto type = container_of(inst->lhs->type, struct MirIntegerType, type);
     if (type->size != lir_type_sizeof(a->type) * 8) {
-        struct LirValue *mulhi = lir_emit_ushr_imm(&ctx->builder, values[0], u64_to_mpi(type->size));
-        struct LirValue *overflow = lir_emit_icmp_ne(&ctx->builder, mulhi, lirgen_zero(ctx, a->type));
-        values[1] = lir_emit_bor(&ctx->builder, values[1], overflow);
+        struct LirValue *mulhi = lir_emit_ushr_imm(&ctx->builder, value, u64_to_mpi(type->size));
+        struct LirValue *wrapped = lir_emit_icmp_ne(&ctx->builder, mulhi, lirgen_zero(ctx, a->type));
+        *overflow = lir_emit_bor(&ctx->builder, *overflow, wrapped);
     }
+
+    return value;
 }
 
 static struct LirgenValues *lirgen_emit_urem(struct Lirgen *ctx, struct BinaryInst *inst)
@@ -4136,9 +4141,9 @@ static struct LirgenValues *lirgen_emit_ushr(struct Lirgen *ctx, struct BinaryIn
 static struct LirValue *lirgen_usub_sat(struct Lirgen *ctx, struct MirType *type, struct LirValue *lhs,
                                         struct LirValue *rhs)
 {
-    struct LirValue *values[2];
-    lirgen_usub_overflow(ctx, type, lhs, rhs, values);
-    return lir_emit_select(&ctx->builder, values[1], lirgen_zero(ctx, values[0]->type), values[0]);
+    struct LirValue *overflow;
+    struct LirValue *sub = lirgen_usub_overflow(ctx, type, lhs, rhs, &overflow);
+    return lir_emit_select(&ctx->builder, overflow, lirgen_zero(ctx, sub->type), sub);
 }
 
 static struct LirgenValues *lirgen_emit_usub_sat(struct Lirgen *ctx, struct BinaryInst *inst)
@@ -5146,7 +5151,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         struct LirValue *rhs = lirgen_value(ctx, derived->rhs);
 
         struct LirgenValues *values = lirgen_values_new(ctx, 2);
-        lirgen_sadd_overflow(ctx, derived->lhs->type, lhs, rhs, values->values);
+        values->values[0] = lirgen_sadd_overflow(ctx, derived->lhs->type, lhs, rhs, &values->values[1]);
         return values;
     }
 
@@ -5227,7 +5232,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     case MIR_INST_SMUL_OVERFLOW: {
         auto derived = container_of(inst, struct BinaryInst, inst);
         struct LirgenValues *values = lirgen_values_new(ctx, 2);
-        lirgen_emit_smul_overflow(ctx, derived, values->values);
+        values->values[0] = lirgen_emit_smul_overflow(ctx, derived, &values->values[1]);
         return values;
     }
 
@@ -5252,7 +5257,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         struct LirValue *rhs = lirgen_value(ctx, derived->rhs);
 
         struct LirgenValues *values = lirgen_values_new(ctx, 2);
-        lirgen_ssub_overflow(ctx, derived->lhs->type, lhs, rhs, values->values);
+        values->values[0] = lirgen_ssub_overflow(ctx, derived->lhs->type, lhs, rhs, &values->values[1]);
         return values;
     }
 
@@ -5294,7 +5299,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         struct LirValue *rhs = lirgen_value(ctx, derived->rhs);
 
         struct LirgenValues *values = lirgen_values_new(ctx, 2);
-        lirgen_uadd_overflow(ctx, derived->lhs->type, lhs, rhs, values->values);
+        values->values[0] = lirgen_uadd_overflow(ctx, derived->lhs->type, lhs, rhs, &values->values[1]);
         return values;
     }
 
@@ -5331,7 +5336,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
     case MIR_INST_UMUL_OVERFLOW: {
         auto derived = container_of(inst, struct BinaryInst, inst);
         struct LirgenValues *values = lirgen_values_new(ctx, 2);
-        lirgen_emit_umul_overflow(ctx, derived, values->values);
+        values->values[0] = lirgen_emit_umul_overflow(ctx, derived, &values->values[1]);
         return values;
     }
 
@@ -5355,7 +5360,7 @@ static struct LirgenValues *lirgen_inst(struct Lirgen *ctx, struct MirInst *inst
         struct LirValue *rhs = lirgen_value(ctx, derived->rhs);
 
         struct LirgenValues *values = lirgen_values_new(ctx, 2);
-        lirgen_usub_overflow(ctx, derived->lhs->type, lhs, rhs, values->values);
+        values->values[0] = lirgen_usub_overflow(ctx, derived->lhs->type, lhs, rhs, &values->values[1]);
         return values;
     }
 
