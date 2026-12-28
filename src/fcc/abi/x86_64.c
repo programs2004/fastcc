@@ -90,7 +90,7 @@ static enum X86Class x86_merge(enum X86Class old, enum X86Class new)
     return X86_SSE;
 }
 
-static void x86_post_merge(struct Mirgen *ctx, u64 size, enum X86Class *lo, enum X86Class *hi)
+static void x86_post_merge(struct MirGenModule *ctx, u64 size, enum X86Class *lo, enum X86Class *hi)
 {
     if (*hi == X86_MEMORY)
         *lo = X86_MEMORY;
@@ -105,7 +105,7 @@ static void x86_post_merge(struct Mirgen *ctx, u64 size, enum X86Class *lo, enum
         *hi = X86_SSE;
 }
 
-static void x86_classify(struct Mirgen *ctx, struct HirType *type, u64 base_offset, enum X86Class *lo,
+static void x86_classify(struct MirGenModule *ctx, struct HirType *type, u64 base_offset, enum X86Class *lo,
                          enum X86Class *hi)
 {
     *lo = X86_NO_CLASS;
@@ -502,7 +502,7 @@ static struct HirType *get_fp_type_at_offset(struct HirType *type, u64 offset)
     return nullptr;
 }
 
-static struct MirType *get_sse_type_at_offset(struct Mirgen *ctx, struct HirType *type, u64 offset)
+static struct MirType *get_sse_type_at_offset(struct MirGenModule *ctx, struct HirType *type, u64 offset)
 {
     struct HirType *fp = get_fp_type_at_offset(type, offset);
     if (fp == nullptr || (fp->kind != HIR_TYPE_F16 && fp->kind != HIR_TYPE_F32))
@@ -527,7 +527,7 @@ static struct MirType *get_sse_type_at_offset(struct Mirgen *ctx, struct HirType
     return &mir_type_vector(ctx->module, mir_type_f16(), third == nullptr ? 2 : 4)->type;
 }
 
-static struct MirType *create_pair_type(struct Mirgen *ctx, struct MirType *lo, struct MirType *hi)
+static struct MirType *create_pair_type(struct MirGenModule *ctx, struct MirType *lo, struct MirType *hi)
 {
     u64 hi_start = ALIGN(mir_type_sizeof(lo), mir_type_alignof(hi));
     assert(hi_start > 0 && hi_start <= 8);
@@ -539,7 +539,7 @@ static struct MirType *create_pair_type(struct Mirgen *ctx, struct MirType *lo, 
     return &mir_type_struct(ctx->module, (struct MirType *[]){lo, hi}, 2, false)->type;
 }
 
-static struct MirType *create_complex_x87_type(struct Mirgen *ctx)
+static struct MirType *create_complex_x87_type(struct MirGenModule *ctx)
 {
     struct MirType *fields[] = {mir_type_f80(), mir_type_f80()};
     return &mir_type_struct(ctx->module, fields, 2, false)->type;
@@ -573,7 +573,7 @@ static struct ArgInfo get_indirect_return_result(struct HirType *type)
     return abi_init_indirect(true);
 }
 
-struct ArgInfo x86_classify_return(struct Mirgen *ctx, struct HirType *type)
+struct ArgInfo x86_classify_return(struct MirGenModule *ctx, struct HirType *type)
 {
     if (hir_type_is_floating(type))
         return abi_init_direct(nullptr, 0);
@@ -672,7 +672,7 @@ struct ArgInfo x86_classify_return(struct Mirgen *ctx, struct HirType *type)
     return abi_init_direct(result, 0);
 }
 
-static struct ArgInfo x86_classify_argument_type(struct Mirgen *ctx, struct HirType *type, size_t *needed_int,
+static struct ArgInfo x86_classify_argument_type(struct MirGenModule *ctx, struct HirType *type, size_t *needed_int,
                                                  size_t *needed_sse, enum X86Class *lo, enum X86Class *hi)
 {
     x86_classify(ctx, type, 0, lo, hi);
@@ -765,7 +765,7 @@ static struct ArgInfo x86_classify_argument_type(struct Mirgen *ctx, struct HirT
     return abi_init_direct(result, 0);
 }
 
-void x86_compute_info(struct Mirgen *ctx, struct FunctionInfo *info)
+void x86_compute_info(struct MirGenModule *ctx, struct FunctionInfo *info)
 {
     size_t free_int = ctx->module->target->num_gpregs;
     size_t free_sse = ctx->module->target->num_fpregs;
@@ -791,12 +791,13 @@ void x86_compute_info(struct Mirgen *ctx, struct FunctionInfo *info)
     }
 }
 
-static struct MirValue *va_arg_offset(struct Mirgen *ctx, struct MirValue *addr, u32 offset)
+static struct MirValue *va_arg_offset(struct MirGenBuilder *ctx, struct MirValue *addr, u32 offset)
 {
-    return mir_emit_ptradd(&ctx->builder, addr, mir_emit_integer(ctx->module, mir_type_i32(), u64_to_mpi(offset)));
+    struct MirValue *index = mir_emit_integer(ctx->module->module, mir_type_i32(), u64_to_mpi(offset));
+    return mir_emit_ptradd(&ctx->builder, addr, index);
 }
 
-static struct MirValue *va_arg_memory(struct Mirgen *ctx, struct HirRecordType *va_list, struct MirValue *addr,
+static struct MirValue *va_arg_memory(struct MirGenBuilder *ctx, struct HirRecordType *va_list, struct MirValue *addr,
                                       struct HirType *type)
 {
     struct MirValue *overflow_arg_area_p = mirgen_get_member(ctx, va_list, addr, 2);
@@ -805,7 +806,7 @@ static struct MirValue *va_arg_memory(struct Mirgen *ctx, struct HirRecordType *
     u64 alignment = max(type->alignment, u64(8));
     if (alignment > 8) {
         struct MirValue *biased = va_arg_offset(ctx, overflow_arg_area, alignment - 1);
-        struct MirValue *mask = mir_emit_integer(ctx->module, mir_type_i64(), u64_to_mpi(-alignment));
+        struct MirValue *mask = mir_emit_integer(ctx->module->module, mir_type_i64(), u64_to_mpi(-alignment));
         overflow_arg_area = mir_emit_ptrmask(&ctx->builder, biased, mask);
     }
 
@@ -819,7 +820,7 @@ static bool x86_class_fp(enum X86Class class)
     return class == X86_SSE || class == X86_SSE_UP || class == X86_X87_UP;
 }
 
-static struct MirValue *va_arg_register_pair(struct Mirgen *ctx, struct MirValue *lo, struct MirValue *hi,
+static struct MirValue *va_arg_register_pair(struct MirGenBuilder *ctx, struct MirValue *lo, struct MirValue *hi,
                                              struct HirType *type, struct MirType *coercion)
 {
     auto record = container_of(coercion, struct MirStructType, type);
@@ -836,7 +837,7 @@ static struct MirValue *va_arg_register_pair(struct Mirgen *ctx, struct MirValue
     return result;
 }
 
-struct MirValue *x86_emit_va_arg(struct Mirgen *ctx, struct HirVAArgInst *inst)
+struct MirValue *x86_emit_va_arg(struct MirGenBuilder *ctx, struct HirVAArgInst *inst)
 {
     struct HirType *type = inst->type;
     struct MirValue *addr = mirgen_scalar(ctx, inst->addr);
@@ -847,7 +848,7 @@ struct MirValue *x86_emit_va_arg(struct Mirgen *ctx, struct HirVAArgInst *inst)
     enum X86Class lo, hi;
     size_t needed_int, needed_sse;
 
-    struct ArgInfo abi = x86_classify_argument_type(ctx, type, &needed_int, &needed_sse, &lo, &hi);
+    struct ArgInfo abi = x86_classify_argument_type(ctx->module, type, &needed_int, &needed_sse, &lo, &hi);
     if (abi.kind == Ignore)
         return nullptr;
 
@@ -915,7 +916,7 @@ struct MirValue *x86_emit_va_arg(struct Mirgen *ctx, struct HirVAArgInst *inst)
         assert(abi.kind == Direct);
 
         struct MirValue *lo_addr = mir_emit_ptradd(&ctx->builder, reg_save_area, fp_offset);
-        struct MirValue *offset = mir_emit_integer(ctx->module, mir_type_i64(), u64_to_mpi(16));
+        struct MirValue *offset = mir_emit_integer(ctx->module->module, mir_type_i64(), u64_to_mpi(16));
         struct MirValue *hi_addr = mir_emit_ptradd(&ctx->builder, lo_addr, offset);
         reg_addr = va_arg_register_pair(ctx, lo_addr, hi_addr, type, abi.coercion);
     }

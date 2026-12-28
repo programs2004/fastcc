@@ -53,7 +53,7 @@ struct ArgInfo abi_init_ignore(void)
     return abi_init(Ignore);
 }
 
-struct ArgInfo abi_return_info(struct Mirgen *ctx, struct HirType *type)
+struct ArgInfo abi_return_info(struct MirGenModule *ctx, struct HirType *type)
 {
     if (target_x86_64(ctx->module->target))
         return x86_classify_return(ctx, type);
@@ -64,7 +64,7 @@ struct ArgInfo abi_return_info(struct Mirgen *ctx, struct HirType *type)
     unreachable();
 }
 
-struct FunctionInfo *abi_function_info(struct Mirgen *ctx, struct HirType *result, struct HirType *args[],
+struct FunctionInfo *abi_function_info(struct MirGenModule *ctx, struct HirType *result, struct HirType *args[],
                                        size_t num_args, size_t num_required)
 {
     struct FunctionInfo *new = arena_bump(&ctx->arena, struct_size(new, args, num_args));

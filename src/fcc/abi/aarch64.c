@@ -197,7 +197,7 @@ static bool type_contains_only_pointers(struct HirType *type)
     return true;
 }
 
-static struct MirType *classify_small_return(struct Mirgen *ctx, struct HirType *type)
+static struct MirType *classify_small_return(struct MirGenModule *ctx, struct HirType *type)
 {
     u64 size = type_sizeof(type);
     if (size <= 1)
@@ -218,7 +218,7 @@ static struct MirType *classify_small_return(struct Mirgen *ctx, struct HirType 
     return &mir_type_array(ctx->module, mir_type_i64(), 2)->type;
 }
 
-static struct MirType *classify_small_argument(struct Mirgen *ctx, struct HirType *type)
+static struct MirType *classify_small_argument(struct MirGenModule *ctx, struct HirType *type)
 {
     u64 alignment = max(type->alignment, u64(8));
     if (alignment == 16)
@@ -232,7 +232,7 @@ static struct MirType *classify_small_argument(struct Mirgen *ctx, struct HirTyp
     return &mir_type_array(ctx->module, base, size / alignment)->type;
 }
 
-static struct ArgInfo classify_scalar(struct Mirgen *ctx, struct HirType *type)
+static struct ArgInfo classify_scalar(struct MirGenModule *ctx, struct HirType *type)
 {
     if (!target_darwin(ctx->module->target))
         return abi_init_direct(nullptr, 0);
@@ -259,7 +259,7 @@ static bool type_legal_vector(struct HirVectorType *type)
     return type->size == 64 || (type->size == 128 && type->count != 1);
 }
 
-static struct ArgInfo classify_vector_argument(struct Mirgen *ctx, struct HirVectorType *type)
+static struct ArgInfo classify_vector_argument(struct MirGenModule *ctx, struct HirVectorType *type)
 {
     if (type_legal_vector(type))
         return abi_init_direct(nullptr, 0);
@@ -275,7 +275,7 @@ static struct ArgInfo classify_vector_argument(struct Mirgen *ctx, struct HirVec
     return abi_init_indirect(false);
 }
 
-struct ArgInfo aarch64_classify_return(struct Mirgen *ctx, struct HirType *type)
+struct ArgInfo aarch64_classify_return(struct MirGenModule *ctx, struct HirType *type)
 {
     if (type_empty(type))
         return abi_init_ignore();
@@ -305,7 +305,7 @@ struct ArgInfo aarch64_classify_return(struct Mirgen *ctx, struct HirType *type)
     return abi_init_direct(classify_small_return(ctx, type), 0);
 }
 
-static struct ArgInfo aarch64_classify_argument(struct Mirgen *ctx, struct HirType *type)
+static struct ArgInfo aarch64_classify_argument(struct MirGenModule *ctx, struct HirType *type)
 {
     if (type_empty(type))
         return abi_init_ignore();
@@ -335,7 +335,7 @@ static struct ArgInfo aarch64_classify_argument(struct Mirgen *ctx, struct HirTy
     return abi_init_direct(classify_small_argument(ctx, type), 0);
 }
 
-void aarch64_compute_info(struct Mirgen *ctx, struct FunctionInfo *info)
+void aarch64_compute_info(struct MirGenModule *ctx, struct FunctionInfo *info)
 {
     info->result.info = aarch64_classify_return(ctx, info->result.type);
     for (size_t i = 0; i < info->num_args; i++) {
@@ -343,28 +343,29 @@ void aarch64_compute_info(struct Mirgen *ctx, struct FunctionInfo *info)
     }
 }
 
-static struct MirValue *va_arg_offset(struct Mirgen *ctx, struct MirValue *addr, u64 offset)
+static struct MirValue *va_arg_offset(struct MirGenBuilder *ctx, struct MirValue *addr, u64 offset)
 {
-    return mir_emit_ptradd(&ctx->builder, addr, mir_emit_integer(ctx->module, mir_type_i64(), u64_to_mpi(offset)));
+    struct MirValue *index = mir_emit_integer(ctx->module->module, mir_type_i64(), u64_to_mpi(offset));
+    return mir_emit_ptradd(&ctx->builder, addr, index);
 }
 
-static struct MirValue *va_arg_align(struct Mirgen *ctx, struct MirValue *addr, u64 alignment)
+static struct MirValue *va_arg_align(struct MirGenBuilder *ctx, struct MirValue *addr, u64 alignment)
 {
-    struct MirValue *bias = mir_emit_integer(ctx->module, mir_type_i32(), u64_to_mpi(alignment - 1));
-    struct MirValue *mask = mir_emit_integer(ctx->module, mir_type_i64(), u64_to_mpi(-alignment));
+    struct MirValue *bias = mir_emit_integer(ctx->module->module, mir_type_i32(), u64_to_mpi(alignment - 1));
+    struct MirValue *mask = mir_emit_integer(ctx->module->module, mir_type_i64(), u64_to_mpi(-alignment));
     return mir_emit_ptrmask(&ctx->builder, mir_emit_ptradd(&ctx->builder, addr, bias), mask);
 }
 
-static struct MirValue *va_arg_registers(struct Mirgen *ctx, struct MirValue *addr, struct HirType *member,
+static struct MirValue *va_arg_registers(struct MirGenBuilder *ctx, struct MirValue *addr, struct HirType *member,
                                          size_t count)
 {
-    struct MirArrayType *array = mir_type_array(ctx->module, mirgen_memory_type(ctx, member), count);
+    struct MirArrayType *array = mir_type_array(ctx->module->module, mirgen_memory_type(ctx->module, member), count);
     struct MirValue *result = mir_emit_alloca(&ctx->builder, &array->type, member->alignment);
 
     for (size_t i = 0; i < count; i++) {
         struct MirValue *indices[] = {
-            mir_emit_integer(ctx->module, mir_type_i64(), u64_to_mpi(0)),
-            mir_emit_integer(ctx->module, mir_type_i64(), u64_to_mpi(i)),
+            mir_emit_integer(ctx->module->module, mir_type_i64(), u64_to_mpi(0)),
+            mir_emit_integer(ctx->module->module, mir_type_i64(), u64_to_mpi(i)),
         };
 
         struct MirValue *src = va_arg_offset(ctx, addr, i * 16);
@@ -375,7 +376,7 @@ static struct MirValue *va_arg_registers(struct Mirgen *ctx, struct MirValue *ad
     return result;
 }
 
-static struct MirValue *va_arg_aapcs64(struct Mirgen *ctx, struct HirVAArgInst *inst)
+static struct MirValue *va_arg_aapcs64(struct MirGenBuilder *ctx, struct HirVAArgInst *inst)
 {
     struct HirType *type = inst->type;
     struct MirValue *addr = mirgen_scalar(ctx, inst->addr);
@@ -383,7 +384,7 @@ static struct MirValue *va_arg_aapcs64(struct Mirgen *ctx, struct HirVAArgInst *
     auto pointer = container_of(inst->addr->type, struct HirPointerType, type);
     auto record = container_of(pointer->pointee, struct HirRecordType, type);
 
-    struct ArgInfo abi = aarch64_classify_argument(ctx, type);
+    struct ArgInfo abi = aarch64_classify_argument(ctx->module, type);
     if (abi.kind == Ignore)
         return nullptr;
 
@@ -452,7 +453,7 @@ static struct MirValue *va_arg_aapcs64(struct Mirgen *ctx, struct HirVAArgInst *
     return indirect ? mir_emit_load(&ctx->builder, mir_type_ptr(), result, 8) : result;
 }
 
-static struct MirValue *va_arg_apple_aapcs64(struct Mirgen *ctx, struct HirVAArgInst *inst)
+static struct MirValue *va_arg_apple_aapcs64(struct MirGenBuilder *ctx, struct HirVAArgInst *inst)
 {
     struct HirType *type = inst->type;
     struct MirValue *addr = mirgen_scalar(ctx, inst->addr);
@@ -461,12 +462,12 @@ static struct MirValue *va_arg_apple_aapcs64(struct Mirgen *ctx, struct HirVAArg
     bool illegal = hir_type_is_vector(type) && !type_legal_vector(container_of(type, struct HirVectorType, type));
     if (hir_type_is_scalar(type) && !illegal) {
         struct MirValue *alloca = mirgen_alloca(ctx, type);
-        struct MirValue *value = mir_emit_va_arg(&ctx->builder, addr, mirgen_type(ctx, type), type->alignment);
+        struct MirValue *value = mir_emit_va_arg(&ctx->builder, addr, mirgen_type(ctx->module, type), type->alignment);
         mir_emit_store(&ctx->builder, alloca, value, type->alignment);
         return alloca;
     }
 
-    struct ArgInfo abi = aarch64_classify_argument(ctx, type);
+    struct ArgInfo abi = aarch64_classify_argument(ctx->module, type);
     if (abi.kind == Ignore)
         return nullptr;
 
@@ -485,9 +486,9 @@ static struct MirValue *va_arg_apple_aapcs64(struct Mirgen *ctx, struct HirVAArg
     return result;
 }
 
-struct MirValue *aarch64_emit_va_arg(struct Mirgen *ctx, struct HirVAArgInst *inst)
+struct MirValue *aarch64_emit_va_arg(struct MirGenBuilder *ctx, struct HirVAArgInst *inst)
 {
-    if (target_apple_aarch64(ctx->module->target))
+    if (target_apple_aarch64(ctx->module->module->target))
         return va_arg_apple_aapcs64(ctx, inst);
 
     return va_arg_aapcs64(ctx, inst);

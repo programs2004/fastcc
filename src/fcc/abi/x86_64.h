@@ -3,10 +3,10 @@
 
 #include "abi.h"
 
-struct ArgInfo x86_classify_return(struct Mirgen *ctx, struct HirType *type);
+struct ArgInfo x86_classify_return(struct MirGenModule *ctx, struct HirType *type);
 
-void x86_compute_info(struct Mirgen *ctx, struct FunctionInfo *info);
+void x86_compute_info(struct MirGenModule *ctx, struct FunctionInfo *info);
 
-struct MirValue *x86_emit_va_arg(struct Mirgen *ctx, struct HirVAArgInst *inst);
+struct MirValue *x86_emit_va_arg(struct MirGenBuilder *ctx, struct HirVAArgInst *inst);
 
 #endif

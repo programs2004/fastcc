@@ -27,7 +27,7 @@ struct ArgInfo abi_init_indirect(bool byval);
 
 struct ArgInfo abi_init_ignore(void);
 
-struct ArgInfo abi_return_info(struct Mirgen *ctx, struct HirType *type);
+struct ArgInfo abi_return_info(struct MirGenModule *ctx, struct HirType *type);
 
 struct ArgEntry {
     struct ArgInfo info;
@@ -41,7 +41,7 @@ struct FunctionInfo {
     struct ArgEntry args[];
 };
 
-struct FunctionInfo *abi_function_info(struct Mirgen *ctx, struct HirType *result, struct HirType *args[],
+struct FunctionInfo *abi_function_info(struct MirGenModule *ctx, struct HirType *result, struct HirType *args[],
                                        size_t num_args, size_t num_required);
 
 #endif
