@@ -8,12 +8,11 @@
 
 struct Mirgen {
     struct arena arena;
-    struct HirModule *source;
     struct MirModule *module;
     struct MirBuilder builder;
 
     struct MirBlock *epilog;
-    struct MirgenValue *result;
+    struct MirValue *result;
     struct FunctionInfo *abi;
 
     DECLARE_HASHTABLE(entries, 16);
@@ -24,26 +23,30 @@ void mirgen_module(struct MirModule *ctx, struct HirModule *module);
 
 struct MirType *mirgen_type(struct Mirgen *ctx, struct HirType *type);
 
+struct MirType *mirgen_memory_type(struct Mirgen *ctx, struct HirType *type);
+
 struct MirgenValue {
-    struct HirType *type;
     struct MirValue *real;
     struct MirValue *imag;
 };
 
-struct MirgenValue *mirgen_value_new(struct Mirgen *ctx, struct MirValue *value, struct HirType *type);
+struct MirgenValue *mirgen_value_new(struct Mirgen *ctx, struct MirValue *value);
 
-struct MirgenValue *mirgen_alloca(struct Mirgen *ctx, struct HirType *type);
+struct MirValue *mirgen_scalar(struct Mirgen *ctx, struct HirValue *value);
 
-struct MirgenValue *mirgen_bitcast(struct Mirgen *ctx, struct MirgenValue *value, struct HirType *type);
+struct MirValue *mirgen_alloca(struct Mirgen *ctx, struct HirType *type);
 
-struct MirgenValue *mirgen_get_member(struct Mirgen *ctx, struct MirgenValue *addr, size_t index);
+struct MirValue *mirgen_member_ptr(struct Mirgen *ctx, struct MirType *type, struct MirValue *addr, size_t index);
 
-struct MirgenValue *mirgen_get_element(struct Mirgen *ctx, struct MirgenValue *addr, struct MirValue *index);
+struct MirValue *mirgen_get_member(struct Mirgen *ctx, struct HirRecordType *record, struct MirValue *addr,
+                                   size_t index);
 
-struct MirgenValue *mirgen_load(struct Mirgen *ctx, struct MirgenValue *addr);
+struct MirgenValue *mirgen_load(struct Mirgen *ctx, struct HirType *type, struct MirValue *addr);
 
-struct MirInst *mirgen_store(struct Mirgen *ctx, struct MirgenValue *addr, struct MirgenValue *value);
+struct MirInst *mirgen_store(struct Mirgen *ctx, struct HirType *type, struct MirValue *addr,
+                             struct MirgenValue *value);
 
-void mirgen_memcpy(struct Mirgen *ctx, struct MirgenValue *dst, struct MirgenValue *src, u64 size);
+void mirgen_memcpy(struct Mirgen *ctx, struct MirValue *dst, u64 dst_alignment, struct MirValue *src, u64 src_alignment,
+                   u64 size);
 
 #endif

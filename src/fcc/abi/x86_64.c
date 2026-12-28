@@ -90,12 +90,12 @@ static enum X86Class x86_merge(enum X86Class old, enum X86Class new)
     return X86_SSE;
 }
 
-static void x86_post_merge(struct HirModule *ctx, u64 size, enum X86Class *lo, enum X86Class *hi)
+static void x86_post_merge(struct Mirgen *ctx, u64 size, enum X86Class *lo, enum X86Class *hi)
 {
     if (*hi == X86_MEMORY)
         *lo = X86_MEMORY;
 
-    if (*hi == X86_X87_UP && *lo != X86_X87 && !target_darwin(ctx->target))
+    if (*hi == X86_X87_UP && *lo != X86_X87 && !target_darwin(ctx->module->target))
         *lo = X86_MEMORY;
 
     if (size > 128 && (*lo != X86_SSE || *hi != X86_SSE_UP))
@@ -105,7 +105,7 @@ static void x86_post_merge(struct HirModule *ctx, u64 size, enum X86Class *lo, e
         *hi = X86_SSE;
 }
 
-static void x86_classify(struct HirModule *ctx, struct HirType *type, u64 base_offset, enum X86Class *lo,
+static void x86_classify(struct Mirgen *ctx, struct HirType *type, u64 base_offset, enum X86Class *lo,
                          enum X86Class *hi)
 {
     *lo = X86_NO_CLASS;
@@ -215,7 +215,7 @@ static void x86_classify(struct HirModule *ctx, struct HirType *type, u64 base_o
                     return;
             }
 
-            if (target_darwin(ctx->target) && derived->count == 1 && hir_type_is_integer(derived->elem)) {
+            if (target_darwin(ctx->module->target) && derived->count == 1 && hir_type_is_integer(derived->elem)) {
                 *current = X86_INTEGER;
             } else {
                 *current = X86_SSE;
@@ -502,65 +502,47 @@ static struct HirType *get_fp_type_at_offset(struct HirType *type, u64 offset)
     return nullptr;
 }
 
-static struct HirType *get_sse_type_at_offset(struct HirModule *ctx, struct HirType *abi_type, u64 abi_offset,
-                                              struct HirType *src_type, u64 src_offset)
+static struct MirType *get_sse_type_at_offset(struct Mirgen *ctx, struct HirType *type, u64 offset)
 {
-    struct HirType *fp = get_fp_type_at_offset(abi_type, abi_offset);
-    if (fp == nullptr || fp->kind == HIR_TYPE_F64)
-        return hir_type_f64();
+    struct HirType *fp = get_fp_type_at_offset(type, offset);
+    if (fp == nullptr || (fp->kind != HIR_TYPE_F16 && fp->kind != HIR_TYPE_F32))
+        return mir_type_f64();
 
-    if (fp->kind != HIR_TYPE_F16 && fp->kind != HIR_TYPE_F32)
-        return hir_type_f64();
-
-    u64 source_size = DIV_ROUND_UP(src_type->size, 8) - src_offset;
+    u64 source_size = DIV_ROUND_UP(type->size, 8) - offset;
     u64 fp_size = type_sizeof(fp);
     if (source_size <= fp_size)
-        return fp;
+        return mirgen_type(ctx, fp);
 
-    struct HirType *next = get_fp_type_at_offset(abi_type, abi_offset + fp_size);
+    struct HirType *next = get_fp_type_at_offset(type, offset + fp_size);
     if (next == nullptr)
-        return fp;
+        return mirgen_type(ctx, fp);
 
     if (fp->kind == HIR_TYPE_F32 && next->kind == HIR_TYPE_F32)
-        return hir_type_vector(ctx, hir_type_f32(), 2);
+        return &mir_type_vector(ctx->module, mir_type_f32(), 2)->type;
 
     if (fp->kind != HIR_TYPE_F16 || next->kind != HIR_TYPE_F16)
-        return hir_type_vector(ctx, hir_type_f16(), 4);
+        return &mir_type_vector(ctx->module, mir_type_f16(), 4)->type;
 
-    struct HirType *third = get_fp_type_at_offset(abi_type, abi_offset + 2 * fp_size);
-    return hir_type_vector(ctx, hir_type_f16(), third == nullptr ? 2 : 4);
+    struct HirType *third = get_fp_type_at_offset(type, offset + 2 * fp_size);
+    return &mir_type_vector(ctx->module, mir_type_f16(), third == nullptr ? 2 : 4)->type;
 }
 
-static struct HirType *create_pair_type(struct HirModule *ctx, struct HirType *lo, struct HirType *hi)
+static struct MirType *create_pair_type(struct Mirgen *ctx, struct MirType *lo, struct MirType *hi)
 {
-    u64 hi_start = ALIGN(type_sizeof(lo), hi->alignment);
+    u64 hi_start = ALIGN(mir_type_sizeof(lo), mir_type_alignof(hi));
     assert(hi_start > 0 && hi_start <= 8);
 
     if (hi_start != 8) {
-        if (hir_type_is_floating(lo))
-            lo = hir_type_f64();
-        else
-            lo = hir_type_u64();
+        lo = mir_type_is_floating(lo) ? mir_type_f64() : mir_type_i64();
     }
 
-    struct HirType *result = hir_type_struct(ctx, 64 + hi->size, 8);
-    auto record_ty = container_of(result, struct HirRecordType, type);
-    struct HirFieldInfo *low = hir_type_field(ctx, lo, 0, 0, false, false);
-    struct HirFieldInfo *high = hir_type_field(ctx, hi, 0, 64, false, false);
-    list_add_tail(&low->node, &record_ty->fields);
-    list_add_tail(&high->node, &record_ty->fields);
-    return result;
+    return &mir_type_struct(ctx->module, (struct MirType *[]){lo, hi}, 2, false)->type;
 }
 
-static struct HirType *create_complex_x87_type(struct HirModule *ctx)
+static struct MirType *create_complex_x87_type(struct Mirgen *ctx)
 {
-    struct HirType *result = hir_type_struct(ctx, 256, 16);
-    auto record_ty = container_of(result, struct HirRecordType, type);
-    struct HirFieldInfo *real = hir_type_field(ctx, hir_type_f80(), 0, 0, false, false);
-    struct HirFieldInfo *imag = hir_type_field(ctx, hir_type_f80(), 0, 128, false, false);
-    list_add_tail(&real->node, &record_ty->fields);
-    list_add_tail(&imag->node, &record_ty->fields);
-    return result;
+    struct MirType *fields[] = {mir_type_f80(), mir_type_f80()};
+    return &mir_type_struct(ctx->module, fields, 2, false)->type;
 }
 
 static struct ArgInfo classify_scalar(struct HirType *type)
@@ -591,15 +573,18 @@ static struct ArgInfo get_indirect_return_result(struct HirType *type)
     return abi_init_indirect(true);
 }
 
-struct ArgInfo x86_classify_return(struct HirModule *ctx, struct HirType *type)
+struct ArgInfo x86_classify_return(struct Mirgen *ctx, struct HirType *type)
 {
+    if (hir_type_is_floating(type))
+        return abi_init_direct(nullptr, 0);
+
     enum X86Class lo, hi;
     x86_classify(ctx, type, 0, &lo, &hi);
 
     assert(hi != X86_MEMORY || lo == X86_MEMORY);
     assert(hi != X86_SSE_UP || lo == X86_SSE);
 
-    struct HirType *result = nullptr;
+    struct MirType *result = nullptr;
     switch (lo) {
     case X86_NO_CLASS:
         if (hi == X86_NO_CLASS)
@@ -615,24 +600,26 @@ struct ArgInfo x86_classify_return(struct HirModule *ctx, struct HirType *type)
     case X86_MEMORY:
         return get_indirect_return_result(type);
 
-    case X86_INTEGER:
-        result = get_integer_type_at_offset(type, 0, type, 0);
-
+    case X86_INTEGER: {
         if (hi == X86_NO_CLASS && type_promotable_integer(type))
             return abi_init_extend(type);
 
-        if (hir_type_is_integer(result) && result->size == 128) {
+        struct HirType *integer = get_integer_type_at_offset(type, 0, type, 0);
+        result = integer == type ? nullptr : mirgen_memory_type(ctx, integer);
+
+        if (integer->size == 128) {
             assert(hi == X86_INTEGER);
             return abi_init_direct(result, 0);
         }
         break;
+    }
 
     case X86_SSE:
-        result = get_sse_type_at_offset(ctx, type, 0, type, 0);
+        result = get_sse_type_at_offset(ctx, type, 0);
         break;
 
     case X86_X87:
-        result = hir_type_f80();
+        result = mir_type_f80();
         break;
 
     case X86_COMPLEX_X87:
@@ -641,7 +628,7 @@ struct ArgInfo x86_classify_return(struct HirModule *ctx, struct HirType *type)
         break;
     }
 
-    struct HirType *high = nullptr;
+    struct MirType *high = nullptr;
     switch (hi) {
     case X86_MEMORY:
     case X86_X87:
@@ -652,14 +639,14 @@ struct ArgInfo x86_classify_return(struct HirModule *ctx, struct HirType *type)
         break;
 
     case X86_INTEGER:
-        high = get_integer_type_at_offset(type, 8, type, 8);
+        high = mirgen_memory_type(ctx, get_integer_type_at_offset(type, 8, type, 8));
         if (lo == X86_NO_CLASS)
             return abi_init_direct(high, 8);
 
         break;
 
     case X86_SSE:
-        high = get_sse_type_at_offset(ctx, type, 8, type, 8);
+        high = get_sse_type_at_offset(ctx, type, 8);
         if (lo == X86_NO_CLASS)
             return abi_init_direct(high, 8);
 
@@ -667,12 +654,12 @@ struct ArgInfo x86_classify_return(struct HirModule *ctx, struct HirType *type)
 
     case X86_SSE_UP:
         assert(lo == X86_SSE);
-        result = hir_type_is_vector(type) ? type : hir_type_f128();
+        result = hir_type_is_vector(type) ? nullptr : mir_type_f128();
         break;
 
     case X86_X87_UP:
         if (lo != X86_X87) {
-            high = get_sse_type_at_offset(ctx, type, 8, type, 8);
+            high = get_sse_type_at_offset(ctx, type, 8);
             if (lo == X86_NO_CLASS)
                 return abi_init_direct(high, 8);
         }
@@ -685,7 +672,7 @@ struct ArgInfo x86_classify_return(struct HirModule *ctx, struct HirType *type)
     return abi_init_direct(result, 0);
 }
 
-static struct ArgInfo x86_classify_argument_type(struct HirModule *ctx, struct HirType *type, size_t *needed_int,
+static struct ArgInfo x86_classify_argument_type(struct Mirgen *ctx, struct HirType *type, size_t *needed_int,
                                                  size_t *needed_sse, enum X86Class *lo, enum X86Class *hi)
 {
     x86_classify(ctx, type, 0, lo, hi);
@@ -695,7 +682,7 @@ static struct ArgInfo x86_classify_argument_type(struct HirModule *ctx, struct H
 
     *needed_int = 0;
     *needed_sse = 0;
-    struct HirType *result = nullptr;
+    struct MirType *result = nullptr;
 
     switch (*lo) {
     case X86_NO_CLASS:
@@ -714,27 +701,32 @@ static struct ArgInfo x86_classify_argument_type(struct HirModule *ctx, struct H
     case X86_X87_UP:
         unreachable();
 
-    case X86_INTEGER:
+    case X86_INTEGER: {
         (*needed_int)++;
-        result = get_integer_type_at_offset(type, 0, type, 0);
-
         if (*hi == X86_NO_CLASS && type_promotable_integer(type))
             return abi_init_extend(type);
 
-        if (hir_type_is_integer(result) && result->size == 128) {
+        struct HirType *integer = get_integer_type_at_offset(type, 0, type, 0);
+        result = integer == type ? nullptr : mirgen_memory_type(ctx, integer);
+
+        if (integer->size == 128) {
             assert(*hi == X86_INTEGER);
             (*needed_int)++;
             return abi_init_direct(result, 0);
         }
         break;
+    }
 
     case X86_SSE:
         (*needed_sse)++;
-        result = get_sse_type_at_offset(ctx, type, 0, type, 0);
+        if (hir_type_is_floating(type))
+            return abi_init_direct(nullptr, 0);
+
+        result = get_sse_type_at_offset(ctx, type, 0);
         break;
     }
 
-    struct HirType *high = nullptr;
+    struct MirType *high = nullptr;
     switch (*hi) {
     case X86_MEMORY:
     case X86_X87:
@@ -746,7 +738,7 @@ static struct ArgInfo x86_classify_argument_type(struct HirModule *ctx, struct H
 
     case X86_INTEGER:
         (*needed_int)++;
-        high = get_integer_type_at_offset(type, 8, type, 8);
+        high = mirgen_memory_type(ctx, get_integer_type_at_offset(type, 8, type, 8));
         if (*lo == X86_NO_CLASS)
             return abi_init_direct(high, 8);
 
@@ -755,7 +747,7 @@ static struct ArgInfo x86_classify_argument_type(struct HirModule *ctx, struct H
     case X86_X87_UP:
     case X86_SSE:
         (*needed_sse)++;
-        high = get_sse_type_at_offset(ctx, type, 8, type, 8);
+        high = get_sse_type_at_offset(ctx, type, 8);
         if (*lo == X86_NO_CLASS)
             return abi_init_direct(high, 8);
 
@@ -763,7 +755,7 @@ static struct ArgInfo x86_classify_argument_type(struct HirModule *ctx, struct H
 
     case X86_SSE_UP:
         assert(*lo == X86_SSE);
-        result = hir_type_is_vector(type) ? type : hir_type_f128();
+        result = hir_type_is_vector(type) ? nullptr : mir_type_f128();
         break;
     }
 
@@ -773,10 +765,10 @@ static struct ArgInfo x86_classify_argument_type(struct HirModule *ctx, struct H
     return abi_init_direct(result, 0);
 }
 
-void x86_compute_info(struct HirModule *ctx, struct FunctionInfo *info)
+void x86_compute_info(struct Mirgen *ctx, struct FunctionInfo *info)
 {
-    size_t free_int = ctx->target->num_gpregs;
-    size_t free_sse = ctx->target->num_fpregs;
+    size_t free_int = ctx->module->target->num_gpregs;
+    size_t free_sse = ctx->module->target->num_fpregs;
 
     info->result.info = x86_classify_return(ctx, info->result.type);
     if (info->result.info.kind == Indirect)
@@ -799,32 +791,27 @@ void x86_compute_info(struct HirModule *ctx, struct FunctionInfo *info)
     }
 }
 
-static struct MirgenValue *va_arg_offset(struct Mirgen *ctx, struct MirgenValue *addr, struct MirValue *offset)
+static struct MirValue *va_arg_offset(struct Mirgen *ctx, struct MirValue *addr, u32 offset)
 {
-    struct MirValue *result = mir_emit_ptradd(&ctx->builder, addr->real, offset);
-    return mirgen_value_new(ctx, result, addr->type);
+    return mir_emit_ptradd(&ctx->builder, addr, mir_emit_integer(ctx->module, mir_type_i32(), u64_to_mpi(offset)));
 }
 
-static struct MirgenValue *va_arg_offset_imm(struct Mirgen *ctx, struct MirgenValue *addr, u32 offset)
+static struct MirValue *va_arg_memory(struct Mirgen *ctx, struct HirRecordType *va_list, struct MirValue *addr,
+                                      struct HirType *type)
 {
-    return va_arg_offset(ctx, addr, mir_emit_integer(ctx->module, mir_type_i32(), u64_to_mpi(offset)));
-}
-
-static struct MirgenValue *va_arg_memory(struct Mirgen *ctx, struct MirgenValue *ptr, struct HirType *type)
-{
-    struct MirgenValue *overflow_arg_area_p = mirgen_get_member(ctx, ptr, 2);
-    struct MirgenValue *overflow_arg_area = mirgen_load(ctx, overflow_arg_area_p);
+    struct MirValue *overflow_arg_area_p = mirgen_get_member(ctx, va_list, addr, 2);
+    struct MirValue *overflow_arg_area = mir_emit_load(&ctx->builder, mir_type_ptr(), overflow_arg_area_p, 8);
 
     u64 alignment = max(type->alignment, u64(8));
     if (alignment > 8) {
-        struct MirgenValue *biased = va_arg_offset_imm(ctx, overflow_arg_area, alignment - 1);
+        struct MirValue *biased = va_arg_offset(ctx, overflow_arg_area, alignment - 1);
         struct MirValue *mask = mir_emit_integer(ctx->module, mir_type_i64(), u64_to_mpi(-alignment));
-        struct MirValue *aligned = mir_emit_ptrmask(&ctx->builder, biased->real, mask);
-        overflow_arg_area = mirgen_value_new(ctx, aligned, biased->type);
+        overflow_arg_area = mir_emit_ptrmask(&ctx->builder, biased, mask);
     }
 
-    mirgen_store(ctx, overflow_arg_area_p, va_arg_offset_imm(ctx, overflow_arg_area, type_aligned(type, 8)));
-    return mirgen_bitcast(ctx, overflow_arg_area, hir_type_pointer(ctx->source, type));
+    struct MirValue *next = va_arg_offset(ctx, overflow_arg_area, type_aligned(type, 8));
+    mir_emit_store(&ctx->builder, overflow_arg_area_p, next, 8);
+    return overflow_arg_area;
 }
 
 static bool x86_class_fp(enum X86Class class)
@@ -832,53 +819,57 @@ static bool x86_class_fp(enum X86Class class)
     return class == X86_SSE || class == X86_SSE_UP || class == X86_X87_UP;
 }
 
-static struct MirgenValue *va_arg_register_pair(struct Mirgen *ctx, struct MirgenValue *lo, struct MirgenValue *hi,
-                                                struct HirType *type, struct HirType *coercion)
+static struct MirValue *va_arg_register_pair(struct Mirgen *ctx, struct MirValue *lo, struct MirValue *hi,
+                                             struct HirType *type, struct MirType *coercion)
 {
-    auto record = container_of(coercion, struct HirRecordType, type);
-    auto lo_type = list_first_entry(&record->fields, struct HirFieldInfo, node);
-    auto hi_type = list_next_entry(lo_type, node);
+    auto record = container_of(coercion, struct MirStructType, type);
+    struct MirValue *result = mirgen_alloca(ctx, type);
+    struct MirValue *addrs[] = {lo, hi};
 
-    struct MirgenValue *result = mirgen_alloca(ctx, type);
-    struct MirgenValue *fields = mirgen_bitcast(ctx, result, hir_type_pointer(ctx->source, coercion));
-
-    struct MirgenValue *value = mirgen_load(ctx, mirgen_bitcast(ctx, lo, hir_type_pointer(ctx->source, lo_type->type)));
-    mirgen_store(ctx, mirgen_get_member(ctx, fields, 0), value);
-
-    value = mirgen_load(ctx, mirgen_bitcast(ctx, hi, hir_type_pointer(ctx->source, hi_type->type)));
-    mirgen_store(ctx, mirgen_get_member(ctx, fields, 1), value);
+    for (size_t i = 0; i < 2; i++) {
+        struct MirType *member = record->fields[i];
+        u64 alignment = mir_type_alignof(member);
+        struct MirValue *value = mir_emit_load(&ctx->builder, member, addrs[i], alignment);
+        mir_emit_store(&ctx->builder, mirgen_member_ptr(ctx, coercion, result, i), value, alignment);
+    }
 
     return result;
 }
 
-struct MirgenValue *x86_emit_va_arg(struct Mirgen *ctx, struct MirgenValue *addr, struct HirType *type)
+struct MirValue *x86_emit_va_arg(struct Mirgen *ctx, struct HirVAArgInst *inst)
 {
+    struct HirType *type = inst->type;
+    struct MirValue *addr = mirgen_scalar(ctx, inst->addr);
+
+    auto pointer = container_of(inst->addr->type, struct HirPointerType, type);
+    auto record = container_of(pointer->pointee, struct HirRecordType, type);
+
     enum X86Class lo, hi;
     size_t needed_int, needed_sse;
 
-    struct ArgInfo abi = x86_classify_argument_type(ctx->source, type, &needed_int, &needed_sse, &lo, &hi);
+    struct ArgInfo abi = x86_classify_argument_type(ctx, type, &needed_int, &needed_sse, &lo, &hi);
     if (abi.kind == Ignore)
         return nullptr;
 
     if (!needed_int && !needed_sse)
-        return va_arg_memory(ctx, addr, type);
+        return va_arg_memory(ctx, record, addr, type);
 
     struct MirValue *is_inregs = nullptr;
-    struct MirgenValue *gp_offset, *gp_offset_p;
-    struct MirgenValue *fp_offset, *fp_offset_p;
+    struct MirValue *gp_offset, *gp_offset_p;
+    struct MirValue *fp_offset, *fp_offset_p;
 
     if (needed_int > 0) {
-        gp_offset_p = mirgen_get_member(ctx, addr, 0);
-        gp_offset = mirgen_load(ctx, gp_offset_p);
-        is_inregs = mir_emit_icmp_ule_imm(&ctx->builder, gp_offset->real, u64_to_mpi(48 - needed_int * 8));
+        gp_offset_p = mirgen_get_member(ctx, record, addr, 0);
+        gp_offset = mir_emit_load(&ctx->builder, mir_type_i32(), gp_offset_p, 4);
+        is_inregs = mir_emit_icmp_ule_imm(&ctx->builder, gp_offset, u64_to_mpi(48 - needed_int * 8));
     }
 
     if (needed_sse > 0) {
-        fp_offset_p = mirgen_get_member(ctx, addr, 1);
-        fp_offset = mirgen_load(ctx, fp_offset_p);
+        fp_offset_p = mirgen_get_member(ctx, record, addr, 1);
+        fp_offset = mir_emit_load(&ctx->builder, mir_type_i32(), fp_offset_p, 4);
 
         u64 limit = 176 - needed_sse * 16;
-        struct MirValue *is_infp = mir_emit_icmp_ule_imm(&ctx->builder, fp_offset->real, u64_to_mpi(limit));
+        struct MirValue *is_infp = mir_emit_icmp_ule_imm(&ctx->builder, fp_offset, u64_to_mpi(limit));
         is_inregs = is_inregs ? mir_emit_band(&ctx->builder, is_inregs, is_infp) : is_infp;
     }
 
@@ -888,75 +879,69 @@ struct MirgenValue *x86_emit_va_arg(struct Mirgen *ctx, struct MirgenValue *addr
     mir_emit_brif(&ctx->builder, is_inregs, bb_inreg, bb_inmem);
 
     mir_builder_append(&ctx->builder, bb_inreg);
-    struct MirgenValue *reg_save_area = mirgen_load(ctx, mirgen_get_member(ctx, addr, 3));
+    struct MirValue *reg_save_area_p = mirgen_get_member(ctx, record, addr, 3);
+    struct MirValue *reg_save_area = mir_emit_load(&ctx->builder, mir_type_ptr(), reg_save_area_p, 8);
 
-    struct MirgenValue *reg_addr;
+    struct MirValue *reg_addr;
     if (needed_int > 0 && needed_sse > 0) {
         assert(abi.kind == Direct);
 
-        struct MirgenValue *gp_addr = va_arg_offset(ctx, reg_save_area, gp_offset->real);
-        struct MirgenValue *fp_addr = va_arg_offset(ctx, reg_save_area, fp_offset->real);
+        struct MirValue *gp_addr = mir_emit_ptradd(&ctx->builder, reg_save_area, gp_offset);
+        struct MirValue *fp_addr = mir_emit_ptradd(&ctx->builder, reg_save_area, fp_offset);
 
         if (x86_class_fp(lo))
             swap(gp_addr, fp_addr);
 
         reg_addr = va_arg_register_pair(ctx, gp_addr, fp_addr, type, abi.coercion);
     } else if (needed_int > 0 || needed_sse == 1) {
-        struct MirValue *offset = needed_int ? gp_offset->real : fp_offset->real;
-
         u64 size = type_sizeof(type);
         u64 reg_size = needed_int ? needed_int * 8 : 16;
+        reg_addr = mir_emit_ptradd(&ctx->builder, reg_save_area, needed_int ? gp_offset : fp_offset);
 
         if ((abi.kind == Direct) && (abi.offset == 8 || reg_size < size)) {
+            struct MirValue *src = reg_addr;
             reg_addr = mirgen_alloca(ctx, type);
 
-            struct MirgenValue *src = va_arg_offset(ctx, reg_save_area, offset);
-            struct MirgenValue *value =
-                mirgen_load(ctx, mirgen_bitcast(ctx, src, hir_type_pointer(ctx->source, abi.coercion)));
-
-            struct MirgenValue *dst = abi.offset > 0 ? va_arg_offset_imm(ctx, reg_addr, abi.offset) : reg_addr;
-            mir_emit_store(&ctx->builder, dst->real, value->real, type->alignment);
-        } else {
-            reg_addr = va_arg_offset(ctx, reg_save_area, offset);
-
-            if (needed_int && type->alignment > 8) {
-                struct MirgenValue *tmp = mirgen_alloca(ctx, type);
-                mirgen_memcpy(ctx, tmp, reg_addr, size);
-                reg_addr = tmp;
-            }
+            struct MirValue *value = mir_emit_load(&ctx->builder, abi.coercion, src, mir_type_alignof(abi.coercion));
+            struct MirValue *dst = abi.offset > 0 ? va_arg_offset(ctx, reg_addr, abi.offset) : reg_addr;
+            mir_emit_store(&ctx->builder, dst, value, type->alignment);
+        } else if (needed_int && type->alignment > 8) {
+            struct MirValue *src = reg_addr;
+            reg_addr = mirgen_alloca(ctx, type);
+            mirgen_memcpy(ctx, reg_addr, type->alignment, src, 1, size);
         }
     } else {
         assert(needed_sse == 2);
         assert(abi.kind == Direct);
 
-        struct MirgenValue *lo_addr = va_arg_offset(ctx, reg_save_area, fp_offset->real);
+        struct MirValue *lo_addr = mir_emit_ptradd(&ctx->builder, reg_save_area, fp_offset);
         struct MirValue *offset = mir_emit_integer(ctx->module, mir_type_i64(), u64_to_mpi(16));
-        struct MirgenValue *hi_addr = va_arg_offset(ctx, lo_addr, offset);
+        struct MirValue *hi_addr = mir_emit_ptradd(&ctx->builder, lo_addr, offset);
         reg_addr = va_arg_register_pair(ctx, lo_addr, hi_addr, type, abi.coercion);
     }
 
     if (needed_int > 0) {
-        struct MirValue *next = mir_emit_iadd_imm(&ctx->builder, gp_offset->real, u64_to_mpi(needed_int * 8));
-        mirgen_store(ctx, gp_offset_p, mirgen_value_new(ctx, next, gp_offset->type));
+        struct MirValue *next = mir_emit_iadd_imm(&ctx->builder, gp_offset, u64_to_mpi(needed_int * 8));
+        mir_emit_store(&ctx->builder, gp_offset_p, next, 4);
     }
 
     if (needed_sse > 0) {
-        struct MirValue *next = mir_emit_iadd_imm(&ctx->builder, fp_offset->real, u64_to_mpi(needed_sse * 16));
-        mirgen_store(ctx, fp_offset_p, mirgen_value_new(ctx, next, fp_offset->type));
+        struct MirValue *next = mir_emit_iadd_imm(&ctx->builder, fp_offset, u64_to_mpi(needed_sse * 16));
+        mir_emit_store(&ctx->builder, fp_offset_p, next, 4);
     }
 
     struct MirBlock *inreg_pred = ctx->builder.current;
     mir_emit_br(&ctx->builder, bb_cont);
 
     mir_builder_append(&ctx->builder, bb_inmem);
-    struct MirgenValue *overflow_arg_area = va_arg_memory(ctx, addr, type);
+    struct MirValue *overflow_arg_area = va_arg_memory(ctx, record, addr, type);
     struct MirBlock *inmem_pred = ctx->builder.current;
     mir_emit_br(&ctx->builder, bb_cont);
 
     mir_builder_append(&ctx->builder, bb_cont);
     struct MirValue *result = mir_emit_phi(&ctx->builder, mir_type_ptr());
-    mir_phi_add_incoming(&ctx->builder, result, inreg_pred, reg_addr->real);
-    mir_phi_add_incoming(&ctx->builder, result, inmem_pred, overflow_arg_area->real);
+    mir_phi_add_incoming(&ctx->builder, result, inreg_pred, reg_addr);
+    mir_phi_add_incoming(&ctx->builder, result, inmem_pred, overflow_arg_area);
 
-    return mirgen_value_new(ctx, result, hir_type_pointer(ctx->source, type));
+    return result;
 }

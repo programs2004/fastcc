@@ -1,7 +1,7 @@
 #ifndef ABI_H
 #define ABI_H
 
-#include "hir.h"
+#include "mirgen.h"
 
 struct ArgInfo {
     enum ArgKind {
@@ -16,10 +16,10 @@ struct ArgInfo {
     bool IndirectByVal;
 
     u64 offset;
-    struct HirType *coercion;
+    struct MirType *coercion;
 };
 
-struct ArgInfo abi_init_direct(struct HirType *coercion, u64 offset);
+struct ArgInfo abi_init_direct(struct MirType *coercion, u64 offset);
 
 struct ArgInfo abi_init_extend(struct HirType *type);
 
@@ -27,7 +27,7 @@ struct ArgInfo abi_init_indirect(bool byval);
 
 struct ArgInfo abi_init_ignore(void);
 
-struct ArgInfo abi_return_info(struct HirModule *ctx, struct HirType *type);
+struct ArgInfo abi_return_info(struct Mirgen *ctx, struct HirType *type);
 
 struct ArgEntry {
     struct ArgInfo info;
@@ -41,7 +41,7 @@ struct FunctionInfo {
     struct ArgEntry args[];
 };
 
-struct FunctionInfo *abi_function_info(struct HirModule *ctx, struct HirType *result, struct HirType *args[],
+struct FunctionInfo *abi_function_info(struct Mirgen *ctx, struct HirType *result, struct HirType *args[],
                                        size_t num_args, size_t num_required);
 
 #endif

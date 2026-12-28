@@ -13,7 +13,7 @@ static struct ArgInfo abi_init(enum ArgKind kind)
     return (struct ArgInfo){.kind = kind};
 }
 
-struct ArgInfo abi_init_direct(struct HirType *coercion, u64 offset)
+struct ArgInfo abi_init_direct(struct MirType *coercion, u64 offset)
 {
     struct ArgInfo abi = abi_init(Direct);
     abi.offset = offset;
@@ -24,7 +24,6 @@ struct ArgInfo abi_init_direct(struct HirType *coercion, u64 offset)
 struct ArgInfo abi_init_extend(struct HirType *type)
 {
     struct ArgInfo abi = abi_init(Extend);
-    abi.coercion = type;
 
     if (hir_type_is_bool(type)) {
         abi.ZeroExt = true;
@@ -54,21 +53,20 @@ struct ArgInfo abi_init_ignore(void)
     return abi_init(Ignore);
 }
 
-struct ArgInfo abi_return_info(struct HirModule *ctx, struct HirType *type)
+struct ArgInfo abi_return_info(struct Mirgen *ctx, struct HirType *type)
 {
-    if (target_x86_64(ctx->target))
+    if (target_x86_64(ctx->module->target))
         return x86_classify_return(ctx, type);
 
-    if (target_aarch64(ctx->target))
+    if (target_aarch64(ctx->module->target))
         return aarch64_classify_return(ctx, type);
 
     unreachable();
 }
 
-struct FunctionInfo *abi_function_info(struct HirModule *ctx, struct HirType *result, struct HirType *args[],
+struct FunctionInfo *abi_function_info(struct Mirgen *ctx, struct HirType *result, struct HirType *args[],
                                        size_t num_args, size_t num_required)
 {
-
     struct FunctionInfo *new = arena_bump(&ctx->arena, struct_size(new, args, num_args));
     new->result.type = result;
     new->num_args = num_args;
@@ -78,12 +76,12 @@ struct FunctionInfo *abi_function_info(struct HirModule *ctx, struct HirType *re
         new->args[i].type = args[i];
     }
 
-    if (target_x86_64(ctx->target)) {
+    if (target_x86_64(ctx->module->target)) {
         x86_compute_info(ctx, new);
         return new;
     }
 
-    if (target_aarch64(ctx->target)) {
+    if (target_aarch64(ctx->module->target)) {
         aarch64_compute_info(ctx, new);
         return new;
     }
