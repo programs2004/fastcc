@@ -120,6 +120,8 @@ struct MirStructType {
     struct MirType *fields[];
 };
 
+u64 mir_type_offsetof(struct MirStructType *type, size_t index);
+
 struct MirStructType *mir_type_struct(struct MirModule *ctx, struct MirType *fields[], size_t count, bool packed);
 
 static inline bool mir_type_is_struct(struct MirType *type)

@@ -190,6 +190,22 @@ u64 mir_type_alignof(struct MirType *type)
     }
 }
 
+u64 mir_type_offsetof(struct MirStructType *type, size_t index)
+{
+    u64 offset = 0;
+    for (size_t i = 0; i < index; i++) {
+        struct MirType *field = type->fields[i];
+        if (!type->packed) {
+            offset = ALIGN(offset, mir_type_alignof(field));
+        }
+
+        offset += mir_type_sizeof(field);
+    }
+
+    struct MirType *field = type->fields[index];
+    return type->packed ? offset : ALIGN(offset, mir_type_alignof(field));
+}
+
 bool mir_type_equal(struct MirType *a, struct MirType *b)
 {
     if (a == b)
@@ -3927,10 +3943,53 @@ static struct MirValue *mir_getelementptr(struct MirBuilder *ctx, enum MirInstKi
     return mir_emit_new(ctx->module, &new->inst, mir_type_ptr());
 }
 
+static bool mir_constant_offset(struct MirType *type, struct MirValue *indices[], size_t count, s64 *offset)
+{
+    *offset = 0;
+    for (size_t i = 0; i < count; i++) {
+        struct mpi index;
+        if (!mir_is_integer(indices[i], &index))
+            return false;
+
+        if (index.size < 64) {
+            index = mpi_sextend(index, 64);
+        }
+
+        if (i == 0) {
+            *offset += mpi_to_u64(index) * mir_type_sizeof(type);
+        } else if (mir_type_is_struct(type)) {
+            auto record = container_of(type, struct MirStructType, type);
+            size_t field = mpi_to_u64(index);
+            *offset += mir_type_offsetof(record, field);
+            type = record->fields[field];
+        } else if (mir_type_is_array(type)) {
+            type = container_of(type, struct MirArrayType, type)->elem;
+            *offset += mpi_to_u64(index) * mir_type_sizeof(type);
+        } else {
+            type = container_of(type, struct MirVectorType, type)->elem;
+            *offset += mpi_to_u64(index) * DIV_ROUND_UP(mir_type_bitsof(type), 8);
+        }
+    }
+
+    return true;
+}
+
 struct MirValue *mir_emit_getelementptr(struct MirBuilder *ctx, struct MirType *type, struct MirValue *addr,
                                         struct MirValue *indices[], size_t count)
 {
     mir_check_getelementptr("getelementptr", type, addr, indices, count);
+
+    s64 offset;
+    if (addr->kind == MIR_VALUE_GLOBAL && mir_constant_offset(type, indices, count, &offset)) {
+        auto derived = container_of(addr, struct MirGlobalValue, value);
+        return mir_emit_global(ctx->module, derived->global, derived->offset + offset);
+    }
+
+    if (addr->kind == MIR_VALUE_INTEGER && mir_constant_offset(type, indices, count, &offset)) {
+        u64 base = mpi_to_u64(container_of(addr, struct MirIntegerValue, value)->number);
+        return mir_emit_integer(ctx->module, mir_type_ptr(), u64_to_mpi(base + offset));
+    }
+
     return mir_getelementptr(ctx, MIR_INST_GETELEMENTPTR, type, addr, indices, count);
 }
 

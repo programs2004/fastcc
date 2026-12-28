@@ -2466,22 +2466,6 @@ static struct LirgenValues *lirgen_emit_fsub(struct Lirgen *ctx, struct BinaryIn
     return values;
 }
 
-static u64 lirgen_field_offset(struct MirStructType *type, size_t index)
-{
-    u64 offset = 0;
-    for (size_t i = 0; i < index; i++) {
-        struct MirType *field = type->fields[i];
-        if (!type->packed) {
-            offset = ALIGN(offset, mir_type_alignof(field));
-        }
-
-        offset += mir_type_sizeof(field);
-    }
-
-    struct MirType *field = type->fields[index];
-    return type->packed ? offset : ALIGN(offset, mir_type_alignof(field));
-}
-
 static struct LirValue *lirgen_emit_gep_index(struct Lirgen *ctx, struct MirValue *index, u64 scale)
 {
     struct LirValue *value = lirgen_value(ctx, index);
@@ -2508,7 +2492,7 @@ static struct LirValue *lirgen_emit_gep(struct Lirgen *ctx, struct GetElementPtr
             struct mpi value = lirgen_integer_constant(index);
 
             size_t field = mpi_to_u64(value);
-            u64 offset = lirgen_field_offset(record, field);
+            u64 offset = mir_type_offsetof(record, field);
 
             ptr = lir_emit_iadd_imm(&ctx->builder, ptr, u64_to_mpi(offset));
             type = record->fields[field];
