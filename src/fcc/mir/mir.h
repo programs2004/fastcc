@@ -253,7 +253,6 @@ struct MirValue {
         MIR_VALUE_PARAM,
     } kind;
 
-    size_t num_uses;
     struct MirType *type;
 };
 
@@ -373,26 +372,14 @@ void mir_builder_init(struct MirBuilder *ctx, struct MirModule *module, struct M
 
 void mir_builder_dispose(struct MirBuilder *ctx);
 
-void mir_builder_unlink(struct MirBuilder *ctx, struct MirBlock *block, struct MirInst *inst);
-
 struct MirBlock {
     struct list_head insts;
-    struct list_head preds;
-    struct list_head node;
-};
-
-struct MirBlockPred {
-    struct MirBlock *block;
     struct list_head node;
 };
 
 struct MirBlock *mir_block_new(struct MirBuilder *ctx);
 
-void mir_block_replace(struct MirBlock *old, struct MirBlock *new);
-
 void mir_builder_append(struct MirBuilder *ctx, struct MirBlock *block);
-
-void mir_builder_switch(struct MirBuilder *ctx, struct MirBlock *block);
 
 struct MirInst {
     enum MirInstKind {
@@ -613,10 +600,6 @@ struct MirInst {
     struct list_head node;
 };
 
-struct MirValue *mir_get_operand(struct MirInst *inst, size_t index);
-
-void mir_set_operand(struct MirInst *inst, size_t index, struct MirValue *value);
-
 void mir_set_ordering(struct MirInst *inst, enum MirAtomicOrdering ordering);
 
 struct MirInst *mir_emit_unreachable(struct MirBuilder *ctx);
@@ -668,7 +651,6 @@ struct SwitchInst {
     };
 
     struct MirValue *cond;
-    struct MirBlock *current;
     struct MirBlock *else_block;
     struct list_head cases;
 };
