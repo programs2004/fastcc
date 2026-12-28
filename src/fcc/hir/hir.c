@@ -852,7 +852,10 @@ void hir_builder_init(struct HirBuilder *ctx, struct HirModule *module, struct H
 
     struct HirType *type = function->type->result;
     if (!hir_type_is_void(type)) {
-        function->result = hir_value_new(module, HIR_VALUE_RESULT, hir_type_pointer(module, type));
+        struct HirResultValue *result = arena_bump(&module->arena, sizeof *result);
+        hir_value_init(&result->value, HIR_VALUE_RESULT, hir_type_pointer(module, type));
+        result->num_reads = 0;
+        function->result = result;
     }
 }
 
@@ -884,37 +887,42 @@ struct HirInst *hir_value_inst(struct HirValue *value)
     return container_of(value, struct HirInstValue, value)->inst;
 }
 
-static void hir_value_add_uses(struct HirValue *value, s64 count)
+static void hir_value_add_reads(struct HirValue *value, s64 count)
 {
+    if (value->kind == HIR_VALUE_RESULT) {
+        auto result = container_of(value, struct HirResultValue, value);
+        result->num_reads += count;
+    }
+
     if (value->kind == HIR_VALUE_COMPLEX) {
         auto complex = container_of(value, struct HirComplexValue, value);
-        hir_value_add_uses(complex->real, count);
-        hir_value_add_uses(complex->imag, count);
+        hir_value_add_reads(complex->real, count);
+        hir_value_add_reads(complex->imag, count);
     }
 
     struct HirInst *inst = hir_value_inst(value);
     if (inst) {
-        inst->num_uses += count;
+        inst->num_reads += count;
     }
 }
 
 void hir_value_erase(struct HirValue *value)
 {
     struct HirInst *inst = hir_value_inst(value);
-    if (!inst || inst->num_uses != 0)
+    if (!inst || inst->num_reads != 0)
         report_fatal_error("HIR 'value_erase' requires an unused instruction result");
 
     switch (inst->kind) {
     case HIR_INST_MINUS: {
         auto derived = container_of(inst, struct HirUnaryInst, inst);
-        hir_value_add_uses(derived->value, -1);
+        hir_value_add_reads(derived->value, -1);
         break;
     }
 
     case HIR_INST_MUL: {
         auto derived = container_of(inst, struct HirBinaryInst, inst);
-        hir_value_add_uses(derived->lhs, -1);
-        hir_value_add_uses(derived->rhs, -1);
+        hir_value_add_reads(derived->lhs, -1);
+        hir_value_add_reads(derived->rhs, -1);
         break;
     }
 
@@ -958,7 +966,7 @@ static bool block_terminated(struct HirBuilder *ctx)
 static void hir_inst_init(struct HirInst *new, enum HirInstKind kind, struct list_head *next)
 {
     new->kind = kind;
-    new->num_uses = 0;
+    new->num_reads = 0;
     new->ordering = HIR_ATOMIC_NONE;
     list_add_tail(&new->node, next);
 }
@@ -967,7 +975,7 @@ static void hir_emit_use(struct HirValue **dest, struct HirValue *value)
 {
     *dest = value;
     if (value)
-        hir_value_add_uses(value, 1);
+        hir_value_add_reads(value, 1);
 }
 
 static struct HirValue *hir_inst_value(struct HirModule *ctx, struct HirInst *inst, struct HirType *type, size_t index)
@@ -1003,7 +1011,7 @@ struct HirValue **hir_function_params(struct HirBuilder *ctx)
 
 struct HirValue *hir_function_result(struct HirBuilder *ctx)
 {
-    return ctx->function->result;
+    return &ctx->function->result->value;
 }
 
 static struct HirValue *hir_unary(struct HirBuilder *ctx, enum HirInstKind kind, struct HirType *type,

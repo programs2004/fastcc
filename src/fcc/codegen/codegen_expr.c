@@ -187,11 +187,11 @@ static struct HirValue *codegen_try_fmuladd(struct codegen *ctx, struct HirValue
     bool NegLHS = false;
     struct HirInst *LHSUnOp = hir_value_inst(lhs);
 
-    if (LHSUnOp != nullptr && LHSUnOp->kind == HIR_INST_MINUS && LHSUnOp->num_uses == 0) {
+    if (LHSUnOp != nullptr && LHSUnOp->kind == HIR_INST_MINUS && LHSUnOp->num_reads == 0) {
         struct HirValue *operand = container_of(LHSUnOp, struct HirUnaryInst, inst)->value;
 
         struct HirInst *inst = hir_value_inst(operand);
-        if (inst != nullptr && inst->num_uses == 1) {
+        if (inst != nullptr && inst->num_reads == 1) {
             LHS = operand;
             NegLHS = true;
         }
@@ -200,18 +200,18 @@ static struct HirValue *codegen_try_fmuladd(struct codegen *ctx, struct HirValue
     bool NegRHS = false;
     struct HirInst *RHSUnOp = hir_value_inst(rhs);
 
-    if (RHSUnOp != nullptr && RHSUnOp->kind == HIR_INST_MINUS && RHSUnOp->num_uses == 0) {
+    if (RHSUnOp != nullptr && RHSUnOp->kind == HIR_INST_MINUS && RHSUnOp->num_reads == 0) {
         struct HirValue *operand = container_of(RHSUnOp, struct HirUnaryInst, inst)->value;
 
         struct HirInst *inst = hir_value_inst(operand);
-        if (inst != nullptr && inst->num_uses == 1) {
+        if (inst != nullptr && inst->num_reads == 1) {
             RHS = operand;
             NegRHS = true;
         }
     }
 
     struct HirInst *LHSBinOp = hir_value_inst(LHS);
-    if (LHSBinOp != nullptr && LHSBinOp->kind == HIR_INST_MUL && (LHSBinOp->num_uses == 0 || NegLHS)) {
+    if (LHSBinOp != nullptr && LHSBinOp->kind == HIR_INST_MUL && (LHSBinOp->num_reads == 0 || NegLHS)) {
         if (NegLHS)
             hir_value_erase(lhs);
 
@@ -219,7 +219,7 @@ static struct HirValue *codegen_try_fmuladd(struct codegen *ctx, struct HirValue
     }
 
     struct HirInst *RHSBinOp = hir_value_inst(RHS);
-    if (RHSBinOp != nullptr && RHSBinOp->kind == HIR_INST_MUL && (RHSBinOp->num_uses == 0 || NegRHS)) {
+    if (RHSBinOp != nullptr && RHSBinOp->kind == HIR_INST_MUL && (RHSBinOp->num_reads == 0 || NegRHS)) {
         if (NegRHS)
             hir_value_erase(rhs);
 

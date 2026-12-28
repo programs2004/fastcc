@@ -18,6 +18,7 @@
 static void mirgen_init(struct Mirgen *ctx, struct MirModule *module)
 {
     ctx->module = module;
+    hash_init(ctx->skips);
     hash_init(ctx->entries);
     hash_init(ctx->results);
     arena_init(&ctx->arena);
@@ -61,6 +62,25 @@ static void *mirgen_get(struct Mirgen *ctx, const void *key)
     void *value = mirgen_lookup(ctx, key);
     assert(value);
     return value;
+}
+
+struct MirgenBlock {
+    struct MirBlock *first;
+    struct MirBlock *last;
+};
+
+static struct MirBlock *mirgen_block(struct Mirgen *ctx, struct HirBlock *block)
+{
+    struct MirgenBlock *found = mirgen_lookup(ctx, block);
+    if (found)
+        return found->first;
+
+    struct MirgenBlock *new = arena_bump(&ctx->arena, sizeof *new);
+    new->first = mir_block_new(&ctx->builder);
+    new->last = new->first;
+
+    mirgen_put(ctx, block, new);
+    return new->first;
 }
 
 struct MirgenResult {
@@ -560,6 +580,257 @@ struct MirType *mirgen_type(struct Mirgen *ctx, struct HirType *type)
     return mirgen_memory_type(ctx, type);
 }
 
+static struct HirValue *unsugar_operand(struct Mirgen *ctx, struct HirInst *inst)
+{
+    switch (inst->kind) {
+    case HIR_INST_BITCAST:
+    case HIR_INST_BOOL_TO_INT:
+    case HIR_INST_INTEGRAL: {
+        auto derived = container_of(inst, struct HirCastInst, inst);
+        if (hir_type_is_pointer(derived->type))
+            return derived->value;
+
+        struct MirType *src = mirgen_type(ctx, derived->value->type);
+        struct MirType *dst = mirgen_type(ctx, derived->type);
+        return mir_type_equal(src, dst) ? derived->value : nullptr;
+    }
+
+    case HIR_INST_GET_MEMBER: {
+        auto derived = container_of(inst, struct HirGetMemberInst, inst);
+        auto record = container_of(hir_type_pointee(derived->addr->type), struct HirRecordType, type);
+        return record->IsUnion ? derived->addr : nullptr;
+    }
+
+    default:
+        return nullptr;
+    }
+}
+
+static struct HirValue *zext_operand(struct Mirgen *ctx, struct HirValue *value)
+{
+    struct HirInst *inst = hir_value_inst(value);
+    if (!inst)
+        return nullptr;
+
+    struct HirValue *operand = unsugar_operand(ctx, inst);
+    if (operand)
+        return zext_operand(ctx, operand);
+
+    if (inst->kind != HIR_INST_BOOL_TO_INT && inst->kind != HIR_INST_INTEGRAL)
+        return nullptr;
+
+    auto derived = container_of(inst, struct HirCastInst, inst);
+    return derived->value->type->size == 1 ? derived->value : nullptr;
+}
+
+static bool eval_constant_integer(struct HirValue *value, s64 *result)
+{
+    if (value->kind != HIR_VALUE_INTEGER)
+        return false;
+
+    *result = mpi_to_u64(container_of(value, struct HirIntegerValue, value)->number);
+    return true;
+}
+
+static struct HirValue *eval_constant_offset(struct Mirgen *ctx, struct HirInst *inst, s64 *offset)
+{
+    struct HirValue *operand = unsugar_operand(ctx, inst);
+    if (operand)
+        return operand;
+
+    s64 index;
+    switch (inst->kind) {
+    case HIR_INST_GET_ELEMENT: {
+        auto derived = container_of(inst, struct HirGetElementInst, inst);
+        if (!eval_constant_integer(derived->index, &index))
+            return nullptr;
+
+        auto array = container_of(hir_type_pointee(derived->addr->type), struct HirArrayType, type);
+        *offset += index * hir_type_sizeof(array->elem);
+        return derived->addr;
+    }
+
+    case HIR_INST_GET_MEMBER: {
+        auto derived = container_of(inst, struct HirGetMemberInst, inst);
+        auto record = container_of(hir_type_pointee(derived->addr->type), struct HirRecordType, type);
+        struct HirFieldInfo *field = hir_type_field_at(record, derived->index);
+
+        bool is_bitfield = field->IsBitField && field->size != 0;
+        *offset += (is_bitfield ? hir_bitfield_storage(record, field).offset : field->offset) / 8;
+        return derived->addr;
+    }
+
+    case HIR_INST_PTR_STRIDE: {
+        auto derived = container_of(inst, struct HirGetElementInst, inst);
+        if (!eval_constant_integer(derived->index, &index))
+            return nullptr;
+
+        *offset += index * hir_type_sizeof(hir_type_pointee(derived->addr->type));
+        return derived->addr;
+    }
+
+    default:
+        return nullptr;
+    }
+}
+
+static struct HirGlobal *eval_constant_global(struct Mirgen *ctx, struct HirInst *inst, s64 *offset)
+{
+    *offset = 0;
+
+    while (inst) {
+        struct HirValue *addr = eval_constant_offset(ctx, inst, offset);
+        if (!addr)
+            return nullptr;
+
+        if (addr->kind == HIR_VALUE_GLOBAL) {
+            auto base = container_of(addr, struct HirGlobalValue, value);
+            *offset += base->offset;
+            return base->global;
+        }
+
+        inst = hir_value_inst(addr);
+    }
+
+    return nullptr;
+}
+
+static struct HirStoreInst *call_dst_store(struct HirCallInst *call)
+{
+    auto next = list_next_entry(&call->inst, node);
+    if (next->kind != HIR_INST_STORE || call->num_reads != 1)
+        return nullptr;
+
+    auto store = container_of(next, struct HirStoreInst, inst);
+    if (hir_value_inst(store->src) != &call->inst || !hir_type_is_aggregate(store->src->type))
+        return nullptr;
+
+    return store;
+}
+
+struct MirgenSkip {
+    size_t num_skips;
+    const void *key;
+    struct hlist_node node;
+};
+
+static struct MirgenSkip *mirgen_skip_lookup(struct Mirgen *ctx, const void *key)
+{
+    struct MirgenSkip *it;
+    hash_for_each_possible (ctx->skips, it, node, (uintptr_t)key) {
+        if (it->key == key)
+            return it;
+    }
+
+    return nullptr;
+}
+
+static void mirgen_skip(struct Mirgen *ctx, const void *key)
+{
+    struct MirgenSkip *found = mirgen_skip_lookup(ctx, key);
+    if (found) {
+        found->num_skips++;
+        return;
+    }
+
+    struct MirgenSkip *new = arena_bump(&ctx->arena, sizeof *new);
+    new->key = key;
+    new->num_skips = 1;
+    hash_add(ctx->skips, &new->node, (uintptr_t)key);
+}
+
+static void mirgen_skip_zext(struct Mirgen *ctx, struct HirValue *value)
+{
+    if (zext_operand(ctx, value))
+        mirgen_skip(ctx, hir_value_inst(value));
+}
+
+static void mirgen_skip_result(struct Mirgen *ctx, struct HirValue *addr)
+{
+    if (addr->kind == HIR_VALUE_RESULT && ctx->abi->result.info.kind == Ignore)
+        mirgen_skip(ctx, addr);
+}
+
+static size_t mirgen_num_skips(struct Mirgen *ctx, const void *key)
+{
+    struct MirgenSkip *found = mirgen_skip_lookup(ctx, key);
+    return found ? found->num_skips : 0;
+}
+
+static bool mirgen_is_skipped(struct Mirgen *ctx, struct HirInst *inst)
+{
+    size_t num_skips = mirgen_num_skips(ctx, inst);
+    return num_skips != 0 && num_skips >= inst->num_reads;
+}
+
+static void mirgen_skip_operands(struct Mirgen *ctx, struct HirInst *inst)
+{
+    switch (inst->kind) {
+    case HIR_INST_BITCAST:
+    case HIR_INST_BOOL_TO_INT:
+    case HIR_INST_INTEGRAL: {
+        struct HirValue *operand = unsugar_operand(ctx, inst);
+        if (operand && mirgen_is_skipped(ctx, inst)) {
+            mirgen_skip(ctx, hir_value_inst(operand));
+        }
+        break;
+    }
+
+    case HIR_INST_CALL: {
+        auto derived = container_of(inst, struct HirCallInst, inst);
+        for (size_t i = 0; i < derived->count; i++) {
+            struct HirValue *value = derived->args[i].value;
+            if (hir_type_is_aggregate(value->type)) {
+                mirgen_skip(ctx, hir_value_inst(value));
+            }
+        }
+
+        struct HirStoreInst *store = call_dst_store(derived);
+        if (store) {
+            mirgen_skip(ctx, &store->inst);
+            mirgen_skip_result(ctx, store->dst);
+        }
+        break;
+    }
+
+    case HIR_INST_INT_COMPLEX_TO_BOOL: {
+        auto derived = container_of(inst, struct HirUnaryInst, inst);
+        if (derived->value->kind != HIR_VALUE_COMPLEX)
+            break;
+
+        auto complex = container_of(derived->value, struct HirComplexValue, value);
+        mirgen_skip_zext(ctx, complex->real);
+        mirgen_skip_zext(ctx, complex->imag);
+        break;
+    }
+
+    case HIR_INST_INT_TO_BOOL: {
+        auto derived = container_of(inst, struct HirUnaryInst, inst);
+        mirgen_skip_zext(ctx, derived->value);
+        break;
+    }
+
+    case HIR_INST_LOAD: {
+        auto derived = container_of(inst, struct HirLoadInst, inst);
+        if (mirgen_is_skipped(ctx, inst)) {
+            mirgen_skip_result(ctx, derived->addr);
+        }
+        break;
+    }
+
+    case HIR_INST_RETURN: {
+        auto derived = container_of(inst, struct HirReturnInst, inst);
+        if (hir_type_is_aggregate(ctx->abi->result.type)) {
+            mirgen_skip(ctx, hir_value_inst(derived->value));
+        }
+        break;
+    }
+
+    default:
+        break;
+    }
+}
+
 static struct MirValue *mirgen_zero(struct Mirgen *ctx, struct MirType *type)
 {
     switch (type->kind) {
@@ -966,7 +1237,7 @@ static struct MirgenValue *mirgen_value(struct Mirgen *ctx, struct HirValue *val
     }
 
     case HIR_VALUE_RESULT:
-        return mirgen_value_new(ctx, ctx->result);
+        return mirgen_value_new(ctx, ctx->ret_place);
 
     case HIR_VALUE_INST: {
         auto derived = container_of(value, struct HirInstValue, value);
@@ -1232,20 +1503,14 @@ static struct MirValue *mirgen_ne(struct Mirgen *ctx, struct HirType *lane, stru
     return mir_emit_icmp_ne(&ctx->builder, lhs, rhs);
 }
 
-static struct MirValue *mirgen_int_to_bool(struct Mirgen *ctx, struct MirValue *value)
+static struct MirValue *mirgen_int_to_bool(struct Mirgen *ctx, struct HirValue *value)
 {
-    struct MirInst *inst = mir_emit_inst(value);
-    if (inst && inst->kind == MIR_INST_UEXTEND) {
-        struct MirValue *operand = mir_get_operand(inst, 0);
-        if (operand->type == mir_type_i1()) {
-            if (value->num_uses == 0)
-                mir_builder_unlink(&ctx->builder, ctx->builder.current, inst);
+    // note: Clang uses the original i1 of an extended i1 instead of comparing the extended value with zero.
+    struct HirValue *bit = zext_operand(ctx, value);
+    if (bit)
+        return mirgen_scalar(ctx, bit);
 
-            return operand;
-        }
-    }
-
-    return mir_emit_icmp_ne_imm(&ctx->builder, value, u64_to_mpi(0));
+    return mir_emit_icmp_ne_imm(&ctx->builder, mirgen_scalar(ctx, value), u64_to_mpi(0));
 }
 
 static struct MirValue *mirgen_integral(struct Mirgen *ctx, struct MirValue *value, struct HirType *from,
@@ -1580,7 +1845,85 @@ static void mirgen_emit_params(struct Mirgen *ctx, struct HirInst *inst)
     }
 }
 
-static struct MirValue *function_result_init(struct Mirgen *ctx)
+static struct HirInst *function_exit_inst(struct Mirgen *ctx, struct HirBlock *block)
+{
+    auto inst = list_last_entry(&block->insts, struct HirInst, node);
+    list_for_each_entry_continue_reverse (inst, &block->insts, node) {
+        if (inst->kind == HIR_INST_ALLOCA)
+            continue;
+
+        if (inst->kind == HIR_INST_PARAMS && ctx->abi->num_args == 0)
+            continue;
+
+        s64 offset;
+        if (unsugar_operand(ctx, inst) || eval_constant_global(ctx, inst, &offset))
+            continue;
+
+        return inst;
+    }
+
+    return nullptr;
+}
+
+static struct HirValue *function_exit_value(struct Mirgen *ctx, struct HirBlock *block)
+{
+    struct ArgEntry *entry = &ctx->abi->result;
+    if (!hir_type_is_scalar(entry->type) || entry->info.coercion)
+        return nullptr;
+
+    if (entry->info.kind != Direct && entry->info.kind != Extend)
+        return nullptr;
+
+    auto exit = list_last_entry(&block->insts, struct HirInst, node);
+    if (exit->kind == HIR_INST_RETURN)
+        return container_of(exit, struct HirReturnInst, inst)->value;
+
+    struct HirInst *last = function_exit_inst(ctx, block);
+    if (!last || last->kind != HIR_INST_STORE)
+        return nullptr;
+
+    auto store = container_of(last, struct HirStoreInst, inst);
+    if (store->dst->kind != HIR_VALUE_RESULT)
+        return nullptr;
+
+    mirgen_skip(ctx, last);
+    mirgen_skip(ctx, store->dst);
+    return store->src;
+}
+
+static bool function_exits_init(struct Mirgen *ctx, struct HirFunction *function)
+{
+    size_t count = 0;
+    struct HirBlock *exit = nullptr;
+    struct HirBlock *epilog = nullptr;
+
+    struct HirBlock *it;
+    list_for_each_entry (it, &function->blocks, node) {
+        auto last = list_last_entry(&it->insts, struct HirInst, node);
+        if (last->kind != HIR_INST_RETURN && last->kind != HIR_INST_RETURN_IMPLICIT)
+            continue;
+
+        exit = it;
+        count++;
+
+        if (last->kind == HIR_INST_RETURN_IMPLICIT && !function_exit_inst(ctx, it)) {
+            epilog = it;
+        }
+    }
+
+    ctx->epilog = nullptr;
+    ctx->ret_value = nullptr;
+
+    if (count > 1) {
+        ctx->epilog = epilog ? mirgen_block(ctx, epilog) : mir_block_new(&ctx->builder);
+    } else if (count == 1) {
+        ctx->ret_value = function_exit_value(ctx, exit);
+    }
+
+    return count != 0 && !ctx->ret_value;
+}
+
+static struct MirValue *function_result_init(struct Mirgen *ctx, struct HirFunction *function, bool has_epilog)
 {
     struct ArgEntry *entry = &ctx->abi->result;
     struct HirType *type = entry->type;
@@ -1593,33 +1936,22 @@ static struct MirValue *function_result_init(struct Mirgen *ctx)
     if (hir_type_is_void(type))
         return nullptr;
 
+    struct HirResultValue *result = function->result;
+    bool used = result->num_reads > mirgen_num_skips(ctx, &result->value);
+    bool returned = has_epilog && entry->info.kind != Ignore;
+
+    if (!used && !returned)
+        return nullptr;
+
     if (hir_type_is_bool_or_integer(type))
         return mir_emit_alloca(&ctx->builder, mirgen_type(ctx, type), type->alignment);
 
     return mirgen_alloca(ctx, type);
 }
 
-static struct MirValue *function_return_value(struct Mirgen *ctx)
+static bool function_result_unpadded(struct Mirgen *ctx, struct HirValue *addr)
 {
-    struct ArgEntry *entry = &ctx->abi->result;
-    struct HirType *type = entry->type;
-    struct MirType *storage = mirgen_type(ctx, type);
-
-    if (entry->info.coercion)
-        return mirgen_coerced_load(ctx, ctx->result, storage, entry);
-
-    struct MirBlock *current = ctx->builder.current;
-    struct MirInst *last = list_last_entry_or_null(&current->insts, struct MirInst, node);
-
-    if (last != nullptr && last->kind == MIR_INST_STORE) {
-        auto store = container_of(last, struct StoreInst, inst);
-        if (store->dst == ctx->result) {
-            mir_builder_unlink(&ctx->builder, current, last);
-            return store->src;
-        }
-    }
-
-    return mir_emit_load(&ctx->builder, storage, ctx->result, type->alignment);
+    return addr->kind == HIR_VALUE_RESULT && hir_type_is_bool_or_integer(ctx->abi->result.type);
 }
 
 static void function_epilog(struct Mirgen *ctx)
@@ -1629,14 +1961,24 @@ static void function_epilog(struct Mirgen *ctx)
 
     switch (entry->info.kind) {
     case Direct:
-    case Extend:
-        mir_emit_return(&ctx->builder, function_return_value(ctx));
+    case Extend: {
+        struct MirType *storage = mirgen_type(ctx, type);
+
+        struct MirValue *value;
+        if (entry->info.coercion) {
+            value = mirgen_coerced_load(ctx, ctx->ret_place, storage, entry);
+        } else {
+            value = mir_emit_load(&ctx->builder, storage, ctx->ret_place, type->alignment);
+        }
+
+        mir_emit_return(&ctx->builder, value);
         return;
+    }
 
     case Indirect:
         if (hir_type_is_complex(type) || hir_type_is_vector(type)) {
-            struct MirgenValue *value = mirgen_load_scalar(ctx, type, ctx->result);
-            mirgen_store_scalar(ctx, type, ctx->result, value);
+            struct MirgenValue *value = mirgen_load_scalar(ctx, type, ctx->ret_place);
+            mirgen_store_scalar(ctx, type, ctx->ret_place, value);
         }
 
         mir_emit_return(&ctx->builder, nullptr);
@@ -1648,102 +1990,65 @@ static void function_epilog(struct Mirgen *ctx)
     }
 }
 
-static void function_return_block(struct Mirgen *ctx)
+static void mirgen_emit_return_implicit(struct Mirgen *ctx)
 {
-    struct MirBlock *bb_return = ctx->epilog;
-    if (!list_empty(&bb_return->node) || list_empty(&bb_return->preds))
-        return;
+    if (ctx->ret_value) {
+        mir_emit_return(&ctx->builder, mirgen_scalar(ctx, ctx->ret_value));
+    } else if (ctx->epilog && ctx->epilog != ctx->builder.current) {
+        mir_emit_br(&ctx->builder, ctx->epilog);
+    } else {
+        function_epilog(ctx);
+    }
+}
 
-    if (list_is_singular(&bb_return->preds)) {
-        auto pred = list_first_entry(&bb_return->preds, struct MirBlockPred, node);
-        auto inst = list_last_entry(&pred->block->insts, struct MirInst, node);
-        mir_builder_unlink(&ctx->builder, pred->block, inst);
-        mir_builder_switch(&ctx->builder, pred->block);
-        return;
+static void mirgen_emit_return(struct Mirgen *ctx, struct HirReturnInst *inst)
+{
+    struct HirType *type = ctx->abi->result.type;
+    if (ctx->ret_place && !ctx->ret_value && !hir_type_is_aggregate(type)) {
+        if (hir_type_is_complex(type) || ctx->abi->result.info.kind == Indirect) {
+            mirgen_store_scalar(ctx, type, ctx->ret_place, mirgen_value(ctx, inst->value));
+        } else {
+            mir_emit_store(&ctx->builder, ctx->ret_place, mirgen_scalar(ctx, inst->value), type->alignment);
+        }
     }
 
-    mir_builder_append(&ctx->builder, bb_return);
+    mirgen_emit_return_implicit(ctx);
 }
 
 static void function_end(struct Mirgen *ctx)
 {
-    function_return_block(ctx);
-
-    if (ctx->builder.current != nullptr)
+    if (ctx->epilog && list_empty(&ctx->epilog->node)) {
+        mir_builder_append(&ctx->builder, ctx->epilog);
         function_epilog(ctx);
-
-    struct MirInst *alloca = ctx->result ? mir_emit_inst(ctx->result) : nullptr;
-    if (alloca != nullptr && ctx->result->num_uses == 0) {
-        auto block = list_first_entry(&ctx->builder.function->blocks, struct MirBlock, node);
-        mir_builder_unlink(&ctx->builder, block, alloca);
     }
 
     mir_builder_dispose(&ctx->builder);
 }
 
-static bool eval_integer_constant(struct MirValue *value, s64 *result)
+static struct MirValue *mirgen_global_ptr(struct Mirgen *ctx, struct HirGlobal *global, s64 offset)
 {
-    if (value->kind != MIR_VALUE_INTEGER)
-        return false;
-
-    *result = mpi_to_u64(mir_integer_constant(value));
-    return true;
-}
-
-static bool eval_constant_global(struct MirValue *value, struct MirGlobal **global, s64 *offset)
-{
-    if (value->kind == MIR_VALUE_GLOBAL) {
-        auto base = container_of(value, struct MirGlobalValue, value);
-        *global = base->global;
-        *offset = base->offset;
-        return true;
-    }
-
-    struct MirInst *inst = mir_emit_inst(value);
-    if (!inst || inst->kind != MIR_INST_GETELEMENTPTR)
-        return false;
-
-    auto gep = container_of(inst, struct GetElementPtrInst, inst);
-    if (gep->type != mir_type_i8() || gep->count != 1)
-        return false;
-
-    s64 index;
-    if (!eval_integer_constant(gep->indices[0], &index))
-        return false;
-
-    if (!eval_constant_global(gep->addr, global, offset))
-        return false;
-
-    *offset += index;
-    return true;
-}
-
-static struct MirValue *mirgen_global_ptr(struct Mirgen *ctx, struct MirValue *addr, struct MirGlobal *global,
-                                          s64 offset)
-{
-    struct MirInst *inst = mir_emit_inst(addr);
-    if (inst && addr->num_uses == 0)
-        mir_builder_unlink(&ctx->builder, ctx->builder.current, inst);
-
-    struct MirValue *base = mir_emit_global(ctx->module, global, 0);
+    struct MirValue *base = mir_emit_global(ctx->module, mirgen_get(ctx, global), 0);
     return mirgen_addr_offset(ctx, base, offset);
 }
 
-static struct MirValue *mirgen_get_element(struct Mirgen *ctx, struct HirArrayType *array, struct MirValue *addr,
-                                           struct MirValue *index)
+static struct MirgenValue *mirgen_emit_get_element(struct Mirgen *ctx, struct HirGetElementInst *inst)
 {
-    s64 value, offset;
-    struct MirGlobal *global;
+    // note: Clang folds the address of a member or an element of a global into the global plus a byte offset.
+    s64 offset;
+    struct HirGlobal *global = eval_constant_global(ctx, &inst->inst, &offset);
 
-    if (eval_integer_constant(index, &value) && eval_constant_global(addr, &global, &offset))
-        return mirgen_global_ptr(ctx, addr, global, offset + value * hir_type_sizeof(array->elem));
+    if (global)
+        return mirgen_value_new(ctx, mirgen_global_ptr(ctx, global, offset));
+
+    struct MirValue *addr = mirgen_scalar(ctx, inst->addr);
+    struct MirType *type = mirgen_type(ctx, hir_type_pointee(inst->addr->type));
 
     struct MirValue *indices[] = {
         mir_emit_integer(ctx->module, mir_type_i64(), u64_to_mpi(0)),
-        index,
+        mirgen_scalar(ctx, inst->index),
     };
 
-    return mir_emit_getelementptr(&ctx->builder, mirgen_type(ctx, &array->type), addr, indices, 2);
+    return mirgen_value_new(ctx, mir_emit_getelementptr(&ctx->builder, type, addr, indices, 2));
 }
 
 struct MirValue *mirgen_get_member(struct Mirgen *ctx, struct HirRecordType *record, struct MirValue *addr,
@@ -1753,34 +2058,40 @@ struct MirValue *mirgen_get_member(struct Mirgen *ctx, struct HirRecordType *rec
         return addr;
 
     struct HirFieldInfo *field = hir_type_field_at(record, index);
-    bool is_bitfield = field->IsBitField && field->size != 0;
-    u64 value = is_bitfield ? hir_bitfield_storage(record, field).offset : field->offset;
-
-    s64 offset;
-    struct MirGlobal *global;
-
-    if (eval_constant_global(addr, &global, &offset))
-        return mirgen_global_ptr(ctx, addr, global, offset + value / 8);
-
     struct MirgenRecord *layout = mirgen_record_type(ctx, record);
     size_t mir_index = layout->indexes[index];
 
-    if (is_bitfield && mir_index == 0)
+    if (field->IsBitField && field->size != 0 && mir_index == 0)
         return addr;
 
     return mirgen_member_ptr(ctx, &layout->type->type, addr, mir_index);
 }
 
-static struct MirValue *mirgen_ptr_stride(struct Mirgen *ctx, struct HirType *type, struct MirValue *addr,
-                                          struct MirValue *index)
+static struct MirgenValue *mirgen_emit_get_member(struct Mirgen *ctx, struct HirGetMemberInst *inst)
 {
-    s64 value, offset;
-    struct MirGlobal *global;
+    s64 offset;
+    struct HirGlobal *global = eval_constant_global(ctx, &inst->inst, &offset);
 
-    if (eval_integer_constant(index, &value) && eval_constant_global(addr, &global, &offset))
-        return mirgen_global_ptr(ctx, addr, global, offset + value * hir_type_sizeof(type));
+    if (global)
+        return mirgen_value_new(ctx, mirgen_global_ptr(ctx, global, offset));
 
-    return mir_emit_getelementptr(&ctx->builder, mirgen_type(ctx, type), addr, &index, 1);
+    struct MirValue *addr = mirgen_scalar(ctx, inst->addr);
+    auto record = container_of(hir_type_pointee(inst->addr->type), struct HirRecordType, type);
+    return mirgen_value_new(ctx, mirgen_get_member(ctx, record, addr, inst->index));
+}
+
+static struct MirgenValue *mirgen_emit_ptr_stride(struct Mirgen *ctx, struct HirGetElementInst *inst)
+{
+    s64 offset;
+    struct HirGlobal *global = eval_constant_global(ctx, &inst->inst, &offset);
+
+    if (global)
+        return mirgen_value_new(ctx, mirgen_global_ptr(ctx, global, offset));
+
+    struct MirType *type = mirgen_type(ctx, hir_type_pointee(inst->addr->type));
+    struct MirValue *addr = mirgen_scalar(ctx, inst->addr);
+    struct MirValue *index = mirgen_scalar(ctx, inst->index);
+    return mirgen_value_new(ctx, mir_emit_getelementptr(&ctx->builder, type, addr, &index, 1));
 }
 
 static void call_store_record(struct Mirgen *ctx, struct MirValue *addr, struct MirValue *value)
@@ -1850,15 +2161,7 @@ static size_t call_argument(struct Mirgen *ctx, struct MirValue *result[], struc
 {
     struct ArgInfo *abi = &entry->info;
     struct HirType *type = entry->type;
-
-    struct MirValue *addr = nullptr;
-    if (hir_type_is_aggregate(type)) {
-        struct MirInst *load = mir_emit_inst(value->real);
-        assert(load->kind == MIR_INST_LOAD && value->real->num_uses == 0);
-
-        addr = mir_get_operand(load, 0);
-        mir_builder_unlink(&ctx->builder, ctx->builder.current, load);
-    }
+    struct MirValue *addr = value->real;
 
     switch (abi->kind) {
     case Direct: {
@@ -1907,7 +2210,8 @@ static size_t call_argument(struct Mirgen *ctx, struct MirValue *result[], struc
 }
 
 static struct MirgenValue *mirgen_call(struct Mirgen *ctx, struct FunctionInfo *info, bool variadic,
-                                       struct MirValue *callee, struct MirgenValue *args[], const bool hasLV[])
+                                       struct MirValue *callee, struct MirgenValue *args[], const bool hasLV[],
+                                       struct MirValue *dst)
 {
     struct MirFunctionType *mir_type = mirgen_function_type(ctx, info, variadic);
     callee = mir_emit_bitcast(&ctx->builder, callee, &mir_type->type);
@@ -1917,23 +2221,19 @@ static struct MirgenValue *mirgen_call(struct Mirgen *ctx, struct FunctionInfo *
         num_varargs += argument_num_params(&info->args[i]);
     }
 
-    struct HirType *type = info->result.type;
     struct ArgInfo *abi = &info->result.info;
-    struct MirValue *sret = nullptr;
-
-    if (abi->kind == Indirect) {
-        sret = mirgen_alloca(ctx, type);
-    }
-
-    if (hir_type_is_aggregate(type) && abi->kind == Ignore)
-        mirgen_alloca(ctx, type);
+    struct HirType *type = info->result.type;
 
     size_t num_params = mir_type->count + num_varargs;
     struct MirValue **params = arena_bump(&ctx->arena, num_params * sizeof(struct MirValue *));
 
     size_t index = 0;
-    if (sret) {
-        params[index++] = sret;
+    if (abi->kind == Indirect) {
+        if (!dst) {
+            dst = mirgen_alloca(ctx, type);
+        }
+
+        params[index++] = dst;
     }
 
     for (size_t i = 0; i < info->num_args; i++) {
@@ -1948,11 +2248,23 @@ static struct MirgenValue *mirgen_call(struct Mirgen *ctx, struct FunctionInfo *
     }
 
     struct MirValue *result = mir_emit_call(&ctx->builder, callee, params, num_params, varargs);
-    if (hir_type_is_aggregate(type) || hir_type_is_void(type))
-        return mirgen_value_new(ctx, result);
+    if (hir_type_is_void(type))
+        return nullptr;
+
+    if (hir_type_is_aggregate(type)) {
+        if (!dst || abi->kind == Ignore) {
+            dst = mirgen_alloca(ctx, type);
+        }
+
+        if (abi->kind == Direct) {
+            call_store_result(ctx, dst, result, &info->result);
+        }
+
+        return mirgen_value_new(ctx, dst);
+    }
 
     if (abi->kind == Indirect)
-        return mirgen_load_scalar(ctx, type, sret);
+        return mirgen_load_scalar(ctx, type, dst);
 
     if (hir_type_is_complex(type) && mir_type_is_struct(result->type)) {
         struct MirValue *real = mir_emit_extract_member(&ctx->builder, result, 0);
@@ -1983,39 +2295,31 @@ static struct MirgenValue *mirgen_emit_call(struct Mirgen *ctx, struct HirCallIn
         struct HirValue *value = inst->args[i].value;
         hasLV[i] = inst->args[i].hasLV;
         types[i] = i < type->count ? type->params[i] : value->type;
+
+        if (hir_type_is_aggregate(value->type)) {
+            // note: Clang passes a struct argument by the address it is read from, without loading the struct.
+            auto inst = hir_value_inst(value);
+            value = container_of(inst, struct HirLoadInst, inst)->addr;
+        }
+
         args[i] = mirgen_value(ctx, value);
     }
 
     struct MirValue *callee = mirgen_scalar(ctx, inst->callee);
     struct FunctionInfo *info = abi_function_info(ctx, type->result, types, count, type->count);
-    struct MirgenValue *value = mirgen_call(ctx, info, type->variadic, callee, args, hasLV);
 
-    // note: an aggregate result that nothing uses still gets its storage.
-    if (hir_type_is_aggregate(type->result) && inst->num_uses == 0 && value->real->type != nullptr) {
-        struct MirValue *addr = mirgen_alloca(ctx, type->result);
-        call_store_result(ctx, addr, value->real, &info->result);
-    }
+    // note: Clang writes the struct result of a call directly to the destination it is stored to.
+    struct HirStoreInst *store = call_dst_store(inst);
+    struct MirValue *dst = store ? mirgen_scalar(ctx, store->dst) : nullptr;
+    struct MirgenValue *value = mirgen_call(ctx, info, type->variadic, callee, args, hasLV, dst);
 
-    return value;
-}
+    if (!hir_type_is_aggregate(type->result))
+        return value;
 
-struct MirgenBlock {
-    struct MirBlock *first;
-    struct MirBlock *last;
-};
+    if (store || inst->num_reads == 0)
+        return nullptr;
 
-static struct MirBlock *mirgen_block(struct Mirgen *ctx, struct HirBlock *block)
-{
-    struct MirgenBlock *found = mirgen_lookup(ctx, block);
-    if (found)
-        return found->first;
-
-    struct MirgenBlock *new = arena_bump(&ctx->arena, sizeof *new);
-    new->first = mir_block_new(&ctx->builder);
-    new->last = new->first;
-
-    mirgen_put(ctx, block, new);
-    return new->first;
+    return mirgen_load(ctx, type->result, value->real);
 }
 
 static void mirgen_emit_atomic_clear(struct Mirgen *ctx, struct HirAtomicFlagInst *inst)
@@ -2036,7 +2340,7 @@ static struct MirgenValue *mirgen_emit_atomic_test_and_set(struct Mirgen *ctx, s
 
     struct MirValue *one = mir_emit_integer(ctx->module, mir_type_i8(), u64_to_mpi(1));
     struct MirValue *old = mir_emit_atomic_xchg(&ctx->builder, addr, one, alignment, ordering);
-    return mirgen_value_new(ctx, mirgen_int_to_bool(ctx, old));
+    return mirgen_value_new(ctx, mir_emit_icmp_ne_imm(&ctx->builder, old, u64_to_mpi(0)));
 }
 
 static struct MirgenValue *mirgen_emit_atomic_cmpxchg(struct Mirgen *ctx, struct HirCmpXchgInst *inst)
@@ -2235,7 +2539,7 @@ static struct MirgenValue *complex_runtime_call(struct Mirgen *ctx, const char *
         mirgen_value_new(ctx, rhs->imag),
     };
 
-    return mirgen_call(ctx, info, false, callee, args, hasLV);
+    return mirgen_call(ctx, info, false, callee, args, hasLV, nullptr);
 }
 
 static const char *complex_mul_name(struct HirType *elem)
@@ -2468,9 +2772,17 @@ static struct MirgenValue *mirgen_emit_float_complex_to_bool(struct Mirgen *ctx,
 
 static struct MirgenValue *mirgen_emit_int_complex_to_bool(struct Mirgen *ctx, struct HirUnaryInst *inst)
 {
-    struct MirgenValue *value = mirgen_value(ctx, inst->value);
-    struct MirValue *real = mirgen_int_to_bool(ctx, value->real);
-    struct MirValue *imag = mirgen_int_to_bool(ctx, value->imag);
+    struct MirValue *real, *imag;
+    if (inst->value->kind == HIR_VALUE_COMPLEX) {
+        auto complex = container_of(inst->value, struct HirComplexValue, value);
+        real = mirgen_int_to_bool(ctx, complex->real);
+        imag = mirgen_int_to_bool(ctx, complex->imag);
+    } else {
+        struct MirgenValue *value = mirgen_value(ctx, inst->value);
+        real = mir_emit_icmp_ne_imm(&ctx->builder, value->real, u64_to_mpi(0));
+        imag = mir_emit_icmp_ne_imm(&ctx->builder, value->imag, u64_to_mpi(0));
+    }
+
     return mirgen_value_new(ctx, mir_emit_bor(&ctx->builder, real, imag));
 }
 
@@ -2578,7 +2890,7 @@ static struct MirgenValue *mirgen_emit_extract_member(struct Mirgen *ctx, struct
 
     struct MirValue *member = mir_emit_extract_member(&ctx->builder, record, index);
     if (hir_type_is_bool(field->type) && member->type != mir_type_i1()) {
-        member = mirgen_int_to_bool(ctx, member);
+        member = mir_emit_icmp_ne_imm(&ctx->builder, member, u64_to_mpi(0));
     }
 
     if (hir_type_is_complex(field->type)) {
@@ -2644,46 +2956,6 @@ static struct MirgenValue *mirgen_emit_phi(struct Mirgen *ctx, struct HirPhiInst
 
     struct MirType *type = mirgen_type(ctx, inst->type);
     return mirgen_value_new(ctx, mir_emit_phi(&ctx->builder, type));
-}
-
-static void mirgen_emit_return(struct Mirgen *ctx, struct HirReturnInst *inst)
-{
-    if (!inst->value || hir_type_is_void(inst->value->type)) {
-        mir_emit_br(&ctx->builder, ctx->epilog);
-        return;
-    }
-
-    struct HirType *type = inst->value->type;
-    struct MirgenValue *value = mirgen_value(ctx, inst->value);
-
-    if (hir_type_is_aggregate(type)) {
-        struct MirInst *load = mir_emit_inst(value->real);
-        assert(load->kind == MIR_INST_LOAD && value->real->num_uses == 0);
-        assert(mir_get_operand(load, 0) == ctx->result);
-        mir_builder_unlink(&ctx->builder, ctx->builder.current, load);
-    } else if (hir_type_is_complex(type) || ctx->abi->result.info.kind == Indirect) {
-        mirgen_store_scalar(ctx, type, ctx->result, value);
-    } else {
-        mir_emit_store(&ctx->builder, ctx->result, value->real, type->alignment);
-    }
-
-    mir_emit_br(&ctx->builder, ctx->epilog);
-}
-
-static void mirgen_emit_return_implicit(struct Mirgen *ctx)
-{
-    // todo: remove the return_implicit instruction.
-    // note: Clang uses an empty block at the end of the function body as the return block.
-
-    struct MirBlock *current = ctx->builder.current;
-    if (list_empty(&current->insts) && list_empty(&ctx->epilog->node)) {
-        mir_block_replace(ctx->epilog, current);
-        ctx->epilog = current;
-        function_epilog(ctx);
-        return;
-    }
-
-    mir_emit_br(&ctx->builder, ctx->epilog);
 }
 
 static struct MirValue *rotate_amount(struct Mirgen *ctx, struct HirBinaryInst *inst)
@@ -2785,15 +3057,6 @@ static bool hir_value_is_constant(struct HirValue *value)
     return value->kind != HIR_VALUE_RESULT && value->kind != HIR_VALUE_INST;
 }
 
-static bool function_result_unpadded(struct Mirgen *ctx, struct HirValue *addr)
-{
-    struct ArgEntry *entry = &ctx->abi->result;
-    if (addr->kind != HIR_VALUE_RESULT || entry->info.kind == Indirect)
-        return false;
-
-    return hir_type_is_bool_or_integer(entry->type);
-}
-
 static void mirgen_emit_store(struct Mirgen *ctx, struct HirStoreInst *inst)
 {
     struct HirType *type = inst->src->type;
@@ -2805,24 +3068,6 @@ static void mirgen_emit_store(struct Mirgen *ctx, struct HirStoreInst *inst)
         src = mirgen_value_new(ctx, mirgen_constant(ctx, inst->src));
     } else {
         src = mirgen_value(ctx, inst->src);
-    }
-
-    struct MirInst *call = mir_emit_inst(src->real);
-    if (hir_type_is_aggregate(type) && call && call->kind == MIR_INST_CALL) {
-        struct ArgEntry result = {.type = type, .info = abi_return_info(ctx, type)};
-        if (result.info.kind == Indirect) {
-            struct MirValue *sret = mir_get_operand(call, 0);
-            mir_set_operand(call, 0, dst);
-
-            auto entry = list_first_entry(&ctx->builder.function->blocks, struct MirBlock, node);
-            mir_builder_unlink(&ctx->builder, entry, mir_emit_inst(sret));
-            return;
-        }
-
-        if (result.info.kind != Ignore)
-            call_store_result(ctx, dst, src->real, &result);
-
-        return;
     }
 
     struct MirInst *store;
@@ -3599,17 +3844,12 @@ static struct MirgenValue *mirgen_inst(struct Mirgen *ctx, struct HirInst *inst)
 
     case HIR_INST_GET_ELEMENT: {
         auto derived = container_of(inst, struct HirGetElementInst, inst);
-        auto array = container_of(hir_type_pointee(derived->addr->type), struct HirArrayType, type);
-        struct MirValue *addr = mirgen_scalar(ctx, derived->addr);
-        struct MirValue *index = mirgen_scalar(ctx, derived->index);
-        return mirgen_value_new(ctx, mirgen_get_element(ctx, array, addr, index));
+        return mirgen_emit_get_element(ctx, derived);
     }
 
     case HIR_INST_GET_MEMBER: {
         auto derived = container_of(inst, struct HirGetMemberInst, inst);
-        auto record = container_of(hir_type_pointee(derived->addr->type), struct HirRecordType, type);
-        struct MirValue *addr = mirgen_scalar(ctx, derived->addr);
-        return mirgen_value_new(ctx, mirgen_get_member(ctx, record, addr, derived->index));
+        return mirgen_emit_get_member(ctx, derived);
     }
 
     case HIR_INST_GT: {
@@ -3658,8 +3898,7 @@ static struct MirgenValue *mirgen_inst(struct Mirgen *ctx, struct HirInst *inst)
 
     case HIR_INST_INT_TO_BOOL: {
         auto derived = container_of(inst, struct HirUnaryInst, inst);
-        struct MirValue *value = mirgen_scalar(ctx, derived->value);
-        return mirgen_value_new(ctx, mirgen_int_to_bool(ctx, value));
+        return mirgen_value_new(ctx, mirgen_int_to_bool(ctx, derived->value));
     }
 
     case HIR_INST_INT_TO_FLOAT: {
@@ -4018,10 +4257,7 @@ static struct MirgenValue *mirgen_inst(struct Mirgen *ctx, struct HirInst *inst)
 
     case HIR_INST_PTR_STRIDE: {
         auto derived = container_of(inst, struct HirGetElementInst, inst);
-        struct HirType *type = hir_type_pointee(derived->addr->type);
-        struct MirValue *addr = mirgen_scalar(ctx, derived->addr);
-        struct MirValue *index = mirgen_scalar(ctx, derived->index);
-        return mirgen_value_new(ctx, mirgen_ptr_stride(ctx, type, addr, index));
+        return mirgen_emit_ptr_stride(ctx, derived);
     }
 
     case HIR_INST_PTR_TO_BOOL: {
@@ -4530,6 +4766,9 @@ static void mirgen_block_insts(struct Mirgen *ctx, struct HirBlock *block)
 
     struct HirInst *inst;
     list_for_each_entry (inst, &block->insts, node) {
+        if (mirgen_is_skipped(ctx, inst))
+            continue;
+
         struct MirgenValue *value = mirgen_inst(ctx, inst);
         if (value)
             mirgen_result_put(ctx, inst, 0, value);
@@ -4564,22 +4803,38 @@ static void mirgen_function(struct Mirgen *ctx, struct HirFunction *function)
     ctx->abi = abi_function_info(ctx, type->result, type->params, type->count, type->count);
     mir_builder_init(&ctx->builder, ctx->module, mirgen_get(ctx, function));
 
+    // note: to match the LLVM IR of Clang, conditions, struct calls, and returns must not leave behind the zext, load,
+    //       and store instructions that they bypass. a created MIR instruction is never erased, so whether to create
+    //       each one must be decided before lowering. this depends on the later instructions that read its result, so
+    //       the instructions are visited in reverse.
+
+    struct HirBlock *it;
+    list_for_each_entry_reverse (it, &function->blocks, node) {
+        struct HirInst *inst;
+        list_for_each_entry_reverse (inst, &it->insts, node) {
+            mirgen_skip_operands(ctx, inst);
+        }
+    }
+
+    // note: Clang erases the return block and the return slot at the end if they are not needed, so whether to create
+    //       them is decided before lowering the body.
+
     auto entry = list_first_entry(&function->blocks, struct HirBlock, node);
     mir_builder_append(&ctx->builder, mirgen_block(ctx, entry));
 
-    ctx->epilog = mir_block_new(&ctx->builder);
-    ctx->result = function_result_init(ctx);
+    bool has_epilog = function_exits_init(ctx, function);
+    ctx->ret_place = function_result_init(ctx, function, has_epilog);
     mirgen_block_insts(ctx, entry);
 
-    struct HirBlock *it = entry;
-    list_for_each_entry_continue (it, &function->blocks, node) {
-        mir_builder_append(&ctx->builder, mirgen_block(ctx, it));
-        mirgen_block_insts(ctx, it);
+    struct HirBlock *block = entry;
+    list_for_each_entry_continue (block, &function->blocks, node) {
+        mir_builder_append(&ctx->builder, mirgen_block(ctx, block));
+        mirgen_block_insts(ctx, block);
     }
 
-    list_for_each_entry (it, &function->blocks, node) {
+    list_for_each_entry (block, &function->blocks, node) {
         struct HirInst *inst;
-        list_for_each_entry (inst, &it->insts, node) {
+        list_for_each_entry (inst, &block->insts, node) {
             if (inst->kind != HIR_INST_PHI)
                 break;
 

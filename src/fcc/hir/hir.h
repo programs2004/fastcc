@@ -399,12 +399,21 @@ struct HirGlobalValue {
 
 struct HirValue *hir_emit_global(struct HirModule *ctx, struct HirGlobal *global, s64 offset);
 
+struct HirResultValue {
+    union {
+        struct HirValue;
+        struct HirValue value;
+    };
+
+    size_t num_reads;
+};
+
 struct HirFunction {
     bool always_inline;
     bool mangling;
     enum HirLinkageKind linkage;
     const char *name;
-    struct HirValue *result;
+    struct HirResultValue *result;
     struct HirFunctionType *type;
     struct list_head blocks;
     struct list_head node;
@@ -666,7 +675,7 @@ struct HirInst {
         HIR_ATOMIC_SEQ_CST,
     } ordering : 3;
 
-    size_t num_uses;
+    size_t num_reads;
     struct list_head node;
 };
 

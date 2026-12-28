@@ -12,9 +12,11 @@ struct Mirgen {
     struct MirBuilder builder;
 
     struct MirBlock *epilog;
-    struct MirValue *result;
+    struct MirValue *ret_place;
+    struct HirValue *ret_value;
     struct FunctionInfo *abi;
 
+    DECLARE_HASHTABLE(skips, 14);
     DECLARE_HASHTABLE(entries, 16);
     DECLARE_HASHTABLE(results, 16);
 };
