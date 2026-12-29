@@ -41,6 +41,15 @@ static void pp_lexer_advance(struct pp_lexer *ctx, const char *end)
     ctx->source = end;
 }
 
+static void pp_lexer_space(struct pp_lexer *ctx)
+{
+    const char *end = ctx->source + 1;
+    while (*end == ' ' || *end == '\t')
+        end++;
+
+    pp_lexer_advance(ctx, end);
+}
+
 static const char *pp_lexer_splice_newline(const char *source)
 {
     if (*source != '\\')
@@ -765,7 +774,7 @@ bool pp_lexer_next(struct pp_lexer *ctx, struct pp_token *token)
         case '\f':
         case '\r':
             ctx->space = true;
-            pp_lexer_match(ctx);
+            pp_lexer_space(ctx);
             continue;
 
         case '\\':
@@ -909,7 +918,7 @@ void pp_lexer_skip(struct pp_lexer *ctx)
         case '\v':
         case '\f':
         case '\r':
-            pp_lexer_match(ctx);
+            pp_lexer_space(ctx);
             continue;
 
         case '\\':
