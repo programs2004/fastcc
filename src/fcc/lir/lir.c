@@ -20,139 +20,139 @@ void lir_module_dispose(struct LirModule *ctx)
     arena_dispose(&ctx->arena);
 }
 
-struct LirType *lir_type_i8(void)
+struct LirType lir_type_i8(void)
 {
-    static struct LirType ty_i8 = {.kind = LIR_TYPE_I8};
-    return &ty_i8;
+    return (struct LirType){LIR_TYPE_I8, 1, 1};
 }
 
-struct LirType *lir_type_i16(void)
+struct LirType lir_type_i8x2(void)
 {
-    static struct LirType ty_i16 = {.kind = LIR_TYPE_I16};
-    return &ty_i16;
+    return (struct LirType){LIR_TYPE_I8X2, 2, 2};
 }
 
-struct LirType *lir_type_i32(void)
+struct LirType lir_type_i8x4(void)
 {
-    static struct LirType ty_i32 = {.kind = LIR_TYPE_I32};
-    return &ty_i32;
+    return (struct LirType){LIR_TYPE_I8X4, 4, 4};
 }
 
-struct LirType *lir_type_i64(void)
+struct LirType lir_type_i8x8(void)
 {
-    static struct LirType ty_i64 = {.kind = LIR_TYPE_I64};
-    return &ty_i64;
+    return (struct LirType){LIR_TYPE_I8X8, 8, 8};
 }
 
-struct LirType *lir_type_i128(void)
+struct LirType lir_type_i8x16(void)
 {
-    static struct LirType ty_i128 = {.kind = LIR_TYPE_I128};
-    return &ty_i128;
+    return (struct LirType){LIR_TYPE_I8X16, 16, 16};
 }
 
-struct LirType *lir_type_f16(void)
+struct LirType lir_type_i16(void)
 {
-    static struct LirType ty_f16 = {.kind = LIR_TYPE_F16};
-    return &ty_f16;
+    return (struct LirType){LIR_TYPE_I16, 2, 2};
 }
 
-struct LirType *lir_type_f32(void)
+struct LirType lir_type_i16x2(void)
 {
-    static struct LirType ty_f32 = {.kind = LIR_TYPE_F32};
-    return &ty_f32;
+    return (struct LirType){LIR_TYPE_I16X2, 4, 4};
 }
 
-struct LirType *lir_type_f64(void)
+struct LirType lir_type_i16x4(void)
 {
-    static struct LirType ty_f64 = {.kind = LIR_TYPE_F64};
-    return &ty_f64;
+    return (struct LirType){LIR_TYPE_I16X4, 8, 8};
 }
 
-struct LirType *lir_type_f128(void)
+struct LirType lir_type_i16x8(void)
 {
-    static struct LirType ty_f128 = {.kind = LIR_TYPE_F128};
-    return &ty_f128;
+    return (struct LirType){LIR_TYPE_I16X8, 16, 16};
 }
 
-u64 lir_type_sizeof(struct LirType *type)
+struct LirType lir_type_i32(void)
 {
-    switch (type->kind) {
-    case LIR_TYPE_I8:
-        return 1;
-
-    case LIR_TYPE_I16:
-    case LIR_TYPE_F16:
-        return 2;
-
-    case LIR_TYPE_I32:
-    case LIR_TYPE_F32:
-        return 4;
-
-    case LIR_TYPE_I64:
-    case LIR_TYPE_F64:
-        return 8;
-
-    case LIR_TYPE_I128:
-    case LIR_TYPE_F128:
-        return 16;
-
-    case LIR_TYPE_VECTOR: {
-        auto derived = container_of(type, struct LirVectorType, type);
-        return derived->count * lir_type_sizeof(derived->elem);
-    }
-
-    default:
-        unreachable();
-    }
+    return (struct LirType){LIR_TYPE_I32, 4, 4};
 }
 
-u64 lir_type_alignof(struct LirType *type)
+struct LirType lir_type_i32x2(void)
 {
-    switch (type->kind) {
-    case LIR_TYPE_I8:
-        return 1;
-
-    case LIR_TYPE_I16:
-    case LIR_TYPE_F16:
-        return 2;
-
-    case LIR_TYPE_I32:
-    case LIR_TYPE_F32:
-        return 4;
-
-    case LIR_TYPE_I64:
-    case LIR_TYPE_F64:
-        return 8;
-
-    case LIR_TYPE_I128:
-    case LIR_TYPE_F128:
-        return 16;
-
-    case LIR_TYPE_VECTOR:
-        return lir_type_sizeof(type);
-
-    default:
-        unreachable();
-    }
+    return (struct LirType){LIR_TYPE_I32X2, 8, 8};
 }
 
-bool lir_type_equal(struct LirType *a, struct LirType *b)
+struct LirType lir_type_i32x4(void)
 {
-    if (a->kind != b->kind)
-        return false;
-
-    if (a->kind == LIR_TYPE_VECTOR) {
-        auto t1 = container_of(a, struct LirVectorType, type);
-        auto t2 = container_of(b, struct LirVectorType, type);
-        return t1->count == t2->count && lir_type_equal(t1->elem, t2->elem);
-    }
-
-    return true;
+    return (struct LirType){LIR_TYPE_I32X4, 16, 16};
 }
 
-static bool lir_type_is_integral(struct LirType *type)
+struct LirType lir_type_i64(void)
 {
-    switch (type->kind) {
+    return (struct LirType){LIR_TYPE_I64, 8, 8};
+}
+
+struct LirType lir_type_i64x2(void)
+{
+    return (struct LirType){LIR_TYPE_I64X2, 16, 16};
+}
+
+struct LirType lir_type_i128(void)
+{
+    return (struct LirType){LIR_TYPE_I128, 16, 16};
+}
+
+struct LirType lir_type_f16(void)
+{
+    return (struct LirType){LIR_TYPE_F16, 2, 2};
+}
+
+struct LirType lir_type_f16x2(void)
+{
+    return (struct LirType){LIR_TYPE_F16X2, 4, 4};
+}
+
+struct LirType lir_type_f16x4(void)
+{
+    return (struct LirType){LIR_TYPE_F16X4, 8, 8};
+}
+
+struct LirType lir_type_f16x8(void)
+{
+    return (struct LirType){LIR_TYPE_F16X8, 16, 16};
+}
+
+struct LirType lir_type_f32(void)
+{
+    return (struct LirType){LIR_TYPE_F32, 4, 4};
+}
+
+struct LirType lir_type_f32x2(void)
+{
+    return (struct LirType){LIR_TYPE_F32X2, 8, 8};
+}
+
+struct LirType lir_type_f32x4(void)
+{
+    return (struct LirType){LIR_TYPE_F32X4, 16, 16};
+}
+
+struct LirType lir_type_f64(void)
+{
+    return (struct LirType){LIR_TYPE_F64, 8, 8};
+}
+
+struct LirType lir_type_f64x2(void)
+{
+    return (struct LirType){LIR_TYPE_F64X2, 16, 16};
+}
+
+struct LirType lir_type_f128(void)
+{
+    return (struct LirType){LIR_TYPE_F128, 16, 16};
+}
+
+bool lir_type_equal(struct LirType a, struct LirType b)
+{
+    return a.kind == b.kind;
+}
+
+static bool lir_type_is_integral(struct LirType type)
+{
+    switch (type.kind) {
     case LIR_TYPE_I8:
     case LIR_TYPE_I16:
     case LIR_TYPE_I32:
@@ -164,9 +164,9 @@ static bool lir_type_is_integral(struct LirType *type)
     }
 }
 
-static bool lir_type_is_floating(struct LirType *type)
+static bool lir_type_is_floating(struct LirType type)
 {
-    switch (type->kind) {
+    switch (type.kind) {
     case LIR_TYPE_F16:
     case LIR_TYPE_F32:
     case LIR_TYPE_F64:
@@ -177,41 +177,111 @@ static bool lir_type_is_floating(struct LirType *type)
     }
 }
 
-static bool lir_type_is_vector(struct LirType *type)
+struct LirType lir_type_lane(struct LirType type)
 {
-    return type->kind == LIR_TYPE_VECTOR;
-}
-
-struct LirType *lir_type_lane(struct LirType *type)
-{
-    if (!lir_type_is_vector(type))
+    switch (type.kind) {
+    case LIR_TYPE_I8X2:
+    case LIR_TYPE_I8X4:
+    case LIR_TYPE_I8X8:
+    case LIR_TYPE_I8X16:
+        return lir_type_i8();
+    case LIR_TYPE_I16X2:
+    case LIR_TYPE_I16X4:
+    case LIR_TYPE_I16X8:
+        return lir_type_i16();
+    case LIR_TYPE_I32X2:
+    case LIR_TYPE_I32X4:
+        return lir_type_i32();
+    case LIR_TYPE_I64X2:
+        return lir_type_i64();
+    case LIR_TYPE_F16X2:
+    case LIR_TYPE_F16X4:
+    case LIR_TYPE_F16X8:
+        return lir_type_f16();
+    case LIR_TYPE_F32X2:
+    case LIR_TYPE_F32X4:
+        return lir_type_f32();
+    case LIR_TYPE_F64X2:
+        return lir_type_f64();
+    default:
         return type;
-
-    return container_of(type, struct LirVectorType, type)->elem;
+    }
 }
 
-static u32 lir_type_lanes(struct LirType *type)
+u32 lir_type_lanes(struct LirType type)
 {
-    if (!lir_type_is_vector(type))
-        return 1;
-
-    return container_of(type, struct LirVectorType, type)->count;
+    return type.size / lir_type_lane(type).size;
 }
 
-struct LirVectorType *lir_type_vector(struct LirModule *ctx, struct LirType *elem, u32 count)
+static bool lir_type_is_vector(struct LirType type)
+{
+    return lir_type_lanes(type) > 1;
+}
+
+struct LirType lir_type_vector(struct LirType elem, u32 count)
 {
     if (!lir_type_is_integral(elem) && !lir_type_is_floating(elem))
         report_fatal_error("LIR vector requires a scalar integer or floating-point lane type");
 
-    if (count < 2 || !is_power_of_2(count) || count * lir_type_sizeof(elem) > 16)
+    if (count < 2 || !is_power_of_2(count) || count > 16 / elem.size)
         report_fatal_error(
             "LIR vector requires a power-of-two lane count of at least two and a width of at most 128 bits");
 
-    struct LirVectorType *new = arena_bump(&ctx->arena, sizeof *new);
-    new->kind = LIR_TYPE_VECTOR;
-    new->elem = elem;
-    new->count = count;
-    return new;
+    switch (count) {
+    case 2:
+        switch (elem.kind) {
+        case LIR_TYPE_I8:
+            return lir_type_i8x2();
+        case LIR_TYPE_I16:
+            return lir_type_i16x2();
+        case LIR_TYPE_I32:
+            return lir_type_i32x2();
+        case LIR_TYPE_I64:
+            return lir_type_i64x2();
+        case LIR_TYPE_F16:
+            return lir_type_f16x2();
+        case LIR_TYPE_F32:
+            return lir_type_f32x2();
+        case LIR_TYPE_F64:
+            return lir_type_f64x2();
+        default:
+            unreachable();
+        }
+
+    case 4:
+        switch (elem.kind) {
+        case LIR_TYPE_I8:
+            return lir_type_i8x4();
+        case LIR_TYPE_I16:
+            return lir_type_i16x4();
+        case LIR_TYPE_I32:
+            return lir_type_i32x4();
+        case LIR_TYPE_F16:
+            return lir_type_f16x4();
+        case LIR_TYPE_F32:
+            return lir_type_f32x4();
+        default:
+            unreachable();
+        }
+
+    case 8:
+        switch (elem.kind) {
+        case LIR_TYPE_I8:
+            return lir_type_i8x8();
+        case LIR_TYPE_I16:
+            return lir_type_i16x8();
+        case LIR_TYPE_F16:
+            return lir_type_f16x8();
+        default:
+            unreachable();
+        }
+
+    case 16:
+        return lir_type_i8x16();
+
+    default:
+        unreachable();
+    }
 }
 
 struct LirSignature *lir_signature_new(struct LirModule *ctx, size_t num_fixed, bool variadic)
@@ -224,7 +294,7 @@ struct LirSignature *lir_signature_new(struct LirModule *ctx, size_t num_fixed, 
     return new;
 }
 
-static void signature_add_return(struct LirModule *ctx, struct LirSignature *signature, struct LirType *type,
+static void signature_add_return(struct LirModule *ctx, struct LirSignature *signature, struct LirType type,
                                  enum LirAbiKind kind)
 {
     struct LirSignatureReturn *new = arena_bump(&ctx->arena, sizeof *new);
@@ -233,17 +303,17 @@ static void signature_add_return(struct LirModule *ctx, struct LirSignature *sig
     list_add_tail(&new->node, &signature->returns);
 }
 
-void lir_signature_add_return(struct LirModule *ctx, struct LirSignature *signature, struct LirType *type)
+void lir_signature_add_return(struct LirModule *ctx, struct LirSignature *signature, struct LirType type)
 {
     signature_add_return(ctx, signature, type, LIR_ABI_NONE);
 }
 
-void lir_signature_add_return_sext(struct LirModule *ctx, struct LirSignature *signature, struct LirType *type)
+void lir_signature_add_return_sext(struct LirModule *ctx, struct LirSignature *signature, struct LirType type)
 {
     signature_add_return(ctx, signature, type, LIR_ABI_SEXT);
 }
 
-void lir_signature_add_return_uext(struct LirModule *ctx, struct LirSignature *signature, struct LirType *type)
+void lir_signature_add_return_uext(struct LirModule *ctx, struct LirSignature *signature, struct LirType type)
 {
     signature_add_return(ctx, signature, type, LIR_ABI_UEXT);
 }
@@ -258,7 +328,7 @@ static struct LirSignatureParam *signature_add_param(struct LirModule *ctx, stru
 }
 
 struct LirSignatureParam *lir_signature_add_param(struct LirModule *ctx, struct LirSignature *signature,
-                                                  struct LirType *type)
+                                                  struct LirType type)
 {
     struct LirSignatureParam *new = signature_add_param(ctx, signature, LIR_ABI_NONE);
     new->type = type;
@@ -266,7 +336,7 @@ struct LirSignatureParam *lir_signature_add_param(struct LirModule *ctx, struct 
 }
 
 struct LirSignatureParam *lir_signature_add_param_sext(struct LirModule *ctx, struct LirSignature *signature,
-                                                       struct LirType *type)
+                                                       struct LirType type)
 {
     struct LirSignatureParam *new = signature_add_param(ctx, signature, LIR_ABI_SEXT);
     new->type = type;
@@ -274,7 +344,7 @@ struct LirSignatureParam *lir_signature_add_param_sext(struct LirModule *ctx, st
 }
 
 struct LirSignatureParam *lir_signature_add_param_uext(struct LirModule *ctx, struct LirSignature *signature,
-                                                       struct LirType *type)
+                                                       struct LirType type)
 {
     struct LirSignatureParam *new = signature_add_param(ctx, signature, LIR_ABI_UEXT);
     new->type = type;
@@ -284,7 +354,7 @@ struct LirSignatureParam *lir_signature_add_param_uext(struct LirModule *ctx, st
 struct LirSignatureParam *lir_signature_add_param_sret(struct LirModule *ctx, struct LirSignature *signature)
 {
     struct LirSignatureParam *new = signature_add_param(ctx, signature, LIR_ABI_SRET);
-    new->type = nullptr;
+    new->type = lir_type_i64();
     return new;
 }
 
@@ -344,7 +414,7 @@ struct LirFunction *lir_module_function(struct LirModule *ctx, struct LirSignatu
     return new;
 }
 
-struct LirValue *lir_value_new(struct LirModule *module, struct LirInst *inst, struct LirType *type, size_t index)
+struct LirValue *lir_value_new(struct LirModule *module, struct LirInst *inst, struct LirType type, size_t index)
 {
     struct LirValue *new = arena_bump(&module->arena, sizeof *new);
     new->inst = inst;
@@ -451,7 +521,7 @@ struct LirInst *lir_emit_brif(struct LirBuilder *ctx, struct LirValue *cond, str
 struct LirInst *lir_emit_br_table(struct LirBuilder *ctx, struct LirValue *index, struct LirBlock *else_block,
                                   struct LirBlock *blocks[], size_t count)
 {
-    if (index->type != lir_type_i32() || count > UINT32_MAX)
+    if (!lir_type_equal(index->type, lir_type_i32()) || count > UINT32_MAX)
         report_fatal_error("LIR 'br_table' requires an i32 index and at most UINT32_MAX blocks");
 
     struct LirBrTableInst *new = arena_bump(&ctx->module->arena, struct_size(new, blocks, count));
@@ -516,8 +586,7 @@ static bool lir_call_signature_matches(struct LirSignature *signature, struct Li
         if (param->kind == LIR_ABI_BYVAL && param->size != callee_param->size)
             return false;
 
-        if (param->kind != LIR_ABI_BYVAL && param->kind != LIR_ABI_SRET &&
-            !lir_type_equal(param->type, callee_param->type))
+        if (param->kind != LIR_ABI_BYVAL && !lir_type_equal(param->type, callee_param->type))
             return false;
 
         param = list_next_entry(param, node);
@@ -532,11 +601,7 @@ static void lir_call_args(const char *name, struct LirSignature *signature, stru
 
     struct LirSignatureParam *it;
     list_for_each_entry (it, &signature->params, node) {
-        struct LirType *type = it->type;
-        if (it->kind == LIR_ABI_SRET || it->kind == LIR_ABI_BYVAL) {
-            type = lir_type_i64();
-        }
-
+        struct LirType type = it->kind != LIR_ABI_BYVAL ? it->type : lir_type_i64();
         if (!lir_type_equal(args[index++]->type, type))
             report_fatal_error("LIR '%s' requires arguments of the signature parameter types", name);
     }
@@ -575,7 +640,7 @@ struct LirInst *lir_emit_call(struct LirBuilder *ctx, struct LirSignature *signa
 struct LirInst *lir_emit_call_indirect(struct LirBuilder *ctx, struct LirSignature *signature, struct LirValue *callee,
                                        struct LirValue *args[], struct LirValue *results[])
 {
-    if (callee->type != lir_type_i64())
+    if (!lir_type_equal(callee->type, lir_type_i64()))
         report_fatal_error("LIR 'call_indirect' requires an i64 address");
 
     size_t num_args = list_count_nodes(&signature->params);
@@ -600,7 +665,7 @@ struct LirValue *lir_emit_func_addr(struct LirBuilder *ctx, struct LirFunction *
 }
 
 static struct LirValue *lir_cast(struct LirBuilder *ctx, enum LirInstKind kind, struct LirValue *value,
-                                 struct LirType *type)
+                                 struct LirType type)
 {
     struct LirCastInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, &new->inst, kind);
@@ -609,7 +674,7 @@ static struct LirValue *lir_cast(struct LirBuilder *ctx, enum LirInstKind kind, 
     return lir_value_new(ctx->module, &new->inst, type, 0);
 }
 
-struct LirValue *lir_emit_splat(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_splat(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
     if (!lir_type_is_vector(type) || !lir_type_equal(value->type, lir_type_lane(type)))
         report_fatal_error("LIR 'splat' requires a vector type and an operand of its lane type");
@@ -617,9 +682,9 @@ struct LirValue *lir_emit_splat(struct LirBuilder *ctx, struct LirValue *value, 
     return lir_cast(ctx, LIR_INST_SPLAT, value, type);
 }
 
-struct LirValue *lir_emit_bitcast(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_bitcast(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
-    if (lir_type_sizeof(value->type) != lir_type_sizeof(type))
+    if (value->type.size != type.size)
         report_fatal_error("LIR 'bitcast' requires an operand and a type of the same bit width");
 
     if (lir_type_equal(value->type, type))
@@ -628,7 +693,7 @@ struct LirValue *lir_emit_bitcast(struct LirBuilder *ctx, struct LirValue *value
     return lir_cast(ctx, LIR_INST_BITCAST, value, type);
 }
 
-struct LirValue *lir_emit_scalar_to_vector(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_scalar_to_vector(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
     if (!lir_type_is_vector(type) || !lir_type_equal(value->type, lir_type_lane(type)))
         report_fatal_error("LIR 'scalar_to_vector' requires a vector type and an operand of its lane type");
@@ -636,10 +701,9 @@ struct LirValue *lir_emit_scalar_to_vector(struct LirBuilder *ctx, struct LirVal
     return lir_cast(ctx, LIR_INST_SCALAR_TO_VECTOR, value, type);
 }
 
-struct LirValue *lir_emit_ireduce(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_ireduce(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
-    if (!lir_type_is_integral(value->type) || !lir_type_is_integral(type) ||
-        lir_type_sizeof(type) > lir_type_sizeof(value->type))
+    if (!lir_type_is_integral(value->type) || !lir_type_is_integral(type) || type.size > value->type.size)
         report_fatal_error("LIR 'ireduce' requires a scalar integer operand and a narrower scalar integer type");
 
     if (lir_type_equal(value->type, type))
@@ -648,10 +712,9 @@ struct LirValue *lir_emit_ireduce(struct LirBuilder *ctx, struct LirValue *value
     return lir_cast(ctx, LIR_INST_IREDUCE, value, type);
 }
 
-struct LirValue *lir_emit_uextend(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_uextend(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
-    if (!lir_type_is_integral(value->type) || !lir_type_is_integral(type) ||
-        lir_type_sizeof(type) < lir_type_sizeof(value->type))
+    if (!lir_type_is_integral(value->type) || !lir_type_is_integral(type) || type.size < value->type.size)
         report_fatal_error("LIR 'uextend' requires a scalar integer operand and a wider scalar integer type");
 
     if (lir_type_equal(value->type, type))
@@ -660,10 +723,9 @@ struct LirValue *lir_emit_uextend(struct LirBuilder *ctx, struct LirValue *value
     return lir_cast(ctx, LIR_INST_UEXTEND, value, type);
 }
 
-struct LirValue *lir_emit_sextend(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_sextend(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
-    if (!lir_type_is_integral(value->type) || !lir_type_is_integral(type) ||
-        lir_type_sizeof(type) < lir_type_sizeof(value->type))
+    if (!lir_type_is_integral(value->type) || !lir_type_is_integral(type) || type.size < value->type.size)
         report_fatal_error("LIR 'sextend' requires a scalar integer operand and a wider scalar integer type");
 
     if (lir_type_equal(value->type, type))
@@ -672,27 +734,25 @@ struct LirValue *lir_emit_sextend(struct LirBuilder *ctx, struct LirValue *value
     return lir_cast(ctx, LIR_INST_SEXTEND, value, type);
 }
 
-struct LirValue *lir_emit_fpromote(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_fpromote(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
-    if (!lir_type_is_floating(value->type) || !lir_type_is_floating(type) ||
-        lir_type_sizeof(type) <= lir_type_sizeof(value->type))
+    if (!lir_type_is_floating(value->type) || !lir_type_is_floating(type) || type.size <= value->type.size)
         report_fatal_error(
             "LIR 'fpromote' requires a scalar floating-point operand and a wider scalar floating-point type");
 
     return lir_cast(ctx, LIR_INST_FPROMOTE, value, type);
 }
 
-struct LirValue *lir_emit_fdemote(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_fdemote(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
-    if (!lir_type_is_floating(value->type) || !lir_type_is_floating(type) ||
-        lir_type_sizeof(type) >= lir_type_sizeof(value->type))
+    if (!lir_type_is_floating(value->type) || !lir_type_is_floating(type) || type.size >= value->type.size)
         report_fatal_error(
             "LIR 'fdemote' requires a scalar floating-point operand and a narrower scalar floating-point type");
 
     return lir_cast(ctx, LIR_INST_FDEMOTE, value, type);
 }
 
-struct LirValue *lir_emit_fcvt_to_uint(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_fcvt_to_uint(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
     if (!lir_type_is_floating(value->type) || !lir_type_is_integral(type))
         report_fatal_error("LIR 'fcvt_to_uint' requires a scalar floating-point operand and a scalar integer type");
@@ -700,7 +760,7 @@ struct LirValue *lir_emit_fcvt_to_uint(struct LirBuilder *ctx, struct LirValue *
     return lir_cast(ctx, LIR_INST_FCVT_TO_UINT, value, type);
 }
 
-struct LirValue *lir_emit_fcvt_to_sint(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_fcvt_to_sint(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
     if (!lir_type_is_floating(value->type) || !lir_type_is_integral(type))
         report_fatal_error("LIR 'fcvt_to_sint' requires a scalar floating-point operand and a scalar integer type");
@@ -708,10 +768,10 @@ struct LirValue *lir_emit_fcvt_to_sint(struct LirBuilder *ctx, struct LirValue *
     return lir_cast(ctx, LIR_INST_FCVT_TO_SINT, value, type);
 }
 
-struct LirValue *lir_emit_fcvt_to_uint_sat(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_fcvt_to_uint_sat(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
-    struct LirType *src = lir_type_lane(value->type);
-    struct LirType *dst = lir_type_lane(type);
+    struct LirType src = lir_type_lane(value->type);
+    struct LirType dst = lir_type_lane(type);
 
     if (!lir_type_is_floating(src) || !lir_type_is_integral(dst) || lir_type_lanes(value->type) != lir_type_lanes(type))
         report_fatal_error(
@@ -720,10 +780,10 @@ struct LirValue *lir_emit_fcvt_to_uint_sat(struct LirBuilder *ctx, struct LirVal
     return lir_cast(ctx, LIR_INST_FCVT_TO_UINT_SAT, value, type);
 }
 
-struct LirValue *lir_emit_fcvt_to_sint_sat(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_fcvt_to_sint_sat(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
-    struct LirType *src = lir_type_lane(value->type);
-    struct LirType *dst = lir_type_lane(type);
+    struct LirType src = lir_type_lane(value->type);
+    struct LirType dst = lir_type_lane(type);
 
     if (!lir_type_is_floating(src) || !lir_type_is_integral(dst) || lir_type_lanes(value->type) != lir_type_lanes(type))
         report_fatal_error(
@@ -732,10 +792,10 @@ struct LirValue *lir_emit_fcvt_to_sint_sat(struct LirBuilder *ctx, struct LirVal
     return lir_cast(ctx, LIR_INST_FCVT_TO_SINT_SAT, value, type);
 }
 
-struct LirValue *lir_emit_fcvt_from_uint(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_fcvt_from_uint(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
-    struct LirType *src = lir_type_lane(value->type);
-    struct LirType *dst = lir_type_lane(type);
+    struct LirType src = lir_type_lane(value->type);
+    struct LirType dst = lir_type_lane(type);
 
     if (!lir_type_is_integral(src) || !lir_type_is_floating(dst) || lir_type_lanes(value->type) != lir_type_lanes(type))
         report_fatal_error(
@@ -744,10 +804,10 @@ struct LirValue *lir_emit_fcvt_from_uint(struct LirBuilder *ctx, struct LirValue
     return lir_cast(ctx, LIR_INST_FCVT_FROM_UINT, value, type);
 }
 
-struct LirValue *lir_emit_fcvt_from_sint(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type)
+struct LirValue *lir_emit_fcvt_from_sint(struct LirBuilder *ctx, struct LirValue *value, struct LirType type)
 {
-    struct LirType *src = lir_type_lane(value->type);
-    struct LirType *dst = lir_type_lane(type);
+    struct LirType src = lir_type_lane(value->type);
+    struct LirType dst = lir_type_lane(type);
 
     if (!lir_type_is_integral(src) || !lir_type_is_floating(dst) || lir_type_lanes(value->type) != lir_type_lanes(type))
         report_fatal_error(
@@ -776,15 +836,14 @@ struct LirValue *lir_emit_extractlane(struct LirBuilder *ctx, struct LirValue *v
     if (!lir_type_is_vector(vec->type) || index >= lir_type_lanes(vec->type))
         report_fatal_error("LIR 'extractlane' requires a vector operand and a lane index in range");
 
-    auto type = container_of(vec->type, struct LirVectorType, type);
     struct LirExtractLaneInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, &new->inst, LIR_INST_EXTRACTLANE);
     new->vec = vec;
     new->index = index;
-    return lir_value_new(ctx->module, &new->inst, type->elem, 0);
+    return lir_value_new(ctx->module, &new->inst, lir_type_lane(vec->type), 0);
 }
 
-static struct LirValue *lir_binary(struct LirBuilder *ctx, enum LirInstKind kind, struct LirType *type,
+static struct LirValue *lir_binary(struct LirBuilder *ctx, enum LirInstKind kind, struct LirType type,
                                    struct LirValue *lhs, struct LirValue *rhs)
 {
     struct LirBinaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
@@ -796,7 +855,7 @@ static struct LirValue *lir_binary(struct LirBuilder *ctx, enum LirInstKind kind
 
 struct LirValue *lir_emit_smin(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'smin' requires integer or integer vector operands of the same type");
 
@@ -805,7 +864,7 @@ struct LirValue *lir_emit_smin(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_umin(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'umin' requires integer or integer vector operands of the same type");
 
@@ -814,7 +873,7 @@ struct LirValue *lir_emit_umin(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_smax(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'smax' requires integer or integer vector operands of the same type");
 
@@ -823,26 +882,31 @@ struct LirValue *lir_emit_smax(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_umax(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'umax' requires integer or integer vector operands of the same type");
 
     return lir_binary(ctx, LIR_INST_UMAX, lhs->type, lhs, rhs);
 }
 
-static struct LirType *lir_compare_type(struct LirBuilder *ctx, struct LirType *type)
+static struct LirType lir_compare_type(struct LirType type)
 {
-    if (type->kind != LIR_TYPE_VECTOR)
+    if (!lir_type_is_vector(type))
         return lir_type_i8();
 
-    auto vector = container_of(type, struct LirVectorType, type);
-    switch (vector->elem->kind) {
-    case LIR_TYPE_F16:
-        return &lir_type_vector(ctx->module, lir_type_i16(), vector->count)->type;
-    case LIR_TYPE_F32:
-        return &lir_type_vector(ctx->module, lir_type_i32(), vector->count)->type;
-    case LIR_TYPE_F64:
-        return &lir_type_vector(ctx->module, lir_type_i64(), vector->count)->type;
+    switch (type.kind) {
+    case LIR_TYPE_F16X2:
+        return lir_type_i16x2();
+    case LIR_TYPE_F16X4:
+        return lir_type_i16x4();
+    case LIR_TYPE_F16X8:
+        return lir_type_i16x8();
+    case LIR_TYPE_F32X2:
+        return lir_type_i32x2();
+    case LIR_TYPE_F32X4:
+        return lir_type_i32x4();
+    case LIR_TYPE_F64X2:
+        return lir_type_i64x2();
     default:
         return type;
     }
@@ -850,97 +914,97 @@ static struct LirType *lir_compare_type(struct LirBuilder *ctx, struct LirType *
 
 struct LirValue *lir_emit_icmp_eq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'icmp eq' requires integer or integer vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_ICMP_EQ, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_EQ, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_ne(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'icmp ne' requires integer or integer vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_ICMP_NE, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_NE, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_slt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'icmp slt' requires integer or integer vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_ICMP_SLT, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_SLT, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_sge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'icmp sge' requires integer or integer vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_ICMP_SGE, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_SGE, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_sgt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'icmp sgt' requires integer or integer vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_ICMP_SGT, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_SGT, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_sle(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'icmp sle' requires integer or integer vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_ICMP_SLE, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_SLE, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_ult(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'icmp ult' requires integer or integer vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_ICMP_ULT, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_ULT, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_uge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'icmp uge' requires integer or integer vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_ICMP_UGE, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_UGE, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_ugt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'icmp ugt' requires integer or integer vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_ICMP_UGT, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_UGT, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_icmp_ule(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'icmp ule' requires integer or integer vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_ICMP_ULE, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_ICMP_ULE, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_iadd(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'iadd' requires integer or integer vector operands of the same type");
 
@@ -949,7 +1013,7 @@ struct LirValue *lir_emit_iadd(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_isub(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'isub' requires integer or integer vector operands of the same type");
 
@@ -958,7 +1022,7 @@ struct LirValue *lir_emit_isub(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_imul(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'imul' requires integer or integer vector operands of the same type");
 
@@ -967,7 +1031,7 @@ struct LirValue *lir_emit_imul(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_umulhi(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'umulhi' requires integer or integer vector operands of the same type");
 
@@ -976,7 +1040,7 @@ struct LirValue *lir_emit_umulhi(struct LirBuilder *ctx, struct LirValue *lhs, s
 
 struct LirValue *lir_emit_smulhi(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'smulhi' requires integer or integer vector operands of the same type");
 
@@ -1065,7 +1129,8 @@ struct LirValue *lir_emit_ssub_overflow(struct LirBuilder *ctx, struct LirValue 
 struct LirValue *lir_emit_umul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
                                         struct LirValue **overflow)
 {
-    if (!lir_type_is_integral(lhs->type) || lhs->type == lir_type_i128() || !lir_type_equal(lhs->type, rhs->type))
+    if (!lir_type_is_integral(lhs->type) || lir_type_equal(lhs->type, lir_type_i128()) ||
+        !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'umul_overflow' requires scalar integer operands of the same type of i8 to i64");
 
     return lir_emit_overflow(ctx, LIR_INST_UMUL_OVERFLOW, lhs, rhs, overflow);
@@ -1074,7 +1139,8 @@ struct LirValue *lir_emit_umul_overflow(struct LirBuilder *ctx, struct LirValue 
 struct LirValue *lir_emit_smul_overflow(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs,
                                         struct LirValue **overflow)
 {
-    if (!lir_type_is_integral(lhs->type) || lhs->type == lir_type_i128() || !lir_type_equal(lhs->type, rhs->type))
+    if (!lir_type_is_integral(lhs->type) || lir_type_equal(lhs->type, lir_type_i128()) ||
+        !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'smul_overflow' requires scalar integer operands of the same type of i8 to i64");
 
     return lir_emit_overflow(ctx, LIR_INST_SMUL_OVERFLOW, lhs, rhs, overflow);
@@ -1106,7 +1172,7 @@ struct LirValue *lir_emit_bxor(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_rotl(struct LirBuilder *ctx, struct LirValue *value, struct LirValue *amount)
 {
-    struct LirType *lane = lir_type_lane(value->type);
+    struct LirType lane = lir_type_lane(value->type);
     if (!lir_type_is_integral(lane) || !lir_type_is_integral(amount->type))
         report_fatal_error("LIR 'rotl' requires an integer or integer vector value and a scalar integer amount");
 
@@ -1115,7 +1181,7 @@ struct LirValue *lir_emit_rotl(struct LirBuilder *ctx, struct LirValue *value, s
 
 struct LirValue *lir_emit_rotr(struct LirBuilder *ctx, struct LirValue *value, struct LirValue *amount)
 {
-    struct LirType *lane = lir_type_lane(value->type);
+    struct LirType lane = lir_type_lane(value->type);
     if (!lir_type_is_integral(lane) || !lir_type_is_integral(amount->type))
         report_fatal_error("LIR 'rotr' requires an integer or integer vector value and a scalar integer amount");
 
@@ -1124,7 +1190,7 @@ struct LirValue *lir_emit_rotr(struct LirBuilder *ctx, struct LirValue *value, s
 
 struct LirValue *lir_emit_ishl(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_is_integral(rhs->type))
         report_fatal_error("LIR 'ishl' requires an integer or integer vector value and a scalar integer amount");
 
@@ -1133,7 +1199,7 @@ struct LirValue *lir_emit_ishl(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_ushr(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_is_integral(rhs->type))
         report_fatal_error("LIR 'ushr' requires an integer or integer vector value and a scalar integer amount");
 
@@ -1142,7 +1208,7 @@ struct LirValue *lir_emit_ushr(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_sshr(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_integral(lane) || !lir_type_is_integral(rhs->type))
         report_fatal_error("LIR 'sshr' requires an integer or integer vector value and a scalar integer amount");
 
@@ -1151,133 +1217,133 @@ struct LirValue *lir_emit_sshr(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_fcmp_ord(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp ord' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_ORD, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_ORD, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_uno(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp uno' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_UNO, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_UNO, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_eq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp eq' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_EQ, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_EQ, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_ne(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp ne' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_NE, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_NE, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_one(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp one' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_ONE, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_ONE, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_ueq(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp ueq' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_UEQ, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_UEQ, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_lt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp lt' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_LT, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_LT, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_le(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp le' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_LE, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_LE, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_gt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp gt' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_GT, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_GT, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_ge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp ge' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_GE, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_GE, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_ult(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp ult' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_ULT, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_ULT, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_ule(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp ule' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_ULE, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_ULE, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_ugt(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp ugt' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_UGT, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_UGT, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fcmp_uge(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fcmp uge' requires floating-point or floating-point vector operands of the same type");
 
-    return lir_binary(ctx, LIR_INST_FCMP_UGE, lir_compare_type(ctx, lhs->type), lhs, rhs);
+    return lir_binary(ctx, LIR_INST_FCMP_UGE, lir_compare_type(lhs->type), lhs, rhs);
 }
 
 struct LirValue *lir_emit_fadd(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fadd' requires floating-point or floating-point vector operands of the same type");
 
@@ -1286,7 +1352,7 @@ struct LirValue *lir_emit_fadd(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_fsub(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fsub' requires floating-point or floating-point vector operands of the same type");
 
@@ -1295,7 +1361,7 @@ struct LirValue *lir_emit_fsub(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_fmul(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fmul' requires floating-point or floating-point vector operands of the same type");
 
@@ -1304,7 +1370,7 @@ struct LirValue *lir_emit_fmul(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_fdiv(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fdiv' requires floating-point or floating-point vector operands of the same type");
 
@@ -1313,7 +1379,7 @@ struct LirValue *lir_emit_fdiv(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_fcopysign(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error(
             "LIR 'fcopysign' requires floating-point or floating-point vector operands of the same type");
@@ -1323,7 +1389,7 @@ struct LirValue *lir_emit_fcopysign(struct LirBuilder *ctx, struct LirValue *lhs
 
 struct LirValue *lir_emit_fmin(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fmin' requires floating-point or floating-point vector operands of the same type");
 
@@ -1332,7 +1398,7 @@ struct LirValue *lir_emit_fmin(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_fmax(struct LirBuilder *ctx, struct LirValue *lhs, struct LirValue *rhs)
 {
-    struct LirType *lane = lir_type_lane(lhs->type);
+    struct LirType lane = lir_type_lane(lhs->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(lhs->type, rhs->type))
         report_fatal_error("LIR 'fmax' requires floating-point or floating-point vector operands of the same type");
 
@@ -1341,15 +1407,16 @@ struct LirValue *lir_emit_fmax(struct LirBuilder *ctx, struct LirValue *lhs, str
 
 struct LirValue *lir_emit_iconcat(struct LirBuilder *ctx, struct LirValue *lo, struct LirValue *hi)
 {
-    if (!lir_type_is_integral(lo->type) || lo->type == lir_type_i128() || !lir_type_equal(lo->type, hi->type))
+    if (!lir_type_is_integral(lo->type) || lir_type_equal(lo->type, lir_type_i128()) ||
+        !lir_type_equal(lo->type, hi->type))
         report_fatal_error("LIR 'iconcat' requires scalar integer operands of the same type of i8 to i64");
 
-    struct LirType *type;
-    if (lo->type == lir_type_i8()) {
+    struct LirType type;
+    if (lir_type_equal(lo->type, lir_type_i8())) {
         type = lir_type_i16();
-    } else if (lo->type == lir_type_i16()) {
+    } else if (lir_type_equal(lo->type, lir_type_i16())) {
         type = lir_type_i32();
-    } else if (lo->type == lir_type_i32()) {
+    } else if (lir_type_equal(lo->type, lir_type_i32())) {
         type = lir_type_i64();
     } else {
         type = lir_type_i128();
@@ -1358,9 +1425,9 @@ struct LirValue *lir_emit_iconcat(struct LirBuilder *ctx, struct LirValue *lo, s
     return lir_binary(ctx, LIR_INST_ICONCAT, type, lo, hi);
 }
 
-struct LirValue *lir_emit_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *addr, u64 alignment)
+struct LirValue *lir_emit_load(struct LirBuilder *ctx, struct LirType type, struct LirValue *addr, u64 alignment)
 {
-    if (addr->type != lir_type_i64())
+    if (!lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'load' requires an i64 address");
 
     struct LirLoadInst *new = arena_bump(&ctx->module->arena, sizeof *new);
@@ -1371,10 +1438,9 @@ struct LirValue *lir_emit_load(struct LirBuilder *ctx, struct LirType *type, str
     return lir_value_new(ctx->module, &new->inst, type, 0);
 }
 
-struct LirValue *lir_emit_atomic_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *addr,
-                                      u64 alignment)
+struct LirValue *lir_emit_atomic_load(struct LirBuilder *ctx, struct LirType type, struct LirValue *addr, u64 alignment)
 {
-    if (!lir_type_is_integral(type) || addr->type != lir_type_i64())
+    if (!lir_type_is_integral(type) || !lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_load' requires a scalar integer type and an i64 address");
 
     struct LirLoadInst *new = arena_bump(&ctx->module->arena, sizeof *new);
@@ -1387,7 +1453,7 @@ struct LirValue *lir_emit_atomic_load(struct LirBuilder *ctx, struct LirType *ty
 
 struct LirInst *lir_emit_store(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src, u64 alignment)
 {
-    if (dst->type != lir_type_i64())
+    if (!lir_type_equal(dst->type, lir_type_i64()))
         report_fatal_error("LIR 'store' requires an i64 address");
 
     struct LirStoreInst *new = arena_bump(&ctx->module->arena, sizeof *new);
@@ -1400,7 +1466,7 @@ struct LirInst *lir_emit_store(struct LirBuilder *ctx, struct LirValue *dst, str
 
 struct LirInst *lir_emit_atomic_store(struct LirBuilder *ctx, struct LirValue *dst, struct LirValue *src, u64 alignment)
 {
-    if (!lir_type_is_integral(src->type) || dst->type != lir_type_i64())
+    if (!lir_type_is_integral(src->type) || !lir_type_equal(dst->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_store' requires a scalar integer value and an i64 address");
 
     struct LirStoreInst *new = arena_bump(&ctx->module->arena, sizeof *new);
@@ -1419,7 +1485,7 @@ struct LirValue *lir_emit_symbol_value(struct LirBuilder *ctx, struct LirGlobal 
     return lir_value_new(ctx->module, &new->inst, lir_type_i64(), 0);
 }
 
-static struct LirValue *lir_single_iconst(struct LirBuilder *ctx, struct LirType *type, struct mpi value)
+static struct LirValue *lir_single_iconst(struct LirBuilder *ctx, struct LirType type, struct mpi value)
 {
     struct LirIConstInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, &new->inst, LIR_INST_ICONST);
@@ -1428,12 +1494,12 @@ static struct LirValue *lir_single_iconst(struct LirBuilder *ctx, struct LirType
     return lir_value_new(ctx->module, &new->inst, type, 0);
 }
 
-struct LirValue *lir_emit_iconst(struct LirBuilder *ctx, struct LirType *type, struct mpi value)
+struct LirValue *lir_emit_iconst(struct LirBuilder *ctx, struct LirType type, struct mpi value)
 {
     if (!lir_type_is_integral(type))
         report_fatal_error("LIR 'iconst' requires a scalar integer type");
 
-    u64 bits = lir_type_sizeof(type) * 8;
+    u64 bits = type.size * 8;
     if (value.size > bits) {
         struct mpi low = mpi_ireduce(value, bits);
         struct mpi zext = mpi_uextend(low, value.size);
@@ -1442,7 +1508,7 @@ struct LirValue *lir_emit_iconst(struct LirBuilder *ctx, struct LirType *type, s
             report_fatal_error("LIR 'iconst' requires a value that fits in the integer type");
     }
 
-    if (type == lir_type_i128()) {
+    if (lir_type_equal(type, lir_type_i128())) {
         struct LirValue *lo = lir_single_iconst(ctx, lir_type_i64(), u64_to_mpi(value.lo));
         if (value.hi == 0)
             return lir_emit_uextend(ctx, lo, type);
@@ -1454,7 +1520,7 @@ struct LirValue *lir_emit_iconst(struct LirBuilder *ctx, struct LirType *type, s
     return lir_single_iconst(ctx, type, value);
 }
 
-static struct mpf_type lir_type_float_format(struct LirType *type)
+static struct mpf_type lir_type_float_format(struct LirType type)
 {
     static constexpr struct mpf_type formats[] = {
         [LIR_TYPE_F16] = mpf_f16,
@@ -1463,10 +1529,10 @@ static struct mpf_type lir_type_float_format(struct LirType *type)
         [LIR_TYPE_F128] = mpf_f128,
     };
 
-    return formats[type->kind];
+    return formats[type.kind];
 }
 
-struct LirValue *lir_emit_fconst(struct LirBuilder *ctx, struct LirType *type, struct mpf value)
+struct LirValue *lir_emit_fconst(struct LirBuilder *ctx, struct LirType type, struct mpf value)
 {
     if (!lir_type_is_floating(type))
         report_fatal_error("LIR 'fconst' requires a scalar floating-point type");
@@ -1483,12 +1549,12 @@ struct LirValue *lir_emit_fconst(struct LirBuilder *ctx, struct LirType *type, s
     return lir_value_new(ctx->module, &new->inst, type, 0);
 }
 
-struct LirValue *lir_emit_vconst(struct LirBuilder *ctx, struct LirType *type, const unsigned char bytes[])
+struct LirValue *lir_emit_vconst(struct LirBuilder *ctx, struct LirType type, const unsigned char bytes[])
 {
     if (!lir_type_is_vector(type))
         report_fatal_error("LIR 'vconst' requires a vector type");
 
-    u64 size = lir_type_sizeof(type);
+    u64 size = type.size;
     struct LirVConstInst *new = arena_bump(&ctx->module->arena, struct_size(new, bytes, size));
     lir_inst_init(ctx, &new->inst, LIR_INST_VCONST);
     new->type = type;
@@ -1496,14 +1562,9 @@ struct LirValue *lir_emit_vconst(struct LirBuilder *ctx, struct LirType *type, c
     return lir_value_new(ctx->module, &new->inst, type, 0);
 }
 
-static bool lir_type_is_i8x16(struct LirType *type)
-{
-    return lir_type_lane(type) == lir_type_i8() && lir_type_lanes(type) == 16;
-}
-
 struct LirValue *lir_emit_shuffle(struct LirBuilder *ctx, struct LirValue *a, struct LirValue *b, const u8 mask[16])
 {
-    if (!lir_type_is_i8x16(a->type) || !lir_type_equal(a->type, b->type))
+    if (!lir_type_equal(a->type, lir_type_i8x16()) || !lir_type_equal(b->type, lir_type_i8x16()))
         report_fatal_error("LIR 'shuffle' requires i8x16 operands");
 
     for (size_t i = 0; i < 16; i++) {
@@ -1557,7 +1618,7 @@ static struct LirValue *lir_unary(struct LirBuilder *ctx, enum LirInstKind kind,
 
 struct LirValue *lir_emit_ineg(struct LirBuilder *ctx, struct LirValue *value)
 {
-    struct LirType *lane = lir_type_lane(value->type);
+    struct LirType lane = lir_type_lane(value->type);
     if (!lir_type_is_integral(lane))
         report_fatal_error("LIR 'ineg' requires an integer or integer vector operand");
 
@@ -1566,7 +1627,7 @@ struct LirValue *lir_emit_ineg(struct LirBuilder *ctx, struct LirValue *value)
 
 struct LirValue *lir_emit_iabs(struct LirBuilder *ctx, struct LirValue *value)
 {
-    struct LirType *lane = lir_type_lane(value->type);
+    struct LirType lane = lir_type_lane(value->type);
     if (!lir_type_is_integral(lane))
         report_fatal_error("LIR 'iabs' requires an integer or integer vector operand");
 
@@ -1604,7 +1665,7 @@ struct LirValue *lir_emit_ctz(struct LirBuilder *ctx, struct LirValue *value)
 
 struct LirValue *lir_emit_bswap(struct LirBuilder *ctx, struct LirValue *value)
 {
-    if (!lir_type_is_integral(value->type) || value->type == lir_type_i8())
+    if (!lir_type_is_integral(value->type) || lir_type_equal(value->type, lir_type_i8()))
         report_fatal_error("LIR 'bswap' requires a scalar integer operand of i16 to i128");
 
     return lir_unary(ctx, LIR_INST_BSWAP, value);
@@ -1612,7 +1673,7 @@ struct LirValue *lir_emit_bswap(struct LirBuilder *ctx, struct LirValue *value)
 
 struct LirValue *lir_emit_popcnt(struct LirBuilder *ctx, struct LirValue *value)
 {
-    struct LirType *lane = lir_type_lane(value->type);
+    struct LirType lane = lir_type_lane(value->type);
     if (!lir_type_is_integral(lane))
         report_fatal_error("LIR 'popcnt' requires an integer or integer vector operand");
 
@@ -1621,7 +1682,7 @@ struct LirValue *lir_emit_popcnt(struct LirBuilder *ctx, struct LirValue *value)
 
 struct LirValue *lir_emit_sqrt(struct LirBuilder *ctx, struct LirValue *value)
 {
-    struct LirType *lane = lir_type_lane(value->type);
+    struct LirType lane = lir_type_lane(value->type);
     if (!lir_type_is_floating(lane))
         report_fatal_error("LIR 'sqrt' requires a floating-point or floating-point vector operand");
 
@@ -1630,7 +1691,7 @@ struct LirValue *lir_emit_sqrt(struct LirBuilder *ctx, struct LirValue *value)
 
 struct LirValue *lir_emit_fneg(struct LirBuilder *ctx, struct LirValue *value)
 {
-    struct LirType *lane = lir_type_lane(value->type);
+    struct LirType lane = lir_type_lane(value->type);
     if (!lir_type_is_floating(lane))
         report_fatal_error("LIR 'fneg' requires a floating-point or floating-point vector operand");
 
@@ -1639,7 +1700,7 @@ struct LirValue *lir_emit_fneg(struct LirBuilder *ctx, struct LirValue *value)
 
 struct LirValue *lir_emit_fabs(struct LirBuilder *ctx, struct LirValue *value)
 {
-    struct LirType *lane = lir_type_lane(value->type);
+    struct LirType lane = lir_type_lane(value->type);
     if (!lir_type_is_floating(lane))
         report_fatal_error("LIR 'fabs' requires a floating-point or floating-point vector operand");
 
@@ -1648,7 +1709,7 @@ struct LirValue *lir_emit_fabs(struct LirBuilder *ctx, struct LirValue *value)
 
 struct LirValue *lir_emit_ceil(struct LirBuilder *ctx, struct LirValue *value)
 {
-    struct LirType *lane = lir_type_lane(value->type);
+    struct LirType lane = lir_type_lane(value->type);
     if (!lir_type_is_floating(lane))
         report_fatal_error("LIR 'ceil' requires a floating-point or floating-point vector operand");
 
@@ -1657,7 +1718,7 @@ struct LirValue *lir_emit_ceil(struct LirBuilder *ctx, struct LirValue *value)
 
 struct LirValue *lir_emit_floor(struct LirBuilder *ctx, struct LirValue *value)
 {
-    struct LirType *lane = lir_type_lane(value->type);
+    struct LirType lane = lir_type_lane(value->type);
     if (!lir_type_is_floating(lane))
         report_fatal_error("LIR 'floor' requires a floating-point or floating-point vector operand");
 
@@ -1666,7 +1727,7 @@ struct LirValue *lir_emit_floor(struct LirBuilder *ctx, struct LirValue *value)
 
 struct LirValue *lir_emit_trunc(struct LirBuilder *ctx, struct LirValue *value)
 {
-    struct LirType *lane = lir_type_lane(value->type);
+    struct LirType lane = lir_type_lane(value->type);
     if (!lir_type_is_floating(lane))
         report_fatal_error("LIR 'trunc' requires a floating-point or floating-point vector operand");
 
@@ -1675,45 +1736,55 @@ struct LirValue *lir_emit_trunc(struct LirBuilder *ctx, struct LirValue *value)
 
 struct LirValue *lir_emit_nearest(struct LirBuilder *ctx, struct LirValue *value)
 {
-    struct LirType *lane = lir_type_lane(value->type);
+    struct LirType lane = lir_type_lane(value->type);
     if (!lir_type_is_floating(lane))
         report_fatal_error("LIR 'nearest' requires a floating-point or floating-point vector operand");
 
     return lir_unary(ctx, LIR_INST_NEAREST, value);
 }
 
-static bool lir_type_is_i8_to_i32_vector(struct LirType *type)
+static bool lir_type_is_i8_to_i32_vector(struct LirType type)
 {
-    struct LirType *lane = lir_type_lane(type);
+    struct LirType lane = lir_type_lane(type);
     if (!lir_type_is_vector(type))
         return false;
 
-    return lane == lir_type_i8() || lane == lir_type_i16() || lane == lir_type_i32();
+    return lir_type_equal(lane, lir_type_i8()) || lir_type_equal(lane, lir_type_i16()) ||
+           lir_type_equal(lane, lir_type_i32());
+}
+
+static struct LirType lir_widen_type(struct LirType type)
+{
+    switch (type.kind) {
+    case LIR_TYPE_I8X2:
+        return lir_type_i16();
+    case LIR_TYPE_I8X4:
+        return lir_type_i16x2();
+    case LIR_TYPE_I8X8:
+        return lir_type_i16x4();
+    case LIR_TYPE_I8X16:
+        return lir_type_i16x8();
+    case LIR_TYPE_I16X2:
+        return lir_type_i32();
+    case LIR_TYPE_I16X4:
+        return lir_type_i32x2();
+    case LIR_TYPE_I16X8:
+        return lir_type_i32x4();
+    case LIR_TYPE_I32X2:
+        return lir_type_i64();
+    case LIR_TYPE_I32X4:
+        return lir_type_i64x2();
+    default:
+        unreachable();
+    }
 }
 
 static struct LirValue *lir_widen(struct LirBuilder *ctx, enum LirInstKind kind, struct LirValue *value)
 {
-    auto derived = container_of(value->type, struct LirVectorType, type);
-
-    struct LirType *type;
-    if (derived->elem == lir_type_i8()) {
-        type = lir_type_i16();
-    } else if (derived->elem == lir_type_i16()) {
-        type = lir_type_i32();
-    } else {
-        type = lir_type_i64();
-    }
-
     struct LirUnaryInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, &new->inst, kind);
     new->value = value;
-
-    if (derived->count > 2) {
-        struct LirVectorType *result = lir_type_vector(ctx->module, type, derived->count / 2);
-        type = &result->type;
-    }
-
-    return lir_value_new(ctx->module, &new->inst, type, 0);
+    return lir_value_new(ctx->module, &new->inst, lir_widen_type(value->type), 0);
 }
 
 struct LirValue *lir_emit_swiden_low(struct LirBuilder *ctx, struct LirValue *value)
@@ -1734,7 +1805,7 @@ struct LirValue *lir_emit_uwiden_low(struct LirBuilder *ctx, struct LirValue *va
 
 struct LirValue *lir_emit_fma(struct LirBuilder *ctx, struct LirValue *a, struct LirValue *b, struct LirValue *c)
 {
-    struct LirType *lane = lir_type_lane(a->type);
+    struct LirType lane = lir_type_lane(a->type);
     if (!lir_type_is_floating(lane) || !lir_type_equal(a->type, b->type) || !lir_type_equal(a->type, c->type))
         report_fatal_error("LIR 'fma' requires floating-point or floating-point vector operands of the same type");
 
@@ -1760,7 +1831,7 @@ static struct LirValue *lir_atomic_rmw(struct LirBuilder *ctx, enum LirInstKind 
 struct LirValue *lir_emit_atomic_rmw_add(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
                                          u64 alignment)
 {
-    if (!lir_type_is_integral(value->type) || addr->type != lir_type_i64())
+    if (!lir_type_is_integral(value->type) || !lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_rmw_add' requires a scalar integer value and an i64 address");
 
     return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_ADD, addr, value, alignment);
@@ -1769,7 +1840,7 @@ struct LirValue *lir_emit_atomic_rmw_add(struct LirBuilder *ctx, struct LirValue
 struct LirValue *lir_emit_atomic_rmw_sub(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
                                          u64 alignment)
 {
-    if (!lir_type_is_integral(value->type) || addr->type != lir_type_i64())
+    if (!lir_type_is_integral(value->type) || !lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_rmw_sub' requires a scalar integer value and an i64 address");
 
     return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_SUB, addr, value, alignment);
@@ -1778,7 +1849,7 @@ struct LirValue *lir_emit_atomic_rmw_sub(struct LirBuilder *ctx, struct LirValue
 struct LirValue *lir_emit_atomic_rmw_and(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
                                          u64 alignment)
 {
-    if (!lir_type_is_integral(value->type) || addr->type != lir_type_i64())
+    if (!lir_type_is_integral(value->type) || !lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_rmw_and' requires a scalar integer value and an i64 address");
 
     return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_AND, addr, value, alignment);
@@ -1787,7 +1858,7 @@ struct LirValue *lir_emit_atomic_rmw_and(struct LirBuilder *ctx, struct LirValue
 struct LirValue *lir_emit_atomic_rmw_nand(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
                                           u64 alignment)
 {
-    if (!lir_type_is_integral(value->type) || addr->type != lir_type_i64())
+    if (!lir_type_is_integral(value->type) || !lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_rmw_nand' requires a scalar integer value and an i64 address");
 
     return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_NAND, addr, value, alignment);
@@ -1796,7 +1867,7 @@ struct LirValue *lir_emit_atomic_rmw_nand(struct LirBuilder *ctx, struct LirValu
 struct LirValue *lir_emit_atomic_rmw_or(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
                                         u64 alignment)
 {
-    if (!lir_type_is_integral(value->type) || addr->type != lir_type_i64())
+    if (!lir_type_is_integral(value->type) || !lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_rmw_or' requires a scalar integer value and an i64 address");
 
     return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_OR, addr, value, alignment);
@@ -1805,7 +1876,7 @@ struct LirValue *lir_emit_atomic_rmw_or(struct LirBuilder *ctx, struct LirValue 
 struct LirValue *lir_emit_atomic_rmw_xor(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
                                          u64 alignment)
 {
-    if (!lir_type_is_integral(value->type) || addr->type != lir_type_i64())
+    if (!lir_type_is_integral(value->type) || !lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_rmw_xor' requires a scalar integer value and an i64 address");
 
     return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_XOR, addr, value, alignment);
@@ -1814,7 +1885,7 @@ struct LirValue *lir_emit_atomic_rmw_xor(struct LirBuilder *ctx, struct LirValue
 struct LirValue *lir_emit_atomic_rmw_xchg(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
                                           u64 alignment)
 {
-    if (!lir_type_is_integral(value->type) || addr->type != lir_type_i64())
+    if (!lir_type_is_integral(value->type) || !lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_rmw_xchg' requires a scalar integer value and an i64 address");
 
     return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_XCHG, addr, value, alignment);
@@ -1823,7 +1894,7 @@ struct LirValue *lir_emit_atomic_rmw_xchg(struct LirBuilder *ctx, struct LirValu
 struct LirValue *lir_emit_atomic_rmw_umin(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
                                           u64 alignment)
 {
-    if (!lir_type_is_integral(value->type) || addr->type != lir_type_i64())
+    if (!lir_type_is_integral(value->type) || !lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_rmw_umin' requires a scalar integer value and an i64 address");
 
     return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_UMIN, addr, value, alignment);
@@ -1832,7 +1903,7 @@ struct LirValue *lir_emit_atomic_rmw_umin(struct LirBuilder *ctx, struct LirValu
 struct LirValue *lir_emit_atomic_rmw_umax(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
                                           u64 alignment)
 {
-    if (!lir_type_is_integral(value->type) || addr->type != lir_type_i64())
+    if (!lir_type_is_integral(value->type) || !lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_rmw_umax' requires a scalar integer value and an i64 address");
 
     return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_UMAX, addr, value, alignment);
@@ -1841,7 +1912,7 @@ struct LirValue *lir_emit_atomic_rmw_umax(struct LirBuilder *ctx, struct LirValu
 struct LirValue *lir_emit_atomic_rmw_smin(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
                                           u64 alignment)
 {
-    if (!lir_type_is_integral(value->type) || addr->type != lir_type_i64())
+    if (!lir_type_is_integral(value->type) || !lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_rmw_smin' requires a scalar integer value and an i64 address");
 
     return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_SMIN, addr, value, alignment);
@@ -1850,7 +1921,7 @@ struct LirValue *lir_emit_atomic_rmw_smin(struct LirBuilder *ctx, struct LirValu
 struct LirValue *lir_emit_atomic_rmw_smax(struct LirBuilder *ctx, struct LirValue *addr, struct LirValue *value,
                                           u64 alignment)
 {
-    if (!lir_type_is_integral(value->type) || addr->type != lir_type_i64())
+    if (!lir_type_is_integral(value->type) || !lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_rmw_smax' requires a scalar integer value and an i64 address");
 
     return lir_atomic_rmw(ctx, LIR_INST_ATOMIC_RMW_SMAX, addr, value, alignment);
@@ -1862,7 +1933,7 @@ struct LirValue *lir_emit_atomic_cas(struct LirBuilder *ctx, struct LirValue *ad
     if (!lir_type_is_integral(expected->type) || !lir_type_equal(expected->type, desired->type))
         report_fatal_error("LIR 'atomic_cas' requires scalar integer values of the same type");
 
-    if (addr->type != lir_type_i64())
+    if (!lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'atomic_cas' requires an i64 address");
 
     struct LirAtomicCasInst *new = arena_bump(&ctx->module->arena, sizeof *new);
@@ -1885,7 +1956,7 @@ struct LirValue *lir_emit_alloca(struct LirBuilder *ctx, u64 size, u64 alignment
 
 struct LirValue *lir_emit_alloca_dynamic(struct LirBuilder *ctx, struct LirValue *size, u64 alignment)
 {
-    if (size->type != lir_type_i64())
+    if (!lir_type_equal(size->type, lir_type_i64()))
         report_fatal_error("LIR 'alloca_dynamic' requires an i64 size");
 
     struct LirAllocaDynamicInst *new = arena_bump(&ctx->module->arena, sizeof *new);
@@ -1895,7 +1966,7 @@ struct LirValue *lir_emit_alloca_dynamic(struct LirBuilder *ctx, struct LirValue
     return lir_value_new(ctx->module, &new->inst, lir_type_i64(), 0);
 }
 
-struct LirValue *lir_emit_param(struct LirBuilder *ctx, struct LirType *type, size_t index)
+struct LirValue *lir_emit_param(struct LirBuilder *ctx, struct LirType type, size_t index)
 {
     struct LirSignature *signature = ctx->function->signature;
     if (index >= list_count_nodes(&signature->params))
@@ -1909,7 +1980,7 @@ struct LirValue *lir_emit_param(struct LirBuilder *ctx, struct LirType *type, si
 
 struct LirInst *lir_emit_va_start(struct LirBuilder *ctx, struct LirValue *addr)
 {
-    if (addr->type != lir_type_i64())
+    if (!lir_type_equal(addr->type, lir_type_i64()))
         report_fatal_error("LIR 'va_start' requires an i64 address");
 
     struct LirVAInst *new = arena_bump(&ctx->module->arena, sizeof *new);
@@ -1918,7 +1989,7 @@ struct LirInst *lir_emit_va_start(struct LirBuilder *ctx, struct LirValue *addr)
     return &new->inst;
 }
 
-struct LirValue *lir_emit_phi(struct LirBuilder *ctx, struct LirType *type)
+struct LirValue *lir_emit_phi(struct LirBuilder *ctx, struct LirType type)
 {
     struct LirPhiInst *new = arena_bump(&ctx->module->arena, sizeof *new);
     lir_inst_init(ctx, &new->inst, LIR_INST_PHI);

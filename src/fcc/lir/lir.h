@@ -19,56 +19,94 @@ void lir_module_dispose(struct LirModule *ctx);
 
 struct LirType {
     enum LirTypeKind {
-        LIR_TYPE_F128,
-        LIR_TYPE_F16,
-        LIR_TYPE_F32,
-        LIR_TYPE_F64,
-        LIR_TYPE_I128,
-        LIR_TYPE_I16,
-        LIR_TYPE_I32,
-        LIR_TYPE_I64,
         LIR_TYPE_I8,
-        LIR_TYPE_VECTOR,
-    } kind;
+        LIR_TYPE_I8X2,
+        LIR_TYPE_I8X4,
+        LIR_TYPE_I8X8,
+        LIR_TYPE_I8X16,
+        LIR_TYPE_I16,
+        LIR_TYPE_I16X2,
+        LIR_TYPE_I16X4,
+        LIR_TYPE_I16X8,
+        LIR_TYPE_I32,
+        LIR_TYPE_I32X2,
+        LIR_TYPE_I32X4,
+        LIR_TYPE_I64,
+        LIR_TYPE_I64X2,
+        LIR_TYPE_I128,
+        LIR_TYPE_F16,
+        LIR_TYPE_F16X2,
+        LIR_TYPE_F16X4,
+        LIR_TYPE_F16X8,
+        LIR_TYPE_F32,
+        LIR_TYPE_F32X2,
+        LIR_TYPE_F32X4,
+        LIR_TYPE_F64,
+        LIR_TYPE_F64X2,
+        LIR_TYPE_F128,
+    } kind : 16;
+
+    u32 size : 8;
+    u32 alignment : 8;
 };
 
-struct LirType *lir_type_i8(void);
+struct LirType lir_type_i8(void);
 
-struct LirType *lir_type_i16(void);
+struct LirType lir_type_i8x2(void);
 
-struct LirType *lir_type_i32(void);
+struct LirType lir_type_i8x4(void);
 
-struct LirType *lir_type_i64(void);
+struct LirType lir_type_i8x8(void);
 
-struct LirType *lir_type_i128(void);
+struct LirType lir_type_i8x16(void);
 
-struct LirType *lir_type_f16(void);
+struct LirType lir_type_i16(void);
 
-struct LirType *lir_type_f32(void);
+struct LirType lir_type_i16x2(void);
 
-struct LirType *lir_type_f64(void);
+struct LirType lir_type_i16x4(void);
 
-struct LirType *lir_type_f128(void);
+struct LirType lir_type_i16x8(void);
 
-u64 lir_type_sizeof(struct LirType *type);
+struct LirType lir_type_i32(void);
 
-u64 lir_type_alignof(struct LirType *type);
+struct LirType lir_type_i32x2(void);
 
-bool lir_type_equal(struct LirType *a, struct LirType *b);
+struct LirType lir_type_i32x4(void);
 
-struct LirVectorType {
-    union {
-        struct LirType;
-        struct LirType type;
-    };
+struct LirType lir_type_i64(void);
 
-    u32 count;
-    struct LirType *elem;
-};
+struct LirType lir_type_i64x2(void);
 
-struct LirType *lir_type_lane(struct LirType *type);
+struct LirType lir_type_i128(void);
 
-struct LirVectorType *lir_type_vector(struct LirModule *ctx, struct LirType *elem, u32 count);
+struct LirType lir_type_f16(void);
+
+struct LirType lir_type_f16x2(void);
+
+struct LirType lir_type_f16x4(void);
+
+struct LirType lir_type_f16x8(void);
+
+struct LirType lir_type_f32(void);
+
+struct LirType lir_type_f32x2(void);
+
+struct LirType lir_type_f32x4(void);
+
+struct LirType lir_type_f64(void);
+
+struct LirType lir_type_f64x2(void);
+
+struct LirType lir_type_f128(void);
+
+bool lir_type_equal(struct LirType a, struct LirType b);
+
+u32 lir_type_lanes(struct LirType type);
+
+struct LirType lir_type_lane(struct LirType type);
+
+struct LirType lir_type_vector(struct LirType elem, u32 count);
 
 enum LirAbiKind {
     LIR_ABI_NONE,
@@ -89,20 +127,20 @@ struct LirSignature *lir_signature_new(struct LirModule *ctx, size_t num_fixed, 
 
 struct LirSignatureReturn {
     enum LirAbiKind kind;
-    struct LirType *type;
+    struct LirType type;
     struct list_head node;
 };
 
-void lir_signature_add_return(struct LirModule *ctx, struct LirSignature *signature, struct LirType *type);
+void lir_signature_add_return(struct LirModule *ctx, struct LirSignature *signature, struct LirType type);
 
-void lir_signature_add_return_sext(struct LirModule *ctx, struct LirSignature *signature, struct LirType *type);
+void lir_signature_add_return_sext(struct LirModule *ctx, struct LirSignature *signature, struct LirType type);
 
-void lir_signature_add_return_uext(struct LirModule *ctx, struct LirSignature *signature, struct LirType *type);
+void lir_signature_add_return_uext(struct LirModule *ctx, struct LirSignature *signature, struct LirType type);
 
 struct LirSignatureParam {
     union {
         u64 size;
-        struct LirType *type;
+        struct LirType type;
     };
 
     enum LirAbiKind kind;
@@ -110,13 +148,13 @@ struct LirSignatureParam {
 };
 
 struct LirSignatureParam *lir_signature_add_param(struct LirModule *ctx, struct LirSignature *signature,
-                                                  struct LirType *type);
+                                                  struct LirType type);
 
 struct LirSignatureParam *lir_signature_add_param_sext(struct LirModule *ctx, struct LirSignature *signature,
-                                                       struct LirType *type);
+                                                       struct LirType type);
 
 struct LirSignatureParam *lir_signature_add_param_uext(struct LirModule *ctx, struct LirSignature *signature,
-                                                       struct LirType *type);
+                                                       struct LirType type);
 
 struct LirSignatureParam *lir_signature_add_param_sret(struct LirModule *ctx, struct LirSignature *signature);
 
@@ -188,11 +226,11 @@ struct LirFunction *lir_module_function(struct LirModule *ctx, struct LirSignatu
 
 struct LirValue {
     size_t index;
+    struct LirType type;
     struct LirInst *inst;
-    struct LirType *type;
 };
 
-struct LirValue *lir_value_new(struct LirModule *module, struct LirInst *inst, struct LirType *type, size_t index);
+struct LirValue *lir_value_new(struct LirModule *module, struct LirInst *inst, struct LirType type, size_t index);
 
 struct LirBuilder {
     struct LirBlock *current;
@@ -457,37 +495,37 @@ struct LirCastInst {
         struct LirInst inst;
     };
 
-    struct LirType *type;
+    struct LirType type;
     struct LirValue *value;
 };
 
-struct LirValue *lir_emit_splat(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_splat(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
-struct LirValue *lir_emit_bitcast(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_bitcast(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
-struct LirValue *lir_emit_scalar_to_vector(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_scalar_to_vector(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
-struct LirValue *lir_emit_ireduce(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_ireduce(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
-struct LirValue *lir_emit_uextend(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_uextend(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
-struct LirValue *lir_emit_sextend(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_sextend(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
-struct LirValue *lir_emit_fpromote(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_fpromote(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
-struct LirValue *lir_emit_fdemote(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_fdemote(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
-struct LirValue *lir_emit_fcvt_to_uint(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_fcvt_to_uint(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
-struct LirValue *lir_emit_fcvt_to_sint(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_fcvt_to_sint(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
-struct LirValue *lir_emit_fcvt_to_uint_sat(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_fcvt_to_uint_sat(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
-struct LirValue *lir_emit_fcvt_to_sint_sat(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_fcvt_to_sint_sat(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
-struct LirValue *lir_emit_fcvt_from_uint(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_fcvt_from_uint(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
-struct LirValue *lir_emit_fcvt_from_sint(struct LirBuilder *ctx, struct LirValue *value, struct LirType *type);
+struct LirValue *lir_emit_fcvt_from_sint(struct LirBuilder *ctx, struct LirValue *value, struct LirType type);
 
 struct LirInsertLaneInst {
     union {
@@ -655,13 +693,13 @@ struct LirLoadInst {
     };
 
     u64 alignment;
-    struct LirType *type;
+    struct LirType type;
     struct LirValue *addr;
 };
 
-struct LirValue *lir_emit_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *addr, u64 alignment);
+struct LirValue *lir_emit_load(struct LirBuilder *ctx, struct LirType type, struct LirValue *addr, u64 alignment);
 
-struct LirValue *lir_emit_atomic_load(struct LirBuilder *ctx, struct LirType *type, struct LirValue *addr,
+struct LirValue *lir_emit_atomic_load(struct LirBuilder *ctx, struct LirType type, struct LirValue *addr,
                                       u64 alignment);
 
 struct LirStoreInst {
@@ -698,10 +736,10 @@ struct LirIConstInst {
     };
 
     struct mpi value;
-    struct LirType *type;
+    struct LirType type;
 };
 
-struct LirValue *lir_emit_iconst(struct LirBuilder *ctx, struct LirType *type, struct mpi value);
+struct LirValue *lir_emit_iconst(struct LirBuilder *ctx, struct LirType type, struct mpi value);
 
 struct LirFConstInst {
     union {
@@ -710,10 +748,10 @@ struct LirFConstInst {
     };
 
     struct mpf value;
-    struct LirType *type;
+    struct LirType type;
 };
 
-struct LirValue *lir_emit_fconst(struct LirBuilder *ctx, struct LirType *type, struct mpf value);
+struct LirValue *lir_emit_fconst(struct LirBuilder *ctx, struct LirType type, struct mpf value);
 
 struct LirVConstInst {
     union {
@@ -721,11 +759,11 @@ struct LirVConstInst {
         struct LirInst inst;
     };
 
-    struct LirType *type;
+    struct LirType type;
     unsigned char bytes[];
 };
 
-struct LirValue *lir_emit_vconst(struct LirBuilder *ctx, struct LirType *type, const unsigned char bytes[]);
+struct LirValue *lir_emit_vconst(struct LirBuilder *ctx, struct LirType type, const unsigned char bytes[]);
 
 struct LirShuffleInst {
     union {
@@ -905,7 +943,7 @@ struct LirParamInst {
     size_t index;
 };
 
-struct LirValue *lir_emit_param(struct LirBuilder *ctx, struct LirType *type, size_t index);
+struct LirValue *lir_emit_param(struct LirBuilder *ctx, struct LirType type, size_t index);
 
 struct LirVAInst {
     union {
@@ -924,11 +962,11 @@ struct LirPhiInst {
         struct LirInst inst;
     };
 
-    struct LirType *type;
+    struct LirType type;
     struct list_head incomings;
 };
 
-struct LirValue *lir_emit_phi(struct LirBuilder *ctx, struct LirType *type);
+struct LirValue *lir_emit_phi(struct LirBuilder *ctx, struct LirType type);
 
 struct LirPhiIncoming {
     struct LirBlock *block;
