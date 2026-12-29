@@ -126,19 +126,24 @@ static void codegen_array_tail(struct codegen *ctx, struct AggValueSlot *dst, st
     hir_builder_append(&ctx->builder, bb_cont);
 }
 
+static struct HirValue *codegen_byte_offset(struct codegen *ctx, struct HirValue *addr, u64 offset)
+{
+    if (offset == 0)
+        return addr;
+
+    struct HirType *type = hir_type_pointer(ctx->module, hir_type_i8());
+    struct HirValue *index = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(offset));
+
+    addr = hir_emit_bitcast(&ctx->builder, addr, type);
+    return hir_emit_ptr_stride(&ctx->builder, addr, index);
+}
+
 static void codegen_zero_padding(struct codegen *ctx, struct AggValueSlot *slot, u64 lo, u64 hi)
 {
     if (slot->zeroed || lo >= hi)
         return;
 
-    struct HirValue *dst = slot->addr;
-    if (lo != 0) {
-        struct HirValue *offset = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(lo));
-        struct HirType *ptr_ty = hir_type_pointer(ctx->module, hir_type_i8());
-        dst = hir_emit_bitcast(&ctx->builder, dst, ptr_ty);
-        dst = hir_emit_ptr_stride(&ctx->builder, dst, offset);
-    }
-
+    struct HirValue *dst = codegen_byte_offset(ctx, slot->addr, lo);
     struct HirValue *value = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
     struct HirValue *len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(hi - lo));
     hir_emit_memset(&ctx->builder, dst, value, len);
@@ -479,22 +484,40 @@ static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, st
             return;
         }
 
-        size_t i = 0;
         u64 prev = 0;
+        size_t index = 0;
 
         struct Expr *it;
         list_for_each_entry (it, &expr->inits, node) {
-            struct FieldDecl *field = record_indexof(record, i++);
+            struct FieldDecl *field = record_indexof(record, index++);
             if (it->kind != ImplicitValueInitExpr && dst->zeroed && expr_zero(ctx->ast, it))
                 continue;
 
             u64 offset = record->layout->field_offsets[field->index] / 8;
-            codegen_zero_padding(ctx, dst, prev, offset);
+            u64 end = offset + type_sizeof(ctx->ast, field->type->base);
+
+            auto pointer = container_of(dst->addr->type, struct HirPointerType, type);
+            struct BitFieldInfo *bitfield = hir_type_bitfield(ctx->module, pointer->pointee, field->index);
+
+            if (bitfield) {
+                offset = (record->layout->field_offsets[field->index] - bitfield->offset) / 8;
+                end = offset + bitfield->storage->size / 8;
+            }
+
+            if (prev < end) {
+                codegen_zero_padding(ctx, dst, prev, offset);
+                prev = end;
+
+                if (bitfield && !dst->zeroed) {
+                    struct HirType *type = hir_type_pointer(ctx->module, bitfield->storage);
+                    struct HirValue *addr = codegen_byte_offset(ctx, dst->addr, offset);
+                    addr = hir_emit_bitcast(&ctx->builder, addr, type);
+                    hir_emit_store(&ctx->builder, addr, hir_emit_zero(ctx->module, bitfield->storage));
+                }
+            }
 
             struct LValue elem = codegen_member(ctx, &field->vdecl, dst->addr);
             codegen_init_store_expr(ctx, it, elem, dst->zeroed);
-
-            prev = offset + type_sizeof(ctx->ast, field->type->base);
         }
 
         u64 size = type_sizeof(ctx->ast, canon);
