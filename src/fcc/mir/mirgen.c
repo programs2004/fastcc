@@ -1653,28 +1653,36 @@ static struct MirValue *coerce_int_or_ptr(struct MirGenBuilder *ctx, struct MirV
     return value;
 }
 
-static struct MirValue *coerce_struct_addr(struct MirGenBuilder *ctx, struct MirValue *addr, struct HirType **type,
-                                           u64 size)
+static struct MirValue *coerce_struct_addr(struct MirGenBuilder *ctx, struct MirValue *addr, struct HirType *type,
+                                           struct MirType **storage, u64 size)
 {
-    if (!hir_type_is_record(*type))
+    if (!hir_type_is_record(type))
         return addr;
 
-    auto record_ty = container_of(*type, struct HirRecordType, type);
-    if (list_empty(&record_ty->fields))
+    auto record_ty = container_of(type, struct HirRecordType, type);
+    struct MirStructType *layout = mirgen_record_type(ctx->module, record_ty)->type;
+
+    if (layout->count == 0)
         return addr;
 
+    struct MirType *member = layout->fields[0];
     auto field = record_ty->IsUnion ? union_largest_field(record_ty)
                                     : list_first_entry(&record_ty->fields, struct HirFieldInfo, node);
 
-    u64 field_size = DIV_ROUND_UP(field->type->size, 8);
+    u64 field_bits = field->IsBitField ? mir_type_bitsof(member) : field->type->size;
+    u64 field_size = DIV_ROUND_UP(field_bits, 8);
     u64 record_size = DIV_ROUND_UP(record_ty->size, 8);
 
     if (field_size < size && field_size < record_size)
         return addr;
 
-    addr = mirgen_member_ptr(ctx, mirgen_type(ctx->module, *type), addr, 0);
-    *type = field->type;
-    return coerce_struct_addr(ctx, addr, type, size);
+    addr = mirgen_member_ptr(ctx, &layout->type, addr, 0);
+    *storage = member;
+
+    if (field->IsBitField)
+        return addr;
+
+    return coerce_struct_addr(ctx, addr, field->type, storage, size);
 }
 
 static bool mir_type_is_int_or_ptr(struct MirType *type)
@@ -1706,11 +1714,7 @@ static struct MirValue *mirgen_coerced_load(struct MirGenBuilder *ctx, struct Mi
         src_size = mir_type_sizeof(storage);
     }
 
-    if (hir_type_is_record(type)) {
-        addr = coerce_struct_addr(ctx, addr, &type, dst_size);
-        storage = mirgen_memory_type(ctx->module, type);
-    }
-
+    addr = coerce_struct_addr(ctx, addr, type, &storage, dst_size);
     if (mir_type_is_int_or_ptr(storage) && mir_type_is_int_or_ptr(coercion)) {
         struct MirValue *value = mir_emit_load(&ctx->builder, storage, addr, type->alignment);
         return coerce_int_or_ptr(ctx, value, coercion);
@@ -1728,18 +1732,29 @@ static struct MirValue *mirgen_coerced_load(struct MirGenBuilder *ctx, struct Mi
     return mir_emit_load(&ctx->builder, coercion, addr, alignment);
 }
 
-static void mirgen_coerced_store(struct MirGenBuilder *ctx, struct MirValue *dst, struct MirValue *value,
-                                 struct ArgEntry *entry)
+static void coerced_store_struct(struct MirGenBuilder *ctx, struct MirValue *addr, struct MirValue *value)
 {
-    struct ArgInfo *abi = &entry->info;
-    struct HirType *type = entry->type;
-    struct MirType *coercion = abi->coercion;
+    auto record = container_of(value->type, struct MirStructType, type);
+    for (size_t i = 0; i < record->count; i++) {
+        struct MirValue *field = mirgen_member_ptr(ctx, &record->type, addr, i);
+        struct MirValue *member = mir_emit_extract_member(&ctx->builder, value, i);
+        mir_emit_store(&ctx->builder, field, member, mir_type_alignof(member->type));
+    }
+}
 
-    u64 dst_size = hir_type_sizeof(type) - abi->offset;
+static void mirgen_coerced_store(struct MirGenBuilder *ctx, struct MirValue *dst, struct MirValue *value,
+                                 struct ArgEntry *abi)
+{
+    struct HirType *type = abi->type;
+    struct MirType *coercion = value->type;
+
+    u64 offset = abi->info.offset;
+    u64 dst_size = hir_type_sizeof(type) - offset;
     u64 src_size = mir_type_sizeof(coercion);
 
-    if (abi->offset == 0) {
-        dst = coerce_struct_addr(ctx, dst, &type, src_size);
+    struct MirType *storage = mirgen_memory_type(ctx->module, type);
+    if (offset == 0 && !mir_type_equal(storage, coercion)) {
+        dst = coerce_struct_addr(ctx, dst, type, &storage, src_size);
     }
 
     if (src_size > dst_size && !mir_type_is_integer(coercion)) {
@@ -1749,11 +1764,18 @@ static void mirgen_coerced_store(struct MirGenBuilder *ctx, struct MirValue *dst
         return;
     }
 
-    if (src_size > dst_size) {
-        value = coerce_integer(ctx, value, mirgen_integer_type(ctx->module, dst_size * 8));
+    if (mir_type_is_struct(coercion)) {
+        coerced_store_struct(ctx, dst, value);
+        return;
     }
 
-    dst = mirgen_addr_offset(ctx, dst, abi->offset);
+    if (src_size > dst_size) {
+        value = coerce_integer(ctx, value, mirgen_integer_type(ctx->module, dst_size * 8));
+    } else if (mir_type_is_pointer(storage) && src_size == mir_type_sizeof(storage)) {
+        value = coerce_int_or_ptr(ctx, value, storage);
+    }
+
+    dst = mirgen_addr_offset(ctx, dst, offset);
     mir_emit_store(&ctx->builder, dst, value, type->alignment);
 }
 
@@ -2140,50 +2162,6 @@ static struct MirGenValue *mirgen_emit_ptr_stride(struct MirGenBuilder *ctx, str
     return mirgen_value_new(ctx, mir_emit_getelementptr(&ctx->builder, type, addr, &index, 1));
 }
 
-static void call_store_record(struct MirGenBuilder *ctx, struct MirValue *addr, struct MirValue *value)
-{
-    auto record = container_of(value->type, struct MirStructType, type);
-    for (size_t i = 0; i < record->count; i++) {
-        struct MirValue *field = mirgen_member_ptr(ctx, &record->type, addr, i);
-        struct MirValue *member = mir_emit_extract_member(&ctx->builder, value, i);
-        mir_emit_store(&ctx->builder, field, member, mir_type_alignof(member->type));
-    }
-}
-
-static void call_store_result(struct MirGenBuilder *ctx, struct MirValue *addr, struct MirValue *value,
-                              struct ArgEntry *entry)
-{
-    struct HirType *type = entry->type;
-    struct MirType *coercion = value->type;
-
-    u64 size = hir_type_sizeof(type);
-    if (mir_type_sizeof(coercion) > size) {
-        struct MirValue *tmp = coercion_alloca(ctx, coercion);
-        mir_emit_store(&ctx->builder, tmp, value, mir_type_alignof(coercion));
-        mirgen_memcpy(ctx, addr, type->alignment, tmp, mir_type_alignof(coercion), size);
-        return;
-    }
-
-    if (mir_type_is_struct(coercion)) {
-        call_store_record(ctx, addr, value);
-        return;
-    }
-
-    if (hir_type_is_record(type) && mir_type_is_vector(coercion)) {
-        auto record_ty = container_of(type, struct HirRecordType, type);
-
-        auto field = list_first_entry_or_null(&record_ty->fields, struct HirFieldInfo, node);
-        if (field && hir_type_sizeof(field->type) == size) {
-            struct MirValue *member = mirgen_get_member(ctx, record_ty, addr, 0);
-            mir_emit_store(&ctx->builder, member, value, field->type->alignment);
-            return;
-        }
-    }
-
-    addr = mirgen_addr_offset(ctx, addr, entry->info.offset);
-    mir_emit_store(&ctx->builder, addr, value, type->alignment);
-}
-
 static size_t call_argument_expand(struct MirGenBuilder *ctx, struct MirValue *result[], struct MirValue *addr,
                                    struct MirStructType *expansion, struct HirType *type)
 {
@@ -2304,7 +2282,7 @@ static struct MirGenValue *mirgen_call(struct MirGenBuilder *ctx, struct Functio
         }
 
         if (abi->kind == Direct) {
-            call_store_result(ctx, dst, result, &info->result);
+            mirgen_coerced_store(ctx, dst, result, &info->result);
         }
 
         return mirgen_value_new(ctx, dst);
@@ -2321,7 +2299,7 @@ static struct MirGenValue *mirgen_call(struct MirGenBuilder *ctx, struct Functio
 
     if (hir_type_is_complex(type) || abi->coercion) {
         struct MirValue *addr = mirgen_alloca(ctx, type);
-        call_store_result(ctx, addr, result, &info->result);
+        mirgen_coerced_store(ctx, addr, result, &info->result);
         return mirgen_load_scalar(ctx, type, addr);
     }
 
