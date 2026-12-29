@@ -9,11 +9,6 @@ void token_init(struct token *token, enum token_kind kind, struct SrcLoc Loc, st
     token->lexeme = lexeme;
 }
 
-bool token_is(struct token *token, enum token_kind kind)
-{
-    return token->kind == kind;
-}
-
 void token_concat(struct arena *arena, struct token *token, struct token *append)
 {
     assert(token_is(token, StringToken));

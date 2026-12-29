@@ -133,8 +133,11 @@ void token_init(struct token *token, enum token_kind kind, struct SrcLoc Loc, st
 
 bool token_is_keyword(struct sv tt);
 
-bool token_is(struct token *token, enum token_kind kind);
-
 void token_concat(struct arena *arena, struct token *token, struct token *append);
+
+static inline bool token_is(struct token *token, enum token_kind kind)
+{
+    return token->kind == kind;
+}
 
 #endif

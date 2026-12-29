@@ -1,7 +1,5 @@
 #include "lexer.h"
 
-#include <assert.h>
-
 static enum token_kind lexer_ident(struct sv lexeme)
 {
     switch (lexeme.data[0]) {
@@ -558,35 +556,4 @@ void lexer_advance(struct lexer *ctx)
     ctx->current = ctx->next;
     lexer_next(ctx, &ctx->next);
     lexer_concat(ctx);
-}
-
-bool lexer_eof(struct lexer *ctx)
-{
-    return lexer_is(ctx, EOFToken);
-}
-
-bool lexer_is(struct lexer *ctx, enum token_kind kind)
-{
-    return token_is(&ctx->current, kind);
-}
-
-bool lexer_next_is(struct lexer *ctx, enum token_kind kind)
-{
-    return token_is(&ctx->next, kind);
-}
-
-bool lexer_match(struct lexer *ctx, enum token_kind kind)
-{
-    if (lexer_is(ctx, kind)) {
-        lexer_advance(ctx);
-        return true;
-    }
-
-    return false;
-}
-
-void lexer_assert(struct lexer *ctx, enum token_kind kind)
-{
-    assert(lexer_is(ctx, kind) && "unexpected token kind");
-    lexer_advance(ctx);
 }
