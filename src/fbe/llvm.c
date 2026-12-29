@@ -2361,12 +2361,20 @@ static void llvm_complete_phi(struct LLVMBuilder *builder, struct PhiInst *inst)
     }
 }
 
+static const char *llvm_symbol_name(struct LLVMModule *ctx, struct MirModule *module, struct MirSymbol *symbol)
+{
+    if (symbol->mangling && target_darwin(module->target))
+        return fcc_aprintf(&ctx->arena, "\001%s", symbol->name);
+
+    return symbol->name;
+}
+
 static void llvm_declare_globals(struct LLVMModule *ctx, struct MirModule *module)
 {
     struct MirGlobal *it;
     list_for_each_entry (it, &module->globals, node) {
         struct MirSymbol *symbol = it->symbol;
-        const char *name = symbol->mangling ? fcc_aprintf(&ctx->arena, "\001%s", symbol->name) : symbol->name;
+        const char *name = llvm_symbol_name(ctx, module, symbol);
 
         LLVMTypeRef type = llvm_type(ctx, symbol->type);
         LLVMValueRef global = LLVMAddGlobal(ctx->module, type, name);
@@ -2394,7 +2402,7 @@ static void llvm_declare_functions(struct LLVMModule *ctx, struct MirModule *mod
     struct MirFunction *it;
     list_for_each_entry (it, &module->functions, node) {
         struct MirSymbol *symbol = it->symbol;
-        const char *name = symbol->mangling ? fcc_aprintf(&ctx->arena, "\001%s", symbol->name) : symbol->name;
+        const char *name = llvm_symbol_name(ctx, module, symbol);
 
         auto function_type = container_of(symbol->type, struct MirFunctionType, type);
         LLVMTypeRef type = llvm_function_type(ctx, function_type);
