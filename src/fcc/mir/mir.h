@@ -242,6 +242,7 @@ struct MirValue {
     enum MirValueKind {
         MIR_VALUE_POISON,
         MIR_VALUE_UNDEF,
+        MIR_VALUE_ZERO,
         MIR_VALUE_FLOAT,
         MIR_VALUE_INTEGER,
         MIR_VALUE_ARRAY,
@@ -261,6 +262,8 @@ bool mir_value_is_zero(struct MirValue *value);
 struct MirValue *mir_emit_undef(struct MirModule *ctx, struct MirType *type);
 
 struct MirValue *mir_emit_poison(struct MirModule *ctx, struct MirType *type);
+
+struct MirValue *mir_emit_zero(struct MirModule *ctx, struct MirType *type);
 
 struct MirIntegerValue {
     union {

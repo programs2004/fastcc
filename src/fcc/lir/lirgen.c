@@ -576,7 +576,8 @@ static struct LirGenValues *lirgen_values(struct LirGenBuilder *ctx, struct MirV
         return lirgen_result(ctx, source, 0);
 
     case MIR_VALUE_POISON:
-    case MIR_VALUE_UNDEF: {
+    case MIR_VALUE_UNDEF:
+    case MIR_VALUE_ZERO: {
         struct LirGenLayout *layout = lirgen_layout_new(ctx, source->type);
 
         struct LirGenValues *new = lirgen_values_new(ctx, layout->count);
@@ -726,6 +727,7 @@ static void lirgen_data(struct LirGenModule *ctx, struct LirData *data, size_t o
     switch (value->kind) {
     case MIR_VALUE_POISON:
     case MIR_VALUE_UNDEF:
+    case MIR_VALUE_ZERO:
         break;
 
     case MIR_VALUE_INTEGER: {
@@ -2806,6 +2808,7 @@ static bool lirgen_is_constant(struct MirValue *value)
     case MIR_VALUE_UNDEF:
         return false;
 
+    case MIR_VALUE_ZERO:
     case MIR_VALUE_FLOAT:
     case MIR_VALUE_INTEGER:
         return true;

@@ -888,28 +888,9 @@ static struct MirValue *mirgen_zero(struct MirGenModule *ctx, struct MirType *ty
         return mir_emit_integer(ctx->module, type, mpi_umin_new(derived->size));
     }
 
-    case MIR_TYPE_ARRAY: {
-        auto derived = container_of(type, struct MirArrayType, type);
-        struct MirValue *elem = mirgen_zero(ctx, derived->elem);
-        struct MirValue **elems = arena_bump(&ctx->arena, derived->count * sizeof(struct MirValue *));
-
-        for (size_t i = 0; i < derived->count; i++) {
-            elems[i] = elem;
-        }
-
-        return mir_emit_array(ctx->module, derived, elems);
-    }
-
-    case MIR_TYPE_STRUCT: {
-        auto derived = container_of(type, struct MirStructType, type);
-        struct MirValue **fields = arena_bump(&ctx->arena, derived->count * sizeof(struct MirValue *));
-
-        for (size_t i = 0; i < derived->count; i++) {
-            fields[i] = mirgen_zero(ctx, derived->fields[i]);
-        }
-
-        return mir_emit_struct(ctx->module, derived, fields);
-    }
+    case MIR_TYPE_ARRAY:
+    case MIR_TYPE_STRUCT:
+        return mir_emit_zero(ctx->module, type);
 
     case MIR_TYPE_VECTOR: {
         auto derived = container_of(type, struct MirVectorType, type);

@@ -434,6 +434,9 @@ bool mir_value_is_zero(struct MirValue *value)
     case MIR_VALUE_UNDEF:
         return false;
 
+    case MIR_VALUE_ZERO:
+        return true;
+
     case MIR_VALUE_FLOAT: {
         auto derived = container_of(value, struct MirFloatValue, value);
         return !mpf_sign(derived->number);
@@ -505,6 +508,16 @@ struct MirValue *mir_emit_poison(struct MirModule *ctx, struct MirType *type)
 {
     struct MirValue *new = arena_bump(&ctx->arena, sizeof *new);
     mir_emit_init(new, MIR_VALUE_POISON, type);
+    return new;
+}
+
+struct MirValue *mir_emit_zero(struct MirModule *ctx, struct MirType *type)
+{
+    if (!mir_type_is_aggregate(type))
+        report_fatal_error("MIR 'zero' requires an array or struct type");
+
+    struct MirValue *new = arena_bump(&ctx->arena, sizeof *new);
+    mir_emit_init(new, MIR_VALUE_ZERO, type);
     return new;
 }
 

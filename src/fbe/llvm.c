@@ -335,6 +335,9 @@ static LLVMValueRef llvm_value(struct LLVMModule *ctx, struct MirValue *value)
     case MIR_VALUE_UNDEF:
         return LLVMGetUndef(llvm_type(ctx, value->type));
 
+    case MIR_VALUE_ZERO:
+        return LLVMConstNull(llvm_type(ctx, value->type));
+
     case MIR_VALUE_GLOBAL: {
         auto derived = container_of(value, struct MirGlobalValue, value);
         LLVMValueRef global = llvm_value_get(ctx, derived->global);

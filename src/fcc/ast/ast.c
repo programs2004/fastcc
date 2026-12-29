@@ -312,18 +312,8 @@ static struct ExprConstant *CreateZeroConstant(struct ASTContext *ctx, struct Ty
         return CreateFloatingConstant(ctx, f64_to_mpf(0.0, semantics));
     }
 
-    if (IsArrayType(canon)) {
-        auto array_ty = container_of(canon, struct ConstantArrayType, type);
-
-        struct ExprConstant *constant = CreateArrayConstant(ctx, array_ty->size);
-        auto array = container_of(constant, struct ArrayConstant, constant);
-
-        for (size_t i = 0; i < array_ty->size; i++) {
-            array->elems[i] = CreateZeroConstant(ctx, array_ty->elem->base);
-        }
-
-        return constant;
-    }
+    if (IsArrayType(canon))
+        return CreateArrayConstant(ctx, 0);
 
     if (IsRecordType(canon)) {
         auto record_ty = container_of(canon, struct RecordType, type);
@@ -496,7 +486,11 @@ static struct ExprConstant *eval_deref_value(struct ASTContext *ctx, struct Expr
             return CreateInvalidConstant(ctx);
 
         auto array = container_of(value, struct ArrayConstant, constant);
-        value = array->elems[index];
+        if (index < array->count) {
+            value = array->elems[index];
+        } else {
+            value = CreateZeroConstant(ctx, array_ty->elem->base);
+        }
 
         base = array_ty->elem;
         offset %= size;
@@ -1245,22 +1239,27 @@ static struct ArrayConstant *eval_pointee_array(struct ASTContext *ctx, struct E
         return nullptr;
 
     struct QualType *type = lvalue->expr ? lvalue->expr->type : lvalue->decl->type;
-    struct QualType *elem = GetElementType(ctx, type);
+    struct Type *canon = type_canonical(type->base);
 
-    if (type_sizeof(ctx, elem->base) != size || lvalue->offset % size)
+    if (!IsConstantArrayType(canon))
+        return nullptr;
+
+    auto array_ty = container_of(canon, struct ConstantArrayType, type);
+    if (type_sizeof(ctx, array_ty->elem->base) != size || lvalue->offset % size)
         return nullptr;
 
     auto array = container_of(base, struct ArrayConstant, constant);
     size_t offset = lvalue->offset / size;
 
-    if (offset > array->count)
+    if (offset > array_ty->size)
         return nullptr;
 
-    struct ExprConstant *slice = CreateArrayConstant(ctx, array->count - offset);
-    auto result = container_of(slice, struct ArrayConstant, constant);
+    struct ExprConstant *zero = CreateZeroConstant(ctx, array_ty->elem->base);
+    struct ExprConstant *slice = CreateArrayConstant(ctx, array_ty->size - offset);
 
+    auto result = container_of(slice, struct ArrayConstant, constant);
     for (size_t i = 0; i < result->count; i++) {
-        struct ExprConstant *value = array->elems[i + offset];
+        struct ExprConstant *value = i + offset < array->count ? array->elems[i + offset] : zero;
         if (!IsIntegerConstant(value))
             return nullptr;
 
@@ -4195,15 +4194,17 @@ struct ExprConstant *expr_evaluate(struct ASTContext *ctx, struct Expr *expr)
     case StringLiteral:
     case PredefinedExpr: {
         auto derived = container_of(expr, struct StringLiteral, expr);
-
         struct sv str = derived->value;
-        struct QualType *element = GetElementType(ctx, derived->type);
 
-        struct ExprConstant *result = CreateZeroConstant(ctx, derived->type->base);
+        struct Type *canon = type_canonical(derived->type->base);
+        auto array_ty = container_of(canon, struct ConstantArrayType, type);
+
+        struct ExprConstant *result = CreateArrayConstant(ctx, min(str.size + 1, array_ty->size));
         auto array = container_of(result, struct ArrayConstant, constant);
 
-        for (size_t i = 0; i < min(str.size, array->count); i++) {
-            array->elems[i] = CreateIntegerConstantAs(ctx, element->base, u64_to_mps(str.data[i]));
+        for (size_t i = 0; i < array->count; i++) {
+            u64 value = i < str.size ? str.data[i] : 0;
+            array->elems[i] = CreateIntegerConstantAs(ctx, array_ty->elem->base, u64_to_mps(value));
         }
 
         return result;
@@ -4225,7 +4226,7 @@ struct ExprConstant *expr_evaluate(struct ASTContext *ctx, struct Expr *expr)
                 return expr_evaluate(ctx, first);
 
             size_t index = 0;
-            struct ExprConstant *new = CreateZeroConstant(ctx, canon);
+            struct ExprConstant *new = CreateArrayConstant(ctx, list_count_nodes(&derived->inits));
             auto array = container_of(new, struct ArrayConstant, constant);
 
             struct Expr *it;
