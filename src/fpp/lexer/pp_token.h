@@ -3,6 +3,9 @@
 
 #include "source.h"
 
+#include <assert.h>
+#include <string.h>
+
 enum pp_token_kind {
     PP_AMP_AMP,
     PP_AMP_EQUAL,
@@ -116,18 +119,37 @@ struct pp_token {
     struct list_head node;
 };
 
-void pp_token_init(struct pp_token *token, enum pp_token_kind kind, struct SrcLoc Loc, struct sv lexeme, bool space,
-                   bool newline);
-
-bool pp_token_is(struct pp_token *token, enum pp_token_kind kind);
-
 bool pp_token_equals(struct pp_token *a, struct pp_token *b);
 
 bool pp_tokens_equals(struct list_head *a, struct list_head *b);
 
 struct sv pp_tokens_stringfy(struct arena *arena, struct list_head *tokens);
 
-struct pp_token *pp_token_dup(struct arena *ctx, struct pp_token *token);
+static inline void pp_token_init(struct pp_token *token, enum pp_token_kind kind, struct SrcLoc Loc, struct sv lexeme,
+                                 bool space, bool newline)
+{
+    token->Loc = Loc;
+    token->kind = kind;
+    token->lexeme = lexeme;
+    token->space = space;
+    token->newline = newline;
+    token->pasting = false;
+}
+
+static inline bool pp_token_is(struct pp_token *token, enum pp_token_kind kind)
+{
+    if (kind != PP_IDENT)
+        return token->kind == kind;
+
+    return token->kind == PP_IDENT || (token->kind >= PP_DEFINE && token->kind <= PP_WARNING);
+}
+
+static inline struct pp_token *pp_token_dup(struct arena *ctx, struct pp_token *token)
+{
+    struct pp_token *new = arena_bump(ctx, sizeof *new);
+    memcpy(new, token, sizeof *new);
+    return new;
+}
 
 struct pp_stream {
     struct pp_stream *prev;
@@ -138,7 +160,11 @@ typedef bool (*fn_stream_next)(struct pp_stream *ctx, struct pp_token *token);
 
 void pp_stream_init(struct pp_stream *ctx, fn_stream_next pp_stream_next);
 
-bool pp_stream_next(struct pp_stream *ctx, struct pp_token *token);
+static inline bool pp_stream_next(struct pp_stream *ctx, struct pp_token *token)
+{
+    assert(ctx->fn_stream_next != nullptr);
+    return ctx->fn_stream_next(ctx, token);
+}
 
 struct pp_buffer {
     union {
@@ -152,10 +178,31 @@ struct pp_buffer {
 
 void pp_buffer_init(struct pp_buffer *ctx, struct list_head *tokens);
 
-bool pp_buffer_eof(struct pp_buffer *ctx);
+static inline bool pp_buffer_eof(struct pp_buffer *ctx)
+{
+    if (!ctx->current)
+        return true;
 
-bool pp_buffer_peek(struct pp_buffer *ctx, struct pp_token *token);
+    return list_entry_is_head(ctx->current, &ctx->tokens, node);
+}
 
-bool pp_buffer_next(struct pp_buffer *ctx, struct pp_token *token);
+static inline bool pp_buffer_peek(struct pp_buffer *ctx, struct pp_token *token)
+{
+    if (pp_buffer_eof(ctx))
+        return false;
+
+    *token = *ctx->current;
+    return true;
+}
+
+static inline bool pp_buffer_next(struct pp_buffer *ctx, struct pp_token *token)
+{
+    if (pp_buffer_eof(ctx))
+        return false;
+
+    *token = *ctx->current;
+    ctx->current = list_next_entry(ctx->current, node);
+    return true;
+}
 
 #endif
