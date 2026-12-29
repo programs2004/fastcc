@@ -397,6 +397,9 @@ static void predefine_fn_macro(struct pp_parser *ctx, struct sv macro, struct sv
 
 static void pp_parser_init_time(struct pp_parser *ctx)
 {
+    if (!sv_empty(ctx->date))
+        return;
+
     time_t now = time(nullptr);
 
     struct tm tm;
@@ -691,6 +694,8 @@ static void pp_parser_init_macro(struct pp_parser *ctx)
 
 void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_lexer *lexer)
 {
+    ctx->date = sv("");
+    ctx->time = sv("");
     ctx->counter = 0;
     ctx->alignment = 0;
     ctx->cond = nullptr;
@@ -1427,6 +1432,7 @@ static bool pp_parser_expand_builtin(struct pp_parser *ctx, struct pp_token *tok
     }
 
     case PP_MACRO_DATE:
+        pp_parser_init_time(ctx);
         pp_token_init(token, PP_STRING, macro.Loc, ctx->date, false, false);
         return true;
 
@@ -1456,6 +1462,7 @@ static bool pp_parser_expand_builtin(struct pp_parser *ctx, struct pp_token *tok
     }
 
     case PP_MACRO_TIME:
+        pp_parser_init_time(ctx);
         pp_token_init(token, PP_STRING, macro.Loc, ctx->time, false, false);
         return true;
 
