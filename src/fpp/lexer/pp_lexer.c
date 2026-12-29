@@ -35,6 +35,12 @@ static void pp_lexer_match(struct pp_lexer *ctx)
     ctx->Loc.column++;
 }
 
+static void pp_lexer_advance(struct pp_lexer *ctx, const char *end)
+{
+    ctx->Loc.column += end - ctx->source;
+    ctx->source = end;
+}
+
 static const char *pp_lexer_splice_newline(const char *source)
 {
     if (*source != '\\')
@@ -107,29 +113,32 @@ static void pp_lexer_literal(struct pp_lexer *ctx, struct pp_token *token, struc
 
 static void pp_lexer_line_comment(struct pp_lexer *ctx)
 {
-    pp_lexer_match(ctx);
-    pp_lexer_match(ctx);
+    const char *end = ctx->source + 2;
+    while (*end != '\n' && *end != '\0')
+        end++;
 
-    while (ctx->source[0] != '\n' && ctx->source[0] != '\0') {
-        pp_lexer_match(ctx);
-    }
+    pp_lexer_advance(ctx, end);
 }
 
 static bool pp_lexer_block_comment(struct pp_lexer *ctx)
 {
-    pp_lexer_match(ctx);
-    pp_lexer_match(ctx);
+    const char *end = ctx->source + 2;
 
-    while (ctx->source[0] != '\0') {
-        if (ctx->source[0] == '*' && ctx->source[1] == '/') {
-            pp_lexer_match(ctx);
-            pp_lexer_match(ctx);
+    while (*end != '\0') {
+        if (end[0] == '*' && end[1] == '/') {
+            pp_lexer_advance(ctx, end + 2);
             return true;
         }
 
-        pp_lexer_match(ctx);
+        if (*end == '\n') {
+            pp_lexer_advance(ctx, end);
+            pp_lexer_match(ctx);
+        }
+
+        end++;
     }
 
+    pp_lexer_advance(ctx, end);
     return false;
 }
 
@@ -457,10 +466,11 @@ static enum pp_token_kind pp_lexer_keyword(struct sv lexeme)
 
 static void pp_lexer_skip_ident(struct pp_lexer *ctx)
 {
-    pp_lexer_match(ctx);
-    while (is_digit(ctx->source[0]) || is_nondigit(ctx->source[0])) {
-        pp_lexer_match(ctx);
-    }
+    const char *end = ctx->source + 1;
+    while (is_digit(*end) || is_nondigit(*end))
+        end++;
+
+    pp_lexer_advance(ctx, end);
 }
 
 static void pp_lexer_next_ident(struct pp_lexer *ctx, struct pp_token *token)
