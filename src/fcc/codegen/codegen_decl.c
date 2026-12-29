@@ -24,20 +24,28 @@ static const char *codegen_global_name(struct Redecl *redecl, bool *mangling)
     return redecl->symbol;
 }
 
-static const char *codegen_builtin_function_name(const char *symbol)
+static const char *codegen_builtin_function_name(struct FunctionDecl *decl)
 {
+    struct Attr *attr = attrs_lookup(&decl->attrs, BuiltinAttr);
+    if (!attr)
+        return nullptr;
+
+    enum BuiltinFunctionClass builtin = container_of(attr, struct BuiltinAttr, attr)->builtin;
+    switch (builtin) {
 #define BUILTIN(NAME)
 #define CONSTEXPR_BUILTIN(NAME)
 
 #define BUILTIN_LIBC(NAME, ALIAS)                                                                                      \
-    if (!strcmp(symbol, #NAME))                                                                                        \
+    case BI##NAME:                                                                                                     \
         return #ALIAS;
 
 #define CONSTEXPR_BUILTIN_LIBC(NAME, ALIAS) BUILTIN_LIBC(NAME, ALIAS)
 
 #include "builtins.h"
 
-    return nullptr;
+    default:
+        return nullptr;
+    }
 }
 
 static void codegen_store_params(struct codegen *ctx, struct FunctionDecl *decl)
@@ -111,7 +119,7 @@ struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct F
     auto proto_ty = container_of(function, struct FunctionProtoType, type);
 
     bool mangling = false;
-    const char *name = codegen_builtin_function_name(def->symbol);
+    const char *name = codegen_builtin_function_name(def);
 
     if (!name) {
         name = codegen_global_name(&def->redecl, &mangling);
