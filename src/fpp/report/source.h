@@ -20,8 +20,9 @@ void InitSrcLoc(struct SrcLoc *ctx, const char *path, const char *start);
 struct source_map {
     struct arena arena;
     struct list_head includes;
-    DECLARE_HASHTABLE(sources, 8);
     DECLARE_HASHTABLE(lookups, 8);
+    DECLARE_HASHTABLE(sources, 8);
+    DECLARE_HASHTABLE(subdirs, 8);
 };
 
 void source_map_init(struct source_map *ctx);

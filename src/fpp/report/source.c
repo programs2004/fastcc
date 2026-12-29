@@ -153,8 +153,9 @@ struct source *source_from_binary(struct source_map *ctx, const char *path, size
 
 void source_map_init(struct source_map *ctx)
 {
-    hash_init(ctx->sources);
     hash_init(ctx->lookups);
+    hash_init(ctx->sources);
+    hash_init(ctx->subdirs);
     arena_init(&ctx->arena);
     INIT_LIST_HEAD(&ctx->includes);
 }
@@ -163,15 +164,6 @@ void source_map_dispose(struct source_map *ctx)
 {
     arena_dispose(&ctx->arena);
 }
-
-struct include_lookup {
-    bool system;
-    const char *path;
-    struct sv filename;
-    struct include_path *dir;
-    struct include_path *prev;
-    struct hlist_node hnode;
-};
 
 static struct sv source_filename_dirname(struct sv path)
 {
@@ -208,11 +200,44 @@ static const char *source_filename_join(struct source_map *map, struct sv path, 
     return fullpath;
 }
 
+struct include_subdir {
+    bool exists;
+    struct sv name;
+    struct include_path *dir;
+    struct hlist_node hnode;
+};
+
+static bool source_map_has_subdir(struct source_map *map, struct include_path *dir, struct sv name)
+{
+    u32 hash = full_name_hash(dir, name.data, name.size);
+
+    struct include_subdir *it;
+    hash_for_each_possible (map->subdirs, it, hnode, hash) {
+        if (it->dir == dir && !sv_strcmp(it->name, name))
+            return it->exists;
+    }
+
+    struct include_subdir *new = arena_bump(&map->arena, sizeof *new);
+    new->dir = dir;
+    new->name = sv_strdup(&map->arena, name);
+
+    const char *path = source_filename_join(map, dir->path, name);
+    new->exists = !access(path, F_OK);
+
+    hash_add(map->subdirs, &new->hnode, hash);
+    return new->exists;
+}
+
 static const char *source_map_search(struct source_map *map, struct sv filename, bool system, struct include_path **dir)
 {
+    struct sv subdir = source_filename_dirname(filename);
+
     struct include_path *it = list_prepare_entry(*dir, &map->includes, node);
     list_for_each_entry_continue (it, &map->includes, node) {
         if (!*dir && system && it->is_quote)
+            continue;
+
+        if (!source_map_has_subdir(map, it, subdir))
             continue;
 
         const char *path = source_filename_join(map, it->path, filename);
@@ -224,6 +249,15 @@ static const char *source_map_search(struct source_map *map, struct sv filename,
 
     return nullptr;
 }
+
+struct include_lookup {
+    bool system;
+    const char *path;
+    struct sv filename;
+    struct include_path *dir;
+    struct include_path *prev;
+    struct hlist_node hnode;
+};
 
 const char *source_map_fullpath(struct source_map *map, struct sv filename, struct SrcLoc current, bool is_system,
                                 struct include_path **dir)
