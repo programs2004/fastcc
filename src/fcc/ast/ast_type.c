@@ -268,7 +268,7 @@ bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type)
     }
 }
 
-struct Type *type_canonical(struct Type *type)
+struct Type *type_canonicalize(struct Type *type)
 {
     while (type != nullptr) {
         switch (type->kind) {

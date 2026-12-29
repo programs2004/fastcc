@@ -72,7 +72,25 @@ int GetIntegerTypeOrder(struct ASTContext *ctx, struct Type *a, struct Type *b);
 
 int GetFloatingTypeOrder(struct ASTContext *ctx, struct Type *a, struct Type *b);
 
-struct Type *type_canonical(struct Type *type);
+struct Type *type_canonicalize(struct Type *type);
+
+static inline struct Type *type_canonical(struct Type *type)
+{
+    if (!type)
+        return nullptr;
+
+    switch (type->kind) {
+    case AutoType:
+    case ParenType:
+    case TypedefType:
+    case TypeOfExprType:
+    case TypeOfType:
+        return type_canonicalize(type);
+
+    default:
+        return type;
+    }
+}
 
 struct Type *type_promotion(struct ASTContext *ctx, struct Type *type);
 
