@@ -35,6 +35,12 @@ arch __x86_64__ __aarch64__
 // AARCH64-DARWIN: os __linux__ 1
 os __linux__ __APPLE__
 
+// X86_64-LINUX: endian 1
+// AARCH64-LINUX: endian 1
+// X86_64-DARWIN: endian 1
+// AARCH64-DARWIN: endian 1
+endian __LITTLE_ENDIAN__
+
 // X86_64-LINUX: wchar int __WCHAR_UNSIGNED__
 // AARCH64-LINUX: wchar unsigned int 1
 // X86_64-DARWIN: wchar int __WCHAR_UNSIGNED__
