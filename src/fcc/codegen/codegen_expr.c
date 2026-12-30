@@ -555,10 +555,8 @@ static void codegen_aggregate_store(struct codegen *ctx, struct AggValueSlot *ds
     struct HirType *type = ptr_ty->pointee;
 
     u64 size = ALIGN(DIV_ROUND_UP(type->size, 8), type->alignment);
-    if (size > 0) {
-        struct HirValue *len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
-        hir_emit_memcpy(&ctx->builder, dst->addr, value, len);
-    }
+    struct HirValue *len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
+    hir_emit_memcpy(&ctx->builder, dst->addr, value, len);
 }
 
 static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struct AggValueSlot dst)
@@ -703,7 +701,10 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
         struct HirValue *ptr = codegen_va_list(ctx, derived->sub);
         struct HirType *type = codegen_type(ctx, derived->type->base);
         struct HirValue *value = hir_emit_va_arg(&ctx->builder, ptr, type);
-        codegen_aggregate_store(ctx, &dst, value);
+
+        if (hir_type_sizeof(type) > 0)
+            codegen_aggregate_store(ctx, &dst, value);
+
         return;
     }
 

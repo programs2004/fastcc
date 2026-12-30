@@ -120,6 +120,18 @@ struct Sparse initialize_conditional_list(int cond)
     return value;
 }
 
+struct Empty {};
+
+void assign_empty_struct(struct Empty *dst, struct Empty *src)
+{
+    *dst = *src;
+}
+
+void initialize_empty_va_arg(__builtin_va_list ap)
+{
+    struct Empty value = __builtin_va_arg(ap, struct Empty);
+}
+
 long initialize_array_tail(int value)
 {
     long array[3][3] = {{value, 1, 1}};
