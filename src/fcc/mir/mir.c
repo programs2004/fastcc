@@ -110,24 +110,12 @@ u64 mir_type_sizeof(struct MirType *type)
 
     case MIR_TYPE_STRUCT: {
         auto derived = container_of(type, struct MirStructType, type);
+        if (!derived->count)
+            return 0;
 
-        u64 size = 0;
-        for (size_t i = 0; i < derived->count; i++) {
-            struct MirType *field = derived->fields[i];
-            if (!derived->packed) {
-                u64 alignment = mir_type_alignof(field);
-                size = ALIGN(size, alignment);
-            }
-
-            size += mir_type_sizeof(field);
-        }
-
-        if (!derived->packed) {
-            u64 alignment = mir_type_alignof(type);
-            size = ALIGN(size, alignment);
-        }
-
-        return size;
+        size_t last = derived->count - 1;
+        u64 size = mir_type_offsetof(derived, last) + mir_type_sizeof(derived->fields[last]);
+        return ALIGN(size, mir_type_alignof(type));
     }
 
     case MIR_TYPE_VECTOR:
@@ -228,13 +216,10 @@ bool mir_type_equal(struct MirType *a, struct MirType *b)
         if (t1->variadic != t2->variadic || t1->count != t2->count || t1->result.kind != t2->result.kind)
             return false;
 
-        if (t1->result.type && !t2->result.type)
+        if (!t1->result.type != !t2->result.type)
             return false;
 
-        if (!t1->result.type && t2->result.type)
-            return false;
-
-        if ((t1->result.type && t2->result.type) && !mir_type_equal(t1->result.type, t2->result.type))
+        if (t1->result.type && !mir_type_equal(t1->result.type, t2->result.type))
             return false;
 
         for (size_t i = 0; i < t1->count; i++) {
@@ -884,26 +869,14 @@ struct MirValue *mir_emit_fneg(struct MirBuilder *ctx, struct MirValue *value)
 
 static bool mir_is_integer(struct MirValue *value, struct mpi *num)
 {
-    if (!mir_type_is_integer(value->type))
+    if (value->kind != MIR_VALUE_INTEGER || !mir_type_is_integer(value->type))
         return false;
 
-    auto type = container_of(value->type, struct MirIntegerType, type);
-    switch (value->kind) {
-    case MIR_VALUE_INTEGER: {
-        *num = container_of(value, struct MirIntegerValue, value)->number;
+    u64 bits = container_of(value->type, struct MirIntegerType, type)->size;
+    struct mpi number = container_of(value, struct MirIntegerValue, value)->number;
 
-        if (num->size > type->size)
-            *num = mpi_ireduce(*num, type->size);
-
-        if (num->size < type->size)
-            *num = mpi_uextend(*num, type->size);
-
-        return true;
-    }
-
-    default:
-        return false;
-    }
+    *num = mpi_new(bits, number.lo, number.hi);
+    return true;
 }
 
 struct MirValue *mir_emit_ineg(struct MirBuilder *ctx, struct MirValue *value)
@@ -1388,15 +1361,6 @@ struct MirValue *mir_emit_iadd(struct MirBuilder *ctx, struct MirValue *lhs, str
     return mir_binary(ctx, MIR_INST_IADD, lhs->type, lhs, rhs);
 }
 
-static bool mir_is_fzero(struct MirValue *value, bool sign)
-{
-    struct mpf num;
-    if (!mir_is_float(value, &num))
-        return false;
-
-    return mpf_iszero(num) && num.sign == sign;
-}
-
 struct MirValue *mir_emit_fadd(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct MirType *lane = mir_type_lane(lhs->type);
@@ -1406,10 +1370,10 @@ struct MirValue *mir_emit_fadd(struct MirBuilder *ctx, struct MirValue *lhs, str
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b)) {
         // note: an identity operand keeps a signaling NaN, which mpf_add would quiet.
-        if (mir_is_fzero(lhs, true))
+        if (mpf_iszero(a) && a.sign)
             return rhs;
 
-        if (mir_is_fzero(rhs, true))
+        if (mpf_iszero(b) && b.sign)
             return lhs;
 
         return mir_emit_float(ctx->module, lhs->type, mpf_add(a, b));
@@ -1440,7 +1404,7 @@ struct MirValue *mir_emit_fsub(struct MirBuilder *ctx, struct MirValue *lhs, str
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b)) {
         // note: an identity operand keeps a signaling NaN, which mpf_sub would quiet.
-        if (mir_is_fzero(rhs, false))
+        if (mpf_iszero(b) && !b.sign)
             return lhs;
 
         return mir_emit_float(ctx->module, lhs->type, mpf_sub(a, b));
@@ -1480,16 +1444,6 @@ static struct mpf_type mir_float_semantics(struct MirType *type)
     }
 }
 
-static bool mir_is_fone(struct MirValue *value)
-{
-    struct mpf num;
-    if (!mir_is_float(value, &num))
-        return false;
-
-    struct mpf one = f64_to_mpf(1.0, mir_float_semantics(value->type));
-    return mpf_oeq(num, one);
-}
-
 struct MirValue *mir_emit_fmul(struct MirBuilder *ctx, struct MirValue *lhs, struct MirValue *rhs)
 {
     struct MirType *lane = mir_type_lane(lhs->type);
@@ -1499,10 +1453,11 @@ struct MirValue *mir_emit_fmul(struct MirBuilder *ctx, struct MirValue *lhs, str
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b)) {
         // note: an identity operand keeps a signaling NaN, which mpf_mul would quiet.
-        if (mir_is_fone(lhs))
+        struct mpf one = f64_to_mpf(1.0, mir_float_semantics(lhs->type));
+        if (mpf_oeq(a, one))
             return rhs;
 
-        if (mir_is_fone(rhs))
+        if (mpf_oeq(b, one))
             return lhs;
 
         return mir_emit_float(ctx->module, lhs->type, mpf_mul(a, b));
@@ -1562,7 +1517,8 @@ struct MirValue *mir_emit_fdiv(struct MirBuilder *ctx, struct MirValue *lhs, str
     struct mpf a, b;
     if (mir_is_float(lhs, &a) && mir_is_float(rhs, &b)) {
         // note: an identity operand keeps a signaling NaN, which mpf_div would quiet.
-        if (mir_is_fone(rhs))
+        struct mpf one = f64_to_mpf(1.0, mir_float_semantics(lhs->type));
+        if (mpf_oeq(b, one))
             return lhs;
 
         return mir_emit_float(ctx->module, lhs->type, mpf_div(a, b));
@@ -3338,22 +3294,26 @@ struct MirValue *mir_emit_bitcast(struct MirBuilder *ctx, struct MirValue *value
             auto derived = container_of(value, struct MirIntegerValue, value);
             return mir_emit_integer(ctx->module, type, derived->number);
         }
+
         case MIR_VALUE_POISON:
             return mir_emit_poison(ctx->module, type);
+
         case MIR_VALUE_GLOBAL: {
             auto derived = container_of(value, struct MirGlobalValue, value);
             struct MirValue *new = mir_emit_global(ctx->module, derived->global, derived->offset);
             new->type = type;
             return new;
         }
+
         case MIR_VALUE_FUNCTION: {
             auto derived = container_of(value, struct MirFunctionValue, value);
             struct MirValue *new = mir_emit_function(ctx->module, derived->function);
             new->type = type;
             return new;
         }
+
         default:
-            return mir_cast(ctx, MIR_INST_BITCAST, value, type);
+            break;
         }
     }
 

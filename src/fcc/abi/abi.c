@@ -24,20 +24,14 @@ struct ArgInfo abi_init_direct(struct MirType *coercion, u64 offset)
 struct ArgInfo abi_init_extend(struct HirType *type)
 {
     struct ArgInfo abi = abi_init(Extend);
+    assert(hir_type_is_bool_or_integer(type));
 
-    if (hir_type_is_bool(type)) {
-        abi.ZeroExt = true;
-        return abi;
+    if (hir_type_is_integer(type)) {
+        auto integral = container_of(type, struct HirIntegerType, type);
+        abi.SignExt = integral->IsSigned;
     }
 
-    assert(hir_type_is_integer(type));
-    auto integer_ty = container_of(type, struct HirIntegerType, type);
-
-    if (integer_ty->IsSigned)
-        abi.SignExt = true;
-    else
-        abi.ZeroExt = true;
-
+    abi.ZeroExt = !abi.SignExt;
     return abi;
 }
 
@@ -51,17 +45,6 @@ struct ArgInfo abi_init_indirect(bool byval)
 struct ArgInfo abi_init_ignore(void)
 {
     return abi_init(Ignore);
-}
-
-struct ArgInfo abi_return_info(struct MirGenModule *ctx, struct HirType *type)
-{
-    if (target_x86_64(ctx->module->target))
-        return x86_classify_return(ctx, type);
-
-    if (target_aarch64(ctx->module->target))
-        return aarch64_classify_return(ctx, type);
-
-    unreachable();
 }
 
 struct FunctionInfo *abi_function_info(struct MirGenModule *ctx, struct HirType *result, struct HirType *args[],

@@ -13,11 +13,6 @@ static u64 type_aligned(struct HirType *type, u64 alignment)
     return ALIGN(DIV_ROUND_UP(type->size, 8), alignment);
 }
 
-static u64 type_sizeof(struct HirType *type)
-{
-    return type_aligned(type, type->alignment);
-}
-
 static bool type_promotable_integer(struct HirType *type)
 {
     return hir_type_is_bool_or_integer(type) && type->size < 32;
@@ -210,10 +205,8 @@ static void x86_classify(struct MirGenModule *ctx, struct HirType *type, u64 bas
         }
 
         if (size == 64) {
-            if (derived->count == 1 && hir_type_is_floating(derived->elem)) {
-                if (derived->elem->kind == HIR_TYPE_F64)
-                    return;
-            }
+            if (derived->count == 1 && derived->elem == hir_type_f64())
+                return;
 
             if (target_darwin(ctx->module->target) && derived->count == 1 && hir_type_is_integer(derived->elem)) {
                 *current = X86_INTEGER;
@@ -243,7 +236,7 @@ static void x86_classify(struct MirGenModule *ctx, struct HirType *type, u64 bas
             return;
 
         *current = X86_NO_CLASS;
-        u64 size = type_sizeof(derived->elem) * 8;
+        u64 size = hir_type_sizeof(derived->elem) * 8;
 
         for (size_t i = 0; i < derived->count; i++) {
             enum X86Class field_lo, field_hi;
@@ -345,7 +338,7 @@ static bool bits_contain_no_user_data(struct HirType *type, u64 start, u64 end)
 
     if (hir_type_is_array(type)) {
         auto array_ty = container_of(type, struct HirArrayType, type);
-        u64 size = type_sizeof(array_ty->elem) * 8;
+        u64 size = hir_type_sizeof(array_ty->elem) * 8;
 
         for (size_t i = 0; i < array_ty->count; i++) {
             u64 offset = i * size;
@@ -365,8 +358,9 @@ static bool bits_contain_no_user_data(struct HirType *type, u64 start, u64 end)
 
         struct HirFieldInfo *it;
         list_for_each_entry (it, &record_ty->fields, node) {
-            u64 field_size = it->IsBitField ? it->size : type_sizeof(it->type) * 8;
+            u64 field_size = it->IsBitField ? it->size : hir_type_sizeof(it->type) * 8;
             u64 field_end = it->offset + field_size;
+
             if (field_end <= start || it->offset >= end)
                 continue;
 
@@ -409,7 +403,7 @@ static struct HirFieldInfo *type_field_at_offset(struct HirRecordType *type, u64
         if (it->IsBitField)
             continue;
 
-        u64 size = type_sizeof(it->type) * 8;
+        u64 size = hir_type_sizeof(it->type) * 8;
         if (it->offset <= offset && offset < it->offset + size)
             return it;
     }
@@ -448,7 +442,7 @@ static struct HirType *get_integer_type_at_offset(struct HirType *abi_type, u64 
 
     if (hir_type_is_array(abi_type)) {
         auto array_ty = container_of(abi_type, struct HirArrayType, type);
-        u64 element_size = type_sizeof(array_ty->elem);
+        u64 element_size = hir_type_sizeof(array_ty->elem);
         if (element_size > 0) {
             u64 element_offset = rounddown(abi_offset, element_size);
             return get_integer_type_at_offset(array_ty->elem, abi_offset - element_offset, src_type, src_offset);
@@ -460,7 +454,7 @@ static struct HirType *get_integer_type_at_offset(struct HirType *abi_type, u64 
         return abi_type;
     }
 
-    u64 source_size = type_bitint(src_type) ? type_sizeof(src_type) : DIV_ROUND_UP(src_type->size, 8);
+    u64 source_size = type_bitint(src_type) ? hir_type_sizeof(src_type) : DIV_ROUND_UP(src_type->size, 8);
     assert(source_size > src_offset);
     return type_unsigned_carrier(min(source_size - src_offset, u64(8)));
 }
@@ -473,7 +467,7 @@ static struct HirType *get_fp_type_at_offset(struct HirType *type, u64 offset)
     if (hir_type_is_complex(type)) {
         auto complex = container_of(type, struct HirComplexType, type);
 
-        u64 size = type_sizeof(complex->elem);
+        u64 size = hir_type_sizeof(complex->elem);
         if (offset >= size * 2)
             return nullptr;
 
@@ -494,7 +488,7 @@ static struct HirType *get_fp_type_at_offset(struct HirType *type, u64 offset)
 
     if (hir_type_is_array(type)) {
         auto array_ty = container_of(type, struct HirArrayType, type);
-        u64 element_size = type_sizeof(array_ty->elem);
+        u64 element_size = hir_type_sizeof(array_ty->elem);
         if (element_size > 0)
             return get_fp_type_at_offset(array_ty->elem, offset % element_size);
     }
@@ -509,7 +503,7 @@ static struct MirType *get_sse_type_at_offset(struct MirGenModule *ctx, struct H
         return mir_type_f64();
 
     u64 source_size = DIV_ROUND_UP(type->size, 8) - offset;
-    u64 fp_size = type_sizeof(fp);
+    u64 fp_size = hir_type_sizeof(fp);
     if (source_size <= fp_size)
         return mirgen_type(ctx, fp);
 
@@ -563,17 +557,13 @@ static struct ArgInfo get_indirect_result(struct HirType *type)
 
 static struct ArgInfo get_indirect_return_result(struct HirType *type)
 {
-    if (hir_type_is_scalar(type)) {
-        if (type_bitint(type))
-            return abi_init_indirect(true);
-
+    if (hir_type_is_scalar(type) && !type_bitint(type))
         return classify_scalar(type);
-    }
 
     return abi_init_indirect(true);
 }
 
-struct ArgInfo x86_classify_return(struct MirGenModule *ctx, struct HirType *type)
+static struct ArgInfo x86_classify_return(struct MirGenModule *ctx, struct HirType *type)
 {
     if (hir_type_is_floating(type))
         return abi_init_direct(nullptr, 0);
@@ -803,10 +793,9 @@ static struct MirValue *va_arg_memory(struct MirGenBuilder *ctx, struct HirRecor
     struct MirValue *overflow_arg_area_p = mirgen_get_member(ctx, va_list, addr, 2);
     struct MirValue *overflow_arg_area = mir_emit_load(&ctx->builder, mir_type_ptr(), overflow_arg_area_p, 8);
 
-    u64 alignment = max(type->alignment, u64(8));
-    if (alignment > 8) {
-        struct MirValue *biased = va_arg_offset(ctx, overflow_arg_area, alignment - 1);
-        struct MirValue *mask = mir_emit_integer(ctx->module->module, mir_type_i64(), u64_to_mpi(-alignment));
+    if (type->alignment > 8) {
+        struct MirValue *biased = va_arg_offset(ctx, overflow_arg_area, type->alignment - 1);
+        struct MirValue *mask = mir_emit_integer(ctx->module->module, mir_type_i64(), u64_to_mpi(-type->alignment));
         overflow_arg_area = mir_emit_ptrmask(&ctx->builder, biased, mask);
     }
 
@@ -895,7 +884,7 @@ struct MirValue *x86_emit_va_arg(struct MirGenBuilder *ctx, struct HirVAArgInst 
 
         reg_addr = va_arg_register_pair(ctx, gp_addr, fp_addr, type, abi.coercion);
     } else if (needed_int > 0 || needed_sse == 1) {
-        u64 size = type_sizeof(type);
+        u64 size = hir_type_sizeof(type);
         u64 reg_size = needed_int ? needed_int * 8 : 16;
         reg_addr = mir_emit_ptradd(&ctx->builder, reg_save_area, needed_int ? gp_offset : fp_offset);
 

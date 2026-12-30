@@ -43,13 +43,10 @@ static void mirgen_put(struct MirGenModule *ctx, const void *key, void *value)
 
 static void *mirgen_lookup(struct MirGenModule *ctx, const void *key)
 {
-    struct hlist_node *node = ctx->entries[hash_min((uintptr_t)key, HASH_BITS(ctx->entries))].first;
-    while (node) {
-        auto entry = hlist_entry(node, struct MirGenEntry, node);
-        if (entry->key == key)
-            return entry->value;
-
-        node = node->next;
+    struct MirGenEntry *it;
+    hash_for_each_possible (ctx->entries, it, node, (uintptr_t)key) {
+        if (it->key == key)
+            return it->value;
     }
 
     return nullptr;
@@ -220,9 +217,6 @@ static struct HirFieldInfo *hir_type_field_at(struct HirRecordType *type, size_t
 
 static bool hir_type_signed(struct HirType *type)
 {
-    if (hir_type_is_bool(type))
-        return false;
-
     if (!hir_type_is_integer(type))
         return false;
 
@@ -398,9 +392,10 @@ static struct MirStructType *mirgen_struct_type(struct MirGenModule *ctx, struct
         indexes[i] = positions[indexes[i]];
     }
 
-    u64 size = hir_type_sizeof(&type->type);
-    if (packed && offset != size * 8)
+    if (packed) {
+        u64 size = hir_type_sizeof(&type->type);
         struct_type_add_padding(ctx, fields, &mir_index, &offset, size * 8);
+    }
 
     return mir_type_struct(ctx->module, fields, mir_index, packed);
 }
@@ -2076,8 +2071,7 @@ static void function_end(struct MirGenBuilder *ctx)
 
 static struct MirValue *mirgen_global_ptr(struct MirGenBuilder *ctx, struct HirGlobal *global, s64 offset)
 {
-    struct MirValue *base = mir_emit_global(ctx->module->module, mirgen_get(ctx->module, global), 0);
-    return mirgen_addr_offset(ctx, base, offset);
+    return mir_emit_global(ctx->module->module, mirgen_get(ctx->module, global), offset);
 }
 
 static struct MirGenValue *mirgen_emit_get_element(struct MirGenBuilder *ctx, struct HirGetElementInst *inst)

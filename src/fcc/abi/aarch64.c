@@ -3,6 +3,7 @@
 #include "target.h"
 
 #include "linux/align.h"
+#include "linux/ilog2.h"
 #include "linux/math.h"
 #include "linux/minmax.h"
 
@@ -11,11 +12,6 @@
 static u64 type_aligned(struct HirType *type, u64 alignment)
 {
     return ALIGN(DIV_ROUND_UP(type->size, 8), alignment);
-}
-
-static u64 type_sizeof(struct HirType *type)
-{
-    return type_aligned(type, type->alignment);
 }
 
 static bool type_empty(struct HirType *type)
@@ -199,7 +195,7 @@ static bool type_contains_only_pointers(struct HirType *type)
 
 static struct MirType *classify_small_return(struct MirGenModule *ctx, struct HirType *type)
 {
-    u64 size = type_sizeof(type);
+    u64 size = hir_type_sizeof(type);
     if (size <= 1)
         return mir_type_i8();
 
@@ -246,14 +242,9 @@ static struct ArgInfo classify_scalar(struct MirGenModule *ctx, struct HirType *
     return abi_init_extend(type);
 }
 
-static bool ispow2(u64 value)
-{
-    return value != 0 && (value & (value - 1)) == 0;
-}
-
 static bool type_legal_vector(struct HirVectorType *type)
 {
-    if (!ispow2(type->count))
+    if (!is_power_of_2(type->count))
         return false;
 
     return type->size == 64 || (type->size == 128 && type->count != 1);
@@ -275,7 +266,7 @@ static struct ArgInfo classify_vector_argument(struct MirGenModule *ctx, struct 
     return abi_init_indirect(false);
 }
 
-struct ArgInfo aarch64_classify_return(struct MirGenModule *ctx, struct HirType *type)
+static struct ArgInfo aarch64_classify_return(struct MirGenModule *ctx, struct HirType *type)
 {
     if (type_empty(type))
         return abi_init_ignore();
@@ -298,7 +289,7 @@ struct ArgInfo aarch64_classify_return(struct MirGenModule *ctx, struct HirType 
     if (type_homogeneous(type, &member, &count))
         return abi_init_direct(nullptr, 0);
 
-    u64 size = type_sizeof(type);
+    u64 size = hir_type_sizeof(type);
     if (size > 16)
         return abi_init_indirect(false);
 
@@ -328,7 +319,7 @@ static struct ArgInfo aarch64_classify_argument(struct MirGenModule *ctx, struct
         return abi_init_direct(&coercion->type, 0);
     }
 
-    u64 size = type_sizeof(type);
+    u64 size = hir_type_sizeof(type);
     if (size > 16)
         return abi_init_indirect(false);
 
