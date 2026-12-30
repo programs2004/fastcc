@@ -14,8 +14,3 @@ target_include_directories(libfpp PUBLIC ${FCC_INCLUDE_DIRS})
 target_compile_options(libfpp PUBLIC ${FCC_QUOTE_INCLUDE_FLAGS})
 target_compile_options(libfpp PRIVATE ${FCC_COMPILE_FLAGS})
 target_link_options(libfpp PRIVATE ${FCC_LINK_FLAGS})
-
-if(NOT STANDARD_INCLUDE_DIR)
-    set(STANDARD_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/include")
-endif()
-target_compile_definitions(libfpp PRIVATE STANDARD_INCLUDE_DIR=\"${STANDARD_INCLUDE_DIR}\")

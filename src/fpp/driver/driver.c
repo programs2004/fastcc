@@ -1,8 +1,15 @@
 #include "driver.h"
 
+#include <errno.h>
+#include <limits.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 
 static bool sv_ends_with(struct sv s1, struct sv s2)
 {
@@ -139,9 +146,30 @@ static void driver_add_sysroot(struct driver *ctx, const char *suffix)
     driver_add_include(ctx, new, false, true);
 }
 
+static void driver_add_standard_include(struct driver *ctx)
+{
+#if defined(__APPLE__)
+    char path[PATH_MAX];
+    u32 size = sizeof path;
+    _NSGetExecutablePath(path, &size);
+#elif defined(__linux__)
+    const char *path = "/proc/self/exe";
+#else
+#error "unsupported platform"
+#endif
+
+    char exec[PATH_MAX];
+    if (!realpath(path, exec))
+        report_fatal_error("failed to resolve executable path: %s", strerror(errno));
+
+    struct sv dir = sv_new(exec, strrchr(exec, '/') - exec);
+    char *new = fcc_aprintf(&ctx->arena, "%S/include", dir);
+    driver_add_include(ctx, new, false, true);
+}
+
 static void driver_builtin_includes(struct driver *ctx)
 {
-    driver_add_include(ctx, STANDARD_INCLUDE_DIR, false, true);
+    driver_add_standard_include(ctx);
 
     if (target_linux(&ctx->target)) {
         bool x86_64 = target_x86_64(&ctx->target);

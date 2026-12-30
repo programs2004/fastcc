@@ -86,6 +86,9 @@ set(FCC_COMPILE_FLAGS
     ${FCC_FLAGS_ERROR_LIMIT}
 )
 
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+file(CREATE_LINK "${PROJECT_SOURCE_DIR}/include" "${CMAKE_BINARY_DIR}/bin/include" SYMBOLIC)
+
 add_subdirectory(src/fpp)
 add_subdirectory(src/fcc)
 add_subdirectory(src/fbe)
