@@ -180,22 +180,28 @@ static enum token_kind lexer_ident(struct sv lexeme)
             return AttributeToken;
         if (!sv_strcmp(lexeme, sv("__builtin_offsetof")))
             return OffsetofToken;
+        if (!sv_strcmp(lexeme, sv("__complex")) || !sv_strcmp(lexeme, sv("__complex__")))
+            return ComplexToken;
+        if (!sv_strcmp(lexeme, sv("__const")) || !sv_strcmp(lexeme, sv("__const__")))
+            return ConstToken;
         if (!sv_strcmp(lexeme, sv("__float128")))
             return Float128Token;
         if (!sv_strcmp(lexeme, sv("__inline")) || !sv_strcmp(lexeme, sv("__inline__")))
             return InlineToken;
         if (!sv_strcmp(lexeme, sv("__int128")))
             return Int128Token;
+        if (!sv_strcmp(lexeme, sv("__nullptr")))
+            return NullptrToken;
         if (!sv_strcmp(lexeme, sv("__restrict")) || !sv_strcmp(lexeme, sv("__restrict__")))
             return RestrictToken;
-        if (!sv_strcmp(lexeme, sv("__signed")))
+        if (!sv_strcmp(lexeme, sv("__signed")) || !sv_strcmp(lexeme, sv("__signed__")))
             return SignedToken;
-        if (!sv_strcmp(lexeme, sv("__signed__")))
-            return SignedToken;
-        if (!sv_strcmp(lexeme, sv("__typeof")))
+        if (!sv_strcmp(lexeme, sv("__typeof")) || !sv_strcmp(lexeme, sv("__typeof__")))
             return TypeofToken;
-        if (!sv_strcmp(lexeme, sv("__typeof__")))
-            return TypeofToken;
+        if (!sv_strcmp(lexeme, sv("__typeof_unqual")) || !sv_strcmp(lexeme, sv("__typeof_unqual__")))
+            return TypeofUnqualToken;
+        if (!sv_strcmp(lexeme, sv("__volatile")) || !sv_strcmp(lexeme, sv("__volatile__")))
+            return VolatileToken;
         break;
     }
 

@@ -64,6 +64,8 @@ static bool token_is_keyword(struct sv tt)
             return true;
         if (!sv_strcmp(tt, sv("alignof")))
             return true;
+        if (!sv_strcmp(tt, sv("asm")))
+            return true;
         break;
 
     case 'b':
@@ -226,15 +228,33 @@ static bool token_is_keyword(struct sv tt)
             return true;
         if (!sv_strcmp(tt, sv("_Thread_local")))
             return true;
+        if (!sv_strcmp(tt, sv("__asm")) || !sv_strcmp(tt, sv("__asm__")))
+            return true;
+        if (!sv_strcmp(tt, sv("__attribute")) || !sv_strcmp(tt, sv("__attribute__")))
+            return true;
         if (!sv_strcmp(tt, sv("__builtin_offsetof")))
+            return true;
+        if (!sv_strcmp(tt, sv("__complex")) || !sv_strcmp(tt, sv("__complex__")))
+            return true;
+        if (!sv_strcmp(tt, sv("__const")) || !sv_strcmp(tt, sv("__const__")))
             return true;
         if (!sv_strcmp(tt, sv("__float128")))
             return true;
+        if (!sv_strcmp(tt, sv("__inline")) || !sv_strcmp(tt, sv("__inline__")))
+            return true;
         if (!sv_strcmp(tt, sv("__int128")))
             return true;
-        if (!sv_strcmp(tt, sv("__signed")))
+        if (!sv_strcmp(tt, sv("__nullptr")))
             return true;
-        if (!sv_strcmp(tt, sv("__signed__")))
+        if (!sv_strcmp(tt, sv("__restrict")) || !sv_strcmp(tt, sv("__restrict__")))
+            return true;
+        if (!sv_strcmp(tt, sv("__signed")) || !sv_strcmp(tt, sv("__signed__")))
+            return true;
+        if (!sv_strcmp(tt, sv("__typeof")) || !sv_strcmp(tt, sv("__typeof__")))
+            return true;
+        if (!sv_strcmp(tt, sv("__typeof_unqual")) || !sv_strcmp(tt, sv("__typeof_unqual__")))
+            return true;
+        if (!sv_strcmp(tt, sv("__volatile")) || !sv_strcmp(tt, sv("__volatile__")))
             return true;
         break;
     }

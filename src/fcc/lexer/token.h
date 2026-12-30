@@ -138,4 +138,9 @@ static inline bool token_is(struct token *token, enum token_kind kind)
     return token->kind == kind;
 }
 
+static inline bool token_is_keyword(struct token *token)
+{
+    return token->kind > UnknownToken;
+}
+
 #endif

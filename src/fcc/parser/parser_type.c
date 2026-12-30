@@ -1766,6 +1766,19 @@ static bool parse_attribute_gnu(struct parser *ctx, struct token tt, struct list
     return true;
 }
 
+static bool parse_attribute_name(struct parser *ctx, struct token *name)
+{
+    *name = ctx->lexer->current;
+    if (!token_is(name, IdentToken) && !token_is_keyword(name)) {
+        report_error(ctx->report, name->Loc, "expected identifier");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return false;
+    }
+
+    lexer_advance(ctx->lexer);
+    return true;
+}
+
 void parse_attribute_specifier(struct parser *ctx, struct list_head *attrs)
 {
     /**
@@ -1793,23 +1806,14 @@ void parse_attribute_specifier(struct parser *ctx, struct list_head *attrs)
         if (lexer_is(ctx->lexer, RightSquareToken))
             break;
 
-        struct token tt = ctx->lexer->current;
-        if (!lexer_match(ctx->lexer, IdentToken)) {
-            report_error(ctx->report, tt.Loc, "expected identifier");
-            parser_skip(ctx, StopAtSemi | StopAtBrace);
+        struct token name;
+        if (!parse_attribute_name(ctx, &name))
             return;
-        }
 
-        if (lexer_match(ctx->lexer, ColonColonToken)) {
-            tt = ctx->lexer->current;
-            if (!lexer_match(ctx->lexer, IdentToken)) {
-                report_error(ctx->report, tt.Loc, "expected identifier");
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return;
-            }
-        }
+        if (lexer_match(ctx->lexer, ColonColonToken) && !parse_attribute_name(ctx, &name))
+            return;
 
-        parse_attribute(ctx, tt, attrs);
+        parse_attribute(ctx, name, attrs);
     } while (lexer_match(ctx->lexer, CommaToken));
 
     if (!lexer_match(ctx->lexer, RightSquareToken)) {
