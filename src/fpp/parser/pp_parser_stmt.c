@@ -285,7 +285,6 @@ bool pp_parser_header(struct pp_parser *ctx, struct pp_token *token, struct sv *
                 break;
 
             *header = sv_strcat(&ctx->arena, *header, token->lexeme);
-            pp_parser_expand_token(ctx, token);
         }
         break;
     }

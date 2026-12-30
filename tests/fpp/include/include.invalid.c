@@ -12,6 +12,10 @@
 // CHECK: error: 'FILENAME' file not found
 #include <FILENAME>
 
+// CHECK: error: 'A/FILENAME' file not found
+#define A
+#include <A/FILENAME>
+
 // CHECK: warning: #include_next in primary source file; will search from start of include path
 #include_next "include.invalid.h"
 
