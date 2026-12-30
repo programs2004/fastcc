@@ -15,7 +15,7 @@ struct codegen {
 
     struct HirModule *module;
     struct HirBuilder builder;
-    struct FunctionDecl *fn_decl;
+    struct FunctionDecl *function;
 
     struct list_head deferred;
 
@@ -92,10 +92,8 @@ struct switch_ctx {
         struct break_ctx brk;
     };
 
-    struct CaseStmt *entry;
     struct HirSwitchInst *inst;
-    struct HirBlock *bb_case;
-    struct HirBlock *bb_default;
+    struct HirBlock *else_block;
 };
 
 void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct HirBlock *bb_break, struct HirBlock *bb_default,
@@ -133,8 +131,6 @@ struct FunctionEmit {
 };
 
 void codegen_put_deferred(struct codegen *ctx, struct FunctionDecl *decl);
-
-void codegen_del_deferred(struct codegen *ctx, struct FunctionDecl *decl);
 
 void codegen_translation_unit(struct codegen *ctx, struct TranslationUnitDecl *unit);
 

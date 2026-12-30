@@ -115,9 +115,6 @@ struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct F
     struct Redecl *redecl = redecl_definition(&decl->redecl);
     auto def = container_of(redecl, struct FunctionDecl, redecl);
 
-    struct Type *function = type_canonical(def->type->base);
-    auto proto_ty = container_of(function, struct FunctionProtoType, type);
-
     bool mangling = false;
     const char *name = codegen_builtin_function_name(def);
 
@@ -142,7 +139,10 @@ struct HirFunction *codegen_get_or_create_function(struct codegen *ctx, struct F
             linkage = HIR_LINKAGE_EXPORT;
         }
 
-        struct HirFunctionType *type = codegen_function_type(ctx, proto_ty);
+        struct Type *canon = type_canonical(def->type->base);
+        auto prototype = container_of(canon, struct FunctionProtoType, type);
+
+        struct HirFunctionType *type = codegen_function_type(ctx, prototype);
         fn = hir_module_function(ctx->module, type, name, linkage, always_inline, mangling);
 
         if (should_defer_function(def))
@@ -158,20 +158,16 @@ static void codegen_function_body(struct codegen *ctx, struct FunctionDecl *decl
 {
     struct HirFunction *fn = codegen_get_or_create_function(ctx, decl);
     hir_builder_init(&ctx->builder, ctx->module, fn);
-    ctx->fn_decl = decl;
+    ctx->function = decl;
 
     if (decl->has_implicit_return_zero) {
         struct HirValue *result = hir_function_result(&ctx->builder);
-        struct HirType *type = container_of(result->type, struct HirPointerType, type)->pointee;
-        struct HirValue *zero = hir_emit_zero(ctx->module, type);
-        hir_emit_store(&ctx->builder, result, zero);
+        codegen_zero_init(ctx, lvalue_new(result, nullptr));
     }
 
     codegen_store_params(ctx, decl);
     codegen_stmt(ctx, decl->body);
-
     hir_emit_return_implicit(&ctx->builder);
-    codegen_del_deferred(ctx, decl);
 }
 
 static bool should_emit_global(struct VarDecl *decl)
@@ -205,17 +201,17 @@ static bool should_emit_function(struct FunctionDecl *decl)
 void codegen_decl(struct codegen *ctx, struct Decl *decl)
 {
     if (decl->kind == VarDecl) {
-        auto var = container_of(decl, struct VarDecl, decl);
-        if (should_emit_global(var))
-            codegen_get_or_create_global(ctx, var);
+        auto derived = container_of(decl, struct VarDecl, decl);
+        if (should_emit_global(derived))
+            codegen_get_or_create_global(ctx, derived);
 
         return;
     }
 
     if (decl->kind == FunctionDecl) {
-        auto func = container_of(decl, struct FunctionDecl, decl);
-        if (should_emit_function(func))
-            codegen_function_body(ctx, func);
+        auto derived = container_of(decl, struct FunctionDecl, decl);
+        if (should_emit_function(derived))
+            codegen_function_body(ctx, derived);
 
         return;
     }
@@ -225,6 +221,7 @@ void codegen_deferred_functions(struct codegen *ctx)
 {
     while (!list_empty(&ctx->deferred)) {
         auto fn = list_first_entry(&ctx->deferred, struct FunctionEmit, node);
+        list_del(&fn->node);
         codegen_function_body(ctx, fn->decl);
     }
 }

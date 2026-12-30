@@ -4,9 +4,6 @@
 #include "codegen_expr.h"
 #include "codegen_type.h"
 
-#include "linux/align.h"
-#include "linux/ilog2.h"
-#include "linux/math.h"
 #include "linux/stringhash.h"
 
 #include <assert.h>
@@ -90,7 +87,7 @@ void codegen_zero_init(struct codegen *ctx, struct LValue dst)
         struct HirValue *zero = hir_emit_zero(ctx->module, type);
         lvalue_store(ctx, dst, zero);
     } else {
-        u64 size = ALIGN(DIV_ROUND_UP(type->size, 8), type->alignment);
+        u64 size = hir_type_sizeof(type);
         struct HirValue *val = hir_emit_integer(ctx->module, hir_type_u8(), u64_to_mpi(0));
         struct HirValue *len = hir_emit_integer(ctx->module, hir_type_i64(), u64_to_mpi(size));
         hir_emit_memset(&ctx->builder, dst.addr, val, len);
@@ -139,18 +136,10 @@ static struct LValue codegen_member_path(struct codegen *ctx, struct HirValue *a
 {
     struct BitFieldInfo *bitfield = nullptr;
     for (size_t i = 0; i < num_paths; i++) {
-        struct FieldDecl *path = paths[i];
-
-        auto ptr_ty = container_of(addr->type, struct HirPointerType, type);
-        addr = hir_emit_get_member(&ctx->builder, addr, path->index);
-
-        if (i == num_paths - 1) {
-            bitfield = hir_type_bitfield(ctx->module, ptr_ty->pointee, path->index);
-            break;
-        }
-
-        struct Type *canon = type_canonical(path->type->base);
-        assert(IsRecordType(canon));
+        size_t index = paths[i]->index;
+        auto pointer = container_of(addr->type, struct HirPointerType, type);
+        bitfield = hir_type_bitfield(ctx->module, pointer->pointee, index);
+        addr = hir_emit_get_member(&ctx->builder, addr, index);
     }
 
     return lvalue_new(addr, bitfield);
@@ -250,14 +239,12 @@ void loop_push(struct codegen *ctx, struct loop_ctx *loop, struct HirBlock *bb_b
     loop->bb_continue = bb_continue;
 }
 
-void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct HirBlock *bb_break, struct HirBlock *bb_default,
+void switch_push(struct codegen *ctx, struct switch_ctx *sw, struct HirBlock *cont_block, struct HirBlock *else_block,
                  struct HirSwitchInst *inst)
 {
-    break_push(ctx, &sw->brk, BREAK_SWITCH, bb_break);
+    break_push(ctx, &sw->brk, BREAK_SWITCH, cont_block);
     sw->inst = inst;
-    sw->entry = nullptr;
-    sw->bb_case = nullptr;
-    sw->bb_default = bb_default;
+    sw->else_block = else_block;
 }
 
 void break_pop(struct codegen *ctx)
@@ -268,7 +255,7 @@ void break_pop(struct codegen *ctx)
 void codegen_init(struct codegen *ctx, struct ASTContext *ast, struct HirModule *module)
 {
     ctx->brk = nullptr;
-    ctx->fn_decl = nullptr;
+    ctx->function = nullptr;
 
     ctx->ast = ast;
     ctx->module = module;
@@ -291,98 +278,63 @@ struct decl_entry {
     struct hlist_node node;
 };
 
-static struct decl_entry *decl_get(struct hlist_head *table, unsigned int bits, struct Decl *key)
+static void *decl_get(struct hlist_head *table, unsigned int bits, struct Decl *key)
 {
     struct decl_entry *it;
     hlist_for_each_entry (it, &table[hash_min((uintptr_t)key, bits)], node) {
         if (it->key == key)
-            return it;
+            return it->value;
     }
 
     return nullptr;
 }
 
-static struct decl_entry *decl_put(struct codegen *ctx, struct hlist_head *table, unsigned int bits, struct Decl *key)
+static void decl_put(struct codegen *ctx, struct hlist_head *table, unsigned int bits, struct Decl *key, void *value)
 {
-    struct decl_entry *found = decl_get(table, bits, key);
-    if (found)
-        return found;
-
     struct decl_entry *new = arena_bump(&ctx->arena, sizeof *new);
     new->key = key;
-    new->value = nullptr;
-
+    new->value = value;
     hlist_add_head(&new->node, &table[hash_min((uintptr_t)key, bits)]);
-    return new;
 }
 
 struct HirType *codegen_get_type(struct codegen *ctx, struct RecordDecl *key)
 {
-    struct decl_entry *found = decl_get(ctx->types, HASH_BITS(ctx->types), &key->decl);
-    return found ? found->value : nullptr;
+    return decl_get(ctx->types, HASH_BITS(ctx->types), &key->decl);
 }
 
 void codegen_put_type(struct codegen *ctx, struct RecordDecl *key, struct HirType *type)
 {
-    struct decl_entry *found = decl_put(ctx, ctx->types, HASH_BITS(ctx->types), &key->decl);
-    found->value = type;
+    decl_put(ctx, ctx->types, HASH_BITS(ctx->types), &key->decl, type);
 }
 
 struct HirBlock *codegen_get_block(struct codegen *ctx, struct Decl *key)
 {
-    struct decl_entry *found = decl_get(ctx->blocks, HASH_BITS(ctx->blocks), key);
-    return found ? found->value : nullptr;
+    return decl_get(ctx->blocks, HASH_BITS(ctx->blocks), key);
 }
 
 void codegen_put_block(struct codegen *ctx, struct Decl *key, struct HirBlock *addr)
 {
-    struct decl_entry *found = decl_put(ctx, ctx->blocks, HASH_BITS(ctx->blocks), key);
-    found->value = addr;
+    decl_put(ctx, ctx->blocks, HASH_BITS(ctx->blocks), key, addr);
 }
-
-struct value_entry {
-    struct Decl *key;
-    struct HirValue *value;
-    struct hlist_node node;
-};
 
 struct HirValue *codegen_get_value(struct codegen *ctx, struct Decl *key)
 {
-    struct value_entry *entry;
-    hash_for_each_possible (ctx->values, entry, node, (uintptr_t)key) {
-        if (entry->key == key)
-            return entry->value;
-    }
-    return nullptr;
+    return decl_get(ctx->values, HASH_BITS(ctx->values), key);
 }
 
 void codegen_put_value(struct codegen *ctx, struct Decl *key, struct HirValue *addr)
 {
-    struct value_entry *entry;
-    hash_for_each_possible (ctx->values, entry, node, (uintptr_t)key) {
-        if (entry->key == key) {
-            entry->value = addr;
-            return;
-        }
-    }
-
-    struct value_entry *new = arena_bump(&ctx->arena, sizeof *new);
-    new->key = key;
-    new->value = addr;
-
-    hash_add(ctx->values, &new->node, (uintptr_t)key);
+    decl_put(ctx, ctx->values, HASH_BITS(ctx->values), key, addr);
 }
 
 struct HirGlobal *codegen_get_global(struct codegen *ctx, struct Decl *key)
 {
-    struct decl_entry *found = decl_get(ctx->globals, HASH_BITS(ctx->globals), key);
-    return found ? found->value : nullptr;
+    return decl_get(ctx->globals, HASH_BITS(ctx->globals), key);
 }
 
 void codegen_put_global(struct codegen *ctx, struct Decl *key, struct HirGlobal *addr)
 {
-    struct decl_entry *found = decl_put(ctx, ctx->globals, HASH_BITS(ctx->globals), key);
-    found->value = addr;
+    decl_put(ctx, ctx->globals, HASH_BITS(ctx->globals), key, addr);
 }
 
 struct function_entry {
@@ -406,8 +358,6 @@ struct HirFunction *codegen_get_function(struct codegen *ctx, const char *name)
 
 void codegen_put_function(struct codegen *ctx, const char *name, struct HirFunction *function)
 {
-    assert(!codegen_get_function(ctx, name));
-
     struct function_entry *new = arena_bump(&ctx->arena, sizeof *new);
     new->name = name;
     new->function = function;
@@ -416,25 +366,8 @@ void codegen_put_function(struct codegen *ctx, const char *name, struct HirFunct
     hash_add(ctx->functions, &new->node, hash);
 }
 
-void codegen_del_deferred(struct codegen *ctx, struct FunctionDecl *decl)
-{
-    struct FunctionEmit *it;
-    list_for_each_entry (it, &ctx->deferred, node) {
-        if (it->decl == decl) {
-            list_del(&it->node);
-            return;
-        }
-    }
-}
-
 void codegen_put_deferred(struct codegen *ctx, struct FunctionDecl *decl)
 {
-    struct FunctionEmit *it;
-    list_for_each_entry (it, &ctx->deferred, node) {
-        if (it->decl == decl)
-            return;
-    }
-
     struct FunctionEmit *new = arena_bump(&ctx->arena, sizeof *new);
     new->decl = decl;
     list_add_tail(&new->node, &ctx->deferred);
