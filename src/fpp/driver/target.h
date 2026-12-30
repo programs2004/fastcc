@@ -1,6 +1,9 @@
 #ifndef TARGET_H
 #define TARGET_H
 
+#include "linux/minmax.h"
+#include "linux/types.h"
+
 #include <stddef.h>
 
 enum target_os {
@@ -55,15 +58,38 @@ static inline bool target_aarch64(struct target *ctx)
     return ctx->arch == TRIPLE_ARCH_AARCH64;
 }
 
-static inline bool target_apple_aarch64(struct target *ctx)
+static inline bool target_has_float128(struct target *ctx)
 {
-    return target_darwin(ctx) && target_aarch64(ctx);
+    return target_x86_64(ctx) && target_linux(ctx);
+}
+
+static inline bool target_abi_system_v(struct target *ctx)
+{
+    return target_x86_64(ctx);
+}
+
+static inline bool target_abi_aapcs64(struct target *ctx)
+{
+    return target_aarch64(ctx) && target_linux(ctx);
+}
+
+static inline bool target_abi_apple_aapcs64(struct target *ctx)
+{
+    return target_aarch64(ctx) && target_darwin(ctx);
 }
 
 static inline size_t target_max_atomic_inline_width(struct target *ctx)
 {
     // note: x86-64 inlines 16-byte atomics only with cx16, which the default darwin CPU has.
     return target_aarch64(ctx) || target_darwin(ctx) ? 128 : 64;
+}
+
+static inline size_t target_abi_vector_alignment(struct target *ctx, size_t size)
+{
+    if (target_abi_system_v(ctx) && !target_darwin(ctx))
+        return size;
+
+    return min(size, zu(16));
 }
 
 #endif

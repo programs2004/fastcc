@@ -76,12 +76,12 @@ struct FunctionInfo *abi_function_info(struct MirGenModule *ctx, struct HirType 
         new->args[i].type = args[i];
     }
 
-    if (target_x86_64(ctx->module->target)) {
+    if (target_abi_system_v(ctx->module->target)) {
         x86_compute_info(ctx, new);
         return new;
     }
 
-    if (target_aarch64(ctx->module->target)) {
+    if (target_abi_aapcs64(ctx->module->target) || target_abi_apple_aapcs64(ctx->module->target)) {
         aarch64_compute_info(ctx, new);
         return new;
     }

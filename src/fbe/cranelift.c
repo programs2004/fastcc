@@ -289,7 +289,7 @@ static void variadic_usage_add(struct CLModule *ctx, struct VariadicUsage *usage
 
     if (type == CRANELIFT_TYPE_I128) {
         if (usage->gp_used + 2 <= target->num_gpregs) {
-            if (target_aarch64(target) && !target_darwin(target))
+            if (target_abi_aapcs64(target))
                 usage->gp_used = ALIGN(usage->gp_used, 2);
 
             usage->gp_used += 2;
@@ -310,7 +310,7 @@ static void variadic_usage_add(struct CLModule *ctx, struct VariadicUsage *usage
     }
 
     u64 size = lir_type.size;
-    if (!target_apple_aarch64(target))
+    if (!target_abi_apple_aapcs64(target))
         size = max(size, u64(8));
 
     usage->stack_bytes = ALIGN(usage->stack_bytes, size) + size;
@@ -328,7 +328,7 @@ static void variadic_usage_add_param(struct CLModule *ctx, struct VariadicUsage 
         return;
     }
 
-    if (target_x86_64(ctx->module->target))
+    if (target_abi_system_v(ctx->module->target))
         variadic_usage_add(ctx, usage, lir_type_i64());
 }
 
@@ -341,7 +341,7 @@ static struct VariadicUsage variadic_usage(struct CLModule *ctx, struct LirSigna
         variadic_usage_add_param(ctx, &usage, it);
     }
 
-    if (target_apple_aarch64(ctx->module->target))
+    if (target_abi_apple_aapcs64(ctx->module->target))
         usage.stack_bytes = ALIGN(usage.stack_bytes, 8);
 
     return usage;
@@ -351,8 +351,8 @@ static void variadic_padding(struct CLModule *ctx, struct LirSignature *signatur
 {
     // note: non-apple definitions receive all remaining registers for va_start.
     struct target *target = ctx->module->target;
-    bool gp_used = !target_apple_aarch64(target);
-    bool fp_used = !target_apple_aarch64(target);
+    bool gp_used = !target_abi_apple_aapcs64(target);
+    bool fp_used = !target_abi_apple_aapcs64(target);
 
     size_t index = 0;
     struct VariadicUsage usage = {};
@@ -457,7 +457,7 @@ static void signature_add_variadic_params_system_v(struct CLModule *ctx, Craneli
     }
 }
 
-static void signature_add_variadic_params_apple_aarch64(struct CLModule *ctx, CraneliftSignature *new,
+static void signature_add_variadic_params_apple_aapcs64(struct CLModule *ctx, CraneliftSignature *new,
                                                         struct LirSignature *signature)
 {
     size_t index = 0;
@@ -486,12 +486,12 @@ static CraneliftSignature *call_signature_create(struct CLModule *ctx, struct Li
     if (!signature->variadic)
         return new;
 
-    if (target_apple_aarch64(ctx->module->target)) {
+    if (target_abi_apple_aapcs64(ctx->module->target)) {
         if (signature->num_fixed == list_count_nodes(&signature->params))
             return new;
 
         signature_add_variadic_padding(ctx, new, signature);
-        signature_add_variadic_params_apple_aarch64(ctx, new, signature);
+        signature_add_variadic_params_apple_aapcs64(ctx, new, signature);
     } else {
         signature_add_variadic_params_system_v(ctx, new, signature);
     }
@@ -505,7 +505,7 @@ static CraneliftSignature *function_signature_create(struct CLModule *ctx, struc
     if (!signature->variadic)
         return new;
 
-    if (!target_apple_aarch64(ctx->module->target)) {
+    if (!target_abi_apple_aapcs64(ctx->module->target)) {
         signature_add_variadic_padding(ctx, new, signature);
     }
 
@@ -593,7 +593,7 @@ static CraneliftValue *cl_block_arguments(struct CLBuilder *ctx, struct LirBlock
     return args;
 }
 
-static CraneliftValue *cl_call_values_apple_aarch64(struct CLBuilder *ctx, struct LirSignature *signature,
+static CraneliftValue *cl_call_values_apple_aapcs64(struct CLBuilder *ctx, struct LirSignature *signature,
                                                     struct LirValue *args[], size_t *count)
 {
     size_t num_args = list_count_nodes(&signature->params);
@@ -636,8 +636,8 @@ static CraneliftValue *cl_call_values_apple_aarch64(struct CLBuilder *ctx, struc
 static CraneliftValue *cl_call_values(struct CLBuilder *ctx, struct LirSignature *signature, struct LirValue *args[],
                                       size_t *count)
 {
-    if (signature->variadic && target_apple_aarch64(ctx->module->module->target))
-        return cl_call_values_apple_aarch64(ctx, signature, args, count);
+    if (signature->variadic && target_abi_apple_aapcs64(ctx->module->module->target))
+        return cl_call_values_apple_aapcs64(ctx, signature, args, count);
 
     *count = list_count_nodes(&signature->params);
     return cl_values(ctx, args, *count);
@@ -742,7 +742,7 @@ static CraneliftInst cl_call(struct CLBuilder *ctx, struct LirCallInst *inst)
     }
 
     CraneliftFuncId callee;
-    if (target_x86_64(module->module->target)) {
+    if (target_abi_system_v(module->module->target)) {
         struct VariadicUsage usage = variadic_usage(module, signature);
         callee = cl_variadic_thunk_x86_64(module, function, usage.fp_used);
     } else {
@@ -760,7 +760,7 @@ static CraneliftInst cl_call_indirect(struct CLBuilder *ctx, struct LirCallIndir
     CraneliftSignature *new = call_signature_create(ctx->module, signature);
 
     CraneliftValue callee = cl_value(ctx, inst->callee);
-    if (signature->variadic && target_x86_64(ctx->module->module->target)) {
+    if (signature->variadic && target_abi_system_v(ctx->module->module->target)) {
         size_t count = list_count_nodes(&signature->params);
         CraneliftValue *values = arena_bump(&ctx->arena, (count + 1) * sizeof(CraneliftValue));
 
@@ -835,7 +835,7 @@ static CraneliftMemFlags cl_mem_flags(struct CLBuilder *ctx, bool aligned)
     return cranelift_mem_flags_with_aligned(ctx->builder, flags, aligned);
 }
 
-static void cl_emit_va_start_x86_64(struct CLBuilder *ctx, struct LirValue *ptr)
+static void cl_emit_va_start_system_v(struct CLBuilder *ctx, struct LirValue *ptr)
 {
     struct LirSignature *sig = ctx->function->signature;
     struct VariadicUsage usage = variadic_usage(ctx->module, sig);
@@ -911,9 +911,14 @@ static void cl_emit_va_start_x86_64(struct CLBuilder *ctx, struct LirValue *ptr)
     cranelift_store(ctx->builder, aligned, reg_save, addr, 16);
 }
 
-static void cl_emit_va_start_aarch64_linux(struct CLBuilder *ctx, struct LirValue *ptr, struct VariadicUsage usage,
-                                           CraneliftValue va_start_addr)
+static void cl_emit_va_start_aapcs64(struct CLBuilder *ctx, struct LirValue *ptr)
 {
+    struct LirSignature *sig = ctx->function->signature;
+    struct VariadicUsage usage = variadic_usage(ctx->module, sig);
+
+    CraneliftValue fp = cranelift_get_frame_pointer(ctx->builder, CRANELIFT_TYPE_I64);
+    CraneliftValue stack = cranelift_iadd_imm_s(ctx->builder, fp, 16 + usage.stack_bytes);
+
     CraneliftStackSlot gr_slot = cranelift_create_sized_stack_slot(ctx->builder, 64, ilog2(8));
     CraneliftValue gr_base = cranelift_stack_addr(ctx->builder, CRANELIFT_TYPE_I64, gr_slot, 0);
     CraneliftStackSlot vr_slot = cranelift_create_sized_stack_slot(ctx->builder, 128, ilog2(16));
@@ -921,20 +926,13 @@ static void cl_emit_va_start_aarch64_linux(struct CLBuilder *ctx, struct LirValu
     CraneliftBlock entry = cl_block(ctx, list_first_entry(&ctx->function->blocks, struct LirBlock, node));
     CraneliftMemFlags aligned = cl_mem_flags(ctx, true);
 
+    size_t index = 0;
     size_t gp_idx = 0;
     size_t fp_idx = 0;
 
-    size_t index = 0;
-    struct LirSignature *sig = ctx->function->signature;
-
     struct LirSignatureParam *it;
     list_for_each_entry (it, &sig->params, node) {
-        if (it->kind == LIR_ABI_BYVAL) {
-            index++;
-            continue;
-        }
-
-        if (it->kind == LIR_ABI_SRET) {
+        if (it->kind == LIR_ABI_BYVAL || it->kind == LIR_ABI_SRET) {
             index++;
             continue;
         }
@@ -983,42 +981,40 @@ static void cl_emit_va_start_aarch64_linux(struct CLBuilder *ctx, struct LirValu
     CraneliftValue addr = cl_value(ctx, ptr);
     CraneliftValue gr_offset = cranelift_iconst(ctx->builder, CRANELIFT_TYPE_I32, gr_offs);
     CraneliftValue vr_offset = cranelift_iconst(ctx->builder, CRANELIFT_TYPE_I32, vr_offs);
-    cranelift_store(ctx->builder, aligned, va_start_addr, addr, 0);
+    cranelift_store(ctx->builder, aligned, stack, addr, 0);
     cranelift_store(ctx->builder, aligned, gr_top, addr, 8);
     cranelift_store(ctx->builder, aligned, vr_top, addr, 16);
     cranelift_store(ctx->builder, aligned, gr_offset, addr, 24);
     cranelift_store(ctx->builder, aligned, vr_offset, addr, 28);
 }
 
-static void cl_emit_va_start_aarch64(struct CLBuilder *ctx, struct LirValue *ptr)
+static void cl_emit_va_start_apple_aapcs64(struct CLBuilder *ctx, struct LirValue *ptr)
 {
-    struct CLModule *module = ctx->module;
-    struct VariadicUsage usage = variadic_usage(module, ctx->function->signature);
+    struct VariadicUsage usage = variadic_usage(ctx->module, ctx->function->signature);
 
     CraneliftValue fp = cranelift_get_frame_pointer(ctx->builder, CRANELIFT_TYPE_I64);
-    CraneliftValue va_start_addr = cranelift_iadd_imm_s(ctx->builder, fp, 16 + usage.stack_bytes);
-
-    struct target *target = module->module->target;
-    if (target_linux(target)) {
-        cl_emit_va_start_aarch64_linux(ctx, ptr, usage, va_start_addr);
-        return;
-    }
+    CraneliftValue stack = cranelift_iadd_imm_s(ctx->builder, fp, 16 + usage.stack_bytes);
 
     CraneliftValue addr = cl_value(ctx, ptr);
     CraneliftMemFlags aligned = cl_mem_flags(ctx, true);
-    cranelift_store(ctx->builder, aligned, va_start_addr, addr, 0);
+    cranelift_store(ctx->builder, aligned, stack, addr, 0);
 }
 
 static void cl_emit_va_start(struct CLBuilder *ctx, struct LirValue *ptr)
 {
     struct target *target = ctx->module->module->target;
-    if (target_x86_64(target)) {
-        cl_emit_va_start_x86_64(ctx, ptr);
+    if (target_abi_system_v(target)) {
+        cl_emit_va_start_system_v(ctx, ptr);
         return;
     }
 
-    if (target_aarch64(target)) {
-        cl_emit_va_start_aarch64(ctx, ptr);
+    if (target_abi_aapcs64(target)) {
+        cl_emit_va_start_aapcs64(ctx, ptr);
+        return;
+    }
+
+    if (target_abi_apple_aapcs64(target)) {
+        cl_emit_va_start_apple_aapcs64(ctx, ptr);
         return;
     }
 

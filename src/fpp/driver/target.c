@@ -112,29 +112,25 @@ static bool parse_arch(const char *target, enum target_arch *arch)
 
 static void target_layout(struct target *ctx)
 {
-    if (target_x86_64(ctx)) {
+    if (target_abi_system_v(ctx)) {
         ctx->num_gpregs = 6;
-        ctx->num_fpregs = 8;
-    } else {
-        ctx->num_gpregs = 8;
-        ctx->num_fpregs = 8;
-    }
-
-    ctx->max_alignment = target_apple_aarch64(ctx) ? 8 : 16;
-
-    if (target_x86_64(ctx)) {
         ctx->size_valist = 24;
         ctx->bits_long_double = 80;
         ctx->size_long_double = 16;
-    } else if (target_darwin(ctx)) {
-        ctx->size_valist = 8;
-        ctx->bits_long_double = 64;
-        ctx->size_long_double = 8;
-    } else {
+    } else if (target_abi_aapcs64(ctx)) {
+        ctx->num_gpregs = 8;
         ctx->size_valist = 32;
         ctx->bits_long_double = 128;
         ctx->size_long_double = 16;
+    } else {
+        ctx->num_gpregs = 8;
+        ctx->size_valist = 8;
+        ctx->bits_long_double = 64;
+        ctx->size_long_double = 8;
     }
+
+    ctx->num_fpregs = 8;
+    ctx->max_alignment = target_abi_apple_aapcs64(ctx) ? 8 : 16;
 }
 
 bool target_init(struct target *ctx, const char *triple)

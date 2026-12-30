@@ -234,7 +234,7 @@ static struct MirType *classify_small_argument(struct MirGenModule *ctx, struct 
 
 static struct ArgInfo classify_scalar(struct MirGenModule *ctx, struct HirType *type)
 {
-    if (!target_darwin(ctx->module->target))
+    if (target_abi_aapcs64(ctx->module->target))
         return abi_init_direct(nullptr, 0);
 
     if (type->size >= 32)
@@ -488,7 +488,7 @@ static struct MirValue *va_arg_apple_aapcs64(struct MirGenBuilder *ctx, struct H
 
 struct MirValue *aarch64_emit_va_arg(struct MirGenBuilder *ctx, struct HirVAArgInst *inst)
 {
-    if (target_apple_aarch64(ctx->module->module->target))
+    if (target_abi_apple_aapcs64(ctx->module->module->target))
         return va_arg_apple_aapcs64(ctx, inst);
 
     return va_arg_aapcs64(ctx, inst);

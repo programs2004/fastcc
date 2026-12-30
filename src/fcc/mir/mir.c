@@ -3478,7 +3478,7 @@ struct MirValue *mir_emit_call(struct MirBuilder *ctx, struct MirValue *callee, 
 
 struct MirValue *mir_emit_va_arg(struct MirBuilder *ctx, struct MirValue *addr, struct MirType *type, u64 alignment)
 {
-    if (!target_apple_aarch64(ctx->module->target))
+    if (!target_abi_apple_aapcs64(ctx->module->target))
         report_fatal_error("MIR 'va_arg' requires an Apple AArch64 target");
 
     if (!mir_type_is_pointer(addr->type))

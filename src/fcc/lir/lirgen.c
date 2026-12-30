@@ -289,7 +289,10 @@ static struct LirType lirgen_type(struct LirGenModule *ctx, struct MirType *type
 static struct LirType lirgen_abi_type(struct LirGenModule *ctx, struct MirType *type)
 {
     struct LirType native = lirgen_type(ctx, type);
-    if (!mir_type_is_vector(type) || !lir_type_equal(native, lir_type_i64()) || !target_aarch64(ctx->module->target))
+    if (target_abi_system_v(ctx->module->target))
+        return native;
+
+    if (!mir_type_is_vector(type) || !lir_type_equal(native, lir_type_i64()))
         return native;
 
     auto vector = container_of(type, struct MirVectorType, type);

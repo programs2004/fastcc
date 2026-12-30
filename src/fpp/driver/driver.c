@@ -548,7 +548,7 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
     } else if (char_unsigned) {
         ctx->char_unsigned = true;
     } else {
-        ctx->char_unsigned = target_linux(&ctx->target) && target_aarch64(&ctx->target);
+        ctx->char_unsigned = target_abi_aapcs64(&ctx->target);
     }
 
     if (!use_llvm_explicit && opt_level_explicit) {

@@ -1535,7 +1535,7 @@ void parse_primary_specifier(struct parser *ctx, struct declspec *spec)
         return;
 
     case Float128Token:
-        if (!target_x86_64(ctx->ast->target) || !target_linux(ctx->ast->target))
+        if (!target_has_float128(ctx->ast->target))
             report_error(ctx->report, tt.Loc, "__float128 is not supported on this target");
 
         add_spec(ctx, spec, TS_Float128, tt.Loc);

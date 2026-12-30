@@ -962,7 +962,7 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
     case BitIntType: {
         auto derived = container_of(type, struct BitIntType, type);
         size_t size = ALIGN(derived->bit_width, 8) / 8;
-        size_t limit = target_aarch64(ctx->target) ? 16 : 8;
+        size_t limit = target_abi_system_v(ctx->target) ? 8 : 16;
         return min(roundup_pow_of_two(size), limit);
     }
 
@@ -986,7 +986,7 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
     case GNUVectorType:
     case ExtVectorType: {
         size_t size = type_sizeof(ctx, type);
-        return target_aarch64(ctx->target) || target_darwin(ctx->target) ? min(size, zu(16)) : size;
+        return target_abi_vector_alignment(ctx->target, size);
     }
 
     default:
@@ -2028,23 +2028,16 @@ struct QualType *GetVaListType(struct ASTContext *ctx)
     if (ctx->va_list)
         return ctx->va_list;
 
-    if (target_x86_64(ctx->target)) {
+    if (target_abi_system_v(ctx->target)) {
         struct QualType *va_list_tag = GetVaListTagTypeSysvAmd64(ctx);
         ctx->va_list = CreateConstantArrayType(ctx, va_list_tag, 1, TQ_NONE);
-        return ctx->va_list;
-    }
-
-    if (target_linux(ctx->target)) {
+    } else if (target_abi_aapcs64(ctx->target)) {
         ctx->va_list = GetVaListTagTypeAapcs64(ctx);
-        return ctx->va_list;
-    }
-
-    if (target_darwin(ctx->target)) {
+    } else {
         ctx->va_list = CreatePointerType(ctx, GetVoidType(ctx));
-        return ctx->va_list;
     }
 
-    unreachable();
+    return ctx->va_list;
 }
 
 struct QualType *GetIntPtrType(struct ASTContext *ctx)

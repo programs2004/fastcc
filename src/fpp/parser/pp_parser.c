@@ -624,7 +624,7 @@ static void pp_parser_init_macro(struct pp_parser *ctx)
         unreachable();
     }
 
-    if (target_x86_64(target) && target_linux(target))
+    if (target_has_float128(target))
         predefine_macro(ctx, sv("__SIZEOF_FLOAT128__"), sv("16"), true);
 
     switch (target->bits_long_double) {

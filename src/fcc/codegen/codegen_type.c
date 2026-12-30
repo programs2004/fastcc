@@ -64,10 +64,10 @@ static struct HirType *codegen_builtin_type(struct codegen *ctx, struct BuiltinT
         return hir_type_f64();
 
     case LongDouble:
-        if (target_x86_64(ctx->target))
+        if (target_abi_system_v(ctx->target))
             return hir_type_f80();
 
-        if (target_linux(ctx->target))
+        if (target_abi_aapcs64(ctx->target))
             return hir_type_f128();
 
         return hir_type_f64();

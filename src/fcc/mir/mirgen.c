@@ -3131,10 +3131,12 @@ static struct MirGenValue *mirgen_emit_not(struct MirGenBuilder *ctx, struct Hir
 
 static struct MirGenValue *mirgen_emit_va_arg(struct MirGenBuilder *ctx, struct HirVAArgInst *inst)
 {
+    struct target *target = ctx->module->module->target;
+
     struct MirValue *result;
-    if (target_x86_64(ctx->module->module->target)) {
+    if (target_abi_system_v(target)) {
         result = x86_emit_va_arg(ctx, inst);
-    } else if (target_aarch64(ctx->module->module->target)) {
+    } else if (target_abi_aapcs64(target) || target_abi_apple_aapcs64(target)) {
         result = aarch64_emit_va_arg(ctx, inst);
     } else {
         unreachable();

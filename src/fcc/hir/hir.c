@@ -495,14 +495,13 @@ struct BitFieldStorage hir_bitfield_storage(struct HirRecordType *type, struct H
 
 struct HirType *hir_type_vector(struct HirModule *ctx, struct HirType *elem, u32 count)
 {
-    struct target *target = ctx->target;
     u64 bits = hir_type_is_bool(elem) ? max(count, u32(8)) : hir_type_sizeof(elem) * 8 * count;
     u64 size = roundup_pow_of_two(bits);
 
     struct HirVectorType *new = arena_bump(&ctx->arena, sizeof *new);
     new->kind = HIR_TYPE_VECTOR;
     new->size = size;
-    new->alignment = target_aarch64(target) || target_darwin(target) ? min(size / 8, u64(16)) : size / 8;
+    new->alignment = target_abi_vector_alignment(ctx->target, size / 8);
     new->elem = elem;
     new->count = count;
     return &new->type;
