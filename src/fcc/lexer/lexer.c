@@ -213,6 +213,11 @@ static void lexer_next(struct lexer *ctx, struct token *token)
     token->Loc = pp_token.Loc;
     token->lexeme = pp_token.lexeme;
 
+    if (pp_token_is(&pp_token, PP_IDENT)) {
+        token->kind = lexer_ident(token->lexeme);
+        return;
+    }
+
     switch (pp_token.kind) {
     case PP_L_SQUARE:
         token->kind = LeftSquareToken;
@@ -414,18 +419,6 @@ static void lexer_next(struct lexer *ctx, struct token *token)
         token->kind = HashHashToken;
         break;
 
-    case PP_IDENT:
-        token->kind = lexer_ident(token->lexeme);
-        break;
-
-    case PP_FALSE:
-        token->kind = FalseToken;
-        break;
-
-    case PP_TRUE:
-        token->kind = TrueToken;
-        break;
-
     case PP_STRING:
         token->kind = StringToken;
         break;
@@ -438,58 +431,8 @@ static void lexer_next(struct lexer *ctx, struct token *token)
         token->kind = CharacterToken;
         break;
 
-    case PP_IF:
-        token->kind = IfToken;
-        break;
-
-    case PP_ELSE:
-        token->kind = ElseToken;
-        break;
-
     case PP_UNKNOWN:
         token->kind = UnknownToken;
-        break;
-
-    case PP_DEFINE:
-    case PP_DEFINED:
-    case PP_ELIF:
-    case PP_ELIFDEF:
-    case PP_ELIFNDEF:
-    case PP_EMBED:
-    case PP_ENDIF:
-    case PP_ERROR:
-    case PP_IF_EMPTY:
-    case PP_IFDEF:
-    case PP_IFNDEF:
-    case PP_INCLUDE_NEXT:
-    case PP_INCLUDE:
-    case PP_LIMIT:
-    case PP_LINE:
-    case PP_MACRO_BASE_FILE:
-    case PP_MACRO_COUNTER:
-    case PP_MACRO_DATE:
-    case PP_MACRO_FILE_NAME:
-    case PP_MACRO_FILE:
-    case PP_MACRO_HAS_BUILTIN:
-    case PP_MACRO_HAS_C_ATTRIBUTE:
-    case PP_MACRO_HAS_CONSTEXPR_BUILTIN:
-    case PP_MACRO_HAS_EMBED:
-    case PP_MACRO_HAS_EXTENSION:
-    case PP_MACRO_HAS_INCLUDE_NEXT:
-    case PP_MACRO_HAS_INCLUDE:
-    case PP_MACRO_INCLUDE_LEVEL:
-    case PP_MACRO_LINE:
-    case PP_MACRO_PRAGMA:
-    case PP_MACRO_TIME:
-    case PP_MACRO_TIMESTAMP:
-    case PP_PRAGMA:
-    case PP_PREFIX:
-    case PP_SUFFIX:
-    case PP_UNDEF:
-    case PP_VA_ARGS:
-    case PP_VA_OPT:
-    case PP_WARNING:
-        token->kind = IdentToken;
         break;
 
     default:
@@ -515,11 +458,6 @@ void lexer_init(struct lexer *ctx, struct driver *driver, struct source *source)
     pp_parser_init(&ctx->pp_parser, driver, &ctx->pp_lexer);
 
     lexer_next(ctx, &ctx->current);
-    if (lexer_eof(ctx)) {
-        ctx->next = ctx->current;
-        return;
-    }
-
     lexer_next(ctx, &ctx->next);
     lexer_concat(ctx);
 }
@@ -529,9 +467,7 @@ void lexer_error(struct lexer *ctx, const char *fmt, ...)
     va_list args;
     va_start(args);
 
-    struct token tt = ctx->current;
-    report_verror(ctx->report, tt.Loc, fmt, &args);
-
+    report_verror(ctx->report, ctx->current.Loc, fmt, &args);
     va_end(args);
 }
 
@@ -540,9 +476,7 @@ void lexer_warning(struct lexer *ctx, const char *fmt, ...)
     va_list args;
     va_start(args);
 
-    struct token tt = ctx->current;
-    report_vwarning(ctx->report, tt.Loc, fmt, &args);
-
+    report_vwarning(ctx->report, ctx->current.Loc, fmt, &args);
     va_end(args);
 }
 
