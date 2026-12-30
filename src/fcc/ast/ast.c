@@ -1276,7 +1276,7 @@ static struct ExprConstant *eval_builtin_nan(struct ASTContext *ctx, struct Call
     return CreateFloatingConstant(ctx, result);
 }
 
-static struct mpi eval_builtin_classify_type(struct ASTContext *ctx, struct CallExpr *expr)
+static struct mpi eval_builtin_classify_type(struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
     struct Type *canon = type_canonical(arg->type->base);
@@ -1401,43 +1401,8 @@ static struct ExprConstant *eval_builtin_atomic_always_lock_free(struct ASTConte
 
 static struct ExprConstant *eval_builtin_atomic_is_lock_free(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-
-    struct ExprConstant *constant = expr_evaluate(ctx, arg1);
-    if (!IsIntegerConstant(constant))
-        return CreateInvalidConstant(ctx);
-
-    auto integral = container_of(constant, struct IntegerConstant, constant);
-    if (mps_sign(integral->value) < 0 || mps_log2(integral->value) >= 7)
-        return CreateInvalidConstant(ctx);
-
-    size_t size = mps_to_u64(integral->value);
-    if (!(size == 0 || is_power_of_2(size)) || size > target_max_atomic_inline_width(ctx->target) / 8)
-        return CreateInvalidConstant(ctx);
-
-    struct ExprConstant *ptr = expr_evaluate(ctx, arg2);
-    if (IsIntegerConstant(ptr) && IsZeroConstant(ptr))
-        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(true));
-
-    arg2 = expr_unsugar_cast(arg2);
-
-    struct Type *canon = type_canonical(arg2->type->base);
-    if (!IsPointerType(canon))
-        return CreateInvalidConstant(ctx);
-
-    size_t alignment = type_alignof(ctx, GetPointeeType(arg2->type->base)->base);
-    if (IsLValueConstant(ptr)) {
-        auto lvalue = container_of(ptr, struct LValueConstant, constant);
-        if (lvalue->offset % alignment) {
-            alignment = 1;
-        }
-    }
-
-    if (alignment < size)
-        return CreateInvalidConstant(ctx);
-
-    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(true));
+    struct ExprConstant *result = eval_builtin_atomic_always_lock_free(ctx, expr);
+    return IsZeroConstant(result) ? CreateInvalidConstant(ctx) : result;
 }
 
 static struct ExprConstant *eval_builtin_c11_atomic_is_lock_free(struct ASTContext *ctx, struct CallExpr *expr)
@@ -1476,80 +1441,54 @@ static struct ExprConstant *eval_builtin_abs(struct ASTContext *ctx, struct Call
     return CreateIntegerConstant(ctx, mps_abs(input));
 }
 
-static struct ExprConstant *eval_builtin_align_down(struct ASTContext *ctx, struct CallExpr *expr)
+static bool eval_align_args(struct ASTContext *ctx, struct CallExpr *expr, struct mps *input, struct mps *alignment)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
 
     struct Type *canon = type_canonical(arg1->type->base);
     if (!IsIntegerType(canon) && !IsBitIntType(canon))
+        return false;
+
+    struct ExprConstant *LHS = expr_evaluate(ctx, arg1);
+    struct ExprConstant *RHS = expr_evaluate(ctx, arg2);
+
+    if (!IsIntegerConstant(LHS) || !IsIntegerConstant(RHS))
+        return false;
+
+    *input = container_of(LHS, struct IntegerConstant, constant)->value;
+    *alignment = type_normalize_integer(ctx, canon, container_of(RHS, struct IntegerConstant, constant)->value);
+    return true;
+}
+
+static struct ExprConstant *eval_builtin_align_down(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    struct mps input, alignment;
+    if (!eval_align_args(ctx, expr, &input, &alignment))
         return CreateInvalidConstant(ctx);
 
-    struct ExprConstant *constant = expr_evaluate(ctx, arg1);
-    struct ExprConstant *alignment = expr_evaluate(ctx, arg2);
-
-    if (!IsIntegerConstant(constant) || !IsIntegerConstant(alignment))
-        return CreateInvalidConstant(ctx);
-
-    auto a = container_of(constant, struct IntegerConstant, constant);
-    auto b = container_of(alignment, struct IntegerConstant, constant);
-
-    struct mps input = a->value;
-    struct mps amount = type_normalize_integer(ctx, arg1->type->base, b->value);
-
-    struct mps result = mps_and(input, mps_neg(amount));
-    return CreateIntegerConstantAs(ctx, expr->type->base, result);
+    return CreateIntegerConstantAs(ctx, expr->type->base, mps_and(input, mps_neg(alignment)));
 }
 
 static struct ExprConstant *eval_builtin_align_up(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-
-    struct Type *canon = type_canonical(arg1->type->base);
-    if (!IsIntegerType(canon) && !IsBitIntType(canon))
+    struct mps input, alignment;
+    if (!eval_align_args(ctx, expr, &input, &alignment))
         return CreateInvalidConstant(ctx);
 
-    struct ExprConstant *constant = expr_evaluate(ctx, arg1);
-    struct ExprConstant *alignment = expr_evaluate(ctx, arg2);
-
-    if (!IsIntegerConstant(constant) || !IsIntegerConstant(alignment))
-        return CreateInvalidConstant(ctx);
-
-    auto a = container_of(constant, struct IntegerConstant, constant);
-    auto b = container_of(alignment, struct IntegerConstant, constant);
-
-    struct mps input = a->value;
-    struct mps amount = type_normalize_integer(ctx, arg1->type->base, b->value);
-
-    struct mps offset = mps_sub_imm_u(amount, 1);
-    struct mps result = mps_and(mps_add(input, offset), mps_neg(amount));
+    struct mps offset = mps_sub_imm_u(alignment, 1);
+    struct mps result = mps_and(mps_add(input, offset), mps_neg(alignment));
     return CreateIntegerConstantAs(ctx, expr->type->base, result);
 }
 
 static struct ExprConstant *eval_builtin_is_aligned(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-
-    struct Type *canon = type_canonical(arg1->type->base);
-    if (!IsIntegerType(canon) && !IsBitIntType(canon))
+    struct mps input, alignment;
+    if (!eval_align_args(ctx, expr, &input, &alignment))
         return CreateInvalidConstant(ctx);
 
-    struct ExprConstant *constant = expr_evaluate(ctx, arg1);
-    struct ExprConstant *alignment = expr_evaluate(ctx, arg2);
-
-    if (!IsIntegerConstant(constant) || !IsIntegerConstant(alignment))
-        return CreateInvalidConstant(ctx);
-
-    auto a = container_of(constant, struct IntegerConstant, constant);
-    auto b = container_of(alignment, struct IntegerConstant, constant);
-
-    struct mps input = a->value;
-    struct mps amount = type_normalize_integer(ctx, arg1->type->base, b->value);
-
-    struct mps result = mps_and(input, mps_sub_imm_u(amount, 1));
-    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(!mps_sign(result)));
+    struct mps offset = mps_and(input, mps_sub_imm_u(alignment, 1));
+    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(!mps_sign(offset)));
 }
 
 static struct VectorConstant *eval_lanes(struct ASTContext *ctx, struct Expr *expr)
@@ -2346,7 +2285,7 @@ static struct ExprConstant *eval_builtin_iszero(struct ASTContext *ctx, struct C
     return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(mpf_iszero(floating->value)));
 }
 
-static struct ExprConstant *eval_builtin_memchr(struct ASTContext *ctx, struct CallExpr *expr)
+static struct ExprConstant *eval_builtin_memchr(struct ASTContext *ctx, struct CallExpr *expr, struct Type *elem)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -2365,18 +2304,18 @@ static struct ExprConstant *eval_builtin_memchr(struct ASTContext *ctx, struct C
     if (!size)
         return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
-    struct ArrayConstant *string = eval_pointee_array(ctx, ptr, 1);
+    struct ArrayConstant *string = eval_pointee_array(ctx, ptr, type_sizeof(ctx, elem));
     if (!string)
         return CreateInvalidConstant(ctx);
 
     auto ichr = container_of(chr, struct IntegerConstant, constant);
-    unsigned char target = mps_to_u64(ichr->value);
+    struct mps target = type_normalize_integer(ctx, elem, ichr->value);
 
     size_t count = min(size, string->count);
     for (size_t i = 0; i < count; i++) {
-        unsigned char byte = mps_to_u64(array_element(string, i));
-        if (byte == target)
-            return eval_address_offset(ctx, ptr, i);
+        struct mps value = type_normalize_integer(ctx, elem, array_element(string, i));
+        if (mps_eq(value, target))
+            return eval_address_offset(ctx, ptr, i * type_sizeof(ctx, elem));
     }
 
     if (size > count)
@@ -2385,7 +2324,7 @@ static struct ExprConstant *eval_builtin_memchr(struct ASTContext *ctx, struct C
     return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 }
 
-static struct ExprConstant *eval_builtin_memcmp(struct ASTContext *ctx, struct CallExpr *expr)
+static struct ExprConstant *eval_builtin_memcmp(struct ASTContext *ctx, struct CallExpr *expr, struct Type *elem)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -2404,19 +2343,20 @@ static struct ExprConstant *eval_builtin_memcmp(struct ASTContext *ctx, struct C
     if (!size)
         return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
-    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, 1);
-    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, 1);
+    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, type_sizeof(ctx, elem));
+    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, type_sizeof(ctx, elem));
 
     if (!LHS || !RHS)
         return CreateInvalidConstant(ctx);
 
     size_t count = min3(size, LHS->count, RHS->count);
     for (size_t i = 0; i < count; i++) {
-        unsigned char a = mps_to_u64(array_element(LHS, i));
-        unsigned char b = mps_to_u64(array_element(RHS, i));
+        struct mps a = type_normalize_integer(ctx, elem, array_element(LHS, i));
+        struct mps b = type_normalize_integer(ctx, elem, array_element(RHS, i));
 
-        if (a != b)
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(a < b ? -1 : 1));
+        int cmp = mps_cmp(a, b);
+        if (cmp)
+            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(cmp < 0 ? -1 : 1));
     }
 
     if (size > count)
@@ -2747,18 +2687,6 @@ static struct ExprConstant *eval_builtin_stdc_bit_width(struct ASTContext *ctx, 
                                    mps_new(mpi_ineg(mpi_isub_imm_u(mpi_clz(input), input.size)), false));
 }
 
-static struct ExprConstant *eval_builtin_stdc_count_ones(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-    struct ExprConstant *constant = expr_evaluate(ctx, arg);
-    if (!IsIntegerConstant(constant))
-        return CreateInvalidConstant(ctx);
-
-    auto integral = container_of(constant, struct IntegerConstant, constant);
-    return CreateIntegerConstantAs(ctx, expr->type->base, mps_new(mpi_popcnt(integral->value.mpi), false));
-}
-
 static struct ExprConstant *eval_builtin_stdc_count_zeros(struct ASTContext *ctx, struct CallExpr *expr)
 {
     auto arg = list_first_entry(&expr->args, struct Expr, node);
@@ -2782,12 +2710,10 @@ static struct ExprConstant *eval_builtin_stdc_first_leading_one(struct ASTContex
     auto integral = container_of(constant, struct IntegerConstant, constant);
     struct mpi input = integral->value.mpi;
 
-    struct mpi result;
     if (!mpi_usign(input))
-        result = mpi_umin_new(input.size);
-    else
-        result = mpi_iadd_imm_u(mpi_clz(input), 1);
+        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
+    struct mpi result = mpi_iadd_imm_u(mpi_clz(input), 1);
     return CreateIntegerConstantAs(ctx, expr->type->base, mps_new(result, false));
 }
 
@@ -2802,12 +2728,10 @@ static struct ExprConstant *eval_builtin_stdc_first_leading_zero(struct ASTConte
     auto integral = container_of(constant, struct IntegerConstant, constant);
     struct mpi input = mpi_bnot(integral->value.mpi);
 
-    struct mpi result;
     if (!mpi_usign(input))
-        result = mpi_umin_new(input.size);
-    else
-        result = mpi_iadd_imm_u(mpi_clz(input), 1);
+        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
+    struct mpi result = mpi_iadd_imm_u(mpi_clz(input), 1);
     return CreateIntegerConstantAs(ctx, expr->type->base, mps_new(result, false));
 }
 
@@ -2822,12 +2746,10 @@ static struct ExprConstant *eval_builtin_stdc_first_trailing_one(struct ASTConte
     auto integral = container_of(constant, struct IntegerConstant, constant);
     struct mpi input = integral->value.mpi;
 
-    struct mpi result;
     if (!mpi_usign(input))
-        result = mpi_umin_new(input.size);
-    else
-        result = mpi_iadd_imm_u(mpi_ctz(input), 1);
+        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
+    struct mpi result = mpi_iadd_imm_u(mpi_ctz(input), 1);
     return CreateIntegerConstantAs(ctx, expr->type->base, mps_new(result, false));
 }
 
@@ -2842,12 +2764,10 @@ static struct ExprConstant *eval_builtin_stdc_first_trailing_zero(struct ASTCont
     auto integral = container_of(constant, struct IntegerConstant, constant);
     struct mpi input = mpi_bnot(integral->value.mpi);
 
-    struct mpi result;
     if (!mpi_usign(input))
-        result = mpi_umin_new(input.size);
-    else
-        result = mpi_iadd_imm_u(mpi_ctz(input), 1);
+        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
+    struct mpi result = mpi_iadd_imm_u(mpi_ctz(input), 1);
     return CreateIntegerConstantAs(ctx, expr->type->base, mps_new(result, false));
 }
 
@@ -2911,7 +2831,7 @@ static struct ExprConstant *eval_builtin_stdc_trailing_zeros(struct ASTContext *
     return CreateIntegerConstantAs(ctx, expr->type->base, mps_new(mpi_ctz(integral->value.mpi), false));
 }
 
-static struct ExprConstant *eval_builtin_strchr(struct ASTContext *ctx, struct CallExpr *expr)
+static struct ExprConstant *eval_builtin_strchr(struct ASTContext *ctx, struct CallExpr *expr, struct Type *elem)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -2919,26 +2839,26 @@ static struct ExprConstant *eval_builtin_strchr(struct ASTContext *ctx, struct C
     struct ExprConstant *ptr = expr_evaluate(ctx, arg1);
     struct ExprConstant *chr = expr_evaluate(ctx, arg2);
 
-    struct ArrayConstant *string = eval_pointee_array(ctx, ptr, 1);
+    struct ArrayConstant *string = eval_pointee_array(ctx, ptr, type_sizeof(ctx, elem));
     if (!string || !IsIntegerConstant(chr))
         return CreateInvalidConstant(ctx);
 
     auto integral = container_of(chr, struct IntegerConstant, constant);
-    unsigned char target = mps_to_u64(integral->value);
+    struct mps target = type_normalize_integer(ctx, elem, integral->value);
 
     for (size_t i = 0; i < string->count; i++) {
-        unsigned char byte = mps_to_u64(array_element(string, i));
-        if (byte == target)
-            return eval_address_offset(ctx, ptr, i);
+        struct mps value = type_normalize_integer(ctx, elem, array_element(string, i));
+        if (mps_eq(value, target))
+            return eval_address_offset(ctx, ptr, i * type_sizeof(ctx, elem));
 
-        if (byte == '\0')
+        if (!mps_sign(value))
             return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
     }
 
     return CreateInvalidConstant(ctx);
 }
 
-static struct ExprConstant *eval_builtin_strcmp(struct ASTContext *ctx, struct CallExpr *expr)
+static struct ExprConstant *eval_builtin_strcmp(struct ASTContext *ctx, struct CallExpr *expr, struct Type *elem)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -2946,21 +2866,22 @@ static struct ExprConstant *eval_builtin_strcmp(struct ASTContext *ctx, struct C
     struct ExprConstant *lhs = expr_evaluate(ctx, arg1);
     struct ExprConstant *rhs = expr_evaluate(ctx, arg2);
 
-    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, 1);
-    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, 1);
+    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, type_sizeof(ctx, elem));
+    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, type_sizeof(ctx, elem));
 
     if (!LHS || !RHS)
         return CreateInvalidConstant(ctx);
 
     size_t count = min(LHS->count, RHS->count);
     for (size_t i = 0; i < count; i++) {
-        unsigned char a = mps_to_u64(array_element(LHS, i));
-        unsigned char b = mps_to_u64(array_element(RHS, i));
+        struct mps a = type_normalize_integer(ctx, elem, array_element(LHS, i));
+        struct mps b = type_normalize_integer(ctx, elem, array_element(RHS, i));
 
-        if (a != b)
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(a < b ? -1 : 1));
+        int cmp = mps_cmp(a, b);
+        if (cmp)
+            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(cmp < 0 ? -1 : 1));
 
-        if (a == '\0')
+        if (!mps_sign(a))
             return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
     }
 
@@ -2978,7 +2899,7 @@ static struct ExprConstant *eval_builtin_strlen(struct ASTContext *ctx, struct C
     return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(length));
 }
 
-static struct ExprConstant *eval_builtin_strncmp(struct ASTContext *ctx, struct CallExpr *expr)
+static struct ExprConstant *eval_builtin_strncmp(struct ASTContext *ctx, struct CallExpr *expr, struct Type *elem)
 {
     auto arg1 = list_first_entry(&expr->args, struct Expr, node);
     auto arg2 = list_next_entry(arg1, node);
@@ -2997,77 +2918,16 @@ static struct ExprConstant *eval_builtin_strncmp(struct ASTContext *ctx, struct 
     if (!size)
         return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
 
-    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, 1);
-    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, 1);
+    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, type_sizeof(ctx, elem));
+    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, type_sizeof(ctx, elem));
 
     if (!LHS || !RHS)
         return CreateInvalidConstant(ctx);
 
     size_t count = min3(size, LHS->count, RHS->count);
     for (size_t i = 0; i < count; i++) {
-        unsigned char a = mps_to_u64(array_element(LHS, i));
-        unsigned char b = mps_to_u64(array_element(RHS, i));
-
-        if (a != b)
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(a < b ? -1 : 1));
-
-        if (a == '\0')
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
-    }
-
-    if (size > count)
-        return CreateInvalidConstant(ctx);
-
-    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
-}
-
-static struct ExprConstant *eval_builtin_wcschr(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-
-    struct ExprConstant *ptr = expr_evaluate(ctx, arg1);
-    struct ExprConstant *chr = expr_evaluate(ctx, arg2);
-
-    struct Type *wchar = GetWCharType(ctx)->base;
-    struct ArrayConstant *string = eval_pointee_array(ctx, ptr, type_sizeof(ctx, wchar));
-    if (!string || !IsIntegerConstant(chr))
-        return CreateInvalidConstant(ctx);
-
-    auto integral = container_of(chr, struct IntegerConstant, constant);
-    struct mps target = type_normalize_integer(ctx, wchar, integral->value);
-
-    for (size_t i = 0; i < string->count; i++) {
-        struct mps value = type_normalize_integer(ctx, wchar, array_element(string, i));
-        if (mps_eq(value, target))
-            return eval_address_offset(ctx, ptr, i * type_sizeof(ctx, wchar));
-
-        if (!mps_sign(value))
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
-    }
-
-    return CreateInvalidConstant(ctx);
-}
-
-static struct ExprConstant *eval_builtin_wcscmp(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-
-    struct ExprConstant *lhs = expr_evaluate(ctx, arg1);
-    struct ExprConstant *rhs = expr_evaluate(ctx, arg2);
-
-    struct Type *wchar = GetWCharType(ctx)->base;
-    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, type_sizeof(ctx, wchar));
-    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, type_sizeof(ctx, wchar));
-
-    if (!LHS || !RHS)
-        return CreateInvalidConstant(ctx);
-
-    size_t count = min(LHS->count, RHS->count);
-    for (size_t i = 0; i < count; i++) {
-        struct mps a = type_normalize_integer(ctx, wchar, array_element(LHS, i));
-        struct mps b = type_normalize_integer(ctx, wchar, array_element(RHS, i));
+        struct mps a = type_normalize_integer(ctx, elem, array_element(LHS, i));
+        struct mps b = type_normalize_integer(ctx, elem, array_element(RHS, i));
 
         int cmp = mps_cmp(a, b);
         if (cmp)
@@ -3075,130 +2935,6 @@ static struct ExprConstant *eval_builtin_wcscmp(struct ASTContext *ctx, struct C
 
         if (!mps_sign(a))
             return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
-    }
-
-    return CreateInvalidConstant(ctx);
-}
-
-static struct ExprConstant *eval_builtin_wcsncmp(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-    auto arg3 = list_next_entry(arg2, node);
-
-    struct ExprConstant *lhs = expr_evaluate(ctx, arg1);
-    struct ExprConstant *rhs = expr_evaluate(ctx, arg2);
-    struct ExprConstant *len = expr_evaluate(ctx, arg3);
-
-    if (IsInvalidConstant(lhs) || IsInvalidConstant(rhs) || !IsIntegerConstant(len))
-        return CreateInvalidConstant(ctx);
-
-    auto integral = container_of(len, struct IntegerConstant, constant);
-    size_t size = mps_to_u64(integral->value);
-
-    if (!size)
-        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
-
-    struct Type *wchar = GetWCharType(ctx)->base;
-    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, type_sizeof(ctx, wchar));
-    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, type_sizeof(ctx, wchar));
-
-    if (!LHS || !RHS)
-        return CreateInvalidConstant(ctx);
-
-    size_t count = min3(size, LHS->count, RHS->count);
-    for (size_t i = 0; i < count; i++) {
-        struct mps a = type_normalize_integer(ctx, wchar, array_element(LHS, i));
-        struct mps b = type_normalize_integer(ctx, wchar, array_element(RHS, i));
-
-        int cmp = mps_cmp(a, b);
-        if (cmp)
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(cmp < 0 ? -1 : 1));
-
-        if (!mps_sign(a))
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
-    }
-
-    if (size > count)
-        return CreateInvalidConstant(ctx);
-
-    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
-}
-
-static struct ExprConstant *eval_builtin_wmemchr(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-    auto arg3 = list_next_entry(arg2, node);
-
-    struct ExprConstant *ptr = expr_evaluate(ctx, arg1);
-    struct ExprConstant *chr = expr_evaluate(ctx, arg2);
-    struct ExprConstant *len = expr_evaluate(ctx, arg3);
-
-    if (IsInvalidConstant(ptr) || !IsIntegerConstant(chr) || !IsIntegerConstant(len))
-        return CreateInvalidConstant(ctx);
-
-    auto ilen = container_of(len, struct IntegerConstant, constant);
-    size_t size = mps_to_u64(ilen->value);
-
-    if (!size)
-        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
-
-    struct Type *wchar = GetWCharType(ctx)->base;
-    struct ArrayConstant *string = eval_pointee_array(ctx, ptr, type_sizeof(ctx, wchar));
-    if (!string)
-        return CreateInvalidConstant(ctx);
-
-    auto ichr = container_of(chr, struct IntegerConstant, constant);
-    struct mps target = type_normalize_integer(ctx, wchar, ichr->value);
-
-    size_t count = min(size, string->count);
-    for (size_t i = 0; i < count; i++) {
-        struct mps value = type_normalize_integer(ctx, wchar, array_element(string, i));
-        if (mps_eq(value, target))
-            return eval_address_offset(ctx, ptr, i * type_sizeof(ctx, wchar));
-    }
-
-    if (size > count)
-        return CreateInvalidConstant(ctx);
-
-    return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
-}
-
-static struct ExprConstant *eval_builtin_wmemcmp(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-    auto arg3 = list_next_entry(arg2, node);
-
-    struct ExprConstant *lhs = expr_evaluate(ctx, arg1);
-    struct ExprConstant *rhs = expr_evaluate(ctx, arg2);
-    struct ExprConstant *len = expr_evaluate(ctx, arg3);
-
-    if (IsInvalidConstant(lhs) || IsInvalidConstant(rhs) || !IsIntegerConstant(len))
-        return CreateInvalidConstant(ctx);
-
-    auto integral = container_of(len, struct IntegerConstant, constant);
-    size_t size = mps_to_u64(integral->value);
-
-    if (!size)
-        return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(0));
-
-    struct Type *wchar = GetWCharType(ctx)->base;
-    struct ArrayConstant *LHS = eval_pointee_array(ctx, lhs, type_sizeof(ctx, wchar));
-    struct ArrayConstant *RHS = eval_pointee_array(ctx, rhs, type_sizeof(ctx, wchar));
-
-    if (!LHS || !RHS)
-        return CreateInvalidConstant(ctx);
-
-    size_t count = min3(size, LHS->count, RHS->count);
-    for (size_t i = 0; i < count; i++) {
-        struct mps a = type_normalize_integer(ctx, wchar, array_element(LHS, i));
-        struct mps b = type_normalize_integer(ctx, wchar, array_element(RHS, i));
-
-        int cmp = mps_cmp(a, b);
-        if (cmp)
-            return CreateIntegerConstantAs(ctx, expr->type->base, u64_to_mps(cmp < 0 ? -1 : 1));
     }
 
     if (size > count)
@@ -3243,7 +2979,7 @@ static struct ExprConstant *eval_call_expr(struct ASTContext *ctx, struct CallEx
         return eval_builtin_atomic_is_lock_free(ctx, expr);
 
     case BI__builtin_bcmp:
-        return eval_builtin_memcmp(ctx, expr);
+        return eval_builtin_memcmp(ctx, expr, GetUCharType(ctx)->base);
 
     case BI__builtin_bitreverse8:
     case BI__builtin_bitreverse16:
@@ -3262,10 +2998,10 @@ static struct ExprConstant *eval_call_expr(struct ASTContext *ctx, struct CallEx
         return eval_builtin_c11_atomic_is_lock_free(ctx, expr);
 
     case BI__builtin_char_memchr:
-        return eval_builtin_memchr(ctx, expr);
+        return eval_builtin_memchr(ctx, expr, GetUCharType(ctx)->base);
 
     case BI__builtin_classify_type: {
-        struct mpi value = eval_builtin_classify_type(ctx, expr);
+        struct mpi value = eval_builtin_classify_type(expr);
         return CreateIntegerConstantAs(ctx, expr->type->base, mps_new(value, false));
     }
 
@@ -3498,11 +3234,11 @@ static struct ExprConstant *eval_call_expr(struct ASTContext *ctx, struct CallEx
 
     case BI__builtin_memchr:
     case BImemchr:
-        return eval_builtin_memchr(ctx, expr);
+        return eval_builtin_memchr(ctx, expr, GetUCharType(ctx)->base);
 
     case BI__builtin_memcmp:
     case BImemcmp:
-        return eval_builtin_memcmp(ctx, expr);
+        return eval_builtin_memcmp(ctx, expr, GetUCharType(ctx)->base);
 
     case BI__builtin_memcpy:
     case BImemcpy:
@@ -3540,6 +3276,12 @@ static struct ExprConstant *eval_call_expr(struct ASTContext *ctx, struct CallEx
     case BI__builtin_popcountl:
     case BI__builtin_popcountll:
     case BI__builtin_popcountg:
+    case BI__builtin_stdc_count_ones:
+    case BIstdc_count_ones_uc:
+    case BIstdc_count_ones_us:
+    case BIstdc_count_ones_ui:
+    case BIstdc_count_ones_ul:
+    case BIstdc_count_ones_ull:
         return eval_builtin_popcount(ctx, expr);
 
     case BI__builtin_reduce_add:
@@ -3605,14 +3347,6 @@ static struct ExprConstant *eval_call_expr(struct ASTContext *ctx, struct CallEx
     case BIstdc_bit_width_ul:
     case BIstdc_bit_width_ull:
         return eval_builtin_stdc_bit_width(ctx, expr);
-
-    case BI__builtin_stdc_count_ones:
-    case BIstdc_count_ones_uc:
-    case BIstdc_count_ones_us:
-    case BIstdc_count_ones_ui:
-    case BIstdc_count_ones_ul:
-    case BIstdc_count_ones_ull:
-        return eval_builtin_stdc_count_ones(ctx, expr);
 
     case BI__builtin_stdc_count_zeros:
     case BIstdc_count_zeros_uc:
@@ -3696,11 +3430,11 @@ static struct ExprConstant *eval_call_expr(struct ASTContext *ctx, struct CallEx
 
     case BI__builtin_strchr:
     case BIstrchr:
-        return eval_builtin_strchr(ctx, expr);
+        return eval_builtin_strchr(ctx, expr, GetUCharType(ctx)->base);
 
     case BI__builtin_strcmp:
     case BIstrcmp:
-        return eval_builtin_strcmp(ctx, expr);
+        return eval_builtin_strcmp(ctx, expr, GetUCharType(ctx)->base);
 
     case BI__builtin_strlen:
     case BIstrlen:
@@ -3710,27 +3444,27 @@ static struct ExprConstant *eval_call_expr(struct ASTContext *ctx, struct CallEx
 
     case BI__builtin_strncmp:
     case BIstrncmp:
-        return eval_builtin_strncmp(ctx, expr);
+        return eval_builtin_strncmp(ctx, expr, GetUCharType(ctx)->base);
 
     case BI__builtin_wcschr:
     case BIwcschr:
-        return eval_builtin_wcschr(ctx, expr);
+        return eval_builtin_strchr(ctx, expr, GetWCharType(ctx)->base);
 
     case BI__builtin_wcscmp:
     case BIwcscmp:
-        return eval_builtin_wcscmp(ctx, expr);
+        return eval_builtin_strcmp(ctx, expr, GetWCharType(ctx)->base);
 
     case BI__builtin_wcsncmp:
     case BIwcsncmp:
-        return eval_builtin_wcsncmp(ctx, expr);
+        return eval_builtin_strncmp(ctx, expr, GetWCharType(ctx)->base);
 
     case BI__builtin_wmemchr:
     case BIwmemchr:
-        return eval_builtin_wmemchr(ctx, expr);
+        return eval_builtin_memchr(ctx, expr, GetWCharType(ctx)->base);
 
     case BI__builtin_wmemcmp:
     case BIwmemcmp:
-        return eval_builtin_wmemcmp(ctx, expr);
+        return eval_builtin_memcmp(ctx, expr, GetWCharType(ctx)->base);
 
     default:
         return CreateInvalidConstant(ctx);

@@ -4932,34 +4932,6 @@ static bool CheckBuiltinSyncFetchNand(struct ASTContext *ctx, struct CallExpr *e
     return true;
 }
 
-static bool CheckBuiltinSyncBoolCompareAndSwap(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    if (!CheckSyncArgCount(ctx, expr, 1))
-        return false;
-
-    auto ptr = list_first_entry(&expr->args, struct Expr, node);
-    auto expected = list_next_entry(ptr, node);
-    auto desired = list_next_entry(expected, node);
-
-    if (!CheckSyncPointer(ctx, expr, &ptr) || !CheckSyncArgCount(ctx, expr, 3))
-        return false;
-
-    struct QualType *pointee = GetPointeeType(ptr->type->base);
-    struct QualType *type = type_unqual(ctx, pointee);
-
-    if (!ConvertCallArgument(ctx, &expected, type) || !ConvertCallArgument(ctx, &desired, type) ||
-        !CheckSyncBitInt(ctx, ptr))
-        return false;
-
-    INIT_LIST_HEAD(&expr->args);
-    list_add_tail(&ptr->node, &expr->args);
-    list_add_tail(&expected->node, &expr->args);
-    list_add_tail(&desired->node, &expr->args);
-
-    expr->type = GetBoolType(ctx);
-    return true;
-}
-
 static bool CheckBuiltinSyncValCompareAndSwap(struct ASTContext *ctx, struct CallExpr *expr)
 {
     if (!CheckSyncArgCount(ctx, expr, 1))
@@ -4985,6 +4957,15 @@ static bool CheckBuiltinSyncValCompareAndSwap(struct ASTContext *ctx, struct Cal
     list_add_tail(&desired->node, &expr->args);
 
     expr->type = type;
+    return true;
+}
+
+static bool CheckBuiltinSyncBoolCompareAndSwap(struct ASTContext *ctx, struct CallExpr *expr)
+{
+    if (!CheckBuiltinSyncValCompareAndSwap(ctx, expr))
+        return false;
+
+    expr->type = GetBoolType(ctx);
     return true;
 }
 
@@ -6241,7 +6222,7 @@ static bool CheckBuiltinAddressof(struct ASTContext *ctx, struct CallExpr *expr)
     return true;
 }
 
-static bool CheckBuiltinAlignDown(struct ASTContext *ctx, struct CallExpr *expr)
+static bool CheckBuiltinAlign(struct ASTContext *ctx, struct CallExpr *expr)
 {
     if (!CheckArgCount(ctx, expr, 2))
         return false;
@@ -6254,86 +6235,14 @@ static bool CheckBuiltinAlignDown(struct ASTContext *ctx, struct CallExpr *expr)
     FunctionArrayLValueConversion(ctx, &arg2);
 
     struct Type *canon = type_canonical(arg1->type->base);
+    bool valid = IsIntegerType(canon) || IsBitIntType(canon);
+
     if (IsPointerType(canon)) {
-        struct QualType *pointee = GetPointeeType(arg1->type->base);
-
-        struct Type *canon = type_canonical(pointee->base);
-        if (IsFunctionProtoType(canon)) {
-            report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
-                         operand);
-            return false;
-        }
-    } else if (!IsIntegerType(canon) && !IsBitIntType(canon)) {
-        report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
-                     operand);
-        return false;
+        struct QualType *pointee = GetPointeeType(canon);
+        valid = !IsFunctionProtoType(type_canonical(pointee->base));
     }
 
-    canon = type_canonical(arg2->type->base);
-    if (!IsIntegerType(canon) && !IsBitIntType(canon)) {
-        report_error(ctx->report, arg2->Loc, "used type '%T' where integer is required", arg2->type);
-        return false;
-    }
-
-    struct ExprConstant *alignment = expr_evaluate(ctx, arg2);
-    if (IsIntegerConstant(alignment)) {
-        auto integral = container_of(alignment, struct IntegerConstant, constant);
-        if (mps_sign(integral->value) <= 0) {
-            report_error(ctx->report, arg2->Loc, "requested alignment must be 1 or greater");
-            return false;
-        }
-
-        size_t bits = type_bitsof(ctx, canon);
-        size_t width = max(bits, zu(integral->value.size));
-
-        struct mps value = mps_signed(mps_extend(integral->value, width), false);
-        struct mps one = mps_new(mpi_new(width, 1, 0), false);
-        struct mps maximum = mps_shl_imm_u(one, bits - 1);
-
-        if (mps_gt(value, maximum)) {
-            report_error(ctx->report, arg2->Loc, "requested alignment must be %I or smaller", maximum);
-            return false;
-        }
-
-        if (mps_sign(mps_and(value, mps_sub_imm_u(value, 1)))) {
-            report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
-            return false;
-        }
-    }
-
-    TryImplicitConversion(ctx, &arg2, GetSizeType(ctx));
-
-    INIT_LIST_HEAD(&expr->args);
-    list_add_tail(&arg1->node, &expr->args);
-    list_add_tail(&arg2->node, &expr->args);
-
-    expr->type = arg1->type;
-    return true;
-}
-
-static bool CheckBuiltinAlignUp(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    if (!CheckArgCount(ctx, expr, 2))
-        return false;
-
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-
-    struct QualType *operand = arg1->type;
-    FunctionArrayLValueConversion(ctx, &arg1);
-    FunctionArrayLValueConversion(ctx, &arg2);
-
-    struct Type *canon = type_canonical(arg1->type->base);
-    if (IsPointerType(canon)) {
-        struct QualType *pointee = GetPointeeType(arg1->type->base);
-
-        struct Type *canon = type_canonical(pointee->base);
-        if (IsFunctionProtoType(canon)) {
-            report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
-                         operand);
-            return false;
-        }
-    } else if (!IsIntegerType(canon) && !IsBitIntType(canon)) {
+    if (!valid) {
         report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
                      operand);
         return false;
@@ -6411,15 +6320,10 @@ static bool CheckBuiltinEhReturnDataRegno(struct ASTContext *ctx, struct CallExp
         return false;
 
     auto arg = list_first_entry(&expr->args, struct Expr, node);
-
     struct Type *canon = type_canonical(arg->type->base);
-    if (!IsIntegralType(canon)) {
-        report_error(ctx->report, arg->Loc, "argument to '__builtin_eh_return_data_regno' must be a constant integer");
-        return false;
-    }
 
     struct ExprConstant *constant = expr_evaluate(ctx, arg);
-    if (!IsIntegerConstant(constant)) {
+    if (!IsIntegralType(canon) || !IsIntegerConstant(constant)) {
         report_error(ctx->report, arg->Loc, "argument to '__builtin_eh_return_data_regno' must be a constant integer");
         return false;
     }
@@ -6455,13 +6359,8 @@ static bool CheckBuiltinAssumeAligned(struct ASTContext *ctx, struct CallExpr *e
         return false;
     }
 
-    if (!IsIntegralType(canonRT)) {
-        report_error(ctx->report, arg2->Loc, "argument to '__builtin_assume_aligned' must be a constant integer");
-        return false;
-    }
-
     struct ExprConstant *alignment = expr_evaluate(ctx, arg2);
-    if (!IsIntegerConstant(alignment)) {
+    if (!IsIntegralType(canonRT) || !IsIntegerConstant(alignment)) {
         report_error(ctx->report, arg2->Loc, "argument to '__builtin_assume_aligned' must be a constant integer");
         return false;
     }
@@ -6485,25 +6384,9 @@ static bool CheckBuiltinAssumeAligned(struct ASTContext *ctx, struct CallExpr *e
 
     if (num_args == 3) {
         FunctionArrayLValueConversion(ctx, &arg3);
-
-        struct QualType *size = GetSizeType(ctx);
-        if (!IsAssignmentCompatible(ctx, arg3, size->base)) {
-            struct Type *src = type_canonical(arg3->type->base);
-            struct QualType *dst = type_desugar(ctx, size);
-
-            if (IsPointerType(src)) {
-                report_error(ctx->report, arg3->Loc,
-                             "incompatible pointer to integer conversion passing '%T' to parameter of type '%T'",
-                             arg3->type, dst);
-                return false;
-            }
-
-            report_error(ctx->report, arg3->Loc, "passing '%T' to parameter of incompatible type '%T'", arg3->type,
-                         dst);
+        if (!ConvertCallArgument(ctx, &arg3, GetULongType(ctx)))
             return false;
-        }
 
-        TryImplicitConversion(ctx, &arg3, size);
         list_add_tail(&arg3->node, &expr->args);
     }
 
@@ -6535,32 +6418,19 @@ static bool CheckBuiltinBitreverseg(struct ASTContext *ctx, struct CallExpr *exp
 
 static bool CheckBuiltinBswapg(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    if (!CheckArgCount(ctx, expr, 1))
+    if (!CheckBuiltinBitreverseg(ctx, expr))
         return false;
 
-    auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-    struct Expr *decayed = arg;
-    FunctionArrayLValueConversion(ctx, &decayed);
-
-    struct Type *canon = type_canonical(decayed->type->base);
-    if (!IsIntegralType(canon)) {
-        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar integer type (was '%T')", arg->type);
-        return false;
-    }
-
+    struct Type *canon = type_canonical(expr->type->base);
     size_t bits = type_bitsof(ctx, canon);
+
     if (IsBitIntType(canon) && bits != 8 && bits % 16 != 0) {
-        report_error(ctx->report, decayed->Loc,
-                     "_BitInt type '%T' (%zu bits) must be a multiple of 16 bits for byte swapping", decayed->type,
-                     bits);
+        auto arg = list_first_entry(&expr->args, struct Expr, node);
+        report_error(ctx->report, arg->Loc,
+                     "_BitInt type '%T' (%zu bits) must be a multiple of 16 bits for byte swapping", expr->type, bits);
         return false;
     }
 
-    INIT_LIST_HEAD(&expr->args);
-    list_add_tail(&decayed->node, &expr->args);
-
-    expr->type = decayed->type;
     return true;
 }
 
@@ -6638,7 +6508,7 @@ static bool CheckBuiltinElementwiseAbs(struct ASTContext *ctx, struct CallExpr *
     return true;
 }
 
-static bool CheckBuiltinElementwiseSaturate(struct ASTContext *ctx, struct CallExpr *expr)
+static bool CheckBuiltinElementwiseIntegralBinary(struct ASTContext *ctx, struct CallExpr *expr)
 {
     if (!CheckArgCount(ctx, expr, 2))
         return false;
@@ -6669,7 +6539,7 @@ static bool CheckBuiltinElementwiseSaturate(struct ASTContext *ctx, struct CallE
     return true;
 }
 
-static bool CheckBuiltinElementwiseBitreverse(struct ASTContext *ctx, struct CallExpr *expr)
+static bool CheckBuiltinElementwiseIntegralUnary(struct ASTContext *ctx, struct CallExpr *expr)
 {
     if (!CheckArgCount(ctx, expr, 1))
         return false;
@@ -6688,37 +6558,6 @@ static bool CheckBuiltinElementwiseBitreverse(struct ASTContext *ctx, struct Cal
     list_add_tail(&arg->node, &expr->args);
 
     expr->type = arg->type;
-    return true;
-}
-
-static bool CheckBuiltinElementwiseClmul(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    if (!CheckArgCount(ctx, expr, 2))
-        return false;
-
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-
-    FunctionArrayLValueConversion(ctx, &arg1);
-    FunctionArrayLValueConversion(ctx, &arg2);
-
-    struct Type *canon = GetScalarType(arg1->type->base);
-    if (!IsIntegralType(canon)) {
-        report_error(ctx->report, arg1->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
-                     arg1->type);
-        return false;
-    }
-
-    if (!IsSameElementwiseType(ctx, arg1->type->base, arg2->type->base)) {
-        report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg2->type);
-        return false;
-    }
-
-    INIT_LIST_HEAD(&expr->args);
-    list_add_tail(&arg1->node, &expr->args);
-    list_add_tail(&arg2->node, &expr->args);
-
-    expr->type = arg1->type;
     return true;
 }
 
@@ -6863,90 +6702,6 @@ static bool CheckBuiltinElementwiseMinMax(struct ASTContext *ctx, struct CallExp
     list_add_tail(&arg2->node, &expr->args);
 
     expr->type = arg1->type;
-    return true;
-}
-
-static bool CheckBuiltinElementwisePdep(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    if (!CheckArgCount(ctx, expr, 2))
-        return false;
-
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-
-    FunctionArrayLValueConversion(ctx, &arg1);
-    FunctionArrayLValueConversion(ctx, &arg2);
-
-    struct Type *canon = GetScalarType(arg1->type->base);
-    if (!IsIntegralType(canon)) {
-        report_error(ctx->report, arg1->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
-                     arg1->type);
-        return false;
-    }
-
-    if (!IsSameElementwiseType(ctx, arg1->type->base, arg2->type->base)) {
-        report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg2->type);
-        return false;
-    }
-
-    INIT_LIST_HEAD(&expr->args);
-    list_add_tail(&arg1->node, &expr->args);
-    list_add_tail(&arg2->node, &expr->args);
-
-    expr->type = arg1->type;
-    return true;
-}
-
-static bool CheckBuiltinElementwisePext(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    if (!CheckArgCount(ctx, expr, 2))
-        return false;
-
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-
-    FunctionArrayLValueConversion(ctx, &arg1);
-    FunctionArrayLValueConversion(ctx, &arg2);
-
-    struct Type *canon = GetScalarType(arg1->type->base);
-    if (!IsIntegralType(canon)) {
-        report_error(ctx->report, arg1->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
-                     arg1->type);
-        return false;
-    }
-
-    if (!IsSameElementwiseType(ctx, arg1->type->base, arg2->type->base)) {
-        report_error(ctx->report, expr->Loc, "arguments are of different types ('%T' vs '%T')", arg1->type, arg2->type);
-        return false;
-    }
-
-    INIT_LIST_HEAD(&expr->args);
-    list_add_tail(&arg1->node, &expr->args);
-    list_add_tail(&arg2->node, &expr->args);
-
-    expr->type = arg1->type;
-    return true;
-}
-
-static bool CheckBuiltinElementwisePopcount(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    if (!CheckArgCount(ctx, expr, 1))
-        return false;
-
-    auto arg = list_first_entry(&expr->args, struct Expr, node);
-    FunctionArrayLValueConversion(ctx, &arg);
-
-    struct Type *canon = GetScalarType(arg->type->base);
-    if (!IsIntegralType(canon)) {
-        report_error(ctx->report, arg->Loc, "1st argument must be a scalar or vector of integer types (was '%T')",
-                     arg->type);
-        return false;
-    }
-
-    INIT_LIST_HEAD(&expr->args);
-    list_add_tail(&arg->node, &expr->args);
-
-    expr->type = arg->type;
     return true;
 }
 
@@ -7170,37 +6925,7 @@ static bool CheckBuiltinReduceInOrderFadd(struct ASTContext *ctx, struct CallExp
     if (!CheckArgCount(ctx, expr, 2))
         return false;
 
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-
-    FunctionArrayLValueConversion(ctx, &arg1);
-    FunctionArrayLValueConversion(ctx, &arg2);
-
-    struct Type *canon1 = type_canonical(arg1->type->base);
-    struct Type *elem = GetScalarType(canon1);
-
-    if (!IsVectorType(canon1) || !IsFloatingType(elem)) {
-        report_error(ctx->report, arg1->Loc, "1st argument must be a vector of floating-point types (was '%T')",
-                     arg1->type);
-        return false;
-    }
-
-    struct Type *canon2 = type_canonical(arg2->type->base);
-    if (!IsFloatingType(canon2)) {
-        report_error(ctx->report, arg2->Loc, "2nd argument must be a scalar floating-point type (was '%T')",
-                     arg2->type);
-        return false;
-    }
-
-    auto vector = container_of(canon1, struct VectorType, type);
-    TryImplicitConversion(ctx, &arg2, vector->elem);
-
-    INIT_LIST_HEAD(&expr->args);
-    list_add_tail(&arg1->node, &expr->args);
-    list_add_tail(&arg2->node, &expr->args);
-
-    expr->type = vector->elem;
-    return true;
+    return CheckBuiltinReduceAssocFadd(ctx, expr);
 }
 
 static bool CheckBuiltinFpclassify(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7210,9 +6935,14 @@ static bool CheckBuiltinFpclassify(struct ASTContext *ctx, struct CallExpr *expr
 
     struct Expr *it, *next;
     list_for_each_entry_safe (it, next, &expr->args, node) {
-        if (list_is_last(&it->node, &expr->args)) {
-            struct Expr *decayed = it;
-            FunctionArrayLValueConversion(ctx, &decayed);
+        struct Expr *decayed = it;
+        FunctionArrayConversion(ctx, &decayed);
+
+        if (!list_is_last(&it->node, &expr->args)) {
+            if (!ConvertCallArgument(ctx, &decayed, GetIntType(ctx)))
+                return false;
+        } else {
+            LValueConversion(ctx, &decayed);
 
             struct Type *canon = type_canonical(decayed->type->base);
             if (!IsFloatingType(canon)) {
@@ -7221,28 +6951,8 @@ static bool CheckBuiltinFpclassify(struct ASTContext *ctx, struct CallExpr *expr
                              decayed->type);
                 return false;
             }
-
-            list_replace(&it->node, &decayed->node);
-            continue;
         }
 
-        struct Expr *decayed = it;
-        FunctionArrayConversion(ctx, &decayed);
-
-        if (!IsAssignmentCompatible(ctx, decayed, GetIntType(ctx)->base)) {
-            struct Type *canon = type_canonical(decayed->type->base);
-            if (IsPointerType(canon)) {
-                report_error(ctx->report, it->Loc,
-                             "incompatible pointer to integer conversion passing '%T' to parameter of type 'int'",
-                             decayed->type);
-                return false;
-            }
-
-            report_error(ctx->report, it->Loc, "passing '%T' to parameter of incompatible type 'int'", it->type);
-            return false;
-        }
-
-        TryImplicitConversion(ctx, &decayed, GetIntType(ctx));
         list_replace(&it->node, &decayed->node);
     }
 
@@ -7264,69 +6974,8 @@ static struct Expr *BuildBuiltinInvoke(struct ASTContext *ctx, struct CallExpr *
 
 static bool CheckBuiltinIsAligned(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    if (!CheckArgCount(ctx, expr, 2))
+    if (!CheckBuiltinAlign(ctx, expr))
         return false;
-
-    auto arg1 = list_first_entry(&expr->args, struct Expr, node);
-    auto arg2 = list_next_entry(arg1, node);
-
-    struct QualType *operand = arg1->type;
-    FunctionArrayLValueConversion(ctx, &arg1);
-    FunctionArrayLValueConversion(ctx, &arg2);
-
-    struct Type *canon = type_canonical(arg1->type->base);
-    if (IsPointerType(canon)) {
-        struct QualType *pointee = GetPointeeType(arg1->type->base);
-
-        struct Type *canon = type_canonical(pointee->base);
-        if (IsFunctionProtoType(canon)) {
-            report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
-                         operand);
-            return false;
-        }
-    } else if (!IsIntegerType(canon) && !IsBitIntType(canon)) {
-        report_error(ctx->report, arg1->Loc, "operand of type '%T' where arithmetic or pointer type is required",
-                     operand);
-        return false;
-    }
-
-    canon = type_canonical(arg2->type->base);
-    if (!IsIntegerType(canon) && !IsBitIntType(canon)) {
-        report_error(ctx->report, arg2->Loc, "used type '%T' where integer is required", arg2->type);
-        return false;
-    }
-
-    struct ExprConstant *alignment = expr_evaluate(ctx, arg2);
-    if (IsIntegerConstant(alignment)) {
-        auto integral = container_of(alignment, struct IntegerConstant, constant);
-        if (mps_sign(integral->value) <= 0) {
-            report_error(ctx->report, arg2->Loc, "requested alignment must be 1 or greater");
-            return false;
-        }
-
-        size_t bits = type_bitsof(ctx, canon);
-        size_t width = max(bits, zu(integral->value.size));
-
-        struct mps value = mps_signed(mps_extend(integral->value, width), false);
-        struct mps one = mps_new(mpi_new(width, 1, 0), false);
-        struct mps maximum = mps_shl_imm_u(one, bits - 1);
-
-        if (mps_gt(value, maximum)) {
-            report_error(ctx->report, arg2->Loc, "requested alignment must be %I or smaller", maximum);
-            return false;
-        }
-
-        if (mps_sign(mps_and(value, mps_sub_imm_u(value, 1)))) {
-            report_error(ctx->report, arg2->Loc, "requested alignment is not a power of 2");
-            return false;
-        }
-    }
-
-    TryImplicitConversion(ctx, &arg2, GetSizeType(ctx));
-
-    INIT_LIST_HEAD(&expr->args);
-    list_add_tail(&arg1->node, &expr->args);
-    list_add_tail(&arg2->node, &expr->args);
 
     expr->type = GetBoolType(ctx);
     return true;
@@ -7414,13 +7063,8 @@ static bool CheckBuiltinIsfpclass(struct ASTContext *ctx, struct CallExpr *expr)
         return false;
     }
 
-    if (!IsIntegralType(canonRT)) {
-        report_error(ctx->report, arg2->Loc, "argument to '__builtin_isfpclass' must be a constant integer");
-        return false;
-    }
-
     struct ExprConstant *constant = expr_evaluate(ctx, arg2);
-    if (!IsIntegerConstant(constant)) {
+    if (!IsIntegralType(canonRT) || !IsIntegerConstant(constant)) {
         report_error(ctx->report, arg2->Loc, "argument to '__builtin_isfpclass' must be a constant integer");
         return false;
     }
@@ -7567,23 +7211,8 @@ static bool CheckBuiltinStdcBitFloorCeil(struct ASTContext *ctx, struct CallExpr
 
 static bool CheckBuiltinStdcBitCount(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    if (!CheckArgCount(ctx, expr, 1))
+    if (!CheckBuiltinStdcBitFloorCeil(ctx, expr))
         return false;
-
-    auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-    struct Expr *decayed = arg;
-    FunctionArrayLValueConversion(ctx, &decayed);
-
-    struct Type *canon = type_canonical(decayed->type->base);
-    if (!IsUnsignedInteger(canon) || IsBoolType(canon)) {
-        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
-                     arg->type);
-        return false;
-    }
-
-    INIT_LIST_HEAD(&expr->args);
-    list_add_tail(&decayed->node, &expr->args);
 
     expr->type = GetUIntType(ctx);
     return true;
@@ -7591,44 +7220,14 @@ static bool CheckBuiltinStdcBitCount(struct ASTContext *ctx, struct CallExpr *ex
 
 static bool CheckBuiltinStdcHasSingleBit(struct ASTContext *ctx, struct CallExpr *expr)
 {
-    if (!CheckArgCount(ctx, expr, 1))
+    if (!CheckBuiltinStdcBitFloorCeil(ctx, expr))
         return false;
-
-    auto arg = list_first_entry(&expr->args, struct Expr, node);
-
-    struct Expr *decayed = arg;
-    FunctionArrayLValueConversion(ctx, &decayed);
-
-    struct Type *canon = type_canonical(decayed->type->base);
-    if (!IsUnsignedInteger(canon) || IsBoolType(canon)) {
-        report_error(ctx->report, decayed->Loc, "1st argument must be a scalar unsigned integer type (was '%T')",
-                     arg->type);
-        return false;
-    }
-
-    INIT_LIST_HEAD(&expr->args);
-    list_add_tail(&decayed->node, &expr->args);
 
     expr->type = GetBoolType(ctx);
     return true;
 }
 
 static bool CheckBuiltinClassifyType(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    if (!CheckArgCount(ctx, expr, 1))
-        return false;
-
-    auto arg = list_first_entry(&expr->args, struct Expr, node);
-    FunctionArrayLValueConversion(ctx, &arg);
-
-    INIT_LIST_HEAD(&expr->args);
-    list_add_tail(&arg->node, &expr->args);
-
-    expr->type = GetIntType(ctx);
-    return true;
-}
-
-static bool CheckBuiltinConstantP(struct ASTContext *ctx, struct CallExpr *expr)
 {
     if (!CheckArgCount(ctx, expr, 1))
         return false;
@@ -7709,18 +7308,12 @@ static bool CheckBuiltinObjectSize(struct ASTContext *ctx, struct CallExpr *expr
 {
     auto arg1 = list_last_entry(&expr->args, struct Expr, node);
 
-    enum BuiltinFunctionClass builtin = expr_builtin_function(expr->callee);
-    const char *name = (builtin == BI__builtin_object_size ? "__builtin_object_size" : "__builtin_dynamic_object_size");
-
     struct Type *canon = type_canonical(arg1->type->base);
-    if (!IsIntegralType(canon)) {
-        report_error(ctx->report, arg1->Loc, "argument to '%s' must be a constant integer", name);
-        return false;
-    }
-
     struct ExprConstant *constant = expr_evaluate(ctx, arg1);
-    if (!IsIntegerConstant(constant)) {
-        report_error(ctx->report, arg1->Loc, "argument to '%s' must be a constant integer", name);
+
+    if (!IsIntegralType(canon) || !IsIntegerConstant(constant)) {
+        auto ref = container_of(expr->callee, struct DeclRefExpr, expr);
+        report_error(ctx->report, arg1->Loc, "argument to '%s' must be a constant integer", ref->decl->symbol);
         return false;
     }
 
@@ -7797,7 +7390,7 @@ static bool CheckCallArguments(struct ASTContext *ctx, struct CallExpr *expr)
     return true;
 }
 
-static bool CheckBuiltinMemcpyInline(struct ASTContext *ctx, struct CallExpr *expr)
+static bool CheckBuiltinMemoryInline(struct ASTContext *ctx, struct CallExpr *expr)
 {
     if (!CheckArgCount(ctx, expr, 3))
         return false;
@@ -7812,7 +7405,8 @@ static bool CheckBuiltinMemcpyInline(struct ASTContext *ctx, struct CallExpr *ex
     struct ExprConstant *constant = expr_evaluate(ctx, len);
 
     if (!IsIntegralType(canon) || !IsIntegerConstant(constant)) {
-        report_error(ctx->report, expr->Loc, "argument to '__builtin_memcpy_inline' must be a constant integer");
+        auto ref = container_of(expr->callee, struct DeclRefExpr, expr);
+        report_error(ctx->report, expr->Loc, "argument to '%s' must be a constant integer", ref->decl->symbol);
         return false;
     }
 
@@ -7874,28 +7468,6 @@ static bool CheckBuiltinVAStart(struct ASTContext *ctx, struct CallExpr *expr)
         return false;
 
     return CheckCallArguments(ctx, expr);
-}
-
-static bool CheckBuiltinMemsetInline(struct ASTContext *ctx, struct CallExpr *expr)
-{
-    if (!CheckArgCount(ctx, expr, 3))
-        return false;
-
-    auto len = list_last_entry(&expr->args, struct Expr, node);
-    struct Type *canon = type_canonical(len->type->base);
-
-    if (!CheckCallArguments(ctx, expr))
-        return false;
-
-    len = list_last_entry(&expr->args, struct Expr, node);
-    struct ExprConstant *constant = expr_evaluate(ctx, len);
-
-    if (!IsIntegralType(canon) || !IsIntegerConstant(constant)) {
-        report_error(ctx->report, expr->Loc, "argument to '__builtin_memset_inline' must be a constant integer");
-        return false;
-    }
-
-    return true;
 }
 
 static bool CheckBuiltinTriviallyRelocate(struct ASTContext *ctx, struct CallExpr *expr)
@@ -7977,9 +7549,8 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
     case BI__builtin_addressof:
         return CheckBuiltinAddressof(ctx, expr);
     case BI__builtin_align_down:
-        return CheckBuiltinAlignDown(ctx, expr);
     case BI__builtin_align_up:
-        return CheckBuiltinAlignUp(ctx, expr);
+        return CheckBuiltinAlign(ctx, expr);
     case BI__builtin_alloca_with_align:
     case BI__builtin_alloca_with_align_uninitialized:
         return CheckBuiltinAllocaWithAlign(ctx, expr);
@@ -8081,7 +7652,7 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
     case BI__builtin_complex:
         return CheckBuiltinComplex(ctx, expr);
     case BI__builtin_constant_p:
-        return CheckBuiltinConstantP(ctx, expr);
+        return CheckBuiltinClassifyType(ctx, expr);
     case BI__builtin_eh_return_data_regno:
         return CheckBuiltinEhReturnDataRegno(ctx, expr);
     case BI__builtin_elementwise_abs:
@@ -8090,19 +7661,19 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
         return CheckBuiltinElementwiseFloatingUnary(ctx, expr);
     case BI__builtin_elementwise_add_sat:
     case BI__builtin_elementwise_sub_sat:
-        return CheckBuiltinElementwiseSaturate(ctx, expr);
+        return CheckBuiltinElementwiseIntegralBinary(ctx, expr);
     case BI__builtin_elementwise_asin:
     case BI__builtin_elementwise_atan:
         return CheckBuiltinElementwiseFloatingUnary(ctx, expr);
     case BI__builtin_elementwise_atan2:
         return CheckBuiltinElementwiseFloatingBinary(ctx, expr);
     case BI__builtin_elementwise_bitreverse:
-        return CheckBuiltinElementwiseBitreverse(ctx, expr);
+        return CheckBuiltinElementwiseIntegralUnary(ctx, expr);
     case BI__builtin_elementwise_canonicalize:
     case BI__builtin_elementwise_ceil:
         return CheckBuiltinElementwiseFloatingUnary(ctx, expr);
     case BI__builtin_elementwise_clmul:
-        return CheckBuiltinElementwiseClmul(ctx, expr);
+        return CheckBuiltinElementwiseIntegralBinary(ctx, expr);
     case BI__builtin_elementwise_clzg:
     case BI__builtin_elementwise_ctzg:
         return CheckBuiltinElementwiseCountZero(ctx, expr);
@@ -8143,11 +7714,10 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
     case BI__builtin_elementwise_nearbyint:
         return CheckBuiltinElementwiseFloatingUnary(ctx, expr);
     case BI__builtin_elementwise_pdep:
-        return CheckBuiltinElementwisePdep(ctx, expr);
     case BI__builtin_elementwise_pext:
-        return CheckBuiltinElementwisePext(ctx, expr);
+        return CheckBuiltinElementwiseIntegralBinary(ctx, expr);
     case BI__builtin_elementwise_popcount:
-        return CheckBuiltinElementwisePopcount(ctx, expr);
+        return CheckBuiltinElementwiseIntegralUnary(ctx, expr);
     case BI__builtin_elementwise_pow:
         return CheckBuiltinElementwiseFloatingBinary(ctx, expr);
     case BI__builtin_elementwise_rint:
@@ -8190,9 +7760,8 @@ static bool CheckBuiltinCustomType(struct ASTContext *ctx, struct CallExpr *expr
     case BI__builtin_launder:
         return CheckBuiltinLaunder(ctx, expr);
     case BI__builtin_memcpy_inline:
-        return CheckBuiltinMemcpyInline(ctx, expr);
     case BI__builtin_memset_inline:
-        return CheckBuiltinMemsetInline(ctx, expr);
+        return CheckBuiltinMemoryInline(ctx, expr);
     case BI__builtin_mul_overflow:
         return CheckBuiltinOverflow(ctx, expr);
     case BI__builtin_operator_delete:
