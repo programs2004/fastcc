@@ -12,6 +12,9 @@ int c = alignof(int;
 // CHECK: warning: 'alignof' applied to an expression is a GNU extension
 int d = alignof(0);
 
+// CHECK: warning: 'alignof' applied to an expression is a GNU extension
+int k = alignof d;
+
 // CHECK: warning: invalid application of 'alignof' to a void type
 int e = alignof(void);
 

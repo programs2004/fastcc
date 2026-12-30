@@ -9,3 +9,9 @@ int b = sizeof(int);
 static_assert(sizeof g == sizeof(int));
 static_assert(sizeof(char) == 1);
 static_assert(sizeof(int[3]) == 3 * sizeof(int));
+
+int array[4];
+
+static_assert(sizeof(array)[0] == sizeof(int));
+static_assert(sizeof(int){1} == sizeof(int));
+static_assert(sizeof(int[3]){1} == 3 * sizeof(int));

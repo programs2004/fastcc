@@ -949,10 +949,10 @@ bool parse_argument_exprs(struct parser *ctx, struct list_head *exprs)
     return true;
 }
 
-static struct Expr *parse_stmt_expr(struct parser *ctx, struct SrcLoc Loc)
+static struct QualType *parse_paren_type_name(struct parser *ctx)
 {
-    struct Stmt *stmt = parse_compound_stmt(ctx);
-    if (stmt_invalid(stmt))
+    struct QualType *type = parse_type_name(ctx);
+    if (type_invalid(type))
         return nullptr;
 
     if (!lexer_match(ctx->lexer, RightParenToken)) {
@@ -961,88 +961,70 @@ static struct Expr *parse_stmt_expr(struct parser *ctx, struct SrcLoc Loc)
         return nullptr;
     }
 
-    auto compound = container_of(stmt, struct CompoundStmt, stmt);
-    struct Expr *expr = CreateStmtExpr(ctx->ast, Loc, compound);
+    return type;
+}
+
+static struct Expr *parse_compound_literal(struct parser *ctx, struct SrcLoc Loc, struct QualType *type)
+{
+    struct Expr *init = parse_braced_initializer(ctx);
+    if (expr_invalid(init))
+        return nullptr;
+
+    struct Expr *expr = CreateCompoundLiteralExpr(ctx->ast, Loc, type, init);
+    if (expr_invalid(expr))
+        return nullptr;
+
     return parse_postfix_expr(ctx, expr);
 }
 
-static struct Expr *parse_sizeof_expr(struct parser *ctx)
+static struct Expr *parse_paren_expr(struct parser *ctx, struct SrcLoc Loc)
 {
-    if (lexer_is(ctx->lexer, LeftParenToken)) {
-        struct token lparen = ctx->lexer->current;
-        lexer_advance(ctx->lexer);
-
-        if (is_type_name(ctx)) {
-            struct QualType *type = parse_type_name(ctx);
-            if (type_invalid(type))
-                return nullptr;
-
-            if (!lexer_match(ctx->lexer, RightParenToken)) {
-                lexer_error(ctx->lexer, "expected ')'");
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return nullptr;
-            }
-
-            return CreateUnaryExprOrTypeTraitExpr(ctx->ast, lparen.Loc, nullptr, type, true);
-        } else {
-            struct Expr *expr = parse_expr(ctx);
-            if (expr_invalid(expr))
-                return nullptr;
-
-            if (!lexer_match(ctx->lexer, RightParenToken)) {
-                lexer_error(ctx->lexer, "expected ')'");
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return nullptr;
-            }
-
-            expr = CreateParenExpr(ctx->ast, expr->Loc, expr);
-            return CreateUnaryExprOrTypeTraitExpr(ctx->ast, lparen.Loc, expr, nullptr, true);
-        }
+    struct Expr *expr;
+    if (lexer_is(ctx->lexer, LeftBraceToken)) {
+        struct Stmt *stmt = parse_compound_stmt(ctx);
+        auto compound = container_of(stmt, struct CompoundStmt, stmt);
+        expr = CreateStmtExpr(ctx->ast, Loc, compound);
     } else {
-        struct token tt = ctx->lexer->current;
-        struct Expr *expr = parse_unary_expr(ctx);
+        expr = parse_expr(ctx);
         if (expr_invalid(expr))
             return nullptr;
 
-        return CreateUnaryExprOrTypeTraitExpr(ctx->ast, tt.Loc, expr, nullptr, true);
+        expr = CreateParenExpr(ctx->ast, Loc, expr);
     }
-}
 
-static struct Expr *parse_alignof_expr(struct parser *ctx)
-{
-    struct token lparen = ctx->lexer->current;
-    if (!lexer_match(ctx->lexer, LeftParenToken)) {
-        lexer_error(ctx->lexer, "expected expression");
+    if (!lexer_match(ctx->lexer, RightParenToken)) {
+        lexer_error(ctx->lexer, "expected ')'");
         parser_skip(ctx, StopAtSemi | StopAtBrace);
         return nullptr;
     }
 
-    if (is_type_name(ctx)) {
-        struct QualType *type = parse_type_name(ctx);
+    return parse_postfix_expr(ctx, expr);
+}
+
+static struct Expr *parse_type_trait_expr(struct parser *ctx, bool is_sizeof)
+{
+    struct token tt = ctx->lexer->current;
+
+    struct Expr *expr;
+    if (!lexer_match(ctx->lexer, LeftParenToken)) {
+        expr = parse_unary_expr(ctx);
+    } else if (is_type_name(ctx)) {
+        struct QualType *type = parse_paren_type_name(ctx);
         if (type_invalid(type))
             return nullptr;
 
-        if (!lexer_match(ctx->lexer, RightParenToken)) {
-            lexer_error(ctx->lexer, "expected ')'");
-            parser_skip(ctx, StopAtSemi | StopAtBrace);
-            return nullptr;
-        }
+        if (!lexer_is(ctx->lexer, LeftBraceToken))
+            return CreateUnaryExprOrTypeTraitExpr(ctx->ast, tt.Loc, nullptr, type, is_sizeof);
 
-        return CreateUnaryExprOrTypeTraitExpr(ctx->ast, lparen.Loc, nullptr, type, false);
+        expr = parse_compound_literal(ctx, tt.Loc, type);
     } else {
-        struct Expr *expr = parse_expr(ctx);
-        if (expr_invalid(expr))
-            return nullptr;
-
-        if (!lexer_match(ctx->lexer, RightParenToken)) {
-            lexer_error(ctx->lexer, "expected ')'");
-            parser_skip(ctx, StopAtSemi | StopAtBrace);
-            return nullptr;
-        }
-
-        expr = CreateParenExpr(ctx->ast, expr->Loc, expr);
-        return CreateUnaryExprOrTypeTraitExpr(ctx->ast, lparen.Loc, expr, nullptr, false);
+        expr = parse_paren_expr(ctx, tt.Loc);
     }
+
+    if (expr_invalid(expr))
+        return nullptr;
+
+    return CreateUnaryExprOrTypeTraitExpr(ctx->ast, tt.Loc, expr, nullptr, is_sizeof);
 }
 
 struct Expr *parse_unary_expr(struct parser *ctx)
@@ -1139,11 +1121,11 @@ struct Expr *parse_unary_expr(struct parser *ctx)
 
     case SizeofToken:
         lexer_advance(ctx->lexer);
-        return parse_sizeof_expr(ctx);
+        return parse_type_trait_expr(ctx, true);
 
     case AlignofToken:
         lexer_advance(ctx->lexer);
-        return parse_alignof_expr(ctx);
+        return parse_type_trait_expr(ctx, false);
 
     default:
         expr = parse_primary_expr(ctx);
@@ -1168,78 +1150,33 @@ struct Expr *parse_cast_expr(struct parser *ctx)
      *     ( type-name ) cast-expression
      */
 
-    if (!lexer_is(ctx->lexer, LeftParenToken))
+    struct token lparen = ctx->lexer->current;
+    if (!lexer_match(ctx->lexer, LeftParenToken))
         return parse_unary_expr(ctx);
 
-    struct token lparen = ctx->lexer->current;
-    lexer_assert(ctx->lexer, LeftParenToken);
+    bool has_storage = is_storage_specifier(ctx);
+    if (!has_storage && !is_type_name(ctx))
+        return parse_paren_expr(ctx, lparen.Loc);
 
-    if (lexer_is(ctx->lexer, LeftBraceToken)) {
-        return parse_stmt_expr(ctx, lparen.Loc);
-    } else if (is_type_name(ctx)) {
-        struct QualType *type = parse_type_name(ctx);
-        if (type_invalid(type))
-            return nullptr;
+    struct declspec storage;
+    declspec_init(&storage, lparen.Loc);
 
-        if (!lexer_match(ctx->lexer, RightParenToken)) {
-            lexer_error(ctx->lexer, "expected ')'");
-            parser_skip(ctx, StopAtSemi | StopAtBrace);
-            return nullptr;
-        }
-
-        if (lexer_is(ctx->lexer, LeftBraceToken)) {
-            struct Expr *init = parse_braced_initializer(ctx);
-            if (expr_invalid(init))
-                return nullptr;
-
-            struct Expr *expr = CreateCompoundLiteralExpr(ctx->ast, lparen.Loc, type, init);
-            if (expr_invalid(expr))
-                return nullptr;
-
-            return parse_postfix_expr(ctx, expr);
-        }
-
-        struct Expr *Sub = parse_cast_expr(ctx);
-        if (expr_invalid(Sub))
-            return nullptr;
-
-        return CreateCastExpr(ctx->ast, lparen.Loc, type, Sub);
-    } else if (is_storage_specifier(ctx)) {
-        parse_storage_specifiers(ctx);
-
-        struct QualType *type = parse_type_name(ctx);
-        if (type_invalid(type))
-            return nullptr;
-
-        if (!lexer_match(ctx->lexer, RightParenToken)) {
-            lexer_error(ctx->lexer, "expected ')'");
-            parser_skip(ctx, StopAtSemi | StopAtBrace);
-            return nullptr;
-        }
-
-        struct Expr *init = parse_braced_initializer(ctx);
-        if (expr_invalid(init))
-            return nullptr;
-
-        struct Expr *expr = CreateCompoundLiteralExpr(ctx->ast, lparen.Loc, type, init);
-        if (expr_invalid(expr))
-            return nullptr;
-
-        return parse_postfix_expr(ctx, expr);
-    } else {
-        struct Expr *expr = parse_expr(ctx);
-        if (expr_invalid(expr))
-            return nullptr;
-
-        if (!lexer_match(ctx->lexer, RightParenToken)) {
-            lexer_error(ctx->lexer, "expected ')'");
-            parser_skip(ctx, StopAtSemi | StopAtBrace);
-            return nullptr;
-        }
-
-        struct Expr *paren = CreateParenExpr(ctx->ast, lparen.Loc, expr);
-        return parse_postfix_expr(ctx, paren);
+    while (is_storage_specifier(ctx)) {
+        parse_storage_specifier(ctx, &storage);
     }
+
+    struct QualType *type = parse_paren_type_name(ctx);
+    if (type_invalid(type))
+        return nullptr;
+
+    if (has_storage || lexer_is(ctx->lexer, LeftBraceToken))
+        return parse_compound_literal(ctx, lparen.Loc, type);
+
+    struct Expr *sub = parse_cast_expr(ctx);
+    if (expr_invalid(sub))
+        return nullptr;
+
+    return CreateCastExpr(ctx->ast, lparen.Loc, type, sub);
 }
 
 static struct Expr *parse_mul_expr(struct parser *ctx)

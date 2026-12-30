@@ -777,20 +777,6 @@ void parse_storage_specifier(struct parser *ctx, struct declspec *spec)
     }
 }
 
-struct QualType *parse_storage_specifiers(struct parser *ctx)
-{
-    struct token tt = ctx->lexer->current;
-
-    struct declspec spec;
-    declspec_init(&spec, tt.Loc);
-
-    do {
-        parse_storage_specifier(ctx, &spec);
-    } while (is_storage_specifier(ctx));
-
-    return type_from_declspec(ctx, &spec);
-}
-
 void parse_spec_quals(struct parser *ctx, struct declspec *spec)
 {
     /**

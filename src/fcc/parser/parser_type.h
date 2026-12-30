@@ -130,8 +130,6 @@ struct QualType *parse_enum_specifier(struct parser *ctx, struct declspec *spec)
 
 struct QualType *parse_record_specifier(struct parser *ctx, struct declspec *spec);
 
-struct QualType *parse_storage_specifiers(struct parser *ctx);
-
 struct QualType *parse_type_name(struct parser *ctx);
 
 struct QualType *parse_typeof_specifier(struct parser *ctx);
