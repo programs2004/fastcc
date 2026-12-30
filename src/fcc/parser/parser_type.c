@@ -1593,10 +1593,10 @@ void parse_attribute_specifiers_opt(struct parser *ctx, struct list_head *attrs)
     }
 }
 
-static void parse_balanced_tokens_opt(struct parser *ctx)
+static void parse_balanced_token_opt(struct parser *ctx)
 {
     if (lexer_is(ctx->lexer, LeftParenToken))
-        parse_balanced_tokens(ctx);
+        parse_balanced_token(ctx);
 }
 
 static void parse_attribute(struct parser *ctx, struct token tt, struct list_head *attrs)
@@ -1604,28 +1604,28 @@ static void parse_attribute(struct parser *ctx, struct token tt, struct list_hea
     if (!sv_strcmp(tt.lexeme, sv("deprecated")) || !sv_strcmp(tt.lexeme, sv("__deprecated__"))) {
         struct Attr *new = CreateAttr(ctx->ast, DeprecatedAttr, tt.Loc);
         list_add_tail(&new->node, attrs);
-        parse_balanced_tokens_opt(ctx);
+        parse_balanced_token_opt(ctx);
         return;
     }
 
     if (!sv_strcmp(tt.lexeme, sv("fallthrough")) || !sv_strcmp(tt.lexeme, sv("__fallthrough__"))) {
         struct Attr *new = CreateAttr(ctx->ast, FallthroughAttr, tt.Loc);
         list_add_tail(&new->node, attrs);
-        parse_balanced_tokens_opt(ctx);
+        parse_balanced_token_opt(ctx);
         return;
     }
 
     if (!sv_strcmp(tt.lexeme, sv("maybe_unused")) || !sv_strcmp(tt.lexeme, sv("__maybe_unused__"))) {
         struct Attr *new = CreateAttr(ctx->ast, MaybeUnusedAttr, tt.Loc);
         list_add_tail(&new->node, attrs);
-        parse_balanced_tokens_opt(ctx);
+        parse_balanced_token_opt(ctx);
         return;
     }
 
     if (!sv_strcmp(tt.lexeme, sv("nodiscard")) || !sv_strcmp(tt.lexeme, sv("__nodiscard__"))) {
         struct Attr *new = CreateAttr(ctx->ast, NodiscardAttr, tt.Loc);
         list_add_tail(&new->node, attrs);
-        parse_balanced_tokens_opt(ctx);
+        parse_balanced_token_opt(ctx);
         return;
     }
 
@@ -1633,25 +1633,25 @@ static void parse_attribute(struct parser *ctx, struct token tt, struct list_hea
         !sv_strcmp(tt.lexeme, sv("__noreturn__")) || !sv_strcmp(tt.lexeme, sv("___Noreturn__"))) {
         struct Attr *new = CreateAttr(ctx->ast, NoreturnAttr, tt.Loc);
         list_add_tail(&new->node, attrs);
-        parse_balanced_tokens_opt(ctx);
+        parse_balanced_token_opt(ctx);
         return;
     }
 
     if (!sv_strcmp(tt.lexeme, sv("unsequenced")) || !sv_strcmp(tt.lexeme, sv("__unsequenced__"))) {
         struct Attr *new = CreateAttr(ctx->ast, UnsequencedAttr, tt.Loc);
         list_add_tail(&new->node, attrs);
-        parse_balanced_tokens_opt(ctx);
+        parse_balanced_token_opt(ctx);
         return;
     }
 
     if (!sv_strcmp(tt.lexeme, sv("reproducible")) || !sv_strcmp(tt.lexeme, sv("__reproducible__"))) {
         struct Attr *new = CreateAttr(ctx->ast, ReproducibleAttr, tt.Loc);
         list_add_tail(&new->node, attrs);
-        parse_balanced_tokens_opt(ctx);
+        parse_balanced_token_opt(ctx);
         return;
     }
 
-    parse_balanced_tokens_opt(ctx);
+    parse_balanced_token_opt(ctx);
 }
 
 static bool parse_attribute_arguments(struct parser *ctx, struct list_head *args)
@@ -1686,7 +1686,7 @@ static bool parse_attribute_gnu(struct parser *ctx, struct token tt, struct list
     if (!sv_strcmp(tt.lexeme, sv("always_inline")) || !sv_strcmp(tt.lexeme, sv("__always_inline__"))) {
         struct Attr *new = CreateAttr(ctx->ast, AlwaysInlineAttr, tt.Loc);
         list_add_tail(&new->node, attrs);
-        parse_balanced_tokens_opt(ctx);
+        parse_balanced_token_opt(ctx);
         return true;
     }
 

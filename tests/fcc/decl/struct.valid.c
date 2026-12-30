@@ -27,3 +27,8 @@ void members(struct T *p)
     p->b = 10;
     p->d = 10;
 }
+
+struct __attribute__((annotate("message"), aligned(16))) Aligned { char c; };
+
+static_assert(alignof(struct Aligned) == 16);
+static_assert(sizeof(struct Aligned) == 16);
