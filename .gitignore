@@ -7,5 +7,4 @@ build
 target
 
 AGENTS.md
-Cargo.lock
 compile_commands.json
