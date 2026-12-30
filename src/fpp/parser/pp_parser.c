@@ -120,7 +120,7 @@ int sv_strtoc(struct sv s)
     case '6':
     case '7': {
         int num = octval(e);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 2; i++) {
             if (p >= end || octval(*p) < 0)
                 break;
 
