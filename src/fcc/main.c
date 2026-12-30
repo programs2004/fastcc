@@ -5,7 +5,12 @@
 #include "mirgen.h"
 #include "parser.h"
 
+#include "linux/array_size.h"
+
 #include <errno.h>
+#include <glob.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -183,6 +188,49 @@ static void linker_append_fmt(struct linker *ctx, const char *fmt, ...)
     linker_append(ctx, arg);
 }
 
+static const char *find_gcc_dir(struct driver *driver)
+{
+    static const char *const parents[] = {"lib64/gcc", "lib64/gcc-cross", "lib/gcc", "lib/gcc-cross"};
+    static const char *const vendors[] = {
+        "unknown-linux-gnu", "linux-gnu",       "pc-linux-gnu",    "none-linux-gnu", "redhat-linux6E", "redhat-linux",
+        "suse-linux",        "manbo-linux-gnu", "slackware-linux", "unknown-linux",  "amazon-linux",
+    };
+
+    const char *sysroot = driver->sysroot;
+    const char *arch = target_x86_64(&driver->target) ? "x86_64" : "aarch64";
+
+    glob_t files = {};
+    for (size_t i = 0; i < ARRAY_SIZE(parents); i++) {
+        for (size_t j = 0; j < ARRAY_SIZE(vendors); j++) {
+            const char *parent = fcc_aprintf(&driver->arena, "%s/usr/%s/%s-%s", sysroot, parents[i], arch, vendors[j]);
+            const char *pattern = fcc_aprintf(&driver->arena, "%s/*/crtbegin.o", parent);
+            glob(pattern, GLOB_APPEND | GLOB_NOSORT, nullptr, &files);
+        }
+    }
+
+    // note: only GCC 4.1.1 and later are considered.
+    u64 max_version = u64(4) << 32 | 1 << 16;
+
+    const char *result = nullptr;
+    for (size_t i = 0; i < files.gl_pathc; i++) {
+        char *path = files.gl_pathv[i];
+        *strrchr(path, '/') = '\0';
+
+        // note: omitted components sort higher, so that 13 is newer than 13.2.
+        u32 major = 0, minor = UINT16_MAX, patch = UINT16_MAX;
+        sscanf(strrchr(path, '/') + 1, "%u.%u.%u", &major, &minor, &patch);
+
+        u64 version = u64(major) << 32 | minor << 16 | patch;
+        if (version > max_version) {
+            max_version = version;
+            result = fcc_aprintf(&driver->arena, "%s", path);
+        }
+    }
+
+    globfree(&files);
+    return result;
+}
+
 static bool link_executable(struct driver *driver)
 {
     const char *output = driver->output ? driver->output : "a.out";
@@ -226,15 +274,17 @@ static bool link_executable(struct driver *driver)
     linker_append(&ctx, output);
 
     if (is_linux) {
-        const char *crt1 = driver->link_pie ? "Scrt1.o" : "crt1.o";
+        const char *gcc = find_gcc_dir(driver);
+        if (gcc)
+            linker_append_fmt(&ctx, "-L%s", gcc);
 
-        linker_append_fmt(&ctx, "-L%s/usr/lib/gcc/%s/13", sysroot, linux_arch);
         linker_append_fmt(&ctx, "-L%s/usr/lib/%s", sysroot, linux_arch);
         linker_append_fmt(&ctx, "-L%s/lib/%s", sysroot, linux_arch);
-        if (!driver->link_shared) {
-            linker_append_fmt(&ctx, "%s/usr/lib/%s/%s", sysroot, linux_arch, crt1);
-        }
-        linker_append_fmt(&ctx, "%s/usr/lib/%s/crti.o", sysroot, linux_arch);
+
+        if (!driver->link_shared)
+            linker_append(&ctx, driver->link_pie ? "-l:Scrt1.o" : "-l:crt1.o");
+
+        linker_append(&ctx, "-l:crti.o");
     }
 
     struct driver_linkarg *it;
@@ -263,7 +313,7 @@ static bool link_executable(struct driver *driver)
             linker_append(&ctx, "-lc");
         }
 
-        linker_append_fmt(&ctx, "%s/usr/lib/%s/crtn.o", sysroot, linux_arch);
+        linker_append(&ctx, "-l:crtn.o");
     } else if (!driver->link_nolibs) {
         linker_append(&ctx, "-lSystem");
     }
