@@ -141,10 +141,7 @@ static bool linker_execute(struct driver *driver, const char **argv)
         return false;
     }
 
-    if (WIFEXITED(status))
-        return WEXITSTATUS(status) == 0;
-
-    return false;
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 struct linker {
@@ -154,7 +151,7 @@ struct linker {
     size_t cap;
 };
 
-void linker_init(struct linker *ctx, struct driver *driver)
+static void linker_init(struct linker *ctx, struct driver *driver)
 {
     ctx->driver = driver;
     ctx->argv = nullptr;
@@ -164,19 +161,12 @@ void linker_init(struct linker *ctx, struct driver *driver)
 
 static void linker_append(struct linker *ctx, const char *arg)
 {
-    if (ctx->argc + 1 >= ctx->cap) {
-        size_t new_cap = ctx->cap ? ctx->cap : 64;
-        while (ctx->argc + 1 >= new_cap) {
-            new_cap *= 2;
-        }
+    if (ctx->argc == ctx->cap) {
+        ctx->cap = ctx->cap ? ctx->cap * 2 : 64;
+        const char **new = arena_bump(&ctx->driver->arena, ctx->cap * sizeof(const char *));
 
-        const char **new_argv = arena_bump(&ctx->driver->arena, new_cap * sizeof(const char *));
-        if (ctx->argv != nullptr) {
-            memcpy(new_argv, ctx->argv, ctx->argc * sizeof(const char *));
-        }
-
-        ctx->cap = new_cap;
-        ctx->argv = new_argv;
+        memcpy(new, ctx->argv, ctx->argc * sizeof(const char *));
+        ctx->argv = new;
     }
 
     ctx->argv[ctx->argc++] = arg;
@@ -273,11 +263,9 @@ static bool link_executable(struct driver *driver)
             linker_append(&ctx, "-lc");
         }
 
-        linker_append_fmt(&ctx, "%s/usr/lib/%s/crtn.o", driver->sysroot, linux_arch);
-    } else {
-        if (!driver->link_nolibs) {
-            linker_append(&ctx, "-lSystem");
-        }
+        linker_append_fmt(&ctx, "%s/usr/lib/%s/crtn.o", sysroot, linux_arch);
+    } else if (!driver->link_nolibs) {
+        linker_append(&ctx, "-lSystem");
     }
 
     linker_append(&ctx, nullptr);
@@ -294,8 +282,7 @@ static bool compile(struct driver *driver)
             if (compile_obj(driver, source, driver->output))
                 return false;
         } else {
-            const char *objpath = source->path;
-            objpath = setdir(driver, "/tmp", objpath);
+            const char *objpath = setdir(driver, "/tmp", source->path);
             objpath = setext(driver, objpath, "o");
 
             if (compile_obj(driver, source, objpath))

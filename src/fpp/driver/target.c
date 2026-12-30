@@ -10,30 +10,23 @@
 
 #include <sys/sysctl.h>
 
-static const char *uname_release(void)
-{
-    static struct utsname u;
-    if (uname(&u) != 0)
-        return "";
-
-    return u.release;
-}
-
 const char *triple_current(void)
 {
-    static char triple[512];
-    const char *release = uname_release();
+    struct utsname u;
+    const char *release = uname(&u) ? "" : u.release;
 
 #ifdef __aarch64__
-    snprintf(triple, sizeof triple, "arm64-apple-darwin%s", release);
-    return triple;
+    const char *arch = "arm64";
 #elifdef __x86_64__
-    snprintf(triple, sizeof triple, "x86_64-apple-darwin%s", release);
-    return triple;
+    const char *arch = "x86_64";
 #else
-    snprintf(triple, sizeof triple, "unknown-apple-darwin%s", release);
-    return triple;
+    const char *arch = "unknown";
 #endif
+
+    static char triple[512];
+    snprintf(triple, sizeof triple, "%s-apple-darwin%s", arch, release);
+
+    return triple;
 }
 
 const char *triple_macos_version(void)
@@ -216,18 +209,10 @@ bool target_init(struct target *ctx, struct arena *arena, const char *triple)
     return true;
 }
 
-static const char *darwin_default_sysroot(void)
-{
-    return "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk";
-}
-
 const char *target_default_sysroot(struct target *ctx)
 {
-    if (target_linux(ctx))
-        return "";
-
     if (target_darwin(ctx))
-        return darwin_default_sysroot();
+        return "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk";
 
-    unreachable();
+    return "";
 }

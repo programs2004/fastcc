@@ -91,23 +91,22 @@ static void driver_add_include(struct driver *ctx, const char *path, bool is_quo
     list_add_tail(&new->node, &it->node);
 }
 
-static const char *driver_parse_option(const char *arg, const char *separated, const char *attached, char ***argp,
-                                       char **argv_end)
+static const char *driver_parse_option(struct driver *ctx, const char *exec, const char *arg, const char *separated,
+                                       const char *attached, char ***argp, char **argv_end)
 {
-    if (separated && !strcmp(arg, separated)) {
-        if (*argp >= argv_end)
-            return nullptr;
+    if (!strcmp(arg, separated)) {
+        if (*argp < argv_end)
+            return *(*argp)++;
 
-        return *(*argp)++;
+        report_cli_error(&ctx->report, exec, "argument to '%s' is missing (expected 1 value)", separated);
+        return nullptr;
     }
 
-    if (attached) {
-        size_t len = strlen(attached);
-        if (!strncmp(arg, attached, len)) {
-            return arg + len;
-        }
-    }
+    size_t len = strlen(attached);
+    if (!strncmp(arg, attached, len))
+        return arg + len;
 
+    report_cli_error(&ctx->report, exec, "argument to '%s' is missing (expected 1 value)", separated);
     return nullptr;
 }
 
@@ -116,12 +115,8 @@ static bool driver_set_arch(struct driver *ctx, const char *arch)
     const char *triple = triple_current();
     const char *dash = strchr(triple, '-');
 
-    if (dash != nullptr) {
-        char *new_triple = fcc_aprintf(&ctx->arena, "%s%s", arch, dash);
-        return target_init(&ctx->target, &ctx->arena, new_triple);
-    }
-
-    return false;
+    char *new = fcc_aprintf(&ctx->arena, "%s%s", arch, dash);
+    return target_init(&ctx->target, &ctx->arena, new);
 }
 
 static void driver_set_sysroot(struct driver *ctx, const char *exec, const char *path)
@@ -149,21 +144,11 @@ static void driver_builtin_includes(struct driver *ctx)
     driver_add_include(ctx, STANDARD_INCLUDE_DIR, false, true);
 
     if (target_linux(&ctx->target)) {
-        if (target_x86_64(&ctx->target)) {
-            driver_add_sysroot(ctx, "/usr/local/include");
-            driver_add_sysroot(ctx, "/usr/include/x86_64-linux-gnu");
-            driver_add_sysroot(ctx, "/usr/include");
-            return;
-        }
-
-        if (target_aarch64(&ctx->target)) {
-            driver_add_sysroot(ctx, "/usr/local/include");
-            driver_add_sysroot(ctx, "/usr/include/aarch64-linux-gnu");
-            driver_add_sysroot(ctx, "/usr/include");
-            return;
-        }
-
-        unreachable();
+        bool x86_64 = target_x86_64(&ctx->target);
+        driver_add_sysroot(ctx, "/usr/local/include");
+        driver_add_sysroot(ctx, x86_64 ? "/usr/include/x86_64-linux-gnu" : "/usr/include/aarch64-linux-gnu");
+        driver_add_sysroot(ctx, "/usr/include");
+        return;
     }
 
     if (target_darwin(&ctx->target)) {
@@ -189,12 +174,10 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
     char **argp = argv + 1;
     char **argv_end = argv + argc;
 
-    bool char_signed = false;
-    bool char_unsigned = false;
-
     bool use_llvm_explicit = false;
     bool opt_level_explicit = false;
     bool math_errno_explicit = false;
+    bool char_unsigned_explicit = false;
 
     while (argp < argv_end) {
         const char *arg = *argp++;
@@ -243,14 +226,14 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         }
 
         if (!strcmp(arg, "-fsigned-char")) {
-            char_signed = true;
-            char_unsigned = false;
+            ctx->char_unsigned = false;
+            char_unsigned_explicit = true;
             continue;
         }
 
         if (!strcmp(arg, "-funsigned-char")) {
-            char_signed = false;
-            char_unsigned = true;
+            ctx->char_unsigned = true;
+            char_unsigned_explicit = true;
             continue;
         }
 
@@ -313,11 +296,9 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         }
 
         if (!strcmp(arg, "-Xlinker")) {
-            const char *option = driver_parse_option(arg, "-Xlinker", nullptr, &argp, argv_end);
-            if (!option) {
-                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)", "-Xlinker");
+            const char *option = driver_parse_option(ctx, argv[0], arg, "-Xlinker", "-Xlinker", &argp, argv_end);
+            if (!option)
                 return false;
-            }
 
             driver_add_linkarg(ctx, option);
             continue;
@@ -361,33 +342,27 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         }
 
         if (!sv_strncmp(arg, sv("-isysroot"))) {
-            const char *option = driver_parse_option(arg, "-isysroot", "-isysroot=", &argp, argv_end);
-            if (!option) {
-                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)", "-isysroot");
+            const char *option = driver_parse_option(ctx, argv[0], arg, "-isysroot", "-isysroot=", &argp, argv_end);
+            if (!option)
                 return false;
-            }
 
             driver_set_sysroot(ctx, argv[0], option);
             continue;
         }
 
         if (!sv_strncmp(arg, sv("--sysroot"))) {
-            const char *option = driver_parse_option(arg, "--sysroot", "--sysroot=", &argp, argv_end);
-            if (!option) {
-                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)", "--sysroot");
+            const char *option = driver_parse_option(ctx, argv[0], arg, "--sysroot", "--sysroot=", &argp, argv_end);
+            if (!option)
                 return false;
-            }
 
             driver_set_sysroot(ctx, argv[0], option);
             continue;
         }
 
         if (!strcmp(arg, "-arch")) {
-            const char *option = driver_parse_option(arg, "-arch", nullptr, &argp, argv_end);
-            if (!option) {
-                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)", "-arch");
+            const char *option = driver_parse_option(ctx, argv[0], arg, "-arch", "-arch", &argp, argv_end);
+            if (!option)
                 return false;
-            }
 
             if (!driver_set_arch(ctx, option)) {
                 report_cli_error(&ctx->report, argv[0], "invalid arch name '-arch %s'", option);
@@ -398,11 +373,9 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         }
 
         if (!sv_strncmp(arg, sv("-target"))) {
-            const char *option = driver_parse_option(arg, "-target", "-target=", &argp, argv_end);
-            if (!option) {
-                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)", "-target");
+            const char *option = driver_parse_option(ctx, argv[0], arg, "-target", "-target=", &argp, argv_end);
+            if (!option)
                 return false;
-            }
 
             if (!target_init(&ctx->target, &ctx->arena, option)) {
                 report_cli_error(&ctx->report, argv[0], "unknown target triple '%s'", option);
@@ -413,11 +386,9 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         }
 
         if (!sv_strncmp(arg, sv("-D"))) {
-            const char *option = driver_parse_option(arg, "-D", "-D", &argp, argv_end);
-            if (!option) {
-                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)", "-D");
+            const char *option = driver_parse_option(ctx, argv[0], arg, "-D", "-D", &argp, argv_end);
+            if (!option)
                 return false;
-            }
 
             const char *eq = strchr(option, '=');
             if (!eq) {
@@ -430,46 +401,34 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         }
 
         if (!sv_strncmp(arg, sv("-isystem"))) {
-            const char *option = driver_parse_option(arg, "-isystem", "-isystem", &argp, argv_end);
-            if (!option) {
-                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)", "-isystem");
+            const char *option = driver_parse_option(ctx, argv[0], arg, "-isystem", "-isystem", &argp, argv_end);
+            if (!option)
                 return false;
-            }
 
             driver_add_include(ctx, option, false, true);
             continue;
         }
 
         if (!sv_strncmp(arg, sv("-iquote"))) {
-            const char *option = driver_parse_option(arg, "-iquote", "-iquote", &argp, argv_end);
-            if (!option) {
-                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)", "-iquote");
+            const char *option = driver_parse_option(ctx, argv[0], arg, "-iquote", "-iquote", &argp, argv_end);
+            if (!option)
                 return false;
-            }
 
             driver_add_include(ctx, option, true, false);
             continue;
         }
 
         if (!sv_strncmp(arg, sv("-I"))) {
-            const char *option = driver_parse_option(arg, "-I", "-I", &argp, argv_end);
-            if (!option) {
-                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)", "-I");
+            const char *option = driver_parse_option(ctx, argv[0], arg, "-I", "-I", &argp, argv_end);
+            if (!option)
                 return false;
-            }
 
             driver_add_include(ctx, option, false, false);
             continue;
         }
 
         if (!sv_strncmp(arg, sv("-fdiagnostics-color="))) {
-            const char *option = driver_parse_option(arg, nullptr, "-fdiagnostics-color=", &argp, argv_end);
-            if (!option) {
-                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)",
-                                 "-fdiagnostics-color");
-                return false;
-            }
-
+            const char *option = strchr(arg, '=') + 1;
             if (!strcmp(option, "always")) {
                 report_color(REPORT_COLOR_ON);
             } else if (!strcmp(option, "never")) {
@@ -485,22 +444,18 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         }
 
         if (!sv_strncmp(arg, sv("-L"))) {
-            const char *option = driver_parse_option(arg, "-L", "-L", &argp, argv_end);
-            if (!option) {
-                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)", "-L");
+            const char *option = driver_parse_option(ctx, argv[0], arg, "-L", "-L", &argp, argv_end);
+            if (!option)
                 return false;
-            }
 
             driver_add_linkarg(ctx, fcc_aprintf(&ctx->arena, "-L%s", option));
             continue;
         }
 
         if (!sv_strncmp(arg, sv("-l"))) {
-            const char *option = driver_parse_option(arg, "-l", "-l", &argp, argv_end);
-            if (!option) {
-                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)", "-l");
+            const char *option = driver_parse_option(ctx, argv[0], arg, "-l", "-l", &argp, argv_end);
+            if (!option)
                 return false;
-            }
 
             driver_add_linkarg(ctx, fcc_aprintf(&ctx->arena, "-l%s", option));
             continue;
@@ -513,11 +468,9 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         }
 
         if (!sv_strncmp(arg, sv("-o"))) {
-            const char *option = driver_parse_option(arg, "-o", "-o", &argp, argv_end);
-            if (!option) {
-                report_cli_error(&ctx->report, argv[0], "argument to '%s' is missing (expected 1 value)", "-o");
+            const char *option = driver_parse_option(ctx, argv[0], arg, "-o", "-o", &argp, argv_end);
+            if (!option)
                 return false;
-            }
 
             ctx->output = option;
             continue;
@@ -543,11 +496,7 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         ctx->math_errno = !target_darwin(&ctx->target);
     }
 
-    if (char_signed) {
-        ctx->char_unsigned = false;
-    } else if (char_unsigned) {
-        ctx->char_unsigned = true;
-    } else {
+    if (!char_unsigned_explicit) {
         ctx->char_unsigned = target_abi_aapcs64(&ctx->target);
     }
 
