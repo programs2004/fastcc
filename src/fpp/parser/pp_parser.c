@@ -585,7 +585,6 @@ static void pp_parser_init_macro(struct pp_parser *ctx)
         predefine_macro(ctx, sv("__CHAR32_TYPE__"), sv("unsigned int"), true);
         predefine_macro(ctx, sv("__PTRDIFF_TYPE__"), sv("long int"), true);
         predefine_macro(ctx, sv("__SIZE_TYPE__"), sv("long unsigned int"), true);
-        predefine_macro(ctx, sv("__WCHAR_TYPE__"), sv("int"), true);
         predefine_macro(ctx, sv("__x86_64__"), sv("1"), true);
         predefine_macro(ctx, sv("__x86_64"), sv("1"), true);
     } else if (target_aarch64(target)) {
@@ -596,7 +595,6 @@ static void pp_parser_init_macro(struct pp_parser *ctx)
         predefine_macro(ctx, sv("__CHAR32_TYPE__"), sv("unsigned int"), true);
         predefine_macro(ctx, sv("__PTRDIFF_TYPE__"), sv("long int"), true);
         predefine_macro(ctx, sv("__SIZE_TYPE__"), sv("long unsigned int"), true);
-        predefine_macro(ctx, sv("__WCHAR_TYPE__"), sv("unsigned int"), true);
     } else {
         unreachable();
     }
@@ -622,6 +620,13 @@ static void pp_parser_init_macro(struct pp_parser *ctx)
         predefine_macro(ctx, sv("__WINT_TYPE__"), sv("int"), true);
     } else {
         unreachable();
+    }
+
+    if (target_abi_aapcs64(target)) {
+        predefine_macro(ctx, sv("__WCHAR_TYPE__"), sv("unsigned int"), true);
+        predefine_macro(ctx, sv("__WCHAR_UNSIGNED__"), sv("1"), true);
+    } else {
+        predefine_macro(ctx, sv("__WCHAR_TYPE__"), sv("int"), true);
     }
 
     if (target_has_float128(target))

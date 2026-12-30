@@ -1954,7 +1954,7 @@ struct QualType *GetSizeType(struct ASTContext *ctx)
 
 struct QualType *GetWCharType(struct ASTContext *ctx)
 {
-    return target_aarch64(ctx->target) ? GetUIntType(ctx) : GetIntType(ctx);
+    return target_abi_aapcs64(ctx->target) ? GetUIntType(ctx) : GetIntType(ctx);
 }
 
 static struct QualType *GetVaListTagTypeSysvAmd64(struct ASTContext *ctx)

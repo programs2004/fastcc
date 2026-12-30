@@ -46,3 +46,8 @@ const char *string_select(int value)
 {
     return value ? "second" : "x";
 }
+
+long wide_character(int index)
+{
+    return L"second"[index];
+}
