@@ -131,8 +131,6 @@ struct token {
 
 void token_init(struct token *token, enum token_kind kind, struct SrcLoc Loc, struct sv lexeme);
 
-bool token_is_keyword(struct sv tt);
-
 void token_concat(struct arena *arena, struct token *token, struct token *append);
 
 static inline bool token_is(struct token *token, enum token_kind kind)

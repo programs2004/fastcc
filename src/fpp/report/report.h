@@ -41,10 +41,6 @@ enum report_color_mode {
 
 void report_color(enum report_color_mode mode);
 
-int report_printf(const char *restrict color, const char *restrict fmt, ...);
-
-int report_vprintf(const char *restrict color, const char *restrict fmt, va_list *arg);
-
 int report_fprintf(FILE *stream, const char *restrict color, const char *restrict fmt, ...);
 
 int report_vfprintf(FILE *stream, const char *restrict color, const char *restrict fmt, va_list *arg);

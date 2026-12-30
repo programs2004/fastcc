@@ -20,39 +20,11 @@ static bool report_should_use_color(FILE *stream)
     if (g_color_mode == REPORT_COLOR_OFF)
         return false;
 
-    int fd = -1;
-    if (stream == stdout)
-        fd = STDOUT_FILENO;
-    else if (stream == stderr)
-        fd = STDERR_FILENO;
-
-    if (fd < 0 || !isatty(fd))
-        return false;
-
-    if (getenv("NO_COLOR"))
+    if (!isatty(fileno(stream)) || getenv("NO_COLOR"))
         return false;
 
     const char *term = getenv("TERM");
-    if (!term || !strcmp(term, "dumb"))
-        return false;
-
-    return true;
-}
-
-int report_printf(const char *restrict color, const char *restrict fmt, ...)
-{
-    va_list ap;
-    va_start(ap);
-
-    int len = report_vprintf(color, fmt, &ap);
-    va_end(ap);
-
-    return len;
-}
-
-int report_vprintf(const char *restrict color, const char *restrict fmt, va_list *arg)
-{
-    return report_vfprintf(stdout, color, fmt, arg);
+    return term && strcmp(term, "dumb");
 }
 
 int report_fprintf(FILE *stream, const char *restrict color, const char *restrict fmt, ...)
@@ -82,7 +54,7 @@ int report_vfprintf(FILE *stream, const char *restrict color, const char *restri
     return len;
 }
 
-bool token_is_keyword(struct sv tt)
+static bool token_is_keyword(struct sv tt)
 {
     switch (tt.data[0]) {
     case 'a':
@@ -290,7 +262,7 @@ void report_print(struct report *ctx)
         fcc_fprintf(stderr, "%d warning generated.\n", num_warning);
 }
 
-static void report_location(struct report *ctx, struct SrcLoc Loc)
+static void report_location(struct SrcLoc Loc)
 {
     size_t len_pwd = 0;
     char pwd[4096];
@@ -318,72 +290,28 @@ static struct sv scan_ident(const char *str)
 
 static struct sv scan_number(const char *str)
 {
-    const char *p = str;
+    const char *end = str;
+    while (isalnum(*end) || *end == '.') {
+        bool exp = *end == 'e' || *end == 'E' || *end == 'p' || *end == 'P';
+        end++;
 
-    if (*p == '0' && (p[1] == 'b' || p[1] == 'B')) {
-        p += 2;
-
-        while (*p == '0' || *p == '1')
-            p++;
-
-        while (strchr("uUlL", *p))
-            p++;
-
-        return sv_new(str, p - str);
+        if (exp && (*end == '+' || *end == '-'))
+            end++;
     }
 
-    if (*p == '0' && (p[1] == 'x' || p[1] == 'X')) {
-        p += 2;
-
-        while (('0' <= *p && *p <= '9') || ('a' <= *p && *p <= 'f') || ('A' <= *p && *p <= 'F'))
-            p++;
-
-        while (strchr("uUlL", *p))
-            p++;
-
-        return sv_new(str, p - str);
-    }
-
-    while (isdigit(*p))
-        p++;
-
-    if (*p == '.') {
-        p++;
-
-        while (isdigit(*p))
-            p++;
-    }
-
-    if (*p == 'e' || *p == 'E') {
-        p++;
-
-        if (*p == '+' || *p == '-')
-            p++;
-
-        while (isdigit(*p))
-            p++;
-    }
-
-    while (strchr("fFuUlL", *p))
-        p++;
-
-    return sv_new(str, p - str);
+    return sv_new(str, end - str);
 }
 
-static void report_source_line(struct report *ctx, struct sv line)
+static void report_source_line(const char *p)
 {
-    size_t len = line.size;
-    const char *p = line.data;
-    const char *end = p + len;
-
-    while (p < end) {
+    while (*p && *p != '\n') {
         if (isalpha(*p) || (*p == '_')) {
             struct sv sv = scan_ident(p);
-            if (!token_is_keyword(sv))
-                fcc_fprintf(stderr, "%S", sv);
-            else
+            if (token_is_keyword(sv)) {
                 report_fprintf(stderr, AEC_BLUE, "%S", sv);
-
+            } else {
+                fcc_fprintf(stderr, "%S", sv);
+            }
             p += sv.size;
         } else if (isdigit(*p)) {
             struct sv sv = scan_number(p);
@@ -397,19 +325,11 @@ static void report_source_line(struct report *ctx, struct sv line)
 
 static void report_source(struct report *ctx, struct SrcLoc Loc)
 {
-    struct source *src = source_get(ctx->source_map, Loc.path);
-    if (!src)
+    if (!source_get(ctx->source_map, Loc.path))
         return;
 
-    const char *start = Loc.start;
-    const char *end = start;
-
-    while (*end && *end != '\n')
-        end++;
-
     fcc_fprintf(stderr, "    %zu | ", Loc.line);
-
-    report_source_line(ctx, sv_new(start, end - start));
+    report_source_line(Loc.start);
     fcc_fprintf(stderr, "\n");
 
     int len_lineno = fcc_snprintf(nullptr, 0, "%zu", Loc.line);
@@ -424,7 +344,7 @@ static void report_source(struct report *ctx, struct SrcLoc Loc)
 void report_verror(struct report *ctx, struct SrcLoc Loc, const char *fmt, va_list *args)
 {
     ctx->num_error++;
-    report_location(ctx, Loc);
+    report_location(Loc);
 
     report_fprintf(stderr, AEC_RED_BOLD, "error: ");
     report_vfprintf(stderr, AEC_BOLD, fmt, args);
@@ -448,7 +368,7 @@ void report_vwarning(struct report *ctx, struct SrcLoc Loc, const char *fmt, va_
         return;
 
     ctx->num_warning++;
-    report_location(ctx, Loc);
+    report_location(Loc);
 
     report_fprintf(stderr, AEC_MAGENTA_BOLD, "warning: ");
     report_vfprintf(stderr, AEC_BOLD, fmt, args);
@@ -468,7 +388,7 @@ void report_warning(struct report *ctx, struct SrcLoc Loc, const char *fmt, ...)
 
 void report_note(struct report *ctx, struct SrcLoc Loc, const char *fmt, ...)
 {
-    report_location(ctx, Loc);
+    report_location(Loc);
     report_fprintf(stderr, AEC_CYAN_BOLD, "note: ");
 
     va_list args;

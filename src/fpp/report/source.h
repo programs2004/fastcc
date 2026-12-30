@@ -51,19 +51,11 @@ struct source {
 
 bool source_is_system(struct source_map *ctx, const char *path);
 
-struct source *source_new(struct source_map *ctx, const char *path, const char *content, size_t num_bytes,
-                          bool is_system);
-
-struct source *source_new_binary(struct source_map *ctx, const char *path, const unsigned char *content,
-                                 size_t num_bytes);
-
 struct source *source_from(struct source_map *ctx, const char *path, bool is_system);
 
 struct source *source_from_stdin(struct source_map *ctx);
 
 struct source *source_from_binary(struct source_map *ctx, const char *path, size_t num_bytes);
-
-void source_put(struct source_map *ctx, struct source *node);
 
 struct source *source_get(struct source_map *ctx, const char *path);
 
