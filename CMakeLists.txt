@@ -74,3 +74,15 @@ file(CREATE_LINK "${PROJECT_SOURCE_DIR}/include" "${CMAKE_RUNTIME_OUTPUT_DIRECTO
 add_subdirectory(src/fpp)
 add_subdirectory(src/fcc)
 add_subdirectory(src/fbe)
+
+set_target_properties(fbe_llvm PROPERTIES INSTALL_RPATH_USE_LINK_PATH ON)
+set_target_properties(fbe_cranelift PROPERTIES INSTALL_RPATH "$<IF:$<PLATFORM_ID:Darwin>,@loader_path,$ORIGIN>")
+
+install(TARGETS fcc fbe_llvm fbe_cranelift DESTINATION lib/fcc)
+install(IMPORTED_RUNTIME_ARTIFACTS Cranelift::Cranelift DESTINATION lib/fcc)
+install(DIRECTORY include DESTINATION lib/fcc FILES_MATCHING PATTERN "*.h")
+install(CODE [[
+    set(bindir "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin")
+    file(MAKE_DIRECTORY "${bindir}")
+    file(CREATE_LINK "../lib/fcc/fcc" "${bindir}/fcc" SYMBOLIC)
+]])

@@ -10,6 +10,7 @@ cargo_root := root / "cranelift-c/target" / host
 cranelift_dir := cargo_root / "release"
 build_stage1 := "build/stage1"
 build_stage2 := "build/stage2"
+prefix := absolute_path(env("PREFIX", "/usr/local"))
 
 # Build or clean Cranelift for the current host.
 [arg("action", pattern="build|clean")]
@@ -52,6 +53,15 @@ bootstrap profile="Debug" backend="-fllvm" run_tests="false": (build profile) &&
         -DCMAKE_C_FLAGS={{ backend }} \
         .
     cmake --build {{ build_stage2 }} --clean-first
+
+# Build Stage 1 in Release mode and install it under PREFIX.
+install: (build "Release") uninstall
+    cmake --install {{ build_stage1 }} --prefix {{ quote(prefix) }}
+
+# Remove the files installed by fastcc under PREFIX.
+uninstall:
+    rm -rf "${DESTDIR:-}"{{ quote(prefix / "lib/fcc") }}
+    rm -f "${DESTDIR:-}"{{ quote(prefix / "bin/fcc") }}
 
 clean:
     rm -f compile_commands.json
