@@ -1144,11 +1144,6 @@ void codegen_branch_expr(struct codegen *ctx, struct Expr *expr, struct HirBlock
         auto derived = container_of(expr, struct BinaryExpr, expr);
 
         switch (derived->opcode) {
-        case BE_Comma:
-            codegen_ignored_expr(ctx, derived->LHS);
-            codegen_branch_expr(ctx, derived->RHS, bb_true, bb_false);
-            return;
-
         case BE_LAnd: {
             bool LHS;
             if (expr_evaluate_bool(ctx->ast, derived->LHS, &LHS) && LHS) {

@@ -132,6 +132,19 @@ void initialize_empty_va_arg(__builtin_va_list ap)
     struct Empty value = __builtin_va_arg(ap, struct Empty);
 }
 
+int branch_comma(int lhs, int rhs)
+{
+    if ((lhs, !rhs)) {
+        return 1;
+    }
+
+    while ((lhs, lhs && rhs)) {
+        lhs--;
+    }
+
+    return lhs;
+}
+
 long initialize_array_tail(int value)
 {
     long array[3][3] = {{value, 1, 1}};
