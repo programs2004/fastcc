@@ -209,10 +209,9 @@ struct HirType *hir_type_complex(struct HirModule *ctx, struct HirType *elem)
 
 struct HirType *hir_type_array(struct HirModule *ctx, struct HirType *elem, u64 count)
 {
-    u64 bytes = ALIGN(DIV_ROUND_UP(elem->size, 8), elem->alignment) * 8;
     struct HirArrayType *new = arena_bump(&ctx->arena, sizeof *new);
     new->kind = HIR_TYPE_ARRAY;
-    new->size = bytes * count;
+    new->size = hir_type_sizeof(elem) * 8 * count;
     new->elem = elem;
     new->count = count;
     new->alignment = elem->alignment;
@@ -228,7 +227,6 @@ struct HirFieldInfo *hir_type_field(struct HirModule *ctx, struct HirType *type,
     new->offset = offset;
     new->IsBitField = IsBitField;
     new->IsUnnamedBitField = IsUnnamedBitField;
-    INIT_LIST_HEAD(&new->node);
     return new;
 }
 
@@ -245,9 +243,6 @@ static struct HirFieldInfo *hir_type_field_at(struct HirRecordType *type, size_t
 
 static bool hir_type_signed(struct HirType *type)
 {
-    if (hir_type_is_bool(type))
-        return false;
-
     if (!hir_type_is_integer(type))
         return false;
 
@@ -2693,11 +2688,10 @@ struct HirValue *hir_emit_complex_imag(struct HirBuilder *ctx, struct HirValue *
 struct HirValue *hir_emit_complex_imag_ptr(struct HirBuilder *ctx, struct HirValue *addr)
 {
     struct HirType *pointee = hir_type_pointee(addr->type);
+    auto complex = container_of(pointee, struct HirComplexType, type);
+
     if (!pointee || !hir_type_is_complex(pointee))
         report_fatal_error("HIR 'complex_imag_ptr' requires a pointer to a complex type");
-
-    auto pointer = container_of(addr->type, struct HirPointerType, type);
-    auto complex = container_of(pointer->pointee, struct HirComplexType, type);
 
     struct HirType *type = hir_type_pointer(ctx->module, complex->elem);
     return hir_unary(ctx, HIR_INST_COMPLEX_IMAG_PTR, type, addr);
@@ -2720,11 +2714,10 @@ struct HirValue *hir_emit_complex_real(struct HirBuilder *ctx, struct HirValue *
 struct HirValue *hir_emit_complex_real_ptr(struct HirBuilder *ctx, struct HirValue *addr)
 {
     struct HirType *pointee = hir_type_pointee(addr->type);
+    auto complex = container_of(pointee, struct HirComplexType, type);
+
     if (!pointee || !hir_type_is_complex(pointee))
         report_fatal_error("HIR 'complex_real_ptr' requires a pointer to a complex type");
-
-    auto pointer = container_of(addr->type, struct HirPointerType, type);
-    auto complex = container_of(pointer->pointee, struct HirComplexType, type);
 
     struct HirType *type = hir_type_pointer(ctx->module, complex->elem);
     return hir_unary(ctx, HIR_INST_COMPLEX_REAL_PTR, type, addr);
@@ -3004,9 +2997,9 @@ struct HirValue *hir_emit_get_element(struct HirBuilder *ctx, struct HirValue *a
     if (!hir_type_is_integer(index->type))
         report_fatal_error("HIR 'get_element' requires a scalar integer index");
 
-    auto pointer = container_of(addr->type, struct HirPointerType, type);
-    auto array = container_of(pointer->pointee, struct HirArrayType, type);
+    auto array = container_of(pointee, struct HirArrayType, type);
     struct HirType *type = hir_type_pointer(ctx->module, array->elem);
+
     if (block_terminated(ctx))
         return hir_value_new(ctx->module, HIR_VALUE_POISON, type);
 
@@ -3020,11 +3013,11 @@ struct HirValue *hir_emit_get_element(struct HirBuilder *ctx, struct HirValue *a
 struct HirValue *hir_emit_get_member(struct HirBuilder *ctx, struct HirValue *addr, size_t index)
 {
     struct HirType *pointee = hir_type_pointee(addr->type);
+    auto record = container_of(pointee, struct HirRecordType, type);
+
     if (!pointee || !hir_type_is_record(pointee))
         report_fatal_error("HIR 'get_member' requires a pointer to a struct or union");
 
-    auto pointer = container_of(addr->type, struct HirPointerType, type);
-    auto record = container_of(pointer->pointee, struct HirRecordType, type);
     if (index >= list_count_nodes(&record->fields))
         report_fatal_error("HIR 'get_member' requires an index within the fields");
 
