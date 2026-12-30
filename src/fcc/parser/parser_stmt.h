@@ -24,8 +24,6 @@ struct Stmt *parse_default_stmt(struct parser *ctx, enum StmtContext stmt_ctx);
 
 struct Stmt *parse_decl_stmt(struct parser *ctx, struct list_head *attrs);
 
-struct Stmt *parse_block_item(struct parser *ctx);
-
 struct Stmt *parse_compound_stmt(struct parser *ctx);
 
 struct Stmt *parse_null_stmt(struct parser *ctx);

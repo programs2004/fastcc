@@ -104,10 +104,7 @@ struct Expr *parse_braced_initializer(struct parser *ctx)
 
     LIST_HEAD(inits);
 
-    do {
-        if (lexer_is(ctx->lexer, RightBraceToken))
-            break;
-
+    while (!lexer_is(ctx->lexer, RightBraceToken)) {
         struct Expr *expr;
         if (lexer_is(ctx->lexer, DotToken) || lexer_is(ctx->lexer, LeftSquareToken)) {
             expr = parse_designated_initializer(ctx);
@@ -119,7 +116,10 @@ struct Expr *parse_braced_initializer(struct parser *ctx)
             return nullptr;
 
         list_add_tail(&expr->node, &inits);
-    } while (lexer_match(ctx->lexer, CommaToken));
+
+        if (!lexer_match(ctx->lexer, CommaToken))
+            break;
+    }
 
     if (!lexer_match(ctx->lexer, RightBraceToken)) {
         lexer_error(ctx->lexer, "expected '}'");
@@ -146,77 +146,37 @@ struct Expr *parse_initializer(struct parser *ctx)
 static bool token_is_float(struct sv tt)
 {
     const char *p = tt.data;
-    if (*p == '+' || *p == '-')
-        p++;
+    bool is_hex = p[0] == '0' && (p[1] == 'x' || p[1] == 'X');
 
-    bool is_hex = false;
-    if ((*p == '0') && (p[1] == 'x' || p[1] == 'X')) {
-        p += 2;
-        is_hex = true;
-    }
-
-    const char *end = tt.data + tt.size;
-    for (; p != end; p++) {
-        if (*p == '.')
+    for (size_t i = 0; i < tt.size; i++) {
+        if (p[i] == '.' || p[i] == 'p' || p[i] == 'P')
             return true;
 
-        if (*p == 'p' || *p == 'P')
-            return true;
-
-        if (!is_hex && (*p == 'e' || *p == 'E'))
+        if (!is_hex && (p[i] == 'e' || p[i] == 'E'))
             return true;
     }
 
     return false;
 }
 
-enum FloatSuffix {
-    FS_None,
-    FS_F,
-    FS_L,
-    FS_F16,
-    FS_Q,
-};
-
-static bool parse_float_suffix(struct sv suffix, enum FloatSuffix *kind)
+static struct QualType *type_from_float_suffix(struct parser *ctx, struct sv suffix)
 {
     if (sv_empty(suffix))
-        *kind = FS_None;
-    else if (!sv_strcmp(suffix, sv("f")) || !sv_strcmp(suffix, sv("F")))
-        *kind = FS_F;
-    else if (!sv_strcmp(suffix, sv("l")) || !sv_strcmp(suffix, sv("L")))
-        *kind = FS_L;
-    else if (!sv_strcmp(suffix, sv("f16")) || !sv_strcmp(suffix, sv("F16")))
-        *kind = FS_F16;
-    else if (!sv_strcmp(suffix, sv("q")) || !sv_strcmp(suffix, sv("Q")))
-        *kind = FS_Q;
-    else
-        return false;
-
-    return true;
-}
-
-static struct QualType *from_float_suffix(struct parser *ctx, struct SrcLoc Loc, enum FloatSuffix kind)
-{
-    switch (kind) {
-    case FS_None:
         return GetDoubleType(ctx->ast);
 
-    case FS_F:
+    if (!sv_strcmp(suffix, sv("f")) || !sv_strcmp(suffix, sv("F")))
         return GetFloatType(ctx->ast);
 
-    case FS_L:
+    if (!sv_strcmp(suffix, sv("l")) || !sv_strcmp(suffix, sv("L")))
         return GetLongDoubleType(ctx->ast);
 
-    case FS_F16:
+    if (!sv_strcmp(suffix, sv("f16")) || !sv_strcmp(suffix, sv("F16")))
         return GetFloat16Type(ctx->ast);
 
-    case FS_Q:
+    if (!sv_strcmp(suffix, sv("q")) || !sv_strcmp(suffix, sv("Q")))
         return GetFloat128Type(ctx->ast);
 
-    default:
-        return CreateErrorType(ctx->ast);
-    }
+    return nullptr;
 }
 
 static struct sv float_suffix(struct sv number)
@@ -268,14 +228,8 @@ static struct sv float_suffix(struct sv number)
 static struct Expr *parse_float_number(struct parser *ctx, struct SrcLoc Loc, struct sv number)
 {
     struct sv suffix = float_suffix(number);
+    struct QualType *type = type_from_float_suffix(ctx, suffix);
 
-    enum FloatSuffix suffix_ty = FS_None;
-    if (!parse_float_suffix(suffix, &suffix_ty)) {
-        report_error(ctx->report, Loc, "invalid suffix '%S' on floating constant", suffix);
-        return nullptr;
-    }
-
-    struct QualType *type = from_float_suffix(ctx, Loc, suffix_ty);
     if (type_invalid(type)) {
         report_error(ctx->report, Loc, "invalid suffix '%S' on floating constant", suffix);
         return nullptr;
@@ -339,7 +293,7 @@ static struct QualType *from_integer_suffix(struct parser *ctx, enum IntegerSuff
         return CreateBitintType(ctx->ast, mps_log2(value) + 1, true);
 
     default:
-        return CreateErrorType(ctx->ast);
+        unreachable();
     }
 }
 
@@ -355,20 +309,7 @@ static struct Expr *parse_integer_number(struct parser *ctx, struct SrcLoc Loc, 
     }
 
     struct QualType *type = from_integer_suffix(ctx, kind, value);
-    if (type_invalid(type)) {
-        report_error(ctx->report, Loc, "invalid suffix '%S' on integer constant", suffix);
-        return nullptr;
-    }
-
     return CreateIntegerLiteral(ctx->ast, Loc, type, value);
-}
-
-static struct Expr *parse_number(struct parser *ctx, struct SrcLoc Loc, struct sv lexeme)
-{
-    if (token_is_float(lexeme))
-        return parse_float_number(ctx, Loc, lexeme);
-
-    return parse_integer_number(ctx, Loc, lexeme);
 }
 
 struct Assoc *parse_generic_assoc(struct parser *ctx)
@@ -418,13 +359,16 @@ bool parse_generic_assocs(struct parser *ctx, struct list_head *assocs)
      *     generic-association-list , generic-association
      */
 
-    do {
+    while (true) {
         struct Assoc *item = parse_generic_assoc(ctx);
         if (!item)
             return false;
 
         list_add_tail(&item->node, assocs);
-    } while (lexer_match(ctx->lexer, CommaToken));
+
+        if (!lexer_match(ctx->lexer, CommaToken))
+            break;
+    }
 
     return true;
 }
@@ -470,79 +414,59 @@ struct Expr *parse_generic_expr(struct parser *ctx)
     return CreateGenericExpr(ctx->ast, tt.Loc, cond, &assocs);
 }
 
-struct OffsetOfBuilder {
-    struct ASTContext *ast;
-    struct QualType *type;
-    struct list_head nodes;
-};
-
-static void offsetof_builder_init(struct OffsetOfBuilder *builder, struct ASTContext *ast, struct QualType *type)
+static bool offsetof_field(struct parser *ctx, struct QualType **type, struct SrcLoc Loc, const char *symbol,
+                           struct list_head *nodes)
 {
-    builder->ast = ast;
-    builder->type = type;
-    INIT_LIST_HEAD(&builder->nodes);
-}
-
-static bool offsetof_builder_field(struct parser *ctx, struct OffsetOfBuilder *builder, struct SrcLoc Loc,
-                                   const char *symbol)
-{
-    struct Type *type = type_canonical(builder->type->base);
-    if (!IsRecordType(type)) {
-        report_error(builder->ast->report, Loc, "offsetof requires struct, union, or class type, '%T' invalid",
-                     builder->type);
+    struct Type *canon = type_canonical((*type)->base);
+    if (!IsRecordType(canon)) {
+        report_error(ctx->report, Loc, "offsetof requires struct, union, or class type, '%T' invalid", *type);
         return false;
     }
 
-    auto record_ty = container_of(type, struct RecordType, type);
+    auto record_ty = container_of(canon, struct RecordType, type);
     struct RecordDecl *record = type_record_decl(record_ty);
 
     struct ValueDecl *member = record_lookup(record, symbol);
     if (!member) {
-        report_error(builder->ast->report, Loc, "no member named '%s' in '%s'", symbol, record->symbol);
+        report_error(ctx->report, Loc, "no member named '%s' in '%s'", symbol, record->symbol);
         return false;
     }
 
     struct FieldDecl *field = field_canonical(member);
     if (field->bits) {
-        report_error(builder->ast->report, Loc, "cannot compute offset of bit-field '%s'", field->symbol);
+        report_error(ctx->report, Loc, "cannot compute offset of bit-field '%s'", field->symbol);
         return false;
-    }
-
-    builder->type = field->type;
-
-    if (member->kind == FieldDecl) {
-        struct OffsetOfNode *node = CreateOffsetOfNode(builder->ast, nullptr, field);
-        list_add_tail(&node->node, &builder->nodes);
-        return true;
     }
 
     if (member->kind == IndirectFieldDecl) {
         auto indirect = container_of(member, struct IndirectFieldDecl, decl);
         for (size_t i = 0; i < indirect->num_paths; i++) {
-            struct OffsetOfNode *node = CreateOffsetOfNode(builder->ast, nullptr, indirect->paths[i]);
-            list_add_tail(&node->node, &builder->nodes);
+            struct OffsetOfNode *node = CreateOffsetOfNode(ctx->ast, nullptr, indirect->paths[i]);
+            list_add_tail(&node->node, nodes);
         }
-
-        return true;
+    } else {
+        struct OffsetOfNode *node = CreateOffsetOfNode(ctx->ast, nullptr, field);
+        list_add_tail(&node->node, nodes);
     }
 
-    unreachable();
+    *type = field->type;
+    return true;
 }
 
-static bool offsetof_builder_index(struct parser *ctx, struct OffsetOfBuilder *builder, struct Expr *index)
+static bool offsetof_index(struct parser *ctx, struct QualType **type, struct Expr *index, struct list_head *nodes)
 {
-    LValueConversion(builder->ast, &index);
+    LValueConversion(ctx->ast, &index);
 
-    struct Type *canon = type_canonical(builder->type->base);
+    struct Type *canon = type_canonical((*type)->base);
     if (!IsArrayType(canon)) {
-        report_error(builder->ast->report, index->Loc, "subscripted value is not an array");
+        report_error(ctx->report, index->Loc, "subscripted value is not an array");
         return false;
     }
 
-    builder->type = GetElementType(builder->ast, builder->type);
+    struct OffsetOfNode *node = CreateOffsetOfNode(ctx->ast, index, nullptr);
+    list_add_tail(&node->node, nodes);
 
-    struct OffsetOfNode *node = CreateOffsetOfNode(builder->ast, index, nullptr);
-    list_add_tail(&node->node, &builder->nodes);
+    *type = GetElementType(ctx->ast, *type);
     return true;
 }
 
@@ -577,61 +501,41 @@ struct Expr *parse_builtin_offsetof(struct parser *ctx)
         return nullptr;
     }
 
-    struct OffsetOfBuilder builder;
-    offsetof_builder_init(&builder, ctx->ast, type);
-
-    struct token ident = ctx->lexer->current;
-    if (!lexer_match(ctx->lexer, IdentToken)) {
-        lexer_error(ctx->lexer, "expected identifier");
-        parser_skip(ctx, StopAtSemi | ConsumeAtParen);
-        return nullptr;
-    }
-
-    if (!offsetof_builder_field(ctx, &builder, ident.Loc, ident.lexeme.data)) {
-        parser_skip(ctx, StopAtSemi | ConsumeAtParen);
-        return nullptr;
-    }
+    LIST_HEAD(nodes);
+    struct QualType *member = type;
 
     while (true) {
-        if (lexer_is(ctx->lexer, RightParenToken))
-            break;
-
-        if (lexer_match(ctx->lexer, DotToken)) {
-            struct token ident = ctx->lexer->current;
-            if (!lexer_match(ctx->lexer, IdentToken)) {
-                lexer_error(ctx->lexer, "expected identifier");
-                parser_skip(ctx, StopAtSemi | ConsumeAtParen);
-                return nullptr;
-            }
-
-            if (!offsetof_builder_field(ctx, &builder, ident.Loc, ident.lexeme.data)) {
-                parser_skip(ctx, StopAtSemi | ConsumeAtParen);
-                return nullptr;
-            }
-
-            continue;
+        struct token ident = ctx->lexer->current;
+        if (!lexer_match(ctx->lexer, IdentToken)) {
+            lexer_error(ctx->lexer, "expected identifier");
+            parser_skip(ctx, StopAtSemi | ConsumeAtParen);
+            return nullptr;
         }
 
-        if (lexer_match(ctx->lexer, LeftSquareToken)) {
+        if (!offsetof_field(ctx, &member, ident.Loc, ident.lexeme.data, &nodes)) {
+            parser_skip(ctx, StopAtSemi | ConsumeAtParen);
+            return nullptr;
+        }
+
+        while (lexer_match(ctx->lexer, LeftSquareToken)) {
             struct Expr *index = parse_expr(ctx);
             if (expr_invalid(index))
                 return nullptr;
 
             if (!lexer_match(ctx->lexer, RightSquareToken)) {
-                lexer_error(ctx->lexer, "expected ']' ");
+                lexer_error(ctx->lexer, "expected ']'");
                 parser_skip(ctx, StopAtSemi | ConsumeAtParen);
                 return nullptr;
             }
 
-            if (!offsetof_builder_index(ctx, &builder, index)) {
+            if (!offsetof_index(ctx, &member, index, &nodes)) {
                 parser_skip(ctx, StopAtSemi | ConsumeAtParen);
                 return nullptr;
             }
-
-            continue;
         }
 
-        break;
+        if (!lexer_match(ctx->lexer, DotToken))
+            break;
     }
 
     if (!lexer_match(ctx->lexer, RightParenToken)) {
@@ -640,67 +544,58 @@ struct Expr *parse_builtin_offsetof(struct parser *ctx)
         return nullptr;
     }
 
-    return CreateOffsetOfExpr(ctx->ast, tt.Loc, type, &builder.nodes);
+    return CreateOffsetOfExpr(ctx->ast, tt.Loc, type, &nodes);
+}
+
+static struct Expr *parse_expr_and_type(struct parser *ctx, struct QualType **type)
+{
+    if (!lexer_match(ctx->lexer, LeftParenToken)) {
+        lexer_error(ctx->lexer, "expected '('");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
+    struct Expr *expr = parse_assign_expr(ctx);
+    if (expr_invalid(expr))
+        return nullptr;
+
+    if (!lexer_match(ctx->lexer, CommaToken)) {
+        lexer_error(ctx->lexer, "expected ','");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
+    *type = parse_type_name(ctx);
+    if (type_invalid(*type))
+        return nullptr;
+
+    if (!lexer_match(ctx->lexer, RightParenToken)) {
+        lexer_error(ctx->lexer, "expected ')'");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
+    return expr;
 }
 
 static struct Expr *parse_va_arg_expr(struct parser *ctx, struct SrcLoc Loc)
 {
-    if (!lexer_match(ctx->lexer, LeftParenToken)) {
-        lexer_error(ctx->lexer, "expected '('");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
+    struct QualType *type;
+    struct Expr *expr = parse_expr_and_type(ctx, &type);
 
-    struct Expr *ap = parse_assign_expr(ctx);
-    if (expr_invalid(ap))
+    if (expr_invalid(expr))
         return nullptr;
 
-    if (!lexer_match(ctx->lexer, CommaToken)) {
-        lexer_error(ctx->lexer, "expected ','");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
-
-    struct QualType *type = parse_type_name(ctx);
-    if (type_invalid(type))
-        return nullptr;
-
-    if (!lexer_match(ctx->lexer, RightParenToken)) {
-        lexer_error(ctx->lexer, "expected ')'");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
-
-    return CreateVaArgExpr(ctx->ast, Loc, ap, type);
+    return CreateVaArgExpr(ctx->ast, Loc, expr, type);
 }
 
 static struct Expr *parse_convert_vector_expr(struct parser *ctx, struct SrcLoc Loc)
 {
-    if (!lexer_match(ctx->lexer, LeftParenToken)) {
-        lexer_error(ctx->lexer, "expected '('");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
+    struct QualType *type;
+    struct Expr *sub = parse_expr_and_type(ctx, &type);
 
-    struct Expr *sub = parse_assign_expr(ctx);
     if (expr_invalid(sub))
         return nullptr;
-
-    if (!lexer_match(ctx->lexer, CommaToken)) {
-        lexer_error(ctx->lexer, "expected ','");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
-
-    struct QualType *type = parse_type_name(ctx);
-    if (type_invalid(type))
-        return nullptr;
-
-    if (!lexer_match(ctx->lexer, RightParenToken)) {
-        lexer_error(ctx->lexer, "expected ')'");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
 
     return CreateConvertVectorExpr(ctx->ast, Loc, sub, type);
 }
@@ -714,16 +609,8 @@ static struct Expr *parse_shuffle_vector_expr(struct parser *ctx, struct SrcLoc 
     }
 
     LIST_HEAD(args);
-    if (!lexer_is(ctx->lexer, RightParenToken) && !parse_argument_exprs(ctx, &args)) {
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
+    if (!parse_argument_exprs(ctx, &args))
         return nullptr;
-    }
-
-    if (!lexer_match(ctx->lexer, RightParenToken)) {
-        lexer_error(ctx->lexer, "expected ')'");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
 
     size_t num_args = list_count_nodes(&args);
     if (num_args < 2) {
@@ -751,16 +638,16 @@ struct Expr *parse_primary_expr(struct parser *ctx)
      *     generic-expression
      */
 
-    assert(!lexer_is(ctx->lexer, LeftParenToken) && "unexpected '('");
-
-    if (lexer_is(ctx->lexer, GenericToken))
-        return parse_generic_expr(ctx);
-
-    if (lexer_is(ctx->lexer, OffsetofToken))
-        return parse_builtin_offsetof(ctx);
+    assert(!lexer_is(ctx->lexer, LeftParenToken));
 
     struct token tt = ctx->lexer->current;
     switch (tt.kind) {
+    case GenericToken:
+        return parse_generic_expr(ctx);
+
+    case OffsetofToken:
+        return parse_builtin_offsetof(ctx);
+
     case TrueToken:
         lexer_advance(ctx->lexer);
         return CreateBoolLiteral(ctx->ast, tt.Loc, true);
@@ -773,18 +660,19 @@ struct Expr *parse_primary_expr(struct parser *ctx)
         lexer_advance(ctx->lexer);
         return CreateNullptrLiteral(ctx->ast, tt.Loc);
 
-    case CharacterToken: {
+    case CharacterToken:
         lexer_advance(ctx->lexer);
         return CreateCharacterLiteral(ctx->ast, tt.Loc, sv_strtoc(tt.lexeme));
-    }
 
     case NumberToken:
         lexer_advance(ctx->lexer);
-        return parse_number(ctx, tt.Loc, tt.lexeme);
+        if (token_is_float(tt.lexeme))
+            return parse_float_number(ctx, tt.Loc, tt.lexeme);
+
+        return parse_integer_number(ctx, tt.Loc, tt.lexeme);
 
     case StringToken: {
         lexer_advance(ctx->lexer);
-
         struct sv value = sv_string_literal(tt.lexeme);
         if (tt.lexeme.data[0] == 'L')
             return CreateWideStringLiteral(ctx->ast, tt.Loc, value);
@@ -807,10 +695,7 @@ struct Expr *parse_primary_expr(struct parser *ctx)
         struct Decl *decl = parser_get(ctx, tt.lexeme.data, NS_IDENT);
         if (!decl) {
             struct FunctionDecl *fn_decl = ctx->fn_scope.fn_decl;
-            if (fn_decl && !sv_strcmp(tt.lexeme, sv("__func__")))
-                return CreatePredefinedExpr(ctx->ast, tt.Loc, fn_decl->symbol);
-
-            if (fn_decl && !sv_strcmp(tt.lexeme, sv("__FUNCTION__")))
+            if (fn_decl && (!sv_strcmp(tt.lexeme, sv("__func__")) || !sv_strcmp(tt.lexeme, sv("__FUNCTION__"))))
                 return CreatePredefinedExpr(ctx->ast, tt.Loc, fn_decl->symbol);
 
             report_error(ctx->report, tt.Loc, "use of undeclared identifier '%S'", tt.lexeme);
@@ -842,9 +727,9 @@ struct Expr *parse_postfix_expr(struct parser *ctx, struct Expr *LHS)
      *     postfix-expression --
      */
 
-    assert(!expr_invalid(LHS) && "LHS must not be null");
+    assert(!expr_invalid(LHS));
 
-    while (!lexer_eof(ctx->lexer)) {
+    while (true) {
         struct token tt = ctx->lexer->current;
         switch (tt.kind) {
         case LeftSquareToken: {
@@ -868,34 +753,14 @@ struct Expr *parse_postfix_expr(struct parser *ctx, struct Expr *LHS)
             lexer_advance(ctx->lexer);
 
             LIST_HEAD(args);
-            if (!lexer_is(ctx->lexer, RightParenToken) && !parse_argument_exprs(ctx, &args)) {
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
+            if (!parse_argument_exprs(ctx, &args))
                 return nullptr;
-            }
-
-            if (!lexer_match(ctx->lexer, RightParenToken)) {
-                lexer_error(ctx->lexer, "expected ')'");
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return nullptr;
-            }
 
             LHS = CreateCallExpr(ctx->ast, tt.Loc, LHS, &args);
             break;
         }
 
-        case DotToken: {
-            lexer_advance(ctx->lexer);
-
-            struct token ident = ctx->lexer->current;
-            if (!lexer_match(ctx->lexer, IdentToken)) {
-                lexer_error(ctx->lexer, "expected identifier");
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return nullptr;
-            }
-            LHS = CreateMemberExpr(ctx->ast, tt.Loc, false, LHS, ident.lexeme.data);
-            break;
-        }
-
+        case DotToken:
         case ArrowToken: {
             lexer_advance(ctx->lexer);
 
@@ -906,28 +771,25 @@ struct Expr *parse_postfix_expr(struct parser *ctx, struct Expr *LHS)
                 return nullptr;
             }
 
-            LHS = CreateMemberExpr(ctx->ast, tt.Loc, true, LHS, ident.lexeme.data);
+            bool arrow = token_is(&tt, ArrowToken);
+            LHS = CreateMemberExpr(ctx->ast, tt.Loc, arrow, LHS, ident.lexeme.data);
             break;
         }
 
-        case IncrementToken: {
+        case IncrementToken:
             lexer_advance(ctx->lexer);
             LHS = CreateUnaryExpr(ctx->ast, tt.Loc, UE_PostInc, LHS);
             break;
-        }
 
-        case DecrementToken: {
+        case DecrementToken:
             lexer_advance(ctx->lexer);
             LHS = CreateUnaryExpr(ctx->ast, tt.Loc, UE_PostDec, LHS);
             break;
-        }
 
         default:
             return LHS;
         }
     }
-
-    return LHS;
 }
 
 bool parse_argument_exprs(struct parser *ctx, struct list_head *exprs)
@@ -938,13 +800,27 @@ bool parse_argument_exprs(struct parser *ctx, struct list_head *exprs)
      *     argument-expression-list , assignment-expression
      */
 
-    do {
+    if (lexer_match(ctx->lexer, RightParenToken))
+        return true;
+
+    while (true) {
         struct Expr *item = parse_assign_expr(ctx);
-        if (expr_invalid(item))
+        if (expr_invalid(item)) {
+            parser_skip(ctx, StopAtSemi | StopAtBrace);
             return false;
+        }
 
         list_add_tail(&item->node, exprs);
-    } while (lexer_match(ctx->lexer, CommaToken));
+
+        if (!lexer_match(ctx->lexer, CommaToken))
+            break;
+    }
+
+    if (!lexer_match(ctx->lexer, RightParenToken)) {
+        lexer_error(ctx->lexer, "expected ')'");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return false;
+    }
 
     return true;
 }
@@ -1043,9 +919,9 @@ struct Expr *parse_unary_expr(struct parser *ctx)
      *     & * + - ~ !
      */
 
-    struct Expr *expr;
     struct token op = ctx->lexer->current;
 
+    struct Expr *expr;
     switch (op.kind) {
     case AmpersandToken:
         lexer_advance(ctx->lexer);
@@ -1130,7 +1006,7 @@ struct Expr *parse_unary_expr(struct parser *ctx)
     default:
         expr = parse_primary_expr(ctx);
         if (expr_invalid(expr))
-            return expr;
+            return nullptr;
 
         return parse_postfix_expr(ctx, expr);
     }
@@ -1193,10 +1069,10 @@ static struct Expr *parse_mul_expr(struct parser *ctx)
     if (expr_invalid(LHS))
         return nullptr;
 
-    while (!lexer_eof(ctx->lexer)) {
-        struct Expr *RHS;
+    while (true) {
         struct token op = ctx->lexer->current;
 
+        struct Expr *RHS;
         switch (op.kind) {
         case AsteriskToken:
             lexer_advance(ctx->lexer);
@@ -1232,8 +1108,6 @@ static struct Expr *parse_mul_expr(struct parser *ctx)
             return LHS;
         }
     }
-
-    return LHS;
 }
 
 static struct Expr *parse_add_expr(struct parser *ctx)
@@ -1249,10 +1123,10 @@ static struct Expr *parse_add_expr(struct parser *ctx)
     if (expr_invalid(LHS))
         return nullptr;
 
-    while (!lexer_eof(ctx->lexer)) {
-        struct Expr *RHS;
+    while (true) {
         struct token op = ctx->lexer->current;
 
+        struct Expr *RHS;
         switch (op.kind) {
         case PlusToken:
             lexer_advance(ctx->lexer);
@@ -1278,8 +1152,6 @@ static struct Expr *parse_add_expr(struct parser *ctx)
             return LHS;
         }
     }
-
-    return LHS;
 }
 
 static struct Expr *parse_shift_expr(struct parser *ctx)
@@ -1295,10 +1167,10 @@ static struct Expr *parse_shift_expr(struct parser *ctx)
     if (expr_invalid(LHS))
         return nullptr;
 
-    while (!lexer_eof(ctx->lexer)) {
-        struct Expr *RHS;
+    while (true) {
         struct token op = ctx->lexer->current;
 
+        struct Expr *RHS;
         switch (op.kind) {
         case LeftShiftToken:
             lexer_advance(ctx->lexer);
@@ -1324,8 +1196,6 @@ static struct Expr *parse_shift_expr(struct parser *ctx)
             return LHS;
         }
     }
-
-    return LHS;
 }
 
 static struct Expr *parse_compare_expr(struct parser *ctx)
@@ -1343,10 +1213,10 @@ static struct Expr *parse_compare_expr(struct parser *ctx)
     if (expr_invalid(LHS))
         return nullptr;
 
-    while (!lexer_eof(ctx->lexer)) {
-        struct Expr *RHS;
+    while (true) {
         struct token op = ctx->lexer->current;
 
+        struct Expr *RHS;
         switch (op.kind) {
         case LessThanToken:
             lexer_advance(ctx->lexer);
@@ -1392,8 +1262,6 @@ static struct Expr *parse_compare_expr(struct parser *ctx)
             return LHS;
         }
     }
-
-    return LHS;
 }
 
 static struct Expr *parse_equal_expr(struct parser *ctx)
@@ -1409,10 +1277,10 @@ static struct Expr *parse_equal_expr(struct parser *ctx)
     if (expr_invalid(LHS))
         return nullptr;
 
-    while (!lexer_eof(ctx->lexer)) {
-        struct Expr *RHS;
+    while (true) {
         struct token op = ctx->lexer->current;
 
+        struct Expr *RHS;
         switch (op.kind) {
         case EqualsEqualsToken:
             lexer_advance(ctx->lexer);
@@ -1438,8 +1306,6 @@ static struct Expr *parse_equal_expr(struct parser *ctx)
             return LHS;
         }
     }
-
-    return LHS;
 }
 
 static struct Expr *parse_band_expr(struct parser *ctx)
@@ -1589,17 +1455,12 @@ struct Expr *parse_conditional_expr(struct parser *ctx)
     if (!lexer_match(ctx->lexer, QuestionToken))
         return cond;
 
-    if (lexer_match(ctx->lexer, ColonToken)) {
-        struct Expr *RHS = parse_conditional_expr(ctx);
-        if (expr_invalid(RHS))
+    struct Expr *LHS = nullptr;
+    if (!lexer_is(ctx->lexer, ColonToken)) {
+        LHS = parse_expr(ctx);
+        if (expr_invalid(LHS))
             return nullptr;
-
-        return CreateBinaryConditionalExpr(ctx->ast, tt.Loc, cond, RHS);
     }
-
-    struct Expr *LHS = parse_expr(ctx);
-    if (expr_invalid(LHS))
-        return nullptr;
 
     if (!lexer_match(ctx->lexer, ColonToken)) {
         lexer_error(ctx->lexer, "expected ':'");
@@ -1610,6 +1471,9 @@ struct Expr *parse_conditional_expr(struct parser *ctx)
     struct Expr *RHS = parse_conditional_expr(ctx);
     if (expr_invalid(RHS))
         return nullptr;
+
+    if (!LHS)
+        return CreateBinaryConditionalExpr(ctx->ast, tt.Loc, cond, RHS);
 
     return CreateConditionalExpr(ctx->ast, tt.Loc, cond, LHS, RHS);
 }
@@ -1630,10 +1494,9 @@ struct Expr *parse_assign_expr(struct parser *ctx)
         return nullptr;
 
     // todo: if assign op exists, LHS must be unary expression
-
-    struct Expr *RHS;
     struct token op = ctx->lexer->current;
 
+    struct Expr *RHS;
     switch (op.kind) {
     case AssignToken:
         lexer_advance(ctx->lexer);

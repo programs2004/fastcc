@@ -144,6 +144,29 @@ static struct QualType *declspec_to_type(struct parser *ctx, struct declspec *sp
     return nullptr;
 }
 
+static struct IntegerConstant *evaluate_vector_size(struct parser *ctx, struct SrcLoc Loc, const char *name,
+                                                    struct Expr *size)
+{
+    struct ExprConstant *constant = expr_evaluate(ctx->ast, size);
+    if (!IsIntegerConstant(constant)) {
+        report_error(ctx->report, Loc, "%s attribute requires an integer constant", name);
+        return nullptr;
+    }
+
+    auto integral = container_of(constant, struct IntegerConstant, constant);
+    if (mps_sign(integral->value) < 0) {
+        report_error(ctx->report, size->Loc, "vector must have non-negative size");
+        return nullptr;
+    }
+
+    if (!mps_sign(integral->value)) {
+        report_error(ctx->report, Loc, "zero vector size");
+        return nullptr;
+    }
+
+    return integral;
+}
+
 static struct QualType *complete_vector_type(struct parser *ctx, struct QualType *type, struct VectorSizeAttr *attr)
 {
     struct QualType *canon = type_desugar(ctx->ast, type);
@@ -161,22 +184,9 @@ static struct QualType *complete_vector_type(struct parser *ctx, struct QualType
         return CreateErrorType(ctx->ast);
     }
 
-    struct ExprConstant *constant = expr_evaluate(ctx->ast, attr->size);
-    if (!IsIntegerConstant(constant)) {
-        report_error(ctx->report, attr->Loc, "vector_size attribute requires an integer constant");
+    struct IntegerConstant *integral = evaluate_vector_size(ctx, attr->Loc, "vector_size", attr->size);
+    if (!integral)
         return CreateErrorType(ctx->ast);
-    }
-
-    auto integral = container_of(constant, struct IntegerConstant, constant);
-    if (mps_sign(integral->value) < 0) {
-        report_error(ctx->report, attr->size->Loc, "vector must have non-negative size");
-        return CreateErrorType(ctx->ast);
-    }
-
-    if (!mps_sign(integral->value)) {
-        report_error(ctx->report, attr->Loc, "zero vector size");
-        return CreateErrorType(ctx->ast);
-    }
 
     if (mps_log2(integral->value) >= 64) {
         report_error(ctx->report, attr->Loc, "vector size too large");
@@ -217,22 +227,9 @@ static struct QualType *complete_ext_vector_type(struct parser *ctx, struct Qual
         return CreateErrorType(ctx->ast);
     }
 
-    struct ExprConstant *constant = expr_evaluate(ctx->ast, attr->count);
-    if (!IsIntegerConstant(constant)) {
-        report_error(ctx->report, attr->Loc, "ext_vector_type attribute requires an integer constant");
+    struct IntegerConstant *integral = evaluate_vector_size(ctx, attr->Loc, "ext_vector_type", attr->count);
+    if (!integral)
         return CreateErrorType(ctx->ast);
-    }
-
-    auto integral = container_of(constant, struct IntegerConstant, constant);
-    if (mps_sign(integral->value) < 0) {
-        report_error(ctx->report, attr->count->Loc, "vector must have non-negative size");
-        return CreateErrorType(ctx->ast);
-    }
-
-    if (!mps_sign(integral->value)) {
-        report_error(ctx->report, attr->Loc, "zero vector size");
-        return CreateErrorType(ctx->ast);
-    }
 
     if (mps_log2(integral->value) >= 32) {
         report_error(ctx->report, attr->Loc, "vector size too large");
@@ -241,6 +238,22 @@ static struct QualType *complete_ext_vector_type(struct parser *ctx, struct Qual
 
     struct QualType *new = CreateExtVectorType(ctx->ast, canon->base, mps_to_u64(integral->value));
     return type_copyqual(ctx->ast, new->base, canon);
+}
+
+static struct QualType *complete_vector_attrs(struct parser *ctx, struct QualType *type, struct list_head *attrs)
+{
+    struct Attr *it;
+    list_for_each_entry (it, attrs, node) {
+        if (it->kind == VectorSizeAttr) {
+            auto vector = container_of(it, struct VectorSizeAttr, attr);
+            type = complete_vector_type(ctx, type, vector);
+        } else if (it->kind == ExtVectorTypeAttr) {
+            auto vector = container_of(it, struct ExtVectorTypeAttr, attr);
+            type = complete_ext_vector_type(ctx, type, vector);
+        }
+    }
+
+    return type;
 }
 
 static struct QualType *build_atomic_type(struct parser *ctx, struct SrcLoc Loc, struct QualType *type)
@@ -317,33 +330,23 @@ struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
             auto bit_ty = type_container_of(spec->type, struct BitIntType);
 
             bool is_unsigned = bit_ty->is_unsigned;
-            if (TS == TS_Unsigned)
-                is_unsigned = true;
-            else if (TS == TS_Signed)
-                is_unsigned = false;
+            if (TS != TS_None) {
+                is_unsigned = TS == TS_Unsigned;
+            }
 
             size_t width = bit_ty->bit_width;
-            if (is_unsigned) {
-                if (width < 1) {
-                    report_error(ctx->report, spec->Loc, "unsigned _BitInt must have a bit size of at least 1");
-                    return spec->type;
-                }
+            size_t min_width = is_unsigned ? 1 : 2;
+            const char *sign = is_unsigned ? "unsigned" : "signed";
 
-                if (width > 128) {
-                    report_error(ctx->report, spec->Loc,
-                                 "unsigned _BitInt of bit sizes greater than 128 not supported");
-                    return spec->type;
-                }
-            } else {
-                if (width < 2) {
-                    report_error(ctx->report, spec->Loc, "signed _BitInt must have a bit size of at least 2");
-                    return spec->type;
-                }
+            if (width < min_width) {
+                report_error(ctx->report, spec->Loc, "%s _BitInt must have a bit size of at least %zu", sign,
+                             min_width);
+                return spec->type;
+            }
 
-                if (width > 128) {
-                    report_error(ctx->report, spec->Loc, "signed _BitInt of bit sizes greater than 128 not supported");
-                    return spec->type;
-                }
+            if (width > 128) {
+                report_error(ctx->report, spec->Loc, "%s _BitInt of bit sizes greater than 128 not supported", sign);
+                return spec->type;
             }
 
             if (is_unsigned != bit_ty->is_unsigned) {
@@ -355,8 +358,7 @@ struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
         }
     }
 
-    bool is_auto = (spec->quals & TQ_AUTO);
-    if (is_auto && !declspec_has_type(spec))
+    if ((spec->quals & TQ_AUTO) && !declspec_has_type(spec))
         return CreateAutoType(ctx->ast, nullptr);
 
     struct QualType *type = spec->type;
@@ -369,20 +371,7 @@ struct QualType *type_from_declspec(struct parser *ctx, struct declspec *spec)
 
     type = build_qualified_type(ctx, spec->Loc, type, spec->quals);
 
-    struct Attr *attr;
-    list_for_each_entry (attr, &spec->attrs, node) {
-        if (attr->kind == VectorSizeAttr) {
-            auto vector = container_of(attr, struct VectorSizeAttr, attr);
-            type = complete_vector_type(ctx, type, vector);
-        }
-
-        if (attr->kind == ExtVectorTypeAttr) {
-            auto vector = container_of(attr, struct ExtVectorTypeAttr, attr);
-            type = complete_ext_vector_type(ctx, type, vector);
-        }
-    }
-
-    return type;
+    return complete_vector_attrs(ctx, type, &spec->attrs);
 }
 
 struct QualType *type_from_declarator(struct parser *ctx, struct declarator *decl)
@@ -391,11 +380,8 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
     if (type_invalid(type))
         return nullptr;
 
-    struct list_head *it = decl->tails.prev;
-    while (it != &decl->tails) {
-        auto tail = list_entry(it, struct decltail, node);
-        it = tail->node.prev;
-
+    struct decltail *tail;
+    list_for_each_entry_reverse (tail, &decl->tails, node) {
         switch (tail->kind) {
         case ParenTail:
             type = CreateParenType(ctx->ast, type);
@@ -488,20 +474,7 @@ struct QualType *type_from_declarator(struct parser *ctx, struct declarator *dec
         }
     }
 
-    struct Attr *attr;
-    list_for_each_entry (attr, &decl->attrs, node) {
-        if (attr->kind == VectorSizeAttr) {
-            auto vector = container_of(attr, struct VectorSizeAttr, attr);
-            type = complete_vector_type(ctx, type, vector);
-        }
-
-        if (attr->kind == ExtVectorTypeAttr) {
-            auto vector = container_of(attr, struct ExtVectorTypeAttr, attr);
-            type = complete_ext_vector_type(ctx, type, vector);
-        }
-    }
-
-    return type;
+    return complete_vector_attrs(ctx, type, &decl->attrs);
 }
 
 void declarator_init(struct declarator *ctx, struct declspec *spec, struct list_head *attrs, bool is_param)
@@ -567,6 +540,16 @@ struct decltail *GetFunctionTail(struct parser *ctx, struct list_head *params, b
     return &new->tail;
 }
 
+static bool is_typedef_name(struct parser *ctx)
+{
+    struct token ident = ctx->lexer->current;
+    if (!token_is(&ident, IdentToken))
+        return false;
+
+    struct Decl *decl = parser_get(ctx, ident.lexeme.data, NS_IDENT);
+    return decl && (decl->kind == TypedefDecl);
+}
+
 bool is_type_name(struct parser *ctx)
 {
     struct token tt = ctx->lexer->current;
@@ -602,12 +585,8 @@ bool is_type_name(struct parser *ctx)
     case TypeofUnqualToken:
         return true;
 
-    case IdentToken:
-        struct Decl *decl = parser_get(ctx, tt.lexeme.data, NS_IDENT);
-        return decl && (decl->kind == TypedefDecl);
-
     default:
-        return false;
+        return is_typedef_name(ctx);
     }
 }
 
@@ -641,7 +620,7 @@ static bool is_function_specifier(struct parser *ctx)
     return lexer_is(ctx->lexer, InlineToken) || lexer_is(ctx->lexer, NoreturnToken);
 }
 
-static bool parse_function_specifier(struct parser *ctx, struct declspec *spec)
+static void parse_function_specifier(struct parser *ctx, struct declspec *spec)
 {
     /**
      * function-specifier:
@@ -650,16 +629,16 @@ static bool parse_function_specifier(struct parser *ctx, struct declspec *spec)
      */
 
     struct token tt = ctx->lexer->current;
+    lexer_advance(ctx->lexer);
+
     switch (tt.kind) {
     case InlineToken:
         spec->quals |= TQ_INLINE;
-        lexer_advance(ctx->lexer);
-        return true;
+        return;
 
     case NoreturnToken:
         spec->quals |= TQ_NORETURN;
-        lexer_advance(ctx->lexer);
-        return true;
+        return;
 
     default:
         unreachable();
@@ -673,16 +652,6 @@ static bool is_type_qualifier(struct parser *ctx)
            (lexer_is(ctx->lexer, AtomicToken) && !lexer_next_is(ctx->lexer, LeftParenToken));
 }
 
-static bool is_typedef_name(struct parser *ctx)
-{
-    struct token ident = ctx->lexer->current;
-    if (!token_is(&ident, IdentToken))
-        return false;
-
-    struct Decl *decl = parser_get(ctx, ident.lexeme.data, NS_IDENT);
-    return decl && (decl->kind == TypedefDecl);
-}
-
 static bool is_unknown_type_name(struct parser *ctx)
 {
     if (!lexer_is(ctx->lexer, IdentToken))
@@ -693,7 +662,7 @@ static bool is_unknown_type_name(struct parser *ctx)
 
 bool is_declspec(struct parser *ctx)
 {
-    return is_function_specifier(ctx) || is_type_qualifier(ctx) || is_type_name(ctx) || is_storage_specifier(ctx);
+    return is_function_specifier(ctx) || is_type_name(ctx) || is_storage_specifier(ctx);
 }
 
 void parse_declspecs(struct parser *ctx, struct declspec *spec)
@@ -720,8 +689,6 @@ void parse_declspecs(struct parser *ctx, struct declspec *spec)
             parse_storage_specifier(ctx, spec);
         } else if (is_function_specifier(ctx)) {
             parse_function_specifier(ctx, spec);
-        } else if (is_type_qualifier(ctx)) {
-            parse_type_qualifier(ctx, &spec->quals);
         } else if (is_type_name(ctx)) {
             parse_spec_qual(ctx, spec);
         } else if (is_unknown_type_name(ctx)) {
@@ -951,24 +918,22 @@ void parse_type_qualifier(struct parser *ctx, enum typequal *TQ)
      */
 
     struct token tt = ctx->lexer->current;
+    lexer_advance(ctx->lexer);
+
     switch (tt.kind) {
     case ConstToken:
-        lexer_advance(ctx->lexer);
         *TQ |= TQ_CONST;
         return;
 
     case RestrictToken:
-        lexer_advance(ctx->lexer);
         *TQ |= TQ_RESTRICT;
         return;
 
     case VolatileToken:
-        lexer_advance(ctx->lexer);
         *TQ |= TQ_VOLATILE;
         return;
 
     case AtomicToken:
-        lexer_advance(ctx->lexer);
         *TQ |= TQ_ATOMIC;
         return;
 
@@ -1035,10 +1000,7 @@ static bool parse_enum_body(struct parser *ctx, struct QualType *underlying, str
     bool has_error = false;
     struct EnumConstantDecl *prev = nullptr;
 
-    while (true) {
-        if (lexer_is(ctx->lexer, RightBraceToken))
-            break;
-
+    while (!lexer_is(ctx->lexer, RightBraceToken)) {
         struct token ident = ctx->lexer->current;
         if (!lexer_match(ctx->lexer, IdentToken)) {
             report_error(ctx->report, ident.Loc, "expected identifier");
@@ -1060,28 +1022,21 @@ static bool parse_enum_body(struct parser *ctx, struct QualType *underlying, str
         prev = container_of(item, struct EnumConstantDecl, decl);
         list_add_tail(&item->node, decls);
 
-        if (!parser_put(ctx, item->symbol, item, NS_IDENT)) {
+        if (!parser_put(ctx, item, NS_IDENT)) {
             has_error = true;
         }
 
-        struct token tt = ctx->lexer->current;
-        if (lexer_match(ctx->lexer, CommaToken))
+        if (lexer_match(ctx->lexer, CommaToken) || lexer_is(ctx->lexer, RightBraceToken))
             continue;
 
         if (lexer_is(ctx->lexer, IdentToken)) {
-            report_error(ctx->report, tt.Loc, "missing ',' between enumerators");
-            goto panic;
+            lexer_error(ctx->lexer, "missing ',' between enumerators");
+        } else if (expr) {
+            lexer_error(ctx->lexer, "expected '}' or ','");
+        } else {
+            lexer_error(ctx->lexer, "expected '= constant-expression' or end of enumerator definition");
         }
-
-        if (!lexer_is(ctx->lexer, RightBraceToken)) {
-            if (expr != nullptr) {
-                report_error(ctx->report, tt.Loc, "expected '}' or ','");
-                goto panic;
-            } else {
-                report_error(ctx->report, tt.Loc, "expected '= constant-expression' or end of enumerator definition");
-                goto panic;
-            }
-        }
+        goto panic;
     }
 
     parser_pop(ctx);
@@ -1098,7 +1053,7 @@ static void push_enum_constants(struct parser *ctx, struct list_head *enums)
     struct Decl *it;
     list_for_each_entry (it, enums, node) {
         assert(it->kind == EnumConstantDecl);
-        parser_put(ctx, it->symbol, it, NS_IDENT);
+        parser_put(ctx, it, NS_IDENT);
     }
 }
 
@@ -1169,85 +1124,54 @@ struct QualType *parse_enum_specifier(struct parser *ctx, struct declspec *spec)
         }
     }
 
-    if (!has_ident) {
-        if (!has_error)
-            push_enum_constants(ctx, &enums);
+    struct Decl *tag = has_ident ? parser_get(ctx, ident.lexeme.data, NS_TAG) : nullptr;
+    if (tag) {
+        auto decl = container_of(tag, struct EnumDecl, decl);
+        if (decl->kind != EnumDecl) {
+            report_error(ctx->report, ident.Loc, "use of '%S' with tag type that does not match previous declaration",
+                         ident.lexeme);
+            parser_skip(ctx, StopAtSemi | StopAtBrace);
+            return nullptr;
+        }
 
-        struct Decl *new = CreateEnumDecl(ctx->ast, tt.Loc, nullptr, underlying, &enums, &attrs, true);
-        spec->tag_decl = new;
+        if (!has_body)
+            return CreateEnumType(ctx->ast, decl);
 
-        auto enum_decl = container_of(new, struct EnumDecl, decl);
-        return CreateEnumType(ctx->ast, enum_decl);
-    }
-
-    struct Decl *tag = parser_get(ctx, ident.lexeme.data, NS_TAG);
-    if (!tag) {
-        if (!has_error)
-            push_enum_constants(ctx, &enums);
-
-        tag = CreateEnumDecl(ctx->ast, tt.Loc, ident.lexeme.data, underlying, &enums, &attrs, has_body);
-        spec->tag_decl = tag;
-        parser_put(ctx, ident.lexeme.data, tag, NS_TAG);
-
-        auto enum_decl = container_of(tag, struct EnumDecl, decl);
-        return CreateEnumType(ctx->ast, enum_decl);
-    }
-
-    auto enum_decl = container_of(tag, struct EnumDecl, decl);
-    if (enum_decl->kind != EnumDecl) {
-        report_error(ctx->report, ident.Loc, "use of '%S' with tag type that does not match previous declaration",
-                     ident.lexeme);
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
-
-    if (has_body) {
-        struct Redecl *redecl = redecl_definition(&enum_decl->redecl);
+        struct Redecl *redecl = redecl_definition(&decl->redecl);
         auto def = container_of(redecl, struct EnumDecl, redecl);
 
         if (def->is_definition) {
             if (!underlying && def->underlying) {
                 report_error(ctx->report, ident.Loc, "enumeration previously declared with fixed underlying type");
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return nullptr;
-            }
-
-            if (underlying && !def->underlying) {
+            } else if (underlying && !def->underlying) {
                 report_error(ctx->report, ident.Loc, "enumeration previously declared with nonfixed underlying type");
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return nullptr;
-            }
-
-            if ((underlying && def->underlying) &&
-                !type_unqual_equals(ctx->ast, underlying->base, def->underlying->base)) {
+            } else if (underlying && !type_unqual_equals(ctx->ast, underlying->base, def->underlying->base)) {
                 report_error(ctx->report, ident.Loc,
                              "enumeration redeclared with different underlying type '%T' (was '%T')", underlying,
                              def->underlying);
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return nullptr;
-            }
-
-            if (!enum_compatible(ctx->ast, def, &enums)) {
+            } else if (!enum_compatible(ctx->ast, def, &enums)) {
                 report_error(ctx->report, ident.Loc, "type 'enum %S' has incompatible definitions", ident.lexeme);
-                parser_skip(ctx, StopAtSemi | StopAtBrace);
-                return nullptr;
+            } else {
+                return CreateEnumType(ctx->ast, def);
             }
 
-            return CreateEnumType(ctx->ast, def);
+            parser_skip(ctx, StopAtSemi | StopAtBrace);
+            return nullptr;
         }
-
-        if (!has_error) {
-            push_enum_constants(ctx, &enums);
-        }
-
-        tag = CreateEnumDecl(ctx->ast, tt.Loc, ident.lexeme.data, underlying, &enums, &attrs, true);
-        enum_decl = container_of(tag, struct EnumDecl, decl);
-
-        spec->tag_decl = tag;
-        parser_put(ctx, ident.lexeme.data, tag, NS_TAG);
     }
 
-    return CreateEnumType(ctx->ast, enum_decl);
+    if (!has_error)
+        push_enum_constants(ctx, &enums);
+
+    const char *symbol = has_ident ? ident.lexeme.data : nullptr;
+    tag = CreateEnumDecl(ctx->ast, tt.Loc, symbol, underlying, &enums, &attrs, has_body);
+    spec->tag_decl = tag;
+
+    if (has_ident)
+        parser_put(ctx, tag, NS_TAG);
+
+    auto decl = container_of(tag, struct EnumDecl, decl);
+    return CreateEnumType(ctx->ast, decl);
 }
 
 struct QualType *parse_record_specifier(struct parser *ctx, struct declspec *spec)
@@ -1293,7 +1217,7 @@ struct QualType *parse_record_specifier(struct parser *ctx, struct declspec *spe
                 LIST_HEAD(tag_fields);
 
                 tag = CreateRecordDecl(ctx->ast, tt.Loc, ident.lexeme.data, &tag_fields, &tag_attrs, is_union, false);
-                parser_put(ctx, ident.lexeme.data, tag, NS_TAG);
+                parser_put(ctx, tag, NS_TAG);
             }
         }
 
@@ -1313,79 +1237,51 @@ struct QualType *parse_record_specifier(struct parser *ctx, struct declspec *spe
         parse_attribute_specifiers_opt(ctx, &attrs);
     }
 
-    if (!has_ident) {
-        if (!has_body) {
-            report_error(ctx->report, tt.Loc, "declaration of anonymous %s must be a definition",
-                         is_union ? "union" : "struct");
-            return CreateErrorType(ctx->ast);
-        }
-
-        struct Decl *new = CreateRecordDecl(ctx->ast, tt.Loc, nullptr, &fields, &attrs, is_union, true);
-        spec->tag_decl = new;
-
-        auto record = container_of(new, struct RecordDecl, decl);
-        return CreateRecordType(ctx->ast, record);
+    if (!has_ident && !has_body) {
+        report_error(ctx->report, tt.Loc, "declaration of anonymous %s must be a definition",
+                     is_union ? "union" : "struct");
+        return CreateErrorType(ctx->ast);
     }
 
-    if (!has_body && !list_empty(&attrs) && !lexer_is(ctx->lexer, SemicolonToken)) {
+    bool is_forward = lexer_is(ctx->lexer, SemicolonToken);
+    if (!has_body && !is_forward && !list_empty(&attrs)) {
         lexer_error(ctx->lexer, "an attribute list cannot appear here");
     }
 
-    if (!tag) {
+    if (has_ident && !tag) {
         tag = parser_get(ctx, ident.lexeme.data, NS_TAG);
     }
 
-    if (!tag) {
-        tag = CreateRecordDecl(ctx->ast, tt.Loc, ident.lexeme.data, &fields, &attrs, is_union, has_body);
-
-        spec->tag_decl = tag;
-        parser_put(ctx, ident.lexeme.data, tag, NS_TAG);
-
+    if (tag) {
         auto record = container_of(tag, struct RecordDecl, decl);
-        return CreateRecordType(ctx->ast, record);
-    }
+        if (record->kind != RecordDecl || record->is_union != is_union) {
+            lexer_error(ctx->lexer, "use of '%S' with tag type that does not match previous declaration", ident.lexeme);
+            parser_skip(ctx, StopAtSemi | StopAtBrace);
+            return nullptr;
+        }
 
-    auto record = container_of(tag, struct RecordDecl, decl);
-    if (record->kind != RecordDecl) {
-        lexer_error(ctx->lexer, "use of '%S' with tag type that does not match previous declaration", ident.lexeme);
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
+        if (!has_body && !is_forward)
+            return CreateRecordType(ctx->ast, record);
 
-    if (record->is_union != is_union) {
-        lexer_error(ctx->lexer, "use of '%S' with tag type that does not match previous declaration", ident.lexeme);
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
-
-    if (has_body) {
         if (!record_compatible(ctx->ast, &fields, &record->fields)) {
             lexer_error(ctx->lexer, "type '%S' has incompatible definitions", ident.lexeme);
             parser_skip(ctx, StopAtSemi | StopAtBrace);
             return nullptr;
         }
-
-        tag = CreateRecordDecl(ctx->ast, tt.Loc, ident.lexeme.data, &fields, &attrs, is_union, true);
-        record = container_of(tag, struct RecordDecl, decl);
-
-        spec->tag_decl = tag;
-        parser_put(ctx, ident.lexeme.data, tag, NS_TAG);
-
-        return CreateRecordType(ctx->ast, record);
     }
 
-    if (lexer_is(ctx->lexer, SemicolonToken)) {
-        tag = CreateRecordDecl(ctx->ast, tt.Loc, ident.lexeme.data, &fields, &attrs, is_union, false);
-        record = container_of(tag, struct RecordDecl, decl);
+    const char *symbol = has_ident ? ident.lexeme.data : nullptr;
+    tag = CreateRecordDecl(ctx->ast, tt.Loc, symbol, &fields, &attrs, is_union, has_body);
+    spec->tag_decl = tag;
 
-        spec->tag_decl = tag;
-        parser_put(ctx, ident.lexeme.data, tag, NS_TAG);
-    }
+    if (has_ident)
+        parser_put(ctx, tag, NS_TAG);
 
+    auto record = container_of(tag, struct RecordDecl, decl);
     return CreateRecordType(ctx->ast, record);
 }
 
-struct QualType *parse_bitint_specifier(struct parser *ctx, struct SrcLoc Loc)
+static struct QualType *parse_bitint_specifier(struct parser *ctx)
 {
     if (!lexer_match(ctx->lexer, LeftParenToken)) {
         lexer_error(ctx->lexer, "expected '('");
@@ -1421,7 +1317,7 @@ struct QualType *parse_typeof_specifier(struct parser *ctx)
         return nullptr;
     }
 
-    struct QualType *type = nullptr;
+    struct QualType *type;
     bool is_unqual = token_is(&tt, TypeofUnqualToken);
 
     if (is_type_name(ctx)) {
@@ -1547,7 +1443,7 @@ void parse_primary_specifier(struct parser *ctx, struct declspec *spec)
             return;
         }
 
-        spec->type = parse_bitint_specifier(ctx, tt.Loc);
+        spec->type = parse_bitint_specifier(ctx);
         return;
 
     case IdentToken: {
@@ -1601,84 +1497,30 @@ static void parse_balanced_token_opt(struct parser *ctx)
 
 static void parse_attribute(struct parser *ctx, struct token tt, struct list_head *attrs)
 {
+    enum AttrClass kind;
     if (!sv_strcmp(tt.lexeme, sv("deprecated")) || !sv_strcmp(tt.lexeme, sv("__deprecated__"))) {
-        struct Attr *new = CreateAttr(ctx->ast, DeprecatedAttr, tt.Loc);
-        list_add_tail(&new->node, attrs);
+        kind = DeprecatedAttr;
+    } else if (!sv_strcmp(tt.lexeme, sv("fallthrough")) || !sv_strcmp(tt.lexeme, sv("__fallthrough__"))) {
+        kind = FallthroughAttr;
+    } else if (!sv_strcmp(tt.lexeme, sv("maybe_unused")) || !sv_strcmp(tt.lexeme, sv("__maybe_unused__"))) {
+        kind = MaybeUnusedAttr;
+    } else if (!sv_strcmp(tt.lexeme, sv("nodiscard")) || !sv_strcmp(tt.lexeme, sv("__nodiscard__"))) {
+        kind = NodiscardAttr;
+    } else if (!sv_strcmp(tt.lexeme, sv("noreturn")) || !sv_strcmp(tt.lexeme, sv("_Noreturn")) ||
+               !sv_strcmp(tt.lexeme, sv("__noreturn__")) || !sv_strcmp(tt.lexeme, sv("___Noreturn__"))) {
+        kind = NoreturnAttr;
+    } else if (!sv_strcmp(tt.lexeme, sv("unsequenced")) || !sv_strcmp(tt.lexeme, sv("__unsequenced__"))) {
+        kind = UnsequencedAttr;
+    } else if (!sv_strcmp(tt.lexeme, sv("reproducible")) || !sv_strcmp(tt.lexeme, sv("__reproducible__"))) {
+        kind = ReproducibleAttr;
+    } else {
         parse_balanced_token_opt(ctx);
         return;
     }
 
-    if (!sv_strcmp(tt.lexeme, sv("fallthrough")) || !sv_strcmp(tt.lexeme, sv("__fallthrough__"))) {
-        struct Attr *new = CreateAttr(ctx->ast, FallthroughAttr, tt.Loc);
-        list_add_tail(&new->node, attrs);
-        parse_balanced_token_opt(ctx);
-        return;
-    }
-
-    if (!sv_strcmp(tt.lexeme, sv("maybe_unused")) || !sv_strcmp(tt.lexeme, sv("__maybe_unused__"))) {
-        struct Attr *new = CreateAttr(ctx->ast, MaybeUnusedAttr, tt.Loc);
-        list_add_tail(&new->node, attrs);
-        parse_balanced_token_opt(ctx);
-        return;
-    }
-
-    if (!sv_strcmp(tt.lexeme, sv("nodiscard")) || !sv_strcmp(tt.lexeme, sv("__nodiscard__"))) {
-        struct Attr *new = CreateAttr(ctx->ast, NodiscardAttr, tt.Loc);
-        list_add_tail(&new->node, attrs);
-        parse_balanced_token_opt(ctx);
-        return;
-    }
-
-    if (!sv_strcmp(tt.lexeme, sv("noreturn")) || !sv_strcmp(tt.lexeme, sv("_Noreturn")) ||
-        !sv_strcmp(tt.lexeme, sv("__noreturn__")) || !sv_strcmp(tt.lexeme, sv("___Noreturn__"))) {
-        struct Attr *new = CreateAttr(ctx->ast, NoreturnAttr, tt.Loc);
-        list_add_tail(&new->node, attrs);
-        parse_balanced_token_opt(ctx);
-        return;
-    }
-
-    if (!sv_strcmp(tt.lexeme, sv("unsequenced")) || !sv_strcmp(tt.lexeme, sv("__unsequenced__"))) {
-        struct Attr *new = CreateAttr(ctx->ast, UnsequencedAttr, tt.Loc);
-        list_add_tail(&new->node, attrs);
-        parse_balanced_token_opt(ctx);
-        return;
-    }
-
-    if (!sv_strcmp(tt.lexeme, sv("reproducible")) || !sv_strcmp(tt.lexeme, sv("__reproducible__"))) {
-        struct Attr *new = CreateAttr(ctx->ast, ReproducibleAttr, tt.Loc);
-        list_add_tail(&new->node, attrs);
-        parse_balanced_token_opt(ctx);
-        return;
-    }
-
+    struct Attr *new = CreateAttr(ctx->ast, kind, tt.Loc);
+    list_add_tail(&new->node, attrs);
     parse_balanced_token_opt(ctx);
-}
-
-static bool parse_attribute_arguments(struct parser *ctx, struct list_head *args)
-{
-    if (!lexer_match(ctx->lexer, LeftParenToken))
-        return true;
-
-    while (!lexer_is(ctx->lexer, RightParenToken)) {
-        struct Expr *arg = parse_assign_expr(ctx);
-        if (expr_invalid(arg)) {
-            parser_skip(ctx, StopAtSemi | StopAtBrace);
-            return false;
-        }
-
-        list_add_tail(&arg->node, args);
-
-        if (!lexer_match(ctx->lexer, CommaToken))
-            break;
-    }
-
-    if (!lexer_match(ctx->lexer, RightParenToken)) {
-        lexer_error(ctx->lexer, "expected ')'");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return false;
-    }
-
-    return true;
 }
 
 static bool parse_attribute_gnu(struct parser *ctx, struct token tt, struct list_head *attrs)
@@ -1713,7 +1555,7 @@ static bool parse_attribute_gnu(struct parser *ctx, struct token tt, struct list
 
     if (!sv_strcmp(tt.lexeme, sv("vector_size")) || !sv_strcmp(tt.lexeme, sv("__vector_size__"))) {
         LIST_HEAD(args);
-        if (!parse_attribute_arguments(ctx, &args))
+        if (lexer_match(ctx->lexer, LeftParenToken) && !parse_argument_exprs(ctx, &args))
             return false;
 
         if (!list_is_singular(&args)) {
@@ -1731,7 +1573,7 @@ static bool parse_attribute_gnu(struct parser *ctx, struct token tt, struct list
 
     if (!sv_strcmp(tt.lexeme, sv("ext_vector_type")) || !sv_strcmp(tt.lexeme, sv("__ext_vector_type__"))) {
         LIST_HEAD(args);
-        if (!parse_attribute_arguments(ctx, &args))
+        if (lexer_match(ctx->lexer, LeftParenToken) && !parse_argument_exprs(ctx, &args))
             return false;
 
         if (!list_is_singular(&args)) {
@@ -1776,22 +1618,10 @@ void parse_attribute_specifier(struct parser *ctx, struct list_head *attrs)
      *     attribute-list , attribute[opt]
      */
 
-    if (!lexer_match(ctx->lexer, LeftSquareToken)) {
-        lexer_error(ctx->lexer, "expected '['");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return;
-    }
+    lexer_assert(ctx->lexer, LeftSquareToken);
+    lexer_assert(ctx->lexer, LeftSquareToken);
 
-    if (!lexer_match(ctx->lexer, LeftSquareToken)) {
-        lexer_error(ctx->lexer, "expected '['");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return;
-    }
-
-    do {
-        if (lexer_is(ctx->lexer, RightSquareToken))
-            break;
-
+    while (!lexer_is(ctx->lexer, RightSquareToken)) {
         struct token name;
         if (!parse_attribute_name(ctx, &name))
             return;
@@ -1800,32 +1630,22 @@ void parse_attribute_specifier(struct parser *ctx, struct list_head *attrs)
             return;
 
         parse_attribute(ctx, name, attrs);
-    } while (lexer_match(ctx->lexer, CommaToken));
 
-    if (!lexer_match(ctx->lexer, RightSquareToken)) {
-        lexer_error(ctx->lexer, "expected ']'");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return;
+        if (!lexer_match(ctx->lexer, CommaToken))
+            break;
     }
 
-    if (!lexer_match(ctx->lexer, RightSquareToken)) {
+    if (!lexer_match(ctx->lexer, RightSquareToken) || !lexer_match(ctx->lexer, RightSquareToken)) {
         lexer_error(ctx->lexer, "expected ']'");
         parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return;
     }
 }
 
 void parse_gnu_attribute_specifier(struct parser *ctx, struct list_head *attrs)
 {
-    lexer_advance(ctx->lexer);
+    lexer_assert(ctx->lexer, AttributeToken);
 
-    if (!lexer_match(ctx->lexer, LeftParenToken)) {
-        lexer_error(ctx->lexer, "expected '('");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return;
-    }
-
-    if (!lexer_match(ctx->lexer, LeftParenToken)) {
+    if (!lexer_match(ctx->lexer, LeftParenToken) || !lexer_match(ctx->lexer, LeftParenToken)) {
         lexer_error(ctx->lexer, "expected '('");
         parser_skip(ctx, StopAtSemi | StopAtBrace);
         return;
@@ -1842,16 +1662,9 @@ void parse_gnu_attribute_specifier(struct parser *ctx, struct list_head *attrs)
             break;
     }
 
-    if (!lexer_match(ctx->lexer, RightParenToken)) {
+    if (!lexer_match(ctx->lexer, RightParenToken) || !lexer_match(ctx->lexer, RightParenToken)) {
         lexer_error(ctx->lexer, "expected ')'");
         parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return;
-    }
-
-    if (!lexer_match(ctx->lexer, RightParenToken)) {
-        lexer_error(ctx->lexer, "expected ')'");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return;
     }
 }
 
@@ -1867,27 +1680,21 @@ void parse_balanced_token(struct parser *ctx)
 
     if (lexer_match(ctx->lexer, LeftParenToken)) {
         parse_balanced_tokens(ctx);
-
         if (!lexer_match(ctx->lexer, RightParenToken)) {
             lexer_error(ctx->lexer, "expected ')'");
             parser_skip(ctx, StopAtSemi | StopAtBrace);
-            return;
         }
     } else if (lexer_match(ctx->lexer, LeftBraceToken)) {
         parse_balanced_tokens(ctx);
-
         if (!lexer_match(ctx->lexer, RightBraceToken)) {
             lexer_error(ctx->lexer, "expected '}'");
             parser_skip(ctx, StopAtSemi | StopAtBrace);
-            return;
         }
     } else if (lexer_match(ctx->lexer, LeftSquareToken)) {
         parse_balanced_tokens(ctx);
-
         if (!lexer_match(ctx->lexer, RightSquareToken)) {
             lexer_error(ctx->lexer, "expected ']'");
             parser_skip(ctx, StopAtSemi | StopAtBrace);
-            return;
         }
     } else {
         lexer_advance(ctx->lexer);

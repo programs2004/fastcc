@@ -3,13 +3,13 @@
 #include "parser_decl.h"
 #include "parser_expr.h"
 
-static struct Stmt *parse_stmt_body(struct parser *ctx, bool in_break, bool in_continue)
+static struct Stmt *parse_loop_body(struct parser *ctx)
 {
     parser_push(ctx);
 
     struct Scope *scope = ctx->fn_scope.scope;
-    scope->jump.scope_break = in_break || scope->jump.scope_break;
-    scope->jump.scope_continue = in_continue || scope->jump.scope_continue;
+    scope->jump.scope_break = true;
+    scope->jump.scope_continue = true;
 
     struct Stmt *stmt = parse_stmt(ctx);
     parser_pop(ctx);
@@ -38,13 +38,10 @@ static struct Stmt *parse_stmt_impl(struct parser *ctx, enum StmtContext stmt_ct
     parse_attribute_specifiers_opt(ctx, &attrs);
 
     if (stmt_ctx & StmtCtx_AllowDecl) {
-        if (lexer_is(ctx->lexer, StaticAssertToken))
+        if (is_declspec(ctx) || lexer_is(ctx->lexer, StaticAssertToken))
             return parse_decl_stmt(ctx, &attrs);
 
         if (!list_empty(&attrs) && lexer_is(ctx->lexer, SemicolonToken))
-            return parse_decl_stmt(ctx, &attrs);
-
-        if (is_declspec(ctx))
             return parse_decl_stmt(ctx, &attrs);
     }
 
@@ -101,9 +98,8 @@ static struct Stmt *parse_stmt_impl(struct parser *ctx, enum StmtContext stmt_ct
         return parse_expr_stmt(ctx);
 
     case RightBraceToken:
-        if (stmt_ctx & StmtCtx_EmptyLabel) {
+        if (stmt_ctx & StmtCtx_EmptyLabel)
             return CreateNullStmt(ctx->ast, tt.Loc);
-        }
 
         return parse_expr_stmt(ctx);
 
@@ -156,21 +152,22 @@ struct Stmt *parse_label_stmt(struct parser *ctx, enum StmtContext stmt_ctx)
     if (stmt_invalid(stmt))
         return nullptr;
 
-    struct Decl *decl = parser_get(ctx, tt.lexeme.data, NS_LABEL_RESOLVED);
-    if (decl) {
-        auto label = container_of(decl, struct LabelDecl, decl);
+    struct Decl *redef = parser_get(ctx, tt.lexeme.data, NS_LABEL_RESOLVED);
+    if (redef) {
         report_error(ctx->report, tt.Loc, "redefinition of label '%S'", tt.lexeme);
-        return CreateLabelStmt(ctx->ast, tt.Loc, label, stmt);
+        return stmt;
     }
 
-    decl = parser_get(ctx, tt.lexeme.data, NS_LABEL_UNRESOLVED);
+    struct Decl *decl = parser_get(ctx, tt.lexeme.data, NS_LABEL_UNRESOLVED);
     if (decl) {
         decl->Loc = tt.Loc;
+        list_del(&decl->node);
     } else {
         decl = CreateLabelDecl(ctx->ast, tt.Loc, tt.lexeme.data);
     }
 
-    parser_put(ctx, tt.lexeme.data, decl, NS_LABEL_RESOLVED);
+    parser_put(ctx, decl, NS_LABEL_RESOLVED);
+
     auto label = container_of(decl, struct LabelDecl, decl);
     return CreateLabelStmt(ctx->ast, tt.Loc, label, stmt);
 }
@@ -320,8 +317,14 @@ struct Stmt *parse_expr_stmt(struct parser *ctx)
     return CreateExprStmt(ctx->ast, tt.Loc, expr);
 }
 
-static struct Expr *parse_condition(struct parser *ctx)
+static struct Expr *parse_condition(struct parser *ctx, const char *keyword)
 {
+    if (!lexer_match(ctx->lexer, LeftParenToken)) {
+        lexer_error(ctx->lexer, "expected '(' after '%s'", keyword);
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return nullptr;
+    }
+
     struct Expr *cond = parse_expr(ctx);
     if (expr_invalid(cond))
         return nullptr;
@@ -352,13 +355,7 @@ struct Stmt *parse_if_stmt(struct parser *ctx)
     struct token tt = ctx->lexer->current;
     lexer_assert(ctx->lexer, IfToken);
 
-    if (!lexer_match(ctx->lexer, LeftParenToken)) {
-        lexer_error(ctx->lexer, "expected '(' after 'if'");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
-
-    struct Expr *cond = parse_condition(ctx);
+    struct Expr *cond = parse_condition(ctx, "if");
     if (expr_invalid(cond))
         return nullptr;
 
@@ -388,13 +385,7 @@ struct Stmt *parse_switch_stmt(struct parser *ctx)
     struct token tt = ctx->lexer->current;
     lexer_assert(ctx->lexer, SwitchToken);
 
-    if (!lexer_match(ctx->lexer, LeftParenToken)) {
-        lexer_error(ctx->lexer, "expected '(' after 'switch'");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
-
-    struct Expr *cond = parse_condition(ctx);
+    struct Expr *cond = parse_condition(ctx, "switch");
     if (expr_invalid(cond))
         return nullptr;
 
@@ -421,17 +412,11 @@ struct Stmt *parse_while_stmt(struct parser *ctx)
     struct token tt = ctx->lexer->current;
     lexer_assert(ctx->lexer, WhileToken);
 
-    if (!lexer_match(ctx->lexer, LeftParenToken)) {
-        lexer_error(ctx->lexer, "expected '(' after 'while'");
-        parser_skip(ctx, StopAtSemi | StopAtBrace);
-        return nullptr;
-    }
-
-    struct Expr *cond = parse_condition(ctx);
+    struct Expr *cond = parse_condition(ctx, "while");
     if (expr_invalid(cond))
         return nullptr;
 
-    struct Stmt *body = parse_stmt_body(ctx, true, true);
+    struct Stmt *body = parse_loop_body(ctx);
     if (stmt_invalid(body))
         return nullptr;
 
@@ -451,7 +436,7 @@ struct Stmt *parse_do_stmt(struct parser *ctx)
     struct token tt = ctx->lexer->current;
     lexer_assert(ctx->lexer, DoToken);
 
-    struct Stmt *body = parse_stmt_body(ctx, true, true);
+    struct Stmt *body = parse_loop_body(ctx);
     if (stmt_invalid(body))
         return nullptr;
 
@@ -543,7 +528,7 @@ struct Stmt *parse_for_stmt(struct parser *ctx)
         goto panic;
     }
 
-    struct Stmt *body = parse_stmt_body(ctx, true, true);
+    struct Stmt *body = parse_loop_body(ctx);
     if (stmt_invalid(body))
         goto panic;
 
@@ -588,7 +573,7 @@ struct Stmt *parse_goto_stmt(struct parser *ctx)
 
     if (!decl) {
         decl = CreateLabelDecl(ctx->ast, ident.Loc, ident.lexeme.data);
-        parser_put(ctx, ident.lexeme.data, decl, NS_LABEL_UNRESOLVED);
+        parser_put(ctx, decl, NS_LABEL_UNRESOLVED);
     }
 
     auto label = container_of(decl, struct LabelDecl, decl);
@@ -654,15 +639,12 @@ struct Stmt *parse_return_stmt(struct parser *ctx)
     struct token tt = ctx->lexer->current;
     lexer_assert(ctx->lexer, ReturnToken);
 
-    if (lexer_match(ctx->lexer, SemicolonToken)) {
-        struct Stmt *new = CreateReturnStmt(ctx->ast, ctx->fn_scope.fn_decl, tt.Loc, nullptr);
-        parser_update_nrvo(ctx, nullptr);
-        return new;
+    struct Expr *expr = nullptr;
+    if (!lexer_is(ctx->lexer, SemicolonToken)) {
+        expr = parse_expr(ctx);
+        if (expr_invalid(expr))
+            return nullptr;
     }
-
-    struct Expr *ret_value = parse_expr(ctx);
-    if (expr_invalid(ret_value))
-        return nullptr;
 
     if (!lexer_match(ctx->lexer, SemicolonToken)) {
         lexer_error(ctx->lexer, "expected ';' after return statement");
@@ -670,7 +652,7 @@ struct Stmt *parse_return_stmt(struct parser *ctx)
         return nullptr;
     }
 
-    struct Stmt *new = CreateReturnStmt(ctx->ast, ctx->fn_scope.fn_decl, tt.Loc, ret_value);
+    struct Stmt *new = CreateReturnStmt(ctx->ast, ctx->fn_scope.fn_decl, tt.Loc, expr);
     auto stmt = container_of(new, struct ReturnStmt, stmt);
 
     parser_update_nrvo(ctx, stmt->nrvo);

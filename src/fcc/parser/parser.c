@@ -7,10 +7,6 @@ void InitFunctionScope(struct FunctionScope *ctx, struct FunctionDecl *fn_decl)
     ctx->fn_decl = fn_decl;
     hash_init(ctx->resolved);
     INIT_LIST_HEAD(&ctx->unresolved);
-
-    if (fn_decl == nullptr) {
-        ctx->scope = nullptr;
-    }
 }
 
 static void diagnose_redefinition(struct parser *ctx, struct Decl *new, struct Decl *old)
@@ -80,12 +76,7 @@ static bool scope_put_root(struct parser *ctx, struct rb_root *root, struct Decl
             new = &(*new)->rb_right;
         } else {
             // todo: move redeclaration diagnostics from the parser to AST creation.
-            if (node->kind == EnumConstantDecl) {
-                diagnose_redefinition(ctx, node, data);
-                return false;
-            }
-
-            if (!decl_equal(ctx->ast, node, data)) {
+            if (node->kind == EnumConstantDecl || !decl_equal(ctx->ast, node, data)) {
                 diagnose_redefinition(ctx, node, data);
                 return false;
             }
@@ -171,8 +162,7 @@ void parser_push(struct parser *ctx)
 
     if (prev != nullptr) {
         new->swctx = prev->swctx;
-        new->jump.scope_break = prev->jump.scope_break;
-        new->jump.scope_continue = prev->jump.scope_continue;
+        new->jump = prev->jump;
     }
 
     ctx->fn_scope.scope = new;
@@ -225,7 +215,7 @@ void parser_pop(struct parser *ctx)
     ctx->fn_scope.scope = scope->prev;
 }
 
-bool parser_put(struct parser *ctx, const char *symbol, struct Decl *decl, enum Namespace namespace)
+bool parser_put(struct parser *ctx, struct Decl *decl, enum Namespace namespace)
 {
     struct Scope *scope = ctx->fn_scope.scope;
     switch (namespace) {
@@ -243,11 +233,6 @@ bool parser_put(struct parser *ctx, const char *symbol, struct Decl *decl, enum 
     }
 
     case NS_LABEL_RESOLVED:
-        struct Decl *unresolved = parser_get(ctx, symbol, NS_LABEL_UNRESOLVED);
-        if (unresolved) {
-            list_del(&unresolved->node);
-        }
-
         auto label = container_of(decl, struct LabelDecl, decl);
         hash_add(ctx->fn_scope.resolved, &label->hnode, (uintptr_t)label->symbol);
         return true;
@@ -265,26 +250,20 @@ struct Decl *parser_get(struct parser *ctx, const char *symbol, enum Namespace n
 {
     switch (namespace) {
     case NS_TAG: {
-        struct Scope *scope = ctx->fn_scope.scope;
-        while (scope) {
+        for (struct Scope *scope = ctx->fn_scope.scope; scope; scope = scope->prev) {
             struct Decl *found = scope_get_root(&scope->tag, symbol);
             if (found)
                 return found;
-
-            scope = scope->prev;
         }
 
         return nullptr;
     }
 
     case NS_IDENT: {
-        struct Scope *scope = ctx->fn_scope.scope;
-        while (scope) {
+        for (struct Scope *scope = ctx->fn_scope.scope; scope; scope = scope->prev) {
             struct Decl *found = scope_get_root(&scope->ident, symbol);
             if (found)
                 return found;
-
-            scope = scope->prev;
         }
 
         return nullptr;
@@ -342,7 +321,7 @@ static void builtin_fn_proto(struct parser *ctx, struct sv symbol, struct QualTy
 
     struct Decl *new =
         CreateFunctionDecl(ctx->ast, BuiltinLoc, intern, prototype, &params, &attrs, false, true, false, false);
-    parser_put(ctx, intern, new, NS_IDENT);
+    parser_put(ctx, new, NS_IDENT);
 }
 
 void parser_declare_file_builtins(struct parser *ctx, struct QualType *file)
@@ -371,6 +350,7 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
     arena_init(&ctx->arena);
     InitFunctionScope(&ctx->fn_scope, nullptr);
 
+    ctx->fn_scope.scope = nullptr;
     parser_push(ctx);
 
     struct QualType *Bool = GetBoolType(ctx->ast);
@@ -1405,12 +1385,8 @@ void parser_init(struct parser *ctx, struct report *report, struct lexer *lexer,
 
 void parser_skip(struct parser *ctx, enum StopFlags flags)
 {
-    while (true) {
-        struct token tt = ctx->lexer->current;
-        switch (tt.kind) {
-        case EOFToken:
-            return;
-
+    while (!lexer_eof(ctx->lexer)) {
+        switch (ctx->lexer->current.kind) {
         case LeftParenToken:
             lexer_advance(ctx->lexer);
             parser_skip(ctx, ConsumeAtParen);
@@ -1431,7 +1407,6 @@ void parser_skip(struct parser *ctx, enum StopFlags flags)
                 return;
 
             lexer_advance(ctx->lexer);
-
             if (flags & ConsumeAtSemi)
                 return;
 
@@ -1443,9 +1418,6 @@ void parser_skip(struct parser *ctx, enum StopFlags flags)
 
             lexer_advance(ctx->lexer);
 
-            if (flags & ConsumeAtComma)
-                return;
-
             break;
 
         case RightParenToken:
@@ -1453,18 +1425,13 @@ void parser_skip(struct parser *ctx, enum StopFlags flags)
                 return;
 
             lexer_advance(ctx->lexer);
-
             if (flags & ConsumeAtParen)
                 return;
 
             break;
 
         case RightSquareToken:
-            if (flags & StopAtBracket)
-                return;
-
             lexer_advance(ctx->lexer);
-
             if (flags & ConsumeAtBracket)
                 return;
 
@@ -1475,7 +1442,6 @@ void parser_skip(struct parser *ctx, enum StopFlags flags)
                 return;
 
             lexer_advance(ctx->lexer);
-
             if (flags & ConsumeAtBrace)
                 return;
 
@@ -1494,7 +1460,7 @@ static void builtin_typedef(struct parser *ctx, struct list_head *decls, struct 
 
     const char *intern = intern_sv(&ctx->ast->driver->intern, symbol);
     struct Decl *new = CreateTypedefDecl(ctx->ast, BuiltinLoc, intern, type, &empty);
-    parser_put(ctx, intern, new, NS_IDENT);
+    parser_put(ctx, new, NS_IDENT);
 
     list_add_tail(&new->node, decls);
 }
@@ -1519,14 +1485,12 @@ struct TranslationUnitDecl *parse_translation_unit(struct parser *ctx)
     builtin_typedef(ctx, &builtins, sv("__builtin_va_list"), GetVaListType(ctx->ast));
 
     struct DeclGroup *builtin = CreateDeclGroup(ctx->ast, &builtins);
-    list_add(&builtin->node, &groups);
+    list_add_tail(&builtin->node, &groups);
 
     while (!lexer_eof(ctx->lexer)) {
         struct DeclGroup *group = parse_decl(ctx);
-        if (!group)
-            continue;
-
-        list_add_tail(&group->node, &groups);
+        if (group)
+            list_add_tail(&group->node, &groups);
     }
 
     arena_dispose(&ctx->arena);

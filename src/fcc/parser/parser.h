@@ -37,12 +37,10 @@ enum StopFlags {
     StopAtComma = 1 << 1,
     StopAtParen = 1 << 2,
     StopAtBrace = 1 << 3,
-    StopAtBracket = 1 << 4,
-    ConsumeAtSemi = 1 << 5,
-    ConsumeAtComma = 1 << 6,
-    ConsumeAtParen = 1 << 7,
-    ConsumeAtBrace = 1 << 8,
-    ConsumeAtBracket = 1 << 9,
+    ConsumeAtSemi = 1 << 4,
+    ConsumeAtParen = 1 << 5,
+    ConsumeAtBrace = 1 << 6,
+    ConsumeAtBracket = 1 << 7,
 };
 
 struct parser {
@@ -65,7 +63,7 @@ void parser_update_nrvo(struct parser *ctx, struct VarDecl *decl);
 
 struct Decl *parser_get(struct parser *ctx, const char *symbol, enum Namespace namespace);
 
-bool parser_put(struct parser *ctx, const char *symbol, struct Decl *decl, enum Namespace namespace);
+bool parser_put(struct parser *ctx, struct Decl *decl, enum Namespace namespace);
 
 void parser_skip(struct parser *ctx, enum StopFlags flags);
 

@@ -14,3 +14,13 @@ a: a:
     // CHECK: error: use of undeclared label 'b'
     goto b;
 }
+
+// CHECK: error: redefinition of label 'a'
+void redefine_label_in_branch(int value)
+{
+a:;
+    if (value)
+    a:;
+    else
+        value = 1;
+}

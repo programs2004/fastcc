@@ -45,52 +45,12 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
         return nullptr;
 
     struct Type *canon = type_canonical(type->base);
-    if (is_typedef) {
-        if (is_inline) {
-            report_error(ctx->report, spec->Loc, "'inline' can only appear on functions");
-        }
+    struct AlignedAttr *aligned = attrs_max_aligned(&attrs);
 
-        if (is_noreturn) {
-            report_error(ctx->report, spec->Loc, "'_Noreturn' can only appear on functions");
-        }
-
-        if (has_noreturn_attr) {
-            report_error(ctx->report, decl->Loc, "'noreturn' only applies to function types; type here is '%T'", type);
-        }
-
-        if (has_always_inline_attr) {
-            report_error(ctx->report, decl->Loc, "'always_inline' attribute only applies to functions");
-        }
-
-        struct AlignedAttr *aligned = attrs_max_aligned(&attrs);
-        if (aligned && !aligned->gnu) {
-            report_error(ctx->report, aligned->Loc,
-                         "'alignas' attribute only applies to variables, data members and tag types");
-        }
-
-        // 6.7.9p2: a typedef name with a variably modified type shall have block scope.
-        if (!ctx->fn_scope.fn_decl && IsVariableArrayType(canon)) {
-            report_error(ctx->report, decl->Loc, "variable length array declaration not allowed at file scope");
-        } else if (!ctx->fn_scope.fn_decl && IsVariablyModifiedType(ctx->ast, canon)) {
-            report_error(ctx->report, decl->Loc, "variably modified type declaration not allowed at file scope");
-        }
-
-        struct Decl *new = CreateTypedefDecl(ctx->ast, decl->Loc, decl->symbol, type, &attrs);
-        parser_put(ctx, decl->symbol, new, NS_IDENT);
-
-        if (!ctx->fn_scope.fn_decl && !strcmp(decl->symbol, "FILE")) {
-            auto typedef_decl = container_of(new, struct TypedefDecl, decl);
-            struct QualType *File = CreateTypedefType(ctx->ast, typedef_decl);
-            parser_declare_file_builtins(ctx, File);
-        }
-
-        return new;
-    }
-
-    if (IsFunctionProtoType(canon)) {
-        struct decltail *it;
+    if (!is_typedef && IsFunctionProtoType(canon)) {
         struct function_tail *fn = nullptr;
 
+        struct decltail *it;
         list_for_each_entry (it, &decl->tails, node) {
             if (it->kind == FunctionTail) {
                 fn = list_entry(it, struct function_tail, tail);
@@ -98,12 +58,10 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
             }
         }
 
-        assert(fn && "invalid function declarator kind");
         if (is_register || is_constexpr) {
             report_error(ctx->report, spec->Loc, "illegal storage class on function");
         }
 
-        struct AlignedAttr *aligned = attrs_max_aligned(&attrs);
         if (aligned) {
             report_error(ctx->report, aligned->Loc,
                          "'%s' attribute only applies to variables, data members and tag types",
@@ -112,11 +70,10 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
 
         struct Decl *new = CreateFunctionDecl(ctx->ast, decl->Loc, decl->symbol, type, &fn->params, &attrs, is_static,
                                               is_extern, is_inline, is_noreturn || has_noreturn_attr);
-        auto fn_decl = container_of(new, struct FunctionDecl, decl);
 
-        if (!fn_decl->is_invalid) {
-            parser_put(ctx, decl->symbol, new, NS_IDENT);
-        }
+        auto function = container_of(new, struct FunctionDecl, decl);
+        if (!function->is_invalid)
+            parser_put(ctx, new, NS_IDENT);
 
         return new;
     }
@@ -129,19 +86,48 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
         report_error(ctx->report, spec->Loc, "'_Noreturn' can only appear on functions");
     }
 
-    if (has_noreturn_attr) {
-        report_error(ctx->report, decl->Loc, "'noreturn' attribute only applies to functions");
-    }
-
     if (has_always_inline_attr) {
         report_error(ctx->report, decl->Loc, "'always_inline' attribute only applies to functions");
+    }
+
+    if (is_typedef) {
+        if (has_noreturn_attr) {
+            report_error(ctx->report, decl->Loc, "'noreturn' only applies to function types; type here is '%T'", type);
+        }
+
+        if (aligned && !aligned->gnu) {
+            report_error(ctx->report, aligned->Loc,
+                         "'alignas' attribute only applies to variables, data members and tag types");
+        }
+
+        // 6.7.9p2: a typedef name with a variably modified type shall have block scope.
+        bool is_file_scope = !ctx->fn_scope.fn_decl;
+        if (is_file_scope && IsVariableArrayType(canon)) {
+            report_error(ctx->report, decl->Loc, "variable length array declaration not allowed at file scope");
+        } else if (is_file_scope && IsVariablyModifiedType(ctx->ast, canon)) {
+            report_error(ctx->report, decl->Loc, "variably modified type declaration not allowed at file scope");
+        }
+
+        struct Decl *new = CreateTypedefDecl(ctx->ast, decl->Loc, decl->symbol, type, &attrs);
+        parser_put(ctx, new, NS_IDENT);
+
+        if (is_file_scope && !strcmp(decl->symbol, "FILE")) {
+            auto typedef_decl = container_of(new, struct TypedefDecl, decl);
+            struct QualType *File = CreateTypedefType(ctx->ast, typedef_decl);
+            parser_declare_file_builtins(ctx, File);
+        }
+
+        return new;
+    }
+
+    if (has_noreturn_attr) {
+        report_error(ctx->report, decl->Loc, "'noreturn' attribute only applies to functions");
     }
 
     if (is_constexpr) {
         type = CreateQualType(ctx->ast, type->base, type->quals | TQ_CONST);
     }
 
-    struct AlignedAttr *aligned = attrs_max_aligned(&attrs);
     if (aligned && is_register) {
         report_error(ctx->report, aligned->Loc,
                      "'%s' attribute cannot be applied to a variable with 'register' storage class",
@@ -150,7 +136,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
 
     struct Decl *new = CreateVarDecl(ctx->ast, ctx->fn_scope.fn_decl, decl->Loc, decl->symbol, type, &attrs, is_static,
                                      is_extern, is_register, is_constexpr);
-    parser_put(ctx, decl->symbol, new, NS_IDENT);
+    parser_put(ctx, new, NS_IDENT);
 
     return new;
 }
@@ -196,11 +182,7 @@ struct DeclGroup *parse_decl_impl(struct parser *ctx, struct list_head *attrs)
     declarator_init(&D, &spec, attrs, false);
 
     parse_declarator(ctx, &D);
-
     struct Decl *decl = decl_from_declarator(ctx, &D);
-    if (!decl_invalid(decl)) {
-        list_add_tail(&decl->node, &decls);
-    }
 
     if (is_typedef && lexer_is(ctx->lexer, LeftBraceToken)) {
         lexer_error(ctx->lexer, "function definition declared 'typedef'");
@@ -209,21 +191,20 @@ struct DeclGroup *parse_decl_impl(struct parser *ctx, struct list_head *attrs)
     }
 
     if (!decl_invalid(decl) && decl->kind == FunctionDecl && lexer_is(ctx->lexer, LeftBraceToken)) {
-        auto fn_decl = container_of(decl, struct FunctionDecl, decl);
+        list_add_tail(&decl->node, &decls);
+        auto function = container_of(decl, struct FunctionDecl, decl);
 
         parser_push(ctx);
-        InitFunctionScope(&ctx->fn_scope, fn_decl);
+        InitFunctionScope(&ctx->fn_scope, function);
 
         struct ParmVarDecl *param;
-        list_for_each_entry (param, &fn_decl->params, node) {
-            if (!param->symbol)
-                continue;
-
-            parser_put(ctx, param->symbol, &param->decl, NS_IDENT);
+        list_for_each_entry (param, &function->params, node) {
+            if (param->symbol)
+                parser_put(ctx, &param->decl, NS_IDENT);
         }
 
         struct Stmt *body = parse_compound_stmt(ctx);
-        UpdateFunctionDecl(fn_decl, body);
+        UpdateFunctionDecl(function, body);
 
         ctx->fn_scope.fn_decl = nullptr;
         parser_pop(ctx);
@@ -236,26 +217,21 @@ struct DeclGroup *parse_decl_impl(struct parser *ctx, struct list_head *attrs)
         return CreateDeclGroup(ctx->ast, &decls);
     }
 
-    if (!decl_invalid(decl) && decl->kind == VarDecl) {
-        auto vdecl = container_of(decl, struct VarDecl, decl);
-        parse_init_declarator(ctx, vdecl);
-    }
-
-    while (lexer_match(ctx->lexer, CommaToken)) {
-        struct declarator decl;
-        declarator_init(&decl, &spec, nullptr, false);
-
-        parse_declarator(ctx, &decl);
-        struct Decl *new = decl_from_declarator(ctx, &decl);
-
-        if (!decl_invalid(new)) {
-            list_add_tail(&new->node, &decls);
+    while (true) {
+        if (!decl_invalid(decl)) {
+            list_add_tail(&decl->node, &decls);
+            if (decl->kind == VarDecl) {
+                auto vdecl = container_of(decl, struct VarDecl, decl);
+                parse_init_declarator(ctx, vdecl);
+            }
         }
 
-        if (!decl_invalid(new) && new->kind == VarDecl) {
-            auto vdecl = container_of(new, struct VarDecl, decl);
-            parse_init_declarator(ctx, vdecl);
-        }
+        if (!lexer_match(ctx->lexer, CommaToken))
+            break;
+
+        declarator_init(&D, &spec, nullptr, false);
+        parse_declarator(ctx, &D);
+        decl = decl_from_declarator(ctx, &D);
     }
 
     if (!lexer_match(ctx->lexer, SemicolonToken)) {
@@ -303,14 +279,7 @@ struct DeclGroup *parse_decl(struct parser *ctx)
      */
 
     LIST_HEAD(attrs);
-
-    if (is_attribute_specifier(ctx)) {
-        parse_attribute_specifiers_opt(ctx, &attrs);
-
-        if (lexer_match(ctx->lexer, SemicolonToken))
-            return nullptr;
-    }
-
+    parse_attribute_specifiers_opt(ctx, &attrs);
     return parse_decl_impl(ctx, &attrs);
 }
 
@@ -322,15 +291,14 @@ void parse_init_declarator(struct parser *ctx, struct VarDecl *decl)
      *     declarator = initializer
      */
 
+    struct Expr *init = nullptr;
     if (lexer_match(ctx->lexer, AssignToken)) {
-        struct Expr *init = parse_initializer(ctx);
+        init = parse_initializer(ctx);
         if (expr_invalid(init))
             return;
-
-        UpdateVarDecl(ctx->ast, decl, init);
-    } else {
-        UpdateVarDecl(ctx->ast, decl, nullptr);
     }
+
+    UpdateVarDecl(ctx->ast, decl, init);
 }
 
 struct Decl *parse_static_assert_decl(struct parser *ctx)
@@ -441,10 +409,10 @@ void parse_member_decls(struct parser *ctx, struct list_head *decls, bool is_uni
             continue;
         }
 
-        struct QualType *type = type_from_declspec(ctx, &spec);
-        struct Type *canon = type ? type_canonical(type->base) : nullptr;
-
         if (lexer_is(ctx->lexer, SemicolonToken)) {
+            struct QualType *type = type_from_declspec(ctx, &spec);
+            struct Type *canon = type ? type_canonical(type->base) : nullptr;
+
             if (canon && IsRecordType(canon)) {
                 auto record_ty = container_of(canon, struct RecordType, type);
                 struct RecordDecl *record = type_record_decl(record_ty);
@@ -487,42 +455,31 @@ bool parse_member_declarators(struct parser *ctx, struct declspec *spec, struct 
      *     declarator[opt] : constant-expression
      */
 
-    do {
+    while (true) {
+        struct declarator decl;
+        declarator_init(&decl, spec, nullptr, false);
+
+        parse_declarator(ctx, &decl);
+        struct QualType *type = type_from_declarator(ctx, &decl);
+
+        struct Expr *expr = nullptr;
         if (lexer_match(ctx->lexer, ColonToken)) {
-            struct Expr *expr = parse_constant_expr(ctx);
+            expr = parse_constant_expr(ctx);
             if (expr_invalid(expr)) {
                 parser_skip(ctx, ConsumeAtSemi | StopAtBrace);
                 return false;
             }
-
-            LIST_HEAD(attrs);
-            struct QualType *type = type_from_declspec(ctx, spec);
-
-            struct Decl *field = CreateFieldDecl(ctx->ast, spec->Loc, nullptr, type, &attrs, expr);
-            list_add_tail(&field->node, decls);
-        } else {
-            struct declarator decl;
-            declarator_init(&decl, spec, nullptr, false);
-
-            parse_declarator(ctx, &decl);
-            struct QualType *type = type_from_declarator(ctx, &decl);
-
-            struct Expr *expr = nullptr;
-            if (lexer_match(ctx->lexer, ColonToken)) {
-                expr = parse_constant_expr(ctx);
-                if (expr_invalid(expr)) {
-                    parser_skip(ctx, ConsumeAtSemi | StopAtBrace);
-                    return false;
-                }
-            }
-
-            LIST_HEAD(attrs);
-            merge_decl_attrs(ctx, &attrs, spec, &decl.attrs);
-
-            struct Decl *field = CreateFieldDecl(ctx->ast, decl.Loc, decl.symbol, type, &attrs, expr);
-            list_add_tail(&field->node, decls);
         }
-    } while (lexer_match(ctx->lexer, CommaToken));
+
+        LIST_HEAD(attrs);
+        merge_decl_attrs(ctx, &attrs, spec, &decl.attrs);
+
+        struct Decl *field = CreateFieldDecl(ctx->ast, decl.Loc, decl.symbol, type, &attrs, expr);
+        list_add_tail(&field->node, decls);
+
+        if (!lexer_match(ctx->lexer, CommaToken))
+            break;
+    }
 
     return true;
 }
@@ -547,7 +504,7 @@ static bool parse_parameters(struct parser *ctx, struct list_head *params)
     parser_push(ctx);
     bool is_vararg = false;
 
-    do {
+    while (true) {
         if (lexer_match(ctx->lexer, EllipsisToken)) {
             is_vararg = true;
             break;
@@ -584,8 +541,12 @@ static bool parse_parameters(struct parser *ctx, struct list_head *params)
         parse_declarator(ctx, &decl);
         struct QualType *type = type_from_declarator(ctx, &decl);
 
-        if (type_invalid(type))
+        if (type_invalid(type)) {
+            if (!lexer_match(ctx->lexer, CommaToken))
+                break;
+
             continue;
+        }
 
         bool is_auto = (spec.quals & TQ_AUTO) && !IsAutoType(type->base);
         enum typequal invalid = TQ_CONSTEXPR | TQ_EXTERN | TQ_STATIC | TQ_TYPEDEF;
@@ -594,26 +555,25 @@ static bool parse_parameters(struct parser *ctx, struct list_head *params)
             report_error(ctx->report, spec.Loc, "invalid storage class specifier in function declarator");
         }
 
+        struct token tt = ctx->lexer->current;
+        struct SrcLoc Loc = decl.symbol ? decl.Loc : tt.Loc;
         bool is_register = spec.quals & TQ_REGISTER;
-        if (!decl.symbol) {
-            struct token tt = ctx->lexer->current;
-            struct Decl *new = CreateParmVarDecl(ctx->ast, tt.Loc, nullptr, type, &attrs, is_register);
-            list_add_tail(&new->node, params);
-        } else {
-            struct Decl *new = CreateParmVarDecl(ctx->ast, decl.Loc, decl.symbol, type, &attrs, is_register);
-            parser_put(ctx, decl.symbol, new, NS_IDENT);
-            list_add_tail(&new->node, params);
-        }
 
-        if (lexer_is(ctx->lexer, EllipsisToken)) {
-            struct token tt = ctx->lexer->current;
-            lexer_advance(ctx->lexer);
+        struct Decl *new = CreateParmVarDecl(ctx->ast, Loc, decl.symbol, type, &attrs, is_register);
+        list_add_tail(&new->node, params);
 
+        if (decl.symbol)
+            parser_put(ctx, new, NS_IDENT);
+
+        if (lexer_match(ctx->lexer, EllipsisToken)) {
             is_vararg = true;
             report_error(ctx->report, tt.Loc, "C requires a comma prior to the ellipsis in a variadic function type");
             break;
         }
-    } while (lexer_match(ctx->lexer, CommaToken));
+
+        if (!lexer_match(ctx->lexer, CommaToken))
+            break;
+    }
 
     parser_pop(ctx);
     return is_vararg;
@@ -666,23 +626,18 @@ void parse_declarator(struct parser *ctx, struct declarator *decl)
 {
     LIST_HEAD(ptr_list);
 
-    while (lexer_is(ctx->lexer, AsteriskToken)) {
-        lexer_advance(ctx->lexer);
+    while (lexer_match(ctx->lexer, AsteriskToken)) {
         parse_attribute_specifiers_opt(ctx, &decl->attrs);
 
         enum typequal quals = TQ_NONE;
         parse_type_qualifiers_opt(ctx, &quals);
 
         struct decltail *new = GetPointerTail(ctx, quals);
-        list_add_tail(&new->node, &ptr_list);
+        list_add(&new->node, &ptr_list);
     }
 
     parse_direct_declarator(ctx, decl);
-
-    struct decltail *it, *next;
-    list_for_each_entry_safe_reverse (it, next, &ptr_list, node) {
-        list_add_tail(&it->node, &decl->tails);
-    }
+    list_splice_tail(&ptr_list, &decl->tails);
 
     if (lexer_is(ctx->lexer, AsmToken)) {
         parse_asm_label(ctx, decl);
@@ -701,28 +656,15 @@ void parse_direct_declarator(struct parser *ctx, struct declarator *decl)
      *     function-declarator attribute-specifier-sequence[opt]
      */
 
-    if (lexer_is(ctx->lexer, IdentToken)) {
-        struct token ident = ctx->lexer->current;
-        lexer_advance(ctx->lexer);
-
+    struct token ident = ctx->lexer->current;
+    if (lexer_match(ctx->lexer, IdentToken)) {
         declarator_set_symbol(decl, ident.Loc, ident.lexeme.data);
         parse_attribute_specifiers_opt(ctx, &decl->attrs);
-    } else if (lexer_is(ctx->lexer, LeftParenToken)) {
-        if (is_attribute_specifier(ctx)) {
-            parse_direct_declarator_tail(ctx, decl);
-            return;
-        }
+        parse_direct_declarator_tail(ctx, decl);
+        return;
+    }
 
-        if (is_declspec(ctx)) {
-            parse_direct_declarator_tail(ctx, decl);
-            return;
-        }
-
-        if (!decl->symbol && lexer_next_is(ctx->lexer, RightParenToken)) {
-            parse_direct_declarator_tail(ctx, decl);
-            return;
-        }
-
+    if (lexer_is(ctx->lexer, LeftParenToken) && !lexer_next_is(ctx->lexer, RightParenToken)) {
         lexer_advance(ctx->lexer);
         parse_declarator(ctx, decl);
 
@@ -734,6 +676,9 @@ void parse_direct_declarator(struct parser *ctx, struct declarator *decl)
 
         struct decltail *paren = GetParenTail(ctx);
         list_add_tail(&paren->node, &decl->tails);
+
+        parse_direct_declarator_tail(ctx, decl);
+        return;
     }
 
     parse_direct_declarator_tail(ctx, decl);
@@ -752,16 +697,12 @@ void parse_direct_declarator_tail(struct parser *ctx, struct declarator *decl)
      *     direct-declarator ( parameter-type-list[opt] )
      */
 
-    while (!lexer_eof(ctx->lexer)) {
+    while (true) {
         struct token tt = ctx->lexer->current;
         switch (tt.kind) {
         case LeftSquareToken: {
             lexer_advance(ctx->lexer);
-
-            bool is_static = false;
-            if (lexer_match(ctx->lexer, StaticToken)) {
-                is_static = true;
-            }
+            bool is_static = lexer_match(ctx->lexer, StaticToken);
 
             enum typequal quals = TQ_NONE;
             parse_type_qualifiers_opt(ctx, &quals);
@@ -834,8 +775,8 @@ void parse_direct_declarator_tail(struct parser *ctx, struct declarator *decl)
 
             parse_attribute_specifiers_opt(ctx, &decl->attrs);
 
-            struct decltail *C = GetFunctionTail(ctx, &params, is_vararg);
-            list_add_tail(&C->node, &decl->tails);
+            struct decltail *new = GetFunctionTail(ctx, &params, is_vararg);
+            list_add_tail(&new->node, &decl->tails);
             break;
         }
 
