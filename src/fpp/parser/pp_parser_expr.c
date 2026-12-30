@@ -342,20 +342,15 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
         return mps_not(pp_parser_unary(ctx, token, eval));
 
     case PP_DEFINED: {
-        if (!pp_parser_lex(ctx, token) || pp_token_is(token, PP_EOL)) {
-            report_error(ctx->report, token->Loc, "macro name missing");
-            pp_parser_skip(ctx, token);
-            return s64_to_mps(0);
-        }
+        pp_parser_lex(ctx, token);
 
-        bool has_paren = false;
-        if (pp_token_is(token, PP_L_PAREN)) {
-            has_paren = true;
-            if (!pp_parser_lex(ctx, token) || pp_token_is(token, PP_EOL)) {
-                report_error(ctx->report, token->Loc, "macro name missing");
-                pp_parser_skip(ctx, token);
-                return s64_to_mps(0);
-            }
+        bool lparen = pp_token_is(token, PP_L_PAREN);
+        if (lparen)
+            pp_parser_lex(ctx, token);
+
+        if (pp_token_is(token, PP_EOL)) {
+            report_error(ctx->report, token->Loc, "macro name missing");
+            return s64_to_mps(0);
         }
 
         if (!pp_token_is(token, PP_IDENT)) {
@@ -365,7 +360,7 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
         }
 
         bool result = macro_get(ctx, token->lexeme.data);
-        if (has_paren && (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN))) {
+        if (lparen && (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN))) {
             report_error(ctx->report, token->Loc, "missing ')' after 'defined'");
             pp_parser_skip(ctx, token);
             return s64_to_mps(0);
@@ -454,9 +449,7 @@ static struct mps pp_parser_unary(struct pp_parser *ctx, struct pp_token *token,
         if (!path)
             return s64_to_mps(__STDC_EMBED_NOT_FOUND__);
 
-        size_t num_bytes = params.has_limit ? params.num_limits : zu(-1);
-        struct source *source = source_from_binary(ctx->source_map, path, num_bytes);
-
+        struct source *source = source_from_binary(ctx->source_map, path, params.num_limits);
         if (!source)
             return s64_to_mps(__STDC_EMBED_NOT_FOUND__);
 

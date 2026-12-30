@@ -68,8 +68,6 @@ struct pp_macro {
 struct pp_macro *pp_macro_new(struct arena *arena, struct driver *driver, struct macro *macro,
                               struct list_head *expanded);
 
-bool pp_macro_next(struct pp_macro *ctx, struct pp_token *token);
-
 struct pp_parser {
     struct arena arena;
     struct report *report;

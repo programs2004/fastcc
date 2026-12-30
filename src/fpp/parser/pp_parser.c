@@ -164,10 +164,7 @@ bool fn_macro_exist(struct fn_macro *fn, const char *name)
             return true;
     }
 
-    if (name == fn->va_args)
-        return true;
-
-    return false;
+    return name == fn->va_args;
 }
 
 void macro_put(struct pp_parser *ctx, struct macro *m)
@@ -229,17 +226,8 @@ struct macro_arg *macro_args_get(struct list_head *args, const char *name)
 
 static void pp_token_concat(struct pp_macro *ctx, struct pp_token *token, struct pp_token *append)
 {
-    struct sv lhs = token->lexeme;
-    struct sv rhs = append->lexeme;
-
-    size_t len = lhs.size + rhs.size;
-    char *concat = arena_bump(ctx->arena, len);
-
-    memcpy(concat, lhs.data, lhs.size);
-    memcpy(concat + lhs.size, rhs.data, rhs.size);
-
-    struct sv spelling = sv_new(concat, len);
-    const char *source = intern_sv(&ctx->driver->intern, spelling);
+    struct sv lexeme = sv_strcat(ctx->arena, token->lexeme, append->lexeme);
+    const char *source = intern_sv(&ctx->driver->intern, lexeme);
 
     struct pp_lexer lexer = {
         .driver = ctx->driver,
@@ -257,7 +245,21 @@ static void pp_token_concat(struct pp_macro *ctx, struct pp_token *token, struct
 static bool pp_macro_stream_next(struct pp_stream *stream, struct pp_token *token)
 {
     auto macro = container_of(stream, struct pp_macro, stream);
-    return pp_macro_next(macro, token);
+    if (!pp_buffer_next(&macro->buffer, token)) {
+        macro->m->usable = true;
+        return false;
+    }
+
+    struct pp_token hash;
+    while (pp_buffer_peek(&macro->buffer, &hash) && pp_token_is(&hash, PP_HASH_HASH) && hash.pasting) {
+        pp_buffer_next(&macro->buffer, &hash);
+
+        struct pp_token append;
+        pp_buffer_next(&macro->buffer, &append);
+        pp_token_concat(macro, token, &append);
+    }
+
+    return true;
 }
 
 struct pp_macro *pp_macro_new(struct arena *arena, struct driver *driver, struct macro *macro,
@@ -274,25 +276,6 @@ struct pp_macro *pp_macro_new(struct arena *arena, struct driver *driver, struct
     pp_stream_init(&new->stream, pp_macro_stream_next);
 
     return new;
-}
-
-bool pp_macro_next(struct pp_macro *ctx, struct pp_token *token)
-{
-    if (!pp_buffer_next(&ctx->buffer, token)) {
-        ctx->m->usable = true;
-        return false;
-    }
-
-    struct pp_token hash;
-    while (pp_buffer_peek(&ctx->buffer, &hash) && pp_token_is(&hash, PP_HASH_HASH) && hash.pasting) {
-        pp_buffer_next(&ctx->buffer, &hash);
-
-        struct pp_token append;
-        pp_buffer_next(&ctx->buffer, &append);
-        pp_token_concat(ctx, token, &append);
-    }
-
-    return true;
 }
 
 static struct macro *builtin_macro(struct pp_parser *ctx, struct sv macro)
@@ -361,29 +344,27 @@ static void predefine_fn_macro(struct pp_parser *ctx, struct sv macro, struct sv
     macro_put(ctx, &new->macro);
 }
 
+static struct sv sv_strftime(struct pp_parser *ctx, const char *format, time_t time)
+{
+    struct tm tm;
+    localtime_r(&time, &tm);
+
+    char buf[100];
+    size_t size = strftime(buf, sizeof buf, format, &tm);
+
+    struct sv text = sv_new(buf, size);
+    const char *data = intern_sv(&ctx->driver->intern, text);
+    return sv_new(data, size);
+}
+
 static void pp_parser_init_time(struct pp_parser *ctx)
 {
     if (!sv_empty(ctx->date))
         return;
 
     time_t now = time(nullptr);
-
-    struct tm tm;
-    localtime_r(&now, &tm);
-
-    char datebuf[100];
-    strftime(datebuf, sizeof(datebuf), "\"%b %e %Y\"", &tm);
-
-    struct sv date = sv_from(datebuf);
-    const char *date_data = intern_sv(&ctx->driver->intern, date);
-    ctx->date = sv_new(date_data, date.size);
-
-    char timebuf[100];
-    strftime(timebuf, sizeof(timebuf), "\"%H:%M:%S\"", &tm);
-
-    struct sv time_of_day = sv_from(timebuf);
-    const char *time_data = intern_sv(&ctx->driver->intern, time_of_day);
-    ctx->time = sv_new(time_data, time_of_day.size);
+    ctx->date = sv_strftime(ctx, "\"%b %e %Y\"", now);
+    ctx->time = sv_strftime(ctx, "\"%H:%M:%S\"", now);
 }
 
 static void pp_parser_init_macro(struct pp_parser *ctx)
@@ -794,7 +775,7 @@ void pp_parser_skip(struct pp_parser *ctx, struct pp_token *token)
     }
 }
 
-void pp_parser_pragma_op(struct pp_parser *ctx, struct pp_token *token)
+static void pp_parser_pragma_op(struct pp_parser *ctx, struct pp_token *token)
 {
     if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
         report_error(ctx->report, token->Loc, "_Pragma takes a parenthesized string literal");
@@ -845,15 +826,15 @@ static bool pp_parser_next_expanded(struct pp_parser *ctx, struct pp_token *toke
 {
     while (pp_parser_next_unexpanded(ctx, token)) {
         if (!pp_parser_expand_token(ctx, token))
-            return false;
+            continue;
+
+        if (pp_token_is(token, PP_EOL))
+            continue;
 
         if (pp_token_is(token, PP_MACRO_PRAGMA)) {
             pp_parser_pragma_op(ctx, token);
             continue;
         }
-
-        if (pp_token_is(token, PP_EOL))
-            continue;
 
         return true;
     }
@@ -1005,8 +986,8 @@ static void expand_argument(struct pp_parser *ctx, struct macro_arg *arg)
 static struct pp_token *substitute_token(struct pp_parser *ctx, struct list_head *tokens, struct pp_token *it,
                                          struct fn_macro *fn, struct list_head *args, struct SrcLoc origin);
 
-static struct pp_token *handle_empty_expansion(struct pp_parser *ctx, struct list_head *tokens, struct fn_macro *fn,
-                                               struct pp_token *start, struct pp_token *end)
+static struct pp_token *handle_empty_expansion(struct list_head *tokens, struct fn_macro *fn, struct pp_token *start,
+                                               struct pp_token *end)
 {
     bool paste_prev = pp_prev_token_is(start, &fn->tokens, PP_HASH_HASH);
     bool paste_next = pp_next_token_is(end, &fn->tokens, PP_HASH_HASH);
@@ -1018,11 +999,10 @@ static struct pp_token *handle_empty_expansion(struct pp_parser *ctx, struct lis
         }
     }
 
-    if (paste_next) {
-        return list_next_entry(end, node);
-    }
-
     auto next = list_next_entry(end, node);
+    if (paste_next)
+        return next;
+
     if (!list_entry_is_head(next, &fn->tokens, node)) {
         next->space |= start->space;
         next->newline |= start->newline;
@@ -1032,7 +1012,7 @@ static struct pp_token *handle_empty_expansion(struct pp_parser *ctx, struct lis
 }
 
 static struct pp_token *handle_stringize(struct pp_parser *ctx, struct list_head *tokens, struct pp_token *tt,
-                                         struct fn_macro *fn, struct list_head *args, struct SrcLoc origin)
+                                         struct list_head *args, struct SrcLoc origin)
 {
     struct pp_token *next = list_next_entry(tt, node);
 
@@ -1055,14 +1035,6 @@ static struct pp_token *handle_stringize(struct pp_parser *ctx, struct list_head
 static struct pp_token *handle_identifier(struct pp_parser *ctx, struct list_head *tokens, struct pp_token *tt,
                                           struct fn_macro *fn, struct list_head *args, struct SrcLoc origin)
 {
-    if (!fn_macro_exist(fn, tt->lexeme.data)) {
-        struct pp_token *dup = pp_token_dup(&ctx->arena, tt);
-        list_add_tail(&dup->node, tokens);
-
-        dup->Loc = origin;
-        return tt;
-    }
-
     struct macro_arg *arg = macro_args_get(args, tt->lexeme.data);
     if (!arg) {
         struct pp_token *dup = pp_token_dup(&ctx->arena, tt);
@@ -1075,7 +1047,7 @@ static struct pp_token *handle_identifier(struct pp_parser *ctx, struct list_hea
     bool paste_prev = pp_prev_token_is(tt, &fn->tokens, PP_HASH_HASH);
     bool paste_next = pp_next_token_is(tt, &fn->tokens, PP_HASH_HASH);
 
-    struct list_head *source = nullptr;
+    struct list_head *source;
     if (paste_prev || paste_next) {
         source = &arg->unexpand;
     } else {
@@ -1083,11 +1055,9 @@ static struct pp_token *handle_identifier(struct pp_parser *ctx, struct list_hea
         source = &arg->expanded;
     }
 
-    if (list_empty(source)) {
-        return handle_empty_expansion(ctx, tokens, fn, tt, tt);
-    }
-
-    auto it = list_first_entry(source, struct pp_token, node);
+    auto it = list_first_entry_or_null(source, struct pp_token, node);
+    if (it == nullptr)
+        return handle_empty_expansion(tokens, fn, tt, tt);
 
     auto dup = pp_token_dup(&ctx->arena, it);
     list_add_tail(&dup->node, tokens);
@@ -1125,14 +1095,12 @@ static struct pp_token *handle_va_opt(struct pp_parser *ctx, struct list_head *t
 
     struct macro_arg *va = macro_args_get(args, fn->va_args);
     if (list_empty(&va->unexpand)) {
-        return handle_empty_expansion(ctx, tokens, fn, tt, rparen);
+        return handle_empty_expansion(tokens, fn, tt, rparen);
     }
 
     LIST_HEAD(local);
-    struct pp_token *it = list_next_entry(lparen, node);
-    while (it != rparen) {
+    for (auto it = list_next_entry(lparen, node); it != rparen; it = list_next_entry(it, node)) {
         it = substitute_token(ctx, &local, it, fn, args, origin);
-        it = list_next_entry(it, node);
     }
 
     pp_tokens_apply(&local, tt);
@@ -1145,7 +1113,7 @@ static struct pp_token *substitute_token(struct pp_parser *ctx, struct list_head
                                          struct fn_macro *fn, struct list_head *args, struct SrcLoc origin)
 {
     if (pp_token_is(it, PP_HASH))
-        return handle_stringize(ctx, tokens, it, fn, args, origin);
+        return handle_stringize(ctx, tokens, it, args, origin);
 
     if (pp_token_is(it, PP_VA_OPT) && fn->va_args)
         return handle_va_opt(ctx, tokens, it, fn, args, origin);
@@ -1161,25 +1129,24 @@ static struct pp_token *substitute_token(struct pp_parser *ctx, struct list_head
     return it;
 }
 
-void pp_parser_substitute(struct pp_parser *ctx, struct macro *m, struct list_head *args, struct list_head *tokens,
-                          struct SrcLoc origin)
+static void pp_parser_substitute(struct pp_parser *ctx, struct macro *m, struct list_head *args,
+                                 struct list_head *tokens, struct SrcLoc origin)
 {
     struct pp_token *it;
     if (m->kind == MACRO_FUNCTION) {
         auto fn = container_of(m, struct fn_macro, macro);
-        it = list_first_entry(&m->tokens, struct pp_token, node);
-
-        while (!list_entry_is_head(it, &m->tokens, node)) {
-            it = substitute_token(ctx, tokens, it, fn, args, origin);
-            it = list_next_entry(it, node);
-        }
-    } else {
         list_for_each_entry (it, &m->tokens, node) {
-            struct pp_token *dup = pp_token_dup(&ctx->arena, it);
-            list_add_tail(&dup->node, tokens);
-            dup->Loc = origin;
-            dup->pasting = true;
+            it = substitute_token(ctx, tokens, it, fn, args, origin);
         }
+
+        return;
+    }
+
+    list_for_each_entry (it, &m->tokens, node) {
+        struct pp_token *dup = pp_token_dup(&ctx->arena, it);
+        list_add_tail(&dup->node, tokens);
+        dup->Loc = origin;
+        dup->pasting = true;
     }
 }
 
@@ -1303,26 +1270,7 @@ static struct sv sv_quote(struct pp_parser *ctx, const char *path)
     return sv_new(data, quoted.size);
 }
 
-static struct sv sv_timestamp(struct pp_parser *ctx, time_t *time)
-{
-    static const char *weekdays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-    static const char *months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-
-    struct tm tm;
-    localtime_r(time, &tm);
-
-    const char *month = months[tm.tm_mon];
-    const char *weekday = weekdays[tm.tm_wday];
-
-    const char *str = fcc_aprintf(&ctx->arena, "\"%s %s %2d %02d:%02d:%02d %d\"", weekday, month, tm.tm_mday,
-                                  tm.tm_hour, tm.tm_min, tm.tm_sec, tm.tm_year + 1900);
-
-    struct sv timestamp = sv_from(str);
-    const char *data = intern_sv(&ctx->driver->intern, timestamp);
-    return sv_new(data, timestamp.size);
-}
-
-struct sv pp_parser_has_constexpr_builtin(struct sv name)
+static struct sv pp_parser_has_constexpr_builtin(struct sv name)
 {
 #define BUILTIN(NAME)
 
@@ -1335,7 +1283,7 @@ struct sv pp_parser_has_constexpr_builtin(struct sv name)
     return sv("0");
 }
 
-struct sv pp_parser_has_builtin(struct sv name)
+static struct sv pp_parser_has_builtin(struct sv name)
 {
 #define BUILTIN(NAME)                                                                                                  \
     if (!sv_strcmp(name, sv(#NAME)))                                                                                   \
@@ -1348,7 +1296,7 @@ struct sv pp_parser_has_builtin(struct sv name)
     return pp_parser_has_constexpr_builtin(name);
 }
 
-struct sv pp_parser_has_extension(struct sv name)
+static struct sv pp_parser_has_extension(struct sv name)
 {
     if (!sv_strcmp(name, sv("c_atomic")))
         return sv("1");
@@ -1356,7 +1304,7 @@ struct sv pp_parser_has_extension(struct sv name)
     return sv("0");
 }
 
-struct sv pp_parser_has_c_attribute(struct sv name)
+static struct sv pp_parser_has_c_attribute(struct sv name)
 {
     if (!sv_strcmp(name, sv("deprecated")) || !sv_strcmp(name, sv("__deprecated__")))
         return sv("202311L");
@@ -1385,10 +1333,35 @@ struct sv pp_parser_has_c_attribute(struct sv name)
     return sv("0");
 }
 
+static bool pp_parser_feature_name(struct pp_parser *ctx, struct pp_token *token, struct sv *name)
+{
+    struct sv macro = token->lexeme;
+    if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
+        report_error(ctx->report, token->Loc, "missing '(' after '%S'", macro);
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_IDENT)) {
+        report_error(ctx->report, token->Loc, "builtin feature check macro requires a parenthesized identifier");
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    *name = token->lexeme;
+    if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
+        report_error(ctx->report, token->Loc, "missing ')' after '%S'", token->lexeme);
+        pp_parser_skip(ctx, token);
+        return false;
+    }
+
+    return true;
+}
+
 static bool pp_parser_expand_builtin(struct pp_parser *ctx, struct pp_token *token)
 {
     struct pp_token macro = *token;
-    switch (token->kind) {
+    switch (macro.kind) {
     case PP_MACRO_BASE_FILE: {
         struct sv quoted = sv_quote(ctx, ctx->base_file);
         pp_token_init(token, PP_STRING, macro.Loc, quoted, macro.space, macro.newline);
@@ -1444,107 +1417,47 @@ static bool pp_parser_expand_builtin(struct pp_parser *ctx, struct pp_token *tok
         if (!stat(macro.Loc.path, &st))
             time = st.st_mtime;
 
-        struct sv quoted = sv_timestamp(ctx, &time);
+        struct sv quoted = sv_strftime(ctx, "\"%a %b %e %H:%M:%S %Y\"", time);
         pp_token_init(token, PP_STRING, macro.Loc, quoted, macro.space, macro.newline);
         return true;
     }
 
     case PP_MACRO_HAS_BUILTIN: {
-        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
-            report_error(ctx->report, token->Loc, "missing '(' after '__has_builtin'");
-            pp_parser_skip(ctx, token);
+        struct sv name;
+        if (!pp_parser_feature_name(ctx, token, &name))
             return false;
-        }
 
-        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_IDENT)) {
-            report_error(ctx->report, token->Loc, "builtin feature check macro requires a parenthesized identifier");
-            pp_parser_skip(ctx, token);
-            return false;
-        }
-
-        struct pp_token ident = *token;
-        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
-            report_error(ctx->report, token->Loc, "missing ')' after '%S'", token->lexeme);
-            pp_parser_skip(ctx, token);
-            return false;
-        }
-
-        struct sv number = pp_parser_has_builtin(ident.lexeme);
+        struct sv number = pp_parser_has_builtin(name);
         pp_token_init(token, PP_NUMBER, macro.Loc, number, macro.space, macro.newline);
         return true;
     }
 
     case PP_MACRO_HAS_C_ATTRIBUTE: {
-        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
-            report_error(ctx->report, token->Loc, "missing '(' after '__has_c_attribute'");
-            pp_parser_skip(ctx, token);
+        struct sv name;
+        if (!pp_parser_feature_name(ctx, token, &name))
             return false;
-        }
 
-        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_IDENT)) {
-            report_error(ctx->report, token->Loc, "builtin feature check macro requires a parenthesized identifier");
-            pp_parser_skip(ctx, token);
-            return false;
-        }
-
-        struct pp_token ident = *token;
-        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
-            report_error(ctx->report, token->Loc, "missing ')' after '%S'", token->lexeme);
-            pp_parser_skip(ctx, token);
-            return false;
-        }
-
-        struct sv number = pp_parser_has_c_attribute(ident.lexeme);
+        struct sv number = pp_parser_has_c_attribute(name);
         pp_token_init(token, PP_NUMBER, macro.Loc, number, macro.space, macro.newline);
         return true;
     }
 
     case PP_MACRO_HAS_CONSTEXPR_BUILTIN: {
-        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
-            report_error(ctx->report, token->Loc, "missing '(' after '__has_constexpr_builtin'");
-            pp_parser_skip(ctx, token);
+        struct sv name;
+        if (!pp_parser_feature_name(ctx, token, &name))
             return false;
-        }
 
-        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_IDENT)) {
-            report_error(ctx->report, token->Loc, "builtin feature check macro requires a parenthesized identifier");
-            pp_parser_skip(ctx, token);
-            return false;
-        }
-
-        struct pp_token ident = *token;
-        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
-            report_error(ctx->report, token->Loc, "missing ')' after '%S'", token->lexeme);
-            pp_parser_skip(ctx, token);
-            return false;
-        }
-
-        struct sv number = pp_parser_has_constexpr_builtin(ident.lexeme);
+        struct sv number = pp_parser_has_constexpr_builtin(name);
         pp_token_init(token, PP_NUMBER, macro.Loc, number, macro.space, macro.newline);
         return true;
     }
 
     case PP_MACRO_HAS_EXTENSION: {
-        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_L_PAREN)) {
-            report_error(ctx->report, token->Loc, "missing '(' after '__has_extension'");
-            pp_parser_skip(ctx, token);
+        struct sv name;
+        if (!pp_parser_feature_name(ctx, token, &name))
             return false;
-        }
 
-        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_IDENT)) {
-            report_error(ctx->report, token->Loc, "extension feature check macro requires a parenthesized identifier");
-            pp_parser_skip(ctx, token);
-            return false;
-        }
-
-        struct pp_token ident = *token;
-        if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
-            report_error(ctx->report, token->Loc, "missing ')' after '%S'", token->lexeme);
-            pp_parser_skip(ctx, token);
-            return false;
-        }
-
-        struct sv number = pp_parser_has_extension(ident.lexeme);
+        struct sv number = pp_parser_has_extension(name);
         pp_token_init(token, PP_NUMBER, macro.Loc, number, macro.space, macro.newline);
         return true;
     }
@@ -1569,24 +1482,11 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
         if (!m || !m->usable)
             return true;
 
-        struct SrcLoc Loc = token->Loc;
-        switch (m->kind) {
-        case MACRO_BUILTIN:
+        if (m->kind == MACRO_BUILTIN)
             return pp_parser_expand_builtin(ctx, token);
 
-        case MACRO_OBJECT: {
-            LIST_HEAD(args);
-            LIST_HEAD(expanded);
-
-            pp_parser_substitute(ctx, m, &args, &expanded, Loc);
-            pp_tokens_apply(&expanded, token);
-
-            struct pp_macro *new = pp_macro_new(&ctx->arena, ctx->driver, m, &expanded);
-            pp_parser_push_stream(ctx, &new->stream);
-            break;
-        }
-
-        case MACRO_FUNCTION: {
+        LIST_HEAD(args);
+        if (m->kind == MACRO_FUNCTION) {
             struct pp_token paren;
             if (!pp_parser_lex(ctx, &paren))
                 return true;
@@ -1596,24 +1496,21 @@ bool pp_parser_expand_token(struct pp_parser *ctx, struct pp_token *token)
                 return true;
             }
 
-            LIST_HEAD(args);
-            auto fn = container_of(m, struct fn_macro, macro);
-
             ctx->in_macro_argument = true;
-            if (pp_parser_arguments(ctx, token, fn, &args)) {
-                LIST_HEAD(expanded);
-
-                pp_parser_substitute(ctx, m, &args, &expanded, Loc);
-                pp_tokens_apply(&expanded, token);
-
-                struct pp_macro *new = pp_macro_new(&ctx->arena, ctx->driver, m, &expanded);
-                pp_parser_push_stream(ctx, &new->stream);
-            }
-
+            auto fn = container_of(m, struct fn_macro, macro);
+            bool valid = pp_parser_arguments(ctx, token, fn, &args);
             ctx->in_macro_argument = false;
-            break;
+
+            if (!valid)
+                return pp_parser_expand(ctx, token);
         }
-        }
+
+        LIST_HEAD(expanded);
+        pp_parser_substitute(ctx, m, &args, &expanded, token->Loc);
+        pp_tokens_apply(&expanded, token);
+
+        struct pp_macro *new = pp_macro_new(&ctx->arena, ctx->driver, m, &expanded);
+        pp_parser_push_stream(ctx, &new->stream);
 
         if (!pp_parser_lex(ctx, token))
             return false;

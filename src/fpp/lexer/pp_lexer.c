@@ -733,7 +733,7 @@ void pp_lexer_filename(struct pp_lexer *ctx, const char *filename)
 
 void pp_embed_params_init(struct pp_embed_params *new)
 {
-    new->num_limits = 0;
+    new->num_limits = zu(-1);
     new->has_limit = false;
     new->has_prefix = false;
     new->has_suffix = false;
