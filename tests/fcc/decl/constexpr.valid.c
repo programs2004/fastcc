@@ -22,3 +22,9 @@ static_assert(s.c == 3);
 static_assert(u.a == 10);
 static_assert(_Generic(&a, const int *: 1, default: 0));
 static_assert(sizeof(c) == 3 * sizeof(int));
+
+int array[8];
+
+static_assert(&array[5] - 1u == &array[4]);
+static_assert(&array[5] + 1u == &array[6]);
+static_assert(1u + &array[5] == &array[6]);

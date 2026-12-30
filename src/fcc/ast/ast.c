@@ -694,49 +694,25 @@ static struct ExprConstant *eval_unary_expr(struct ASTContext *ctx, struct Unary
 static struct ExprConstant *eval_pointer_arithmetic(struct ASTContext *ctx, struct BinaryExpr *expr,
                                                     struct ExprConstant *LHS, struct ExprConstant *RHS)
 {
-    switch (expr->opcode) {
-    case BE_Add: {
-        struct QualType *pointee = GetPointeeType(expr->type->base);
-
-        struct Type *canon = type_canonical(pointee->base);
-        if (IsVariableArrayType(canon))
-            return CreateInvalidConstant(ctx);
-
-        size_t scale = type_sizeof(ctx, canon);
-        if (IsIntegerConstant(LHS)) {
-            auto integral = container_of(LHS, struct IntegerConstant, constant);
-            s64 count = mps_to_s64(integral->value);
-            return eval_address_offset(ctx, RHS, count * scale);
-        }
-
-        if (!IsIntegerConstant(RHS))
-            return CreateInvalidConstant(ctx);
-
-        auto integral = container_of(RHS, struct IntegerConstant, constant);
-        s64 count = mps_to_s64(integral->value);
-        return eval_address_offset(ctx, LHS, count * scale);
-    }
-
-    case BE_Sub: {
-        if (!IsIntegerConstant(RHS))
-            return CreateInvalidConstant(ctx);
-
-        struct QualType *pointee = GetPointeeType(expr->type->base);
-
-        struct Type *canon = type_canonical(pointee->base);
-        if (IsVariableArrayType(canon))
-            return CreateInvalidConstant(ctx);
-
-        size_t scale = type_sizeof(ctx, canon);
-
-        auto integral = container_of(RHS, struct IntegerConstant, constant);
-        s64 count = mps_to_s64(mps_neg(integral->value));
-        return eval_address_offset(ctx, LHS, count * scale);
-    }
-
-    default:
+    struct Type *canon = type_canonical(expr->type->base);
+    if (!IsPointerType(canon))
         return CreateInvalidConstant(ctx);
+
+    struct Type *pointee = type_canonical(GetPointeeType(canon)->base);
+    if (IsVariableArrayType(pointee))
+        return CreateInvalidConstant(ctx);
+
+    struct ExprConstant *address = IsLValueConstant(LHS) ? LHS : RHS;
+    struct ExprConstant *amount = IsLValueConstant(LHS) ? RHS : LHS;
+
+    auto integral = container_of(amount, struct IntegerConstant, constant);
+    s64 count = mps_to_s64(integral->value);
+
+    if (expr->opcode == BE_Sub) {
+        count = -count;
     }
+
+    return eval_address_offset(ctx, address, count * type_sizeof(ctx, pointee));
 }
 
 static struct mpf complex_floating_normalize_inf(struct mpf value)
