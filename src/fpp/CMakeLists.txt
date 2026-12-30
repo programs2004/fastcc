@@ -1,16 +1,20 @@
-file(GLOB LIBFPP_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/driver/*.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/lexer/*.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/libs/*.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/libs/linux/*.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/mpx/*.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/parser/*.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/report/*.c"
+add_library(libfpp STATIC
+    driver/driver.c
+    driver/target.c
+    lexer/pp_lexer.c
+    lexer/pp_token.c
+    libs/arena.c
+    libs/intern.c
+    libs/linux/rbtree.c
+    libs/printf.c
+    mpx/mpf.c
+    mpx/mpi.c
+    mpx/mps.c
+    parser/pp_parser.c
+    parser/pp_parser_expr.c
+    parser/pp_parser_stmt.c
+    report/report.c
+    report/source.c
 )
-
-add_library(libfpp STATIC ${LIBFPP_SOURCES})
-set_target_properties(libfpp PROPERTIES OUTPUT_NAME "fpp" ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
-target_include_directories(libfpp PUBLIC ${FCC_INCLUDE_DIRS})
-target_compile_options(libfpp PUBLIC ${FCC_QUOTE_INCLUDE_FLAGS})
-target_compile_options(libfpp PRIVATE ${FCC_COMPILE_FLAGS})
-target_link_options(libfpp PRIVATE ${FCC_LINK_FLAGS})
+set_target_properties(libfpp PROPERTIES OUTPUT_NAME "fpp")
+target_link_libraries(libfpp PRIVATE fcc_options)

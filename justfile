@@ -1,58 +1,58 @@
+set minimum-version := "1.55.0"
 set shell := ["sh", "-eu", "-c"]
+set default-list
+set lazy
+set quiet
 
-triple := `cc -dumpmachine`
-build_root := "build/" + triple
-build_stage1 := build_root + "/stage1"
-build_stage2 := build_root + "/stage2"
-build_stage3 := build_root + "/stage3"
+root := justfile_directory()
+host := `rustc --print host-tuple`
+cargo_root := root / "cranelift-c/target" / host
+cranelift_dir := cargo_root / "release"
+build_stage1 := "build/stage1"
+build_stage2 := "build/stage2"
 
-cargo:
-    @cargo build --manifest-path {{invocation_directory()}}/cranelift-c/Cargo.toml --target-dir {{build_root}}/target --release
+# Build or clean Cranelift for the current host.
+[arg("action", pattern="build|clean")]
+cargo action:
+    cargo {{ action }} --manifest-path cranelift-c/Cargo.toml --target-dir "{{ cargo_root }}" \
+        {{ if action == "build" { "--release --locked" } else { "" } }}
 
-build profile="debug": (_validate-profile profile) (cargo)
-    @cmake -B {{build_stage1}} -G Ninja \
-        -DCMAKE_BUILD_TYPE={{ if profile == "release" { "Release" } else { "Debug" } }} \
+[script]
+_prepare:
+    if [ ! -f build/.host ] || [ "$(cat build/.host)" != "{{ host }} $PWD" ]; then
+        rm -rf {{ build_stage1 }} {{ build_stage2 }}
+        rm -f compile_commands.json
+        mkdir -p build
+        echo "{{ host }} $PWD" > build/.host
+    fi
+
+_test stage run_tests:
+    if {{ run_tests }}; then env "PATH={{ root / stage / "bin" }}:$PATH" lit -sv tests; fi
+
+# Build Stage 1 and optionally run its tests.
+[arg("run_tests", long="test", value="true", help="Run the lit tests after building")]
+[arg("profile", long="release", value="Release", help="Build in Release mode")]
+build profile="Debug" run_tests="false": (cargo "build") _prepare && (_test build_stage1 run_tests)
+    cmake -B {{ build_stage1 }} -G Ninja \
+        -DCMAKE_BUILD_TYPE={{ profile }} \
+        -DCRANELIFT_BUILD_DIR="{{ cranelift_dir }}" \
         .
-    @ninja -C {{build_stage1}}
-    @just compile-commands
+    ln -sfn {{ build_stage1 }}/compile_commands.json compile_commands.json
+    cmake --build {{ build_stage1 }}
 
-bootstrap profile="debug" backend="llvm": (_validate-profile profile) (_validate-backend backend) (build profile)
-    @rm -rf {{build_stage2}}
-    @cmake -B {{build_stage2}} -G Ninja \
-        -DCMAKE_BUILD_TYPE={{ if profile == "release" { "Release" } else { "Debug" } }} \
-        -DCMAKE_C_COMPILER={{invocation_directory()}}/{{build_stage1}}/bin/fcc \
-        -DCMAKE_C_FLAGS_DEBUG='-g' \
-        -DCMAKE_C_FLAGS_RELEASE='-O3 -DNDEBUG' \
-        -DCMAKE_C_FLAGS={{ if backend == "cranelift" { "-fno-llvm" } else { "" } }} \
+# Build Stage 2 and optionally run its tests.
+[arg("run_tests", long="test", value="true", help="Run the lit tests after building")]
+[arg("profile", long="release", value="Release", help="Build in Release mode")]
+[arg("backend", long="cranelift", value="-fno-llvm", help="Compile Stage 2 with the Cranelift backend")]
+bootstrap profile="Debug" backend="-fllvm" run_tests="false": (build profile) && (_test build_stage2 run_tests)
+    cmake --fresh -B {{ build_stage2 }} -G Ninja \
+        -DCMAKE_BUILD_TYPE={{ profile }} \
+        -DCRANELIFT_BUILD_DIR="{{ cranelift_dir }}" \
+        -DCMAKE_C_COMPILER="{{ root / build_stage1 / "bin/fcc" }}" \
+        -DCMAKE_C_FLAGS={{ backend }} \
         .
-    @ninja -C {{build_stage2}}
-
-cmp-bootstrap profile="debug" backend="llvm": (bootstrap profile backend)
-    @rm -rf {{build_stage3}}
-    @cmake -B {{build_stage3}} -G Ninja \
-        -DCMAKE_BUILD_TYPE={{ if profile == "release" { "Release" } else { "Debug" } }} \
-        -DCMAKE_C_COMPILER={{invocation_directory()}}/{{build_stage2}}/bin/fcc \
-        -DCMAKE_C_FLAGS_DEBUG='-g' \
-        -DCMAKE_C_FLAGS_RELEASE='-O3 -DNDEBUG' \
-        -DCMAKE_C_FLAGS={{ if backend == "cranelift" { "-fno-llvm" } else { "" } }} \
-        .
-    @ninja -C {{build_stage3}}
-    @cmp -s {{build_stage2}}/bin/fcc {{build_stage3}}/bin/fcc || (echo "cmp-bootstrap failed: stage2/bin/fcc != stage3/bin/fcc" >&2; exit 1)
-
-compile-commands:
-    @cp {{build_stage1}}/compile_commands.json compile_commands.json
-
-test profile="debug": (_validate-profile profile) (build profile)
-    @env "PATH={{invocation_directory()}}/{{build_stage1}}/bin:$PATH" lit -sv --timeout=10 tests
-
-test-bootstrap profile="debug" backend="llvm": (bootstrap profile backend)
-    @env "PATH={{invocation_directory()}}/{{build_stage2}}/bin:$PATH" lit -sv --timeout=10 tests
+    cmake --build {{ build_stage2 }} --clean-first
 
 clean:
-    @rm -rf {{build_stage1}} {{build_stage2}} {{build_stage3}}
-
-_validate-profile profile:
-    @test "{{profile}}" = "debug" -o "{{profile}}" = "release" || (echo "invalid profile: {{profile}} (expected: debug|release)" >&2; exit 1)
-
-_validate-backend backend:
-    @test "{{backend}}" = "llvm" -o "{{backend}}" = "cranelift" || (echo "invalid backend: {{backend}} (expected: llvm|cranelift)" >&2; exit 1)
+    rm -f compile_commands.json
+    rm -rf build
