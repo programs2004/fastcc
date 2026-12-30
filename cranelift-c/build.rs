@@ -1,6 +1,11 @@
 fn main() {
-    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    if target_os == "linux" {
-        println!("cargo:rustc-cdylib-link-arg=-Wl,-soname,libcranelift.so");
+    println!("cargo::rerun-if-changed=build.rs");
+
+    match std::env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {
+        "linux" => println!("cargo::rustc-link-arg-cdylib=-Wl,-soname,libcranelift.so"),
+        "macos" => {
+            println!("cargo::rustc-link-arg-cdylib=-Wl,-install_name,@rpath/libcranelift.dylib")
+        }
+        _ => {}
     }
 }
