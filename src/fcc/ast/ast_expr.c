@@ -3791,45 +3791,43 @@ struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool Is
         FunctionArrayConversion(ctx, &base);
     }
 
-    struct Type *canon = type_canonical(base->type->base);
+    struct QualType *type = base->type;
     if (IsArrow) {
-        if (!IsPointerType(canon)) {
-            report_error(ctx->report, Loc, "member reference type '%T' is not a pointer", base->type);
+        if (!IsPointerType(type_canonical(type->base))) {
+            report_error(ctx->report, Loc, "member reference type '%T' is not a pointer", type);
             return CreateRecoveryExpr(ctx, Loc);
         }
 
-        struct QualType *pointee = GetPointeeType(base->type->base);
-        canon = type_canonical(pointee->base);
+        type = GetPointeeType(type->base);
     }
 
+    struct Type *canon = type_canonical(type->base);
     if (IsAtomicType(canon)) {
         report_error(ctx->report, Loc, "accessing a member of an atomic structure or union is undefined behavior");
         return CreateRecoveryExpr(ctx, Loc);
     }
 
     if (!IsRecordType(canon)) {
-        report_error(ctx->report, Loc, "member reference base type '%T' is not a structure or union", base->type);
+        report_error(ctx->report, Loc, "member reference base type '%T' is not a structure or union", type);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
-    auto record_ty = container_of(canon, struct RecordType, type);
-    struct RecordDecl *decl = type_record_decl(record_ty);
-
-    if (!decl) {
-        report_error(ctx->report, Loc, "incomplete definition of type '%T'", base->type);
+    if (!IsCompleteType(ctx, canon)) {
+        report_error(ctx->report, Loc, "incomplete definition of type '%T'", type);
         return CreateRecoveryExpr(ctx, Loc);
     }
+
+    auto record = container_of(canon, struct RecordType, type);
+    struct RecordDecl *decl = type_record_decl(record);
 
     struct ValueDecl *found = record_lookup(decl, member);
     if (!found) {
-        report_error(ctx->report, Loc, "no member named '%s' in '%T'", member, base->type);
+        report_error(ctx->report, Loc, "no member named '%s' in '%T'", member, type);
         return CreateRecoveryExpr(ctx, Loc);
     }
 
     struct FieldDecl *field = field_canonical(found);
-    struct QualType *base_ty = IsArrow ? GetPointeeType(base->type->base) : base->type;
-    base_ty = type_desugar(ctx, base_ty);
-    struct QualType *member_ty = type_mergequal(ctx, field->type, base_ty);
+    struct QualType *member_ty = type_mergequal(ctx, field->type, type_desugar(ctx, type));
 
     if (!IsArrow && !IsGLValueExpr(base)) {
         base = TemporaryMaterializationConversion(ctx, base);

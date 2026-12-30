@@ -525,13 +525,10 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
         struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
 
         auto decl = container_of(redecl, struct EnumDecl, redecl);
-        const char *symbol = decl->symbol;
-
-        if (symbol) {
-            fcc_putf(ctx, "enum %s", symbol);
+        if (decl->symbol) {
+            fcc_putf(ctx, "enum %s", decl->symbol);
         } else {
-            struct SrcLoc Loc = decl->Loc;
-            fcc_putf(ctx, "enum %s::(anonymous at %s:%zu:%zu)", decl->parent->symbol, Loc.path, Loc.line, Loc.column);
+            fcc_putf(ctx, "enum (unnamed at %s:%zu:%zu)", decl->Loc.path, decl->Loc.line, decl->Loc.column);
         }
 
         type_space(ctx, empty);
@@ -541,15 +538,12 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
     case RecordType: {
         auto derived = type_container_of(type, struct RecordType);
         struct RecordDecl *decl = type_record_decl(derived);
+        const char *tag = decl->is_union ? "union" : "struct";
 
-        const char *symbol = decl->symbol;
-        if (symbol) {
-            fcc_putf(ctx, decl->is_union ? "union %s" : "struct %s", symbol);
+        if (decl->symbol) {
+            fcc_putf(ctx, "%s %s", tag, decl->symbol);
         } else {
-            struct SrcLoc Loc = decl->Loc;
-            const char *tag = decl->is_union ? "union" : "struct";
-            fcc_putf(ctx, "%s %s::(anonymous at %s:%zu:%zu)", tag, decl->parent->symbol, Loc.path, Loc.line,
-                     Loc.column);
+            fcc_putf(ctx, "%s (unnamed at %s:%zu:%zu)", tag, decl->Loc.path, decl->Loc.line, decl->Loc.column);
         }
 
         type_space(ctx, empty);
