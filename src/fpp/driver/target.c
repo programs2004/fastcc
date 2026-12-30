@@ -1,12 +1,13 @@
 #include "target.h"
 
+#include "sv.h"
+
+#include <stdio.h>
 #include <string.h>
 #include <sys/utsname.h>
 
 #if __APPLE__
 
-#include <stdio.h>
-#include <stdlib.h>
 #include <sys/sysctl.h>
 
 static const char *uname_release(void)
@@ -80,14 +81,38 @@ const char *triple_macos_version(void)
 
 #endif
 
-static bool parse_os(const char *target, enum target_os *os)
+static bool parse_arch(struct sv name, enum target_arch *arch)
 {
-    if (strstr(target, "linux")) {
+    if (!sv_strcmp(name, sv("x86_64")) || !sv_strcmp(name, sv("amd64"))) {
+        *arch = TRIPLE_ARCH_X86_64;
+        return true;
+    }
+
+    if (!sv_strcmp(name, sv("aarch64")) || !sv_strcmp(name, sv("arm64"))) {
+        *arch = TRIPLE_ARCH_AARCH64;
+        return true;
+    }
+
+    return false;
+}
+
+static bool parse_versioned(struct sv name, struct sv prefix)
+{
+    if (name.size < prefix.size || sv_strncmp(name.data, prefix))
+        return false;
+
+    return strspn(&name.data[prefix.size], "0123456789.") == name.size - prefix.size;
+}
+
+static bool parse_os(struct sv name, enum target_os *os)
+{
+    if (parse_versioned(name, sv("linux"))) {
         *os = TRIPLE_OS_LINUX;
         return true;
     }
 
-    if (strstr(target, "darwin")) {
+    if (parse_versioned(name, sv("darwin")) || parse_versioned(name, sv("macosx")) ||
+        parse_versioned(name, sv("macos"))) {
         *os = TRIPLE_OS_DARWIN;
         return true;
     }
@@ -95,19 +120,43 @@ static bool parse_os(const char *target, enum target_os *os)
     return false;
 }
 
-static bool parse_arch(const char *target, enum target_arch *arch)
+static bool parse_environment(struct target *ctx, struct sv name)
 {
-    if (strstr(target, "x86_64") || strstr(target, "amd64")) {
-        *arch = TRIPLE_ARCH_X86_64;
+    if (!sv_strcmp(name, sv("unknown")))
         return true;
+
+    if (target_darwin(ctx))
+        return !sv_strcmp(name, sv("macho"));
+
+    return !sv_strcmp(name, sv("elf")) || parse_versioned(name, sv("gnu"));
+}
+
+static const char *macos_triple(struct target *ctx, struct arena *arena, const char *os)
+{
+    unsigned major = 0, minor = 0, patch = 0;
+    sscanf(os, "%*[a-z]%u.%u.%u", &major, &minor, &patch);
+
+    // note: darwin versions are numbered differently from macOS versions before darwin27.
+    if (!strncmp(os, "darwin", strlen("darwin")) && major > 0 && major < 27) {
+        patch = 0;
+
+        if (major < 20) {
+            minor = max(major, 4u) - 4;
+            major = 10;
+        } else {
+            minor = 0;
+            major = major < 25 ? major - 9 : major + 1;
+        }
     }
 
-    if (strstr(target, "aarch64") || strstr(target, "arm64")) {
-        *arch = TRIPLE_ARCH_AARCH64;
-        return true;
-    }
+    if (target_aarch64(ctx) && major < 11)
+        return "arm64-apple-macosx11.0.0";
 
-    return false;
+    if (major == 0)
+        return "x86_64-apple-macosx10.13.0";
+
+    const char *arch = target_aarch64(ctx) ? "arm64" : "x86_64";
+    return fcc_aprintf(arena, "%s-apple-macosx%u.%u.%u", arch, major, minor, patch);
 }
 
 static void target_layout(struct target *ctx)
@@ -133,17 +182,37 @@ static void target_layout(struct target *ctx)
     ctx->max_alignment = target_abi_apple_aapcs64(ctx) ? 8 : 16;
 }
 
-bool target_init(struct target *ctx, const char *triple)
+bool target_init(struct target *ctx, struct arena *arena, const char *triple)
 {
-    if (!parse_os(triple, &ctx->os))
+    bool has_arch = false;
+    const char *os = nullptr;
+
+    while (true) {
+        struct sv name = sv_new(triple, strcspn(triple, "-"));
+        if (!has_arch && parse_arch(name, &ctx->arch)) {
+            has_arch = true;
+        } else if (!os && parse_os(name, &ctx->os)) {
+            os = name.data;
+        } else if (os && !parse_environment(ctx, name)) {
+            return false;
+        }
+
+        if (name.data[name.size] == '\0')
+            break;
+
+        triple += name.size + 1;
+    }
+
+    if (!has_arch || !os)
         return false;
 
-    if (!parse_arch(triple, &ctx->arch))
-        return false;
+    if (target_darwin(ctx)) {
+        ctx->triple = macos_triple(ctx, arena, os);
+    } else {
+        ctx->triple = target_x86_64(ctx) ? "x86_64-unknown-linux-gnu" : "aarch64-unknown-linux-gnu";
+    }
 
     target_layout(ctx);
-    ctx->triple = triple;
-
     return true;
 }
 

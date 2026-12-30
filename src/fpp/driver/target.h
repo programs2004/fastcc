@@ -1,6 +1,8 @@
 #ifndef TARGET_H
 #define TARGET_H
 
+#include "arena.h"
+
 #include "linux/minmax.h"
 #include "linux/types.h"
 
@@ -34,7 +36,7 @@ const char *triple_current(void);
 
 const char *triple_macos_version(void);
 
-bool target_init(struct target *ctx, const char *triple);
+bool target_init(struct target *ctx, struct arena *arena, const char *triple);
 
 const char *target_default_sysroot(struct target *ctx);
 

@@ -47,7 +47,7 @@ void driver_init(struct driver *ctx)
     intern_init(&ctx->intern);
     source_map_init(&ctx->source_map);
     report_init(&ctx->report, &ctx->source_map);
-    target_init(&ctx->target, triple_current());
+    target_init(&ctx->target, &ctx->arena, triple_current());
 
     ctx->sysroot = target_default_sysroot(&ctx->target);
 }
@@ -118,7 +118,7 @@ static bool driver_set_arch(struct driver *ctx, const char *arch)
 
     if (dash != nullptr) {
         char *new_triple = fcc_aprintf(&ctx->arena, "%s%s", arch, dash);
-        return target_init(&ctx->target, new_triple);
+        return target_init(&ctx->target, &ctx->arena, new_triple);
     }
 
     return false;
@@ -404,8 +404,8 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
                 return false;
             }
 
-            if (!target_init(&ctx->target, option)) {
-                report_cli_error(&ctx->report, argv[0], "unknown target target '%s'", option);
+            if (!target_init(&ctx->target, &ctx->arena, option)) {
+                report_cli_error(&ctx->report, argv[0], "unknown target triple '%s'", option);
                 return false;
             }
 

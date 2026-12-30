@@ -2339,20 +2339,6 @@ static void cl_emit_functions(struct CLModule *ctx)
     }
 }
 
-static u32 cl_macos_version(struct target *target)
-{
-    unsigned major, minor = 0, patch = 0;
-    const char *version = strstr(target->triple, "darwin") + strlen("darwin");
-
-    if (sscanf(version, "%u.%u.%u", &major, &minor, &patch) >= 1)
-        return major << 16 | minor << 8 | patch;
-
-    if (target_aarch64(target))
-        return 11 << 16;
-
-    return 10 << 16 | 13 << 8;
-}
-
 static void cl_emit_object(struct CLModule *ctx, const char *path)
 {
     CraneliftObjectProduct *product = cranelift_object_module_finish(ctx->object);
@@ -2367,12 +2353,6 @@ static void cl_emit_object(struct CLModule *ctx, const char *path)
     list_for_each_entry (function, &ctx->module->functions, node) {
         CraneliftFuncId func = cl_symbol_get(ctx, &function->symbol);
         cranelift_object_product_set_function_symbol_name(product, func, function->name);
-    }
-
-    struct target *target = ctx->module->target;
-    if (target_darwin(target)) {
-        u32 version = cl_macos_version(target);
-        cranelift_object_product_set_macho_build_version(product, CRANELIFT_MACHO_PLATFORM_MACOS, version, version);
     }
 
     size_t num_bytes;
