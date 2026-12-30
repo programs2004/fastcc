@@ -664,34 +664,25 @@ void pp_parser_embed(struct pp_parser *ctx, struct pp_token *directive)
 
 static bool pp_parser_params(struct pp_parser *ctx, struct pp_token *token, struct fn_macro *fn)
 {
-    if (!pp_parser_lex(ctx, token) || pp_token_is(token, PP_EOL)) {
-        report_error(ctx->report, token->Loc, "missing ')' in macro parameter list");
-        return false;
-    }
-
-    if (pp_token_is(token, PP_R_PAREN))
-        return true;
-
     while (true) {
-        if (pp_token_is(token, PP_ELLIPSIS)) {
-            if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
-                report_error(ctx->report, token->Loc, "missing ')' in macro parameter list");
-                return false;
-            }
+        if (!pp_parser_lex(ctx, token) || pp_token_is(token, PP_EOL)) {
+            report_error(ctx->report, token->Loc, "missing ')' in macro parameter list");
+            return false;
+        }
 
-            fn->va_args = intern_sv(&ctx->driver->intern, sv("__VA_ARGS__"));
+        if (pp_token_is(token, PP_R_PAREN) && list_empty(&fn->params))
             return true;
+
+        if (pp_token_is(token, PP_ELLIPSIS)) {
+            fn->va_args = intern_sv(&ctx->driver->intern, sv("__VA_ARGS__"));
+            break;
         }
 
         if (!pp_token_is(token, PP_IDENT)) {
-            if (pp_token_is(token, PP_EOL)) {
-                report_error(ctx->report, token->Loc, "missing ')' in macro parameter list");
-            } else if (list_empty(&fn->params)) {
-                report_error(ctx->report, token->Loc, "invalid token in macro parameter list");
-            } else if (pp_token_is(token, PP_R_PAREN)) {
+            if (pp_token_is(token, PP_R_PAREN)) {
                 report_error(ctx->report, token->Loc, "expected identifier in macro parameter list");
             } else {
-                report_error(ctx->report, token->Loc, "expected comma in macro parameter list");
+                report_error(ctx->report, token->Loc, "invalid token in macro parameter list");
             }
             return false;
         }
@@ -702,22 +693,14 @@ static bool pp_parser_params(struct pp_parser *ctx, struct pp_token *token, stru
         }
 
         struct pp_token *new = pp_token_dup(&ctx->arena, token);
-        list_add_tail(&new->node, &fn->params);
-
-        if (!pp_parser_lex(ctx, token) || pp_token_is(token, PP_EOL)) {
-            report_error(ctx->report, token->Loc, "expected comma in macro parameter list");
-            return false;
-        }
+        pp_parser_lex(ctx, token);
 
         if (pp_token_is(token, PP_ELLIPSIS)) {
-            if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
-                report_error(ctx->report, token->Loc, "missing ')' in macro parameter list");
-                return false;
-            }
-
             fn->va_args = new->lexeme.data;
-            return true;
+            break;
         }
+
+        list_add_tail(&new->node, &fn->params);
 
         if (pp_token_is(token, PP_R_PAREN))
             return true;
@@ -726,12 +709,14 @@ static bool pp_parser_params(struct pp_parser *ctx, struct pp_token *token, stru
             report_error(ctx->report, token->Loc, "expected comma in macro parameter list");
             return false;
         }
-
-        if (!pp_parser_lex(ctx, token) || pp_token_is(token, PP_EOL)) {
-            report_error(ctx->report, token->Loc, "missing ')' in macro parameter list");
-            return false;
-        }
     }
+
+    if (!pp_parser_lex(ctx, token) || !pp_token_is(token, PP_R_PAREN)) {
+        report_error(ctx->report, token->Loc, "missing ')' in macro parameter list");
+        return false;
+    }
+
+    return true;
 }
 
 static bool validate_fn_replacement(struct pp_parser *ctx, struct fn_macro *fn)
@@ -897,10 +882,8 @@ void pp_parser_define(struct pp_parser *ctx, struct pp_token *directive)
         new = arena_bump(&ctx->arena, sizeof *new);
         macro_init(new, ident.lexeme.data);
 
-        if (!token.space && !pp_token_is(&token, PP_EOL)) {
+        if (!token.space && !pp_token_is(&token, PP_EOL))
             report_warning(ctx->report, token.Loc, "ISO C99 requires whitespace after the macro name");
-            pp_parser_skip(ctx, &token);
-        }
     }
 
     if (!pp_parser_replacement(ctx, &token, new)) {

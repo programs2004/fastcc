@@ -21,7 +21,7 @@
 // CHECK: error: invalid token in macro parameter list
 #define X( #
 
-// CHECK: error: expected comma in macro parameter list
+// CHECK: error: invalid token in macro parameter list
 #define X(a, #
 
 // CHECK: error: expected comma in macro parameter list
