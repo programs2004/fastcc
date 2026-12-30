@@ -106,27 +106,6 @@ cleanup:
     return report->num_error > 0;
 }
 
-enum linkarg_type {
-    LINKARG_OPT,
-    LINKARG_OBJ,
-    LINKARG_LIB,
-};
-
-static enum linkarg_type linkarg_type(const char *arg)
-{
-    const char *ext = strrchr(arg, '.');
-    if (ext && !strcmp(ext, ".o"))
-        return LINKARG_OBJ;
-
-    if (is_linker_input(arg))
-        return LINKARG_LIB;
-
-    if (!strncmp(arg, "-l", 2))
-        return LINKARG_LIB;
-
-    return LINKARG_OPT;
-}
-
 static bool linker_execute(struct driver *driver, const char **argv)
 {
     pid_t pid = fork();
@@ -289,21 +268,7 @@ static bool link_executable(struct driver *driver)
 
     struct driver_linkarg *it;
     list_for_each_entry (it, &driver->linkargs, node) {
-        if (linkarg_type(it->arg) == LINKARG_OPT) {
-            linker_append(&ctx, it->arg);
-        }
-    }
-
-    list_for_each_entry (it, &driver->linkargs, node) {
-        if (linkarg_type(it->arg) == LINKARG_OBJ) {
-            linker_append(&ctx, it->arg);
-        }
-    }
-
-    list_for_each_entry (it, &driver->linkargs, node) {
-        if (linkarg_type(it->arg) == LINKARG_LIB) {
-            linker_append(&ctx, it->arg);
-        }
+        linker_append(&ctx, it->arg);
     }
 
     if (is_linux) {
@@ -326,26 +291,21 @@ static bool compile(struct driver *driver)
 {
     bool nolink = (driver->pp_only || driver->cc_only || driver->asm_only || driver->obj_only || driver->emit_llvm);
 
-    struct source *source;
-    list_for_each_entry (source, &driver->sources, node) {
-        if (nolink) {
-            if (compile_obj(driver, source, driver->output))
-                return false;
-        } else {
-            const char *objpath = setdir(driver, "/tmp", source->path);
-            objpath = setext(driver, objpath, "o");
+    struct driver_linkarg *it;
+    list_for_each_entry (it, &driver->linkargs, node) {
+        if (!it->source)
+            continue;
 
-            if (compile_obj(driver, source, objpath))
-                return false;
-
-            driver_add_linkarg(driver, objpath);
+        if (!nolink) {
+            it->arg = setdir(driver, "/tmp", it->source->path);
+            it->arg = setext(driver, it->arg, "o");
         }
+
+        if (compile_obj(driver, it->source, nolink ? driver->output : it->arg))
+            return false;
     }
 
-    if (nolink)
-        return true;
-
-    return link_executable(driver);
+    return nolink || link_executable(driver);
 }
 
 int main(int argc, char **argv)
@@ -362,7 +322,7 @@ int main(int argc, char **argv)
     if (!driver_parse_arguments(&driver, argc, argv))
         goto panic;
 
-    if (list_empty(&driver.linkargs) && list_empty(&driver.sources)) {
+    if (list_empty(&driver.linkargs)) {
         report_cli_error(&driver.report, argv[0], "no input files");
         goto panic;
     }

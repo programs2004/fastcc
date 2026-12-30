@@ -13,6 +13,7 @@ struct driver_define {
 
 struct driver_linkarg {
     const char *arg;
+    struct source *source;
     struct list_head node;
 };
 
@@ -55,13 +56,9 @@ struct driver {
     struct list_head linkargs;
 };
 
-bool is_linker_input(const char *filename);
-
 void driver_init(struct driver *ctx);
 
 void driver_dispose(struct driver *ctx);
-
-void driver_add_linkarg(struct driver *ctx, const char *arg);
 
 bool driver_parse_arguments(struct driver *ctx, int argc, char **argv);
 

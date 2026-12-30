@@ -20,7 +20,7 @@ static bool sv_ends_with(struct sv s1, struct sv s2)
     return !strncmp(s1.data + diff, s2.data, s2.size);
 }
 
-bool is_linker_input(const char *filename)
+static bool is_linker_input(const char *filename)
 {
     struct sv name = sv_from(filename);
     if (sv_ends_with(name, sv(".o")))
@@ -66,11 +66,21 @@ void driver_dispose(struct driver *ctx)
     source_map_dispose(&ctx->source_map);
 }
 
-void driver_add_linkarg(struct driver *ctx, const char *arg)
+static void driver_add_linkarg(struct driver *ctx, const char *arg)
 {
     struct driver_linkarg *new = arena_bump(&ctx->arena, sizeof *new);
     new->arg = arg;
+    new->source = nullptr;
     list_add_tail(&new->node, &ctx->linkargs);
+}
+
+static void driver_add_source(struct driver *ctx, struct source *source)
+{
+    struct driver_linkarg *new = arena_bump(&ctx->arena, sizeof *new);
+    new->arg = nullptr;
+    new->source = source;
+    list_add_tail(&new->node, &ctx->linkargs);
+    list_add_tail(&source->node, &ctx->sources);
 }
 
 static void driver_add_include(struct driver *ctx, const char *path, bool is_quote, bool is_system)
@@ -491,7 +501,7 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
 
         if (!strcmp(arg, "-")) {
             struct source *src = source_from_stdin(&ctx->source_map);
-            list_add_tail(&src->node, &ctx->sources);
+            driver_add_source(ctx, src);
             continue;
         }
 
@@ -515,9 +525,8 @@ bool driver_parse_arguments(struct driver *ctx, int argc, char **argv)
         }
 
         struct source *src = source_from(&ctx->source_map, arg, false);
-        if (src != nullptr) {
-            list_add_tail(&src->node, &ctx->sources);
-        }
+        if (src != nullptr)
+            driver_add_source(ctx, src);
     }
 
     if (!math_errno_explicit) {
