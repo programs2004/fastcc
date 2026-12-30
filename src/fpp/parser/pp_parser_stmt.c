@@ -4,6 +4,31 @@
 
 #include "linux/ilog2.h"
 
+static bool pp_parser_macro_name(struct pp_parser *ctx, struct pp_token *directive, struct pp_token *ident)
+{
+    if (!pp_parser_lex(ctx, ident) || pp_token_is(ident, PP_EOL)) {
+        report_error(ctx->report, directive->Loc, "macro name missing");
+        return false;
+    }
+
+    if (!pp_token_is(ident, PP_IDENT)) {
+        report_error(ctx->report, ident->Loc, "macro name must be an identifier");
+        pp_parser_skip(ctx, ident);
+        return false;
+    }
+
+    return true;
+}
+
+static void pp_parser_end_directive(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct pp_token token;
+    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
+        report_warning(ctx->report, token.Loc, "extra tokens at end of #%S directive", directive->lexeme);
+        pp_parser_skip(ctx, &token);
+    }
+}
+
 static void pp_skip_excluded(struct pp_parser *ctx)
 {
     struct pp_cond_frame *info = ctx->cond;
@@ -76,9 +101,9 @@ static void pp_skip_excluded(struct pp_parser *ctx)
     }
 }
 
-void pp_parser_if(struct pp_parser *ctx, struct pp_token *directive)
+static void pp_parser_if_expr(struct pp_parser *ctx)
 {
-    struct pp_cond_frame *info = pp_parser_push_conditional(ctx, directive->Loc);
+    struct pp_cond_frame *info = ctx->cond;
 
     struct pp_token token;
     struct mps cond = pp_parser_expr(ctx, &token);
@@ -94,34 +119,30 @@ void pp_parser_if(struct pp_parser *ctx, struct pp_token *directive)
         pp_skip_excluded(ctx);
 }
 
-void pp_parser_ifdef(struct pp_parser *ctx, struct pp_token *directive)
+static void pp_parser_if_defined(struct pp_parser *ctx, struct pp_token *directive)
 {
-    struct pp_cond_frame *info = pp_parser_push_conditional(ctx, directive->Loc);
+    struct pp_cond_frame *info = ctx->cond;
 
     struct pp_token ident;
-    if (!pp_parser_lex(ctx, &ident) || pp_token_is(&ident, PP_EOL)) {
-        report_error(ctx->report, directive->Loc, "macro name missing");
-        return;
+    if (pp_parser_macro_name(ctx, directive, &ident)) {
+        pp_parser_end_directive(ctx, directive);
+        info->cond_taken = macro_get(ctx, ident.lexeme.data);
     }
 
-    if (!pp_token_is(&ident, PP_IDENT)) {
-        report_error(ctx->report, ident.Loc, "macro name must be an identifier");
+    if (!info->cond_taken)
         pp_skip_excluded(ctx);
-        return;
-    }
+}
 
-    struct pp_token token;
-    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
-        report_error(ctx->report, token.Loc, "extra tokens at end of #ifdef directive");
-        pp_skip_excluded(ctx);
-        return;
-    }
+void pp_parser_if(struct pp_parser *ctx, struct pp_token *directive)
+{
+    pp_parser_push_conditional(ctx, directive->Loc);
+    pp_parser_if_expr(ctx);
+}
 
-    bool cond = macro_get(ctx, ident.lexeme.data);
-    info->cond_taken = cond;
-
-    if (!cond)
-        pp_skip_excluded(ctx);
+void pp_parser_ifdef(struct pp_parser *ctx, struct pp_token *directive)
+{
+    pp_parser_push_conditional(ctx, directive->Loc);
+    pp_parser_if_defined(ctx, directive);
 }
 
 void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive, bool has_tokens)
@@ -134,133 +155,66 @@ void pp_parser_ifndef(struct pp_parser *ctx, struct pp_token *directive, bool ha
     struct pp_cond_frame *info = pp_parser_push_conditional(ctx, directive->Loc);
 
     struct pp_token ident;
-    if (!pp_parser_lex(ctx, &ident) || pp_token_is(&ident, PP_EOL)) {
-        report_error(ctx->report, directive->Loc, "macro name missing");
-        return;
+    if (pp_parser_macro_name(ctx, directive, &ident)) {
+        pp_parser_end_directive(ctx, directive);
+        info->cond_taken = !macro_get(ctx, ident.lexeme.data);
     }
 
-    if (!pp_token_is(&ident, PP_IDENT)) {
-        report_error(ctx->report, ident.Loc, "macro name must be an identifier");
+    if (!info->cond_taken) {
         pp_skip_excluded(ctx);
         return;
     }
-
-    struct pp_token token;
-    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
-        report_error(ctx->report, token.Loc, "extra tokens at end of #ifndef directive");
-        pp_skip_excluded(ctx);
-        return;
-    }
-
-    bool cond = !macro_get(ctx, ident.lexeme.data);
-    info->cond_taken = cond;
 
     // note: the include guard begins only if its macro is not defined yet.
-    if (cond && first) {
+    if (first) {
         frame->guard = ident.lexeme.data;
     }
+}
 
-    if (!cond)
+static bool pp_parser_begin_elif(struct pp_parser *ctx, struct pp_token *directive)
+{
+    struct pp_cond_frame *info = ctx->cond;
+    if (!info || info->else_exist) {
+        report_error(ctx->report, directive->Loc, "#%S without #if", directive->lexeme);
+        pp_parser_skip(ctx, directive);
+        return false;
+    }
+
+    info->elif_exist = true;
+    if (info->cond_taken) {
         pp_skip_excluded(ctx);
+        return false;
+    }
+
+    return true;
 }
 
 void pp_parser_elif(struct pp_parser *ctx, struct pp_token *directive)
 {
-    struct pp_cond_frame *info = ctx->cond;
-    if (!info || info->else_exist) {
-        report_error(ctx->report, directive->Loc, "#elif without #if");
-        pp_parser_skip(ctx, directive);
-        return;
-    }
-
-    info->elif_exist = true;
-
-    struct pp_token token;
-    struct mps cond = pp_parser_expr(ctx, &token);
-
-    if (!pp_token_is(&token, PP_EOL)) {
-        report_error(ctx->report, token.Loc, "expected end of line in preprocessor expression");
-        pp_parser_skip(ctx, &token);
-    }
-
-    if (!mps_sign(cond) || info->cond_taken)
-        pp_skip_excluded(ctx);
-
-    info->cond_taken |= mps_sign(cond);
+    if (pp_parser_begin_elif(ctx, directive))
+        pp_parser_if_expr(ctx);
 }
 
 void pp_parser_elifdef(struct pp_parser *ctx, struct pp_token *directive)
 {
-    struct pp_cond_frame *info = ctx->cond;
-    if (!info || info->else_exist) {
-        report_error(ctx->report, directive->Loc, "#elifdef without #if");
-        pp_parser_skip(ctx, directive);
-        return;
-    }
-
-    info->elif_exist = true;
-
-    struct pp_token ident;
-    if (!pp_parser_lex(ctx, &ident) || pp_token_is(&ident, PP_EOL)) {
-        report_error(ctx->report, directive->Loc, "macro name missing");
-        return;
-    }
-
-    if (!pp_token_is(&ident, PP_IDENT)) {
-        report_error(ctx->report, ident.Loc, "macro name must be an identifier");
-        pp_skip_excluded(ctx);
-        return;
-    }
-
-    struct pp_token token;
-    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
-        report_error(ctx->report, token.Loc, "extra tokens at end of #ifdef directive");
-        pp_skip_excluded(ctx);
-        return;
-    }
-
-    bool cond = macro_get(ctx, ident.lexeme.data);
-    if (!cond || info->cond_taken)
-        pp_skip_excluded(ctx);
-
-    info->cond_taken |= cond;
+    if (pp_parser_begin_elif(ctx, directive))
+        pp_parser_if_defined(ctx, directive);
 }
 
 void pp_parser_elifndef(struct pp_parser *ctx, struct pp_token *directive)
 {
     struct pp_cond_frame *info = ctx->cond;
-    if (!info || info->else_exist) {
-        report_error(ctx->report, directive->Loc, "#elifndef without #if");
-        pp_parser_skip(ctx, directive);
+    if (!pp_parser_begin_elif(ctx, directive))
         return;
-    }
-
-    info->elif_exist = true;
 
     struct pp_token ident;
-    if (!pp_parser_lex(ctx, &ident) || pp_token_is(&ident, PP_EOL)) {
-        report_error(ctx->report, directive->Loc, "macro name missing");
-        return;
+    if (pp_parser_macro_name(ctx, directive, &ident)) {
+        pp_parser_end_directive(ctx, directive);
+        info->cond_taken = !macro_get(ctx, ident.lexeme.data);
     }
 
-    if (!pp_token_is(&ident, PP_IDENT)) {
-        report_error(ctx->report, ident.Loc, "macro name must be an identifier");
+    if (!info->cond_taken)
         pp_skip_excluded(ctx);
-        return;
-    }
-
-    struct pp_token token;
-    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
-        report_error(ctx->report, token.Loc, "extra tokens at end of #ifdef directive");
-        pp_skip_excluded(ctx);
-        return;
-    }
-
-    bool cond = !macro_get(ctx, ident.lexeme.data);
-    if (!cond || info->cond_taken)
-        pp_skip_excluded(ctx);
-
-    info->cond_taken |= cond;
 }
 
 void pp_parser_else(struct pp_parser *ctx, struct pp_token *directive)
@@ -272,19 +226,11 @@ void pp_parser_else(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    struct pp_token token;
-    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
-        report_warning(ctx->report, token.Loc, "extra tokens at end of #else directive");
-        pp_parser_skip(ctx, &token);
-    }
-
     info->else_exist = true;
-    if (info->cond_taken) {
-        pp_skip_excluded(ctx);
-        return;
-    }
+    pp_parser_end_directive(ctx, directive);
 
-    info->cond_taken = true;
+    if (info->cond_taken)
+        pp_skip_excluded(ctx);
 }
 
 void pp_parser_endif(struct pp_parser *ctx, struct pp_token *directive)
@@ -296,12 +242,7 @@ void pp_parser_endif(struct pp_parser *ctx, struct pp_token *directive)
     }
 
     pp_parser_pop_conditional(ctx);
-
-    struct pp_token token;
-    if (pp_parser_lex(ctx, &token) && !pp_token_is(&token, PP_EOL)) {
-        report_warning(ctx->report, token.Loc, "extra tokens at end of #endif directive");
-        pp_parser_skip(ctx, &token);
-    }
+    pp_parser_end_directive(ctx, directive);
 
     // note: a top-level #endif while the include guard is valid closes the guard,
     //       which leaves no tokens outside it unless the guard has an #elif or #else.

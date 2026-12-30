@@ -23,3 +23,8 @@
 
 #if 1 ? 1 : (1 / 0)
 #endif
+
+#if 1
+#elif 1 / 0
+#elif
+#endif

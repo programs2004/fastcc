@@ -8,6 +8,19 @@
 // CHECK: warning: extra tokens at end of #endif directive
 #endif END
 
+#define A
+
+// CHECK: warning: extra tokens at end of #ifdef directive
+#ifdef A END
+#else
+#error "#ifdef takes the wrong branch"
+#endif
+
+// CHECK: warning: extra tokens at end of #ifndef directive
+#ifndef A END
+#error "#ifndef takes the wrong branch"
+#endif
+
 // CHECK: error: floating point literal in preprocessor expression
 #if 1.0
 #endif
