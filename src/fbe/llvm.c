@@ -855,53 +855,41 @@ static LLVMValueRef llvm_emit_abs(struct LLVMBuilder *ctx, struct IAbsInst *inst
     return llvm_build_intrinsic(ctx, "llvm.abs", &type, 1, args, 2);
 }
 
-static LLVMValueRef llvm_emit_fabs(struct LLVMBuilder *ctx, struct UnaryInst *inst)
-{
-    LLVMValueRef value = llvm_value(ctx->module, inst->value);
-    LLVMTypeRef type = LLVMTypeOf(value);
-    return llvm_build_intrinsic(ctx, "llvm.fabs", &type, 1, &value, 1);
-}
-
-static LLVMValueRef llvm_emit_ceil(struct LLVMBuilder *ctx, struct UnaryInst *inst)
-{
-    LLVMValueRef value = llvm_value(ctx->module, inst->value);
-    LLVMTypeRef type = LLVMTypeOf(value);
-    return llvm_build_intrinsic(ctx, "llvm.ceil", &type, 1, &value, 1);
-}
-
-static LLVMValueRef llvm_emit_floor(struct LLVMBuilder *ctx, struct UnaryInst *inst)
-{
-    LLVMValueRef value = llvm_value(ctx->module, inst->value);
-    LLVMTypeRef type = LLVMTypeOf(value);
-    return llvm_build_intrinsic(ctx, "llvm.floor", &type, 1, &value, 1);
-}
-
-static LLVMValueRef llvm_emit_sin(struct LLVMBuilder *ctx, struct UnaryInst *inst)
-{
-    LLVMValueRef value = llvm_value(ctx->module, inst->value);
-    LLVMTypeRef type = LLVMTypeOf(value);
-    return llvm_build_intrinsic(ctx, "llvm.sin", &type, 1, &value, 1);
-}
-
-static LLVMValueRef llvm_emit_sincos(struct LLVMBuilder *ctx, struct UnaryInst *inst)
-{
-    LLVMValueRef value = llvm_value(ctx->module, inst->value);
-    LLVMTypeRef type = LLVMTypeOf(value);
-    return llvm_build_intrinsic(ctx, "llvm.sincos", &type, 1, &value, 1);
-}
-
-static LLVMValueRef llvm_emit_sincospi(struct LLVMBuilder *ctx, struct UnaryInst *inst)
-{
-    LLVMValueRef value = llvm_value(ctx->module, inst->value);
-    LLVMTypeRef type = LLVMTypeOf(value);
-    return llvm_build_intrinsic(ctx, "llvm.sincospi", &type, 1, &value, 1);
-}
-
 static LLVMValueRef llvm_emit_fmath(struct LLVMBuilder *ctx, struct UnaryInst *inst, const char *name)
 {
     LLVMValueRef value = llvm_value(ctx->module, inst->value);
     LLVMTypeRef type = LLVMTypeOf(value);
     return llvm_build_intrinsic(ctx, name, &type, 1, &value, 1);
+}
+
+static LLVMValueRef llvm_emit_fabs(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.fabs");
+}
+
+static LLVMValueRef llvm_emit_ceil(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.ceil");
+}
+
+static LLVMValueRef llvm_emit_floor(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.floor");
+}
+
+static LLVMValueRef llvm_emit_sin(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.sin");
+}
+
+static LLVMValueRef llvm_emit_sincos(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.sincos");
+}
+
+static LLVMValueRef llvm_emit_sincospi(struct LLVMBuilder *ctx, struct UnaryInst *inst)
+{
+    return llvm_emit_fmath(ctx, inst, "llvm.sincospi");
 }
 
 static LLVMValueRef llvm_emit_acos(struct LLVMBuilder *ctx, struct UnaryInst *inst)
@@ -2513,10 +2501,7 @@ static bool llvm_module_emit(struct LLVMModule *ctx, struct MirModule *module, s
     if (!llvm_module_verify(ctx))
         return false;
 
-    if (!llvm_module_optimize(ctx, driver->level))
-        return false;
-
-    return true;
+    return llvm_module_optimize(ctx, driver->level);
 }
 
 void llvm_emit_impl(struct MirModule *ctx, struct driver *driver, const char *path)
