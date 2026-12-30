@@ -151,7 +151,7 @@ static void codegen_zero_padding(struct codegen *ctx, struct AggValueSlot *slot,
 
 static struct HirValue *codegen_cast(struct codegen *ctx, struct HirValue *value, struct Type *type);
 
-static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struct AggValueSlot *dst);
+static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struct AggValueSlot dst);
 
 static struct HirValue *codegen_scalar_expr(struct codegen *ctx, struct Expr *expr);
 
@@ -446,7 +446,7 @@ static void codegen_init_store_expr(struct codegen *ctx, struct Expr *expr, stru
     slot.zeroed = zeroed;
 
     assert(IsAggregateType(canon));
-    codegen_aggregate_expr(ctx, expr, &slot);
+    codegen_aggregate_expr(ctx, expr, slot);
 }
 
 static void codegen_init_expr(struct codegen *ctx, struct InitListExpr *expr, struct AggValueSlot *dst)
@@ -560,7 +560,7 @@ static void codegen_aggregate_store(struct codegen *ctx, struct AggValueSlot *ds
     }
 }
 
-static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struct AggValueSlot *dst)
+static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struct AggValueSlot dst)
 {
     struct Type *canon = type_canonical(expr->type->base);
     assert(IsAggregateType(canon));
@@ -569,27 +569,27 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
     switch (expr->kind) {
     case CompoundLiteralExpr: {
         auto derived = container_of(expr, struct CompoundLiteralExpr, expr);
-        if (dst->potentially_aliased) {
+        if (dst.potentially_aliased) {
             struct HirValue *value = codegen_lvalue(ctx, &derived->expr).addr;
-            codegen_aggregate_store(ctx, dst, value);
+            codegen_aggregate_store(ctx, &dst, value);
             return;
         }
 
-        value_slot_ensure(ctx, &derived->expr, dst);
+        value_slot_ensure(ctx, &derived->expr, &dst);
         codegen_aggregate_expr(ctx, &derived->init->expr, dst);
         return;
     }
 
     case ImplicitValueInitExpr:
-        value_slot_ensure(ctx, expr, dst);
-        codegen_zero_init(ctx, lvalue_new(dst->addr, nullptr));
+        value_slot_ensure(ctx, expr, &dst);
+        codegen_zero_init(ctx, lvalue_new(dst.addr, nullptr));
         return;
 
     case InitListExpr: {
         auto derived = container_of(expr, struct InitListExpr, expr);
-        value_slot_ensure(ctx, &derived->expr, dst);
-        codegen_try_init(ctx, &derived->expr, dst);
-        codegen_init_expr(ctx, derived, dst);
+        value_slot_ensure(ctx, &derived->expr, &dst);
+        codegen_try_init(ctx, &derived->expr, &dst);
+        codegen_init_expr(ctx, derived, &dst);
         return;
     }
 
@@ -615,14 +615,14 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
 
     case CallExpr: {
         auto derived = container_of(expr, struct CallExpr, expr);
-        if (!dst->addr) {
+        if (!dst.addr) {
             codegen_call(ctx, derived);
             return;
         }
 
-        if (!dst->potentially_aliased) {
+        if (!dst.potentially_aliased) {
             struct HirValue *value = codegen_call(ctx, derived);
-            hir_emit_store(&ctx->builder, dst->addr, value);
+            hir_emit_store(&ctx->builder, dst.addr, value);
             return;
         }
 
@@ -631,7 +631,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
 
         struct HirValue *value = codegen_call(ctx, derived);
         hir_emit_store(&ctx->builder, addr, value);
-        codegen_aggregate_store(ctx, dst, addr);
+        codegen_aggregate_store(ctx, &dst, addr);
         return;
     }
 
@@ -640,7 +640,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
         assert(derived->opcode == UE_Deref);
 
         struct HirValue *value = codegen_lvalue(ctx, &derived->expr).addr;
-        codegen_aggregate_store(ctx, dst, value);
+        codegen_aggregate_store(ctx, &dst, value);
         return;
     }
 
@@ -650,7 +650,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
     case MemberExpr:
     case ArraySubscriptExpr: {
         struct HirValue *value = codegen_lvalue(ctx, expr).addr;
-        codegen_aggregate_store(ctx, dst, value);
+        codegen_aggregate_store(ctx, &dst, value);
         return;
     }
 
@@ -669,8 +669,8 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
             struct AggValueSlot lhs;
             value_slot_init(&lhs, lvalue.addr, true);
 
-            codegen_aggregate_expr(ctx, derived->RHS, &lhs);
-            codegen_aggregate_store(ctx, dst, lvalue.addr);
+            codegen_aggregate_expr(ctx, derived->RHS, lhs);
+            codegen_aggregate_store(ctx, &dst, lvalue.addr);
             return;
         }
 
@@ -702,7 +702,7 @@ static void codegen_aggregate_expr(struct codegen *ctx, struct Expr *expr, struc
         struct HirValue *ptr = codegen_va_list(ctx, derived->sub);
         struct HirType *type = codegen_type(ctx, derived->type->base);
         struct HirValue *value = hir_emit_va_arg(&ctx->builder, ptr, type);
-        codegen_aggregate_store(ctx, dst, value);
+        codegen_aggregate_store(ctx, &dst, value);
         return;
     }
 
@@ -730,7 +730,7 @@ void codegen_store_expr(struct codegen *ctx, struct Expr *expr, struct HirValue 
     value_slot_init(&slot, dst, false);
 
     assert(IsAggregateType(canon));
-    codegen_aggregate_expr(ctx, expr, &slot);
+    codegen_aggregate_expr(ctx, expr, slot);
 }
 
 static struct HirValue *codegen_complex_cast(struct codegen *ctx, struct HirValue *value, struct Type *type)
@@ -10106,7 +10106,7 @@ struct HirValue *codegen_expr(struct codegen *ctx, struct Expr *expr)
         struct AggValueSlot slot;
         value_slot_init(&slot, addr, false);
 
-        codegen_aggregate_expr(ctx, expr, &slot);
+        codegen_aggregate_expr(ctx, expr, slot);
         return addr;
     }
 
@@ -10135,7 +10135,7 @@ void codegen_ignored_expr(struct codegen *ctx, struct Expr *expr)
     if (IsAggregateType(canon)) {
         struct AggValueSlot slot;
         value_slot_ignore(&slot);
-        codegen_aggregate_expr(ctx, expr, &slot);
+        codegen_aggregate_expr(ctx, expr, slot);
         return;
     }
 

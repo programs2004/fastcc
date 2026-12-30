@@ -109,3 +109,13 @@ int initialize_nested_designator(int value)
     struct Pair pairs[2] = {[1].first = scalar_select(value)};
     return pairs[1].first;
 }
+
+struct Sparse {
+    long values[8];
+};
+
+struct Sparse initialize_conditional_list(int cond)
+{
+    struct Sparse value = cond ? (struct Sparse){{1}} : (struct Sparse){{2}};
+    return value;
+}
