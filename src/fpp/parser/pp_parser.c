@@ -1391,49 +1391,49 @@ static bool pp_parser_expand_builtin(struct pp_parser *ctx, struct pp_token *tok
     switch (token->kind) {
     case PP_MACRO_BASE_FILE: {
         struct sv quoted = sv_quote(ctx, ctx->base_file);
-        pp_token_init(token, PP_STRING, macro.Loc, quoted, false, false);
+        pp_token_init(token, PP_STRING, macro.Loc, quoted, macro.space, macro.newline);
         return true;
     }
 
     case PP_MACRO_COUNTER: {
         struct sv number = sv_itoa(ctx, ctx->counter++);
-        pp_token_init(token, PP_NUMBER, macro.Loc, number, false, false);
+        pp_token_init(token, PP_NUMBER, macro.Loc, number, macro.space, macro.newline);
         return true;
     }
 
     case PP_MACRO_DATE:
         pp_parser_init_time(ctx);
-        pp_token_init(token, PP_STRING, macro.Loc, ctx->date, false, false);
+        pp_token_init(token, PP_STRING, macro.Loc, ctx->date, macro.space, macro.newline);
         return true;
 
     case PP_MACRO_FILE: {
         struct sv quoted = sv_quote(ctx, macro.Loc.path);
-        pp_token_init(token, PP_STRING, macro.Loc, quoted, false, false);
+        pp_token_init(token, PP_STRING, macro.Loc, quoted, macro.space, macro.newline);
         return true;
     }
 
     case PP_MACRO_FILE_NAME: {
-        const char *path = strrchr(macro.Loc.path, '/');
-        struct sv quoted = sv_quote(ctx, path ? path + 1 : path);
-        pp_token_init(token, PP_STRING, macro.Loc, quoted, false, false);
+        const char *slash = strrchr(macro.Loc.path, '/');
+        struct sv quoted = sv_quote(ctx, slash ? slash + 1 : macro.Loc.path);
+        pp_token_init(token, PP_STRING, macro.Loc, quoted, macro.space, macro.newline);
         return true;
     }
 
     case PP_MACRO_INCLUDE_LEVEL: {
         struct sv number = sv_itoa(ctx, ctx->include_level);
-        pp_token_init(token, PP_NUMBER, macro.Loc, number, false, false);
+        pp_token_init(token, PP_NUMBER, macro.Loc, number, macro.space, macro.newline);
         return true;
     }
 
     case PP_MACRO_LINE: {
         struct sv number = sv_itoa(ctx, macro.Loc.line);
-        pp_token_init(token, PP_NUMBER, macro.Loc, number, false, false);
+        pp_token_init(token, PP_NUMBER, macro.Loc, number, macro.space, macro.newline);
         return true;
     }
 
     case PP_MACRO_TIME:
         pp_parser_init_time(ctx);
-        pp_token_init(token, PP_STRING, macro.Loc, ctx->time, false, false);
+        pp_token_init(token, PP_STRING, macro.Loc, ctx->time, macro.space, macro.newline);
         return true;
 
     case PP_MACRO_TIMESTAMP: {
@@ -1445,7 +1445,7 @@ static bool pp_parser_expand_builtin(struct pp_parser *ctx, struct pp_token *tok
             time = st.st_mtime;
 
         struct sv quoted = sv_timestamp(ctx, &time);
-        pp_token_init(token, PP_STRING, macro.Loc, quoted, false, false);
+        pp_token_init(token, PP_STRING, macro.Loc, quoted, macro.space, macro.newline);
         return true;
     }
 
