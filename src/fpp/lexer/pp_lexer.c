@@ -245,10 +245,13 @@ static void pp_lexer_next_literal(struct pp_lexer *ctx, struct pp_token *token)
         pp_lexer_advance(ctx);
     }
 
-    pp_lexer_advance(ctx);
+    enum pp_token_kind kind = quote == '"' ? PP_STRING : PP_CHAR;
+    if (!pp_lexer_match(ctx, quote)) {
+        kind = PP_UNKNOWN;
+    }
 
     struct sv lexeme = pp_lexer_literal_lexeme(ctx, &mark);
-    pp_token_init(token, quote == '"' ? PP_STRING : PP_CHAR, mark.Loc, lexeme, ctx->space, ctx->newline);
+    pp_token_init(token, kind, mark.Loc, lexeme, ctx->space, ctx->newline);
 }
 
 static void pp_lexer_skip_literal(struct pp_lexer *ctx)
