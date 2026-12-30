@@ -984,6 +984,80 @@ static void PrepareVectorSplat(struct ASTContext *ctx, struct Expr **expr, struc
     TryImplicitConversion(ctx, expr, elem);
 }
 
+static enum CastKind PrepareScalarCast(struct ASTContext *ctx, struct Expr **expr, struct QualType *type)
+{
+    struct Type *src = type_canonical((*expr)->type->base);
+    struct Type *dst = type_canonical(type->base);
+    assert(IsScalarType(src) && IsScalarType(dst));
+
+    if (IsPointerType(dst)) {
+        if (IsPointerType(src))
+            return CE_BitCast;
+
+        return IsNullptrType(src) ? CE_NullToPointer : CE_IntegralToPointer;
+    }
+
+    if (IsBoolType(dst)) {
+        if (IsNullptrType(src)) {
+            struct QualType *vptr_ty = CreatePointerType(ctx, GetVoidType(ctx));
+            ImpCastExprToType(ctx, expr, vptr_ty, CE_NullToPointer);
+            return CE_PointerToBoolean;
+        }
+
+        if (IsPointerType(src))
+            return CE_PointerToBoolean;
+
+        if (IsComplexIntegerType(src))
+            return CE_IntegralComplexToBoolean;
+
+        if (IsComplexFloatingType(src))
+            return CE_FloatingComplexToBoolean;
+
+        return IsFloatingType(src) ? CE_FloatingToBoolean : CE_IntegralToBoolean;
+    }
+
+    if (IsComplexIntegerType(dst)) {
+        if (IsComplexIntegerType(src))
+            return CE_IntegralComplexCast;
+
+        if (IsComplexFloatingType(src))
+            return CE_FloatingComplexToIntegralComplex;
+
+        TryImplicitConversion(ctx, expr, GetElementType(ctx, type));
+        return CE_IntegralRealToComplex;
+    }
+
+    if (IsComplexFloatingType(dst)) {
+        if (IsComplexFloatingType(src))
+            return CE_FloatingComplexCast;
+
+        if (IsComplexIntegerType(src))
+            return CE_IntegralComplexToFloatingComplex;
+
+        TryImplicitConversion(ctx, expr, GetElementType(ctx, type));
+        return CE_FloatingRealToComplex;
+    }
+
+    if (IsComplexType(src)) {
+        enum CastKind kind = IsComplexIntegerType(src) ? CE_IntegralComplexToReal : CE_FloatingComplexToReal;
+
+        struct QualType *elem = GetElementType(ctx, (*expr)->type);
+        if (type_unqual_equals(ctx, elem->base, dst))
+            return kind;
+
+        ImpCastExprToType(ctx, expr, elem, kind);
+        src = type_canonical(elem->base);
+    }
+
+    if (IsFloatingType(dst))
+        return IsFloatingType(src) ? CE_FloatingCast : CE_IntegralToFloating;
+
+    if (IsPointerType(src))
+        return CE_PointerToIntegral;
+
+    return IsFloatingType(src) ? CE_FloatingToIntegral : CE_IntegralCast;
+}
+
 void TryImplicitConversion(struct ASTContext *ctx, struct Expr **expr, struct QualType *type)
 {
     struct QualType *from = FunctionArrayLValueConversion(ctx, expr);
@@ -1029,165 +1103,14 @@ void TryImplicitConversion(struct ASTContext *ctx, struct Expr **expr, struct Qu
         return;
     }
 
-    if (IsComplexIntegerType(src)) {
-        if (IsBoolType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_IntegralComplexToBoolean);
-            return;
-        }
-
-        if (IsComplexIntegerType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_IntegralComplexCast);
-            return;
-        }
-
-        if (IsComplexFloatingType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_IntegralComplexToFloatingComplex);
-            return;
-        }
-
-        if (IsIntegralType(dst) || IsFloatingType(dst)) {
-            struct QualType *elem = GetElementType(ctx, (*expr)->type);
-            if (type_unqual_equals(ctx, elem->base, dst)) {
-                ImpCastExprToType(ctx, expr, type, CE_IntegralComplexToReal);
-                return;
-            }
-
-            *expr = CreateImplicitCastExpr(ctx, CE_IntegralComplexToReal, elem, *expr);
-            TryImplicitConversion(ctx, expr, type);
-            return;
-        }
-    }
-
-    if (IsComplexFloatingType(src)) {
-        if (IsBoolType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_FloatingComplexToBoolean);
-            return;
-        }
-
-        if (IsComplexFloatingType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_FloatingComplexCast);
-            return;
-        }
-
-        if (IsComplexIntegerType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_FloatingComplexToIntegralComplex);
-            return;
-        }
-
-        if (IsIntegralType(dst) || IsFloatingType(dst)) {
-            struct QualType *elem = GetElementType(ctx, (*expr)->type);
-            if (type_unqual_equals(ctx, elem->base, dst)) {
-                ImpCastExprToType(ctx, expr, type, CE_FloatingComplexToReal);
-                return;
-            }
-
-            *expr = CreateImplicitCastExpr(ctx, CE_FloatingComplexToReal, elem, *expr);
-            TryImplicitConversion(ctx, expr, type);
-            return;
-        }
-    }
-
-    if (IsIntegralType(src)) {
-        if (IsBoolType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_IntegralToBoolean);
-            return;
-        }
-
-        if (IsIntegralType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_IntegralCast);
-            return;
-        }
-
-        if (IsFloatingType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_IntegralToFloating);
-            return;
-        }
-
-        if (IsComplexIntegerType(dst)) {
-            TryImplicitConversion(ctx, expr, GetElementType(ctx, type));
-            ImpCastExprToType(ctx, expr, type, CE_IntegralRealToComplex);
-            return;
-        }
-
-        if (IsComplexFloatingType(dst)) {
-            TryImplicitConversion(ctx, expr, GetElementType(ctx, type));
-            ImpCastExprToType(ctx, expr, type, CE_FloatingRealToComplex);
-            return;
-        }
-
-        if (IsPointerType(dst) && IsNullPointerConstant(ctx, *expr)) {
-            ImpCastExprToType(ctx, expr, type, CE_IntegralToPointer);
-            return;
-        }
-    }
-
-    if (IsFloatingType(src)) {
-        if (IsBoolType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_FloatingToBoolean);
-            return;
-        }
-
-        if (IsFloatingType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_FloatingCast);
-            return;
-        }
-
-        if (IsIntegralType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_FloatingToIntegral);
-            return;
-        }
-
-        if (IsComplexFloatingType(dst)) {
-            TryImplicitConversion(ctx, expr, GetElementType(ctx, type));
-            ImpCastExprToType(ctx, expr, type, CE_FloatingRealToComplex);
-            return;
-        }
-
-        if (IsComplexIntegerType(dst)) {
-            TryImplicitConversion(ctx, expr, GetElementType(ctx, type));
-            ImpCastExprToType(ctx, expr, type, CE_IntegralRealToComplex);
-            return;
-        }
-    }
-
-    if (IsPointerType(src)) {
-        if (IsPointerType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_BitCast);
-            return;
-        }
-
-        if (IsBoolType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_PointerToBoolean);
-            return;
-        }
-
-        if (IsIntegralType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_PointerToIntegral);
-            return;
-        }
-    }
-
-    if (IsNullptrType(src)) {
-        if (IsPointerType(dst)) {
-            ImpCastExprToType(ctx, expr, type, CE_NullToPointer);
-            return;
-        }
-
-        if (IsBoolType(dst)) {
-            struct QualType *ty_vptr = CreatePointerType(ctx, GetVoidType(ctx));
-            ImpCastExprToType(ctx, expr, ty_vptr, CE_NullToPointer);
-            ImpCastExprToType(ctx, expr, type, CE_PointerToBoolean);
-            return;
-        }
-    }
-
     if (IsVectorType(dst)) {
         PrepareVectorSplat(ctx, expr, type);
         ImpCastExprToType(ctx, expr, type, CE_VectorSplat);
         return;
     }
 
-    unreachable();
+    enum CastKind kind = PrepareScalarCast(ctx, expr, type);
+    ImpCastExprToType(ctx, expr, type, kind);
 }
 
 static struct QualType *IsPromotableBitField(struct ASTContext *ctx, struct Expr *expr)
@@ -4104,150 +4027,28 @@ struct Expr *CreateCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Qu
         return CreateRecoveryExpr(ctx, Loc);
     }
 
-    if (IsComplexIntegerType(src)) {
-        if (IsBoolType(dst))
-            return NewCastExpr(ctx, Loc, CE_IntegralComplexToBoolean, type, expr);
-
-        if (IsComplexIntegerType(dst))
-            return NewCastExpr(ctx, Loc, CE_IntegralComplexCast, type, expr);
-
-        if (IsComplexFloatingType(dst))
-            return NewCastExpr(ctx, Loc, CE_IntegralComplexToFloatingComplex, type, expr);
-
-        if (IsIntegralType(dst) || IsFloatingType(dst)) {
-            struct QualType *elem = GetElementType(ctx, expr->type);
-            if (type_unqual_equals(ctx, elem->base, dst))
-                return NewCastExpr(ctx, Loc, CE_IntegralComplexToReal, type, expr);
-
-            expr = CreateImplicitCastExpr(ctx, CE_IntegralComplexToReal, elem, expr);
-            return CreateCastExpr(ctx, Loc, type, expr);
-        }
-
-        if (IsPointerType(dst)) {
-            report_error(ctx->report, Loc, "operand of type '%T' cannot be cast to a pointer type", expr->type);
-            return CreateRecoveryExpr(ctx, Loc);
-        }
+    if (!IsScalarType(src) || !IsScalarType(dst)) {
+        report_error(ctx->report, Loc, "operand of type '%T' where arithmetic or pointer type is required", expr->type);
+        return CreateRecoveryExpr(ctx, Loc);
     }
 
-    if (IsComplexFloatingType(src)) {
-        if (IsBoolType(dst))
-            return NewCastExpr(ctx, Loc, CE_FloatingComplexToBoolean, type, expr);
-
-        if (IsComplexFloatingType(dst))
-            return NewCastExpr(ctx, Loc, CE_FloatingComplexCast, type, expr);
-
-        if (IsComplexIntegerType(dst))
-            return NewCastExpr(ctx, Loc, CE_FloatingComplexToIntegralComplex, type, expr);
-
-        if (IsIntegralType(dst) || IsFloatingType(dst)) {
-            struct QualType *elem = GetElementType(ctx, expr->type);
-            if (type_unqual_equals(ctx, elem->base, dst))
-                return NewCastExpr(ctx, Loc, CE_FloatingComplexToReal, type, expr);
-
-            expr = CreateImplicitCastExpr(ctx, CE_FloatingComplexToReal, elem, expr);
-            return CreateCastExpr(ctx, Loc, type, expr);
-        }
-
-        if (IsPointerType(dst)) {
-            report_error(ctx->report, Loc, "operand of type '%T' cannot be cast to a pointer type", expr->type);
-            return CreateRecoveryExpr(ctx, Loc);
-        }
+    if (IsPointerType(dst) && (IsFloatingType(src) || IsComplexType(src))) {
+        report_error(ctx->report, Loc, "operand of type '%T' cannot be cast to a pointer type", expr->type);
+        return CreateRecoveryExpr(ctx, Loc);
     }
 
-    if (IsIntegralType(src)) {
-        if (IsBoolType(dst))
-            return NewCastExpr(ctx, Loc, CE_IntegralToBoolean, type, expr);
-
-        if (IsIntegralType(dst))
-            return NewCastExpr(ctx, Loc, CE_IntegralCast, type, expr);
-
-        if (IsFloatingType(dst))
-            return NewCastExpr(ctx, Loc, CE_IntegralToFloating, type, expr);
-
-        if (IsComplexIntegerType(dst)) {
-            TryImplicitConversion(ctx, &expr, GetElementType(ctx, type));
-            return NewCastExpr(ctx, Loc, CE_IntegralRealToComplex, type, expr);
-        }
-
-        if (IsComplexFloatingType(dst)) {
-            TryImplicitConversion(ctx, &expr, GetElementType(ctx, type));
-            return NewCastExpr(ctx, Loc, CE_FloatingRealToComplex, type, expr);
-        }
-
-        if (IsPointerType(dst))
-            return NewCastExpr(ctx, Loc, CE_IntegralToPointer, type, expr);
+    if (IsPointerType(src) && (IsFloatingType(dst) || IsComplexType(dst))) {
+        report_error(ctx->report, Loc, "pointer cannot be cast to type '%T'", type);
+        return CreateRecoveryExpr(ctx, Loc);
     }
 
-    if (IsFloatingType(src)) {
-        if (IsBoolType(dst))
-            return NewCastExpr(ctx, Loc, CE_FloatingToBoolean, type, expr);
-
-        if (IsFloatingType(dst))
-            return NewCastExpr(ctx, Loc, CE_FloatingCast, type, expr);
-
-        if (IsIntegralType(dst))
-            return NewCastExpr(ctx, Loc, CE_FloatingToIntegral, type, expr);
-
-        if (IsComplexFloatingType(dst)) {
-            TryImplicitConversion(ctx, &expr, GetElementType(ctx, type));
-            return NewCastExpr(ctx, Loc, CE_FloatingRealToComplex, type, expr);
-        }
-
-        if (IsComplexIntegerType(dst)) {
-            TryImplicitConversion(ctx, &expr, GetElementType(ctx, type));
-            return NewCastExpr(ctx, Loc, CE_IntegralRealToComplex, type, expr);
-        }
-
-        if (IsPointerType(dst)) {
-            report_error(ctx->report, Loc, "operand of type '%T' cannot be cast to a pointer type", expr->type);
-            return CreateRecoveryExpr(ctx, Loc);
-        }
+    if (IsNullptrType(src) && IsArithmeticType(dst) && !IsBoolType(dst)) {
+        report_error(ctx->report, Loc, "invalid cast from 'nullptr_t' to '%T'", type);
+        return CreateRecoveryExpr(ctx, Loc);
     }
 
-    if (IsPointerType(src)) {
-        if (IsPointerType(dst))
-            return NewCastExpr(ctx, Loc, CE_BitCast, type, expr);
-
-        if (IsBoolType(dst))
-            return NewCastExpr(ctx, Loc, CE_PointerToBoolean, type, expr);
-
-        if (IsIntegralType(dst))
-            return NewCastExpr(ctx, Loc, CE_PointerToIntegral, type, expr);
-
-        if (IsFloatingType(dst) || IsComplexType(dst)) {
-            report_error(ctx->report, Loc, "pointer cannot be cast to type '%T'", type);
-            return CreateRecoveryExpr(ctx, Loc);
-        }
-    }
-
-    if (IsNullptrType(src)) {
-        if (IsPointerType(dst))
-            return NewCastExpr(ctx, Loc, CE_NullToPointer, type, expr);
-
-        if (IsBoolType(dst)) {
-            struct QualType *ty_vptr = CreatePointerType(ctx, GetVoidType(ctx));
-            expr = NewCastExpr(ctx, Loc, CE_NullToPointer, ty_vptr, expr);
-            return NewCastExpr(ctx, Loc, CE_PointerToBoolean, type, expr);
-        }
-
-        if (IsArithmeticType(dst)) {
-            report_error(ctx->report, Loc, "invalid cast from 'nullptr_t' to '%T'", type);
-            return CreateRecoveryExpr(ctx, Loc);
-        }
-    }
-
-    report_error(ctx->report, Loc, "operand of type '%T' where arithmetic or pointer type is required", expr->type);
-    return CreateRecoveryExpr(ctx, Loc);
-}
-
-static struct Expr *NewImplicitCastExpr(struct ASTContext *ctx, struct SrcLoc Loc, enum CastKind kind,
-                                        struct QualType *type, struct Expr *sub, bool IsLValue)
-{
-    struct CastExpr *new = arena_bump(&ctx->arena, sizeof *new);
-    expr_init(&new->expr, Loc, type, ImplicitCastExpr, IsLValue, false, false, false, false);
-    new->sub = sub;
-    new->opcode = kind;
-    return &new->expr;
+    enum CastKind kind = PrepareScalarCast(ctx, &expr, type);
+    return NewCastExpr(ctx, Loc, kind, type, expr);
 }
 
 struct Expr *CreateImplicitCastExpr(struct ASTContext *ctx, enum CastKind kind, struct QualType *type, struct Expr *sub)
@@ -4255,14 +4056,17 @@ struct Expr *CreateImplicitCastExpr(struct ASTContext *ctx, enum CastKind kind, 
     if (IsErrorType(sub->type->base))
         return CreateRecoveryExpr(ctx, sub->Loc);
 
-    if (kind == CE_LValueToRValue) {
-        assert(IsGLValueExpr(sub));
-        return NewImplicitCastExpr(ctx, sub->Loc, kind, type, sub, false);
-    } else if (kind == CE_ArrayToPointerDecay || kind == CE_FunctionToPointerDecay || kind == CE_ToVoid) {
-        return NewImplicitCastExpr(ctx, sub->Loc, kind, type, sub, false);
-    } else {
-        return NewImplicitCastExpr(ctx, sub->Loc, kind, type, sub, IsLValueExpr(sub));
+    bool IsLValue = IsLValueExpr(sub);
+    if (kind == CE_LValueToRValue || kind == CE_ArrayToPointerDecay || kind == CE_FunctionToPointerDecay ||
+        kind == CE_ToVoid) {
+        IsLValue = false;
     }
+
+    struct CastExpr *new = arena_bump(&ctx->arena, sizeof *new);
+    expr_init(&new->expr, sub->Loc, type, ImplicitCastExpr, IsLValue, false, false, false, false);
+    new->sub = sub;
+    new->opcode = kind;
+    return &new->expr;
 }
 
 static struct Expr *NewArraySubscriptExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS, struct Expr *RHS,
