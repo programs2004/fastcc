@@ -908,15 +908,16 @@ void pp_parser_define(struct pp_parser *ctx, struct pp_token *directive)
         return;
     }
 
-    struct macro *macro = macro_put(ctx, new);
-    if (!macro)
-        return;
-
-    if (macro->is_builtin) {
-        report_warning(ctx->report, ident.Loc, "redefining builtin macro");
-    } else if (!macro_equals(macro, new)) {
-        report_warning(ctx->report, ident.Loc, "'%S' macro redefined", ident.lexeme);
+    struct macro *macro = macro_get(ctx, new->name);
+    if (macro) {
+        if (macro->is_builtin) {
+            report_warning(ctx->report, ident.Loc, "redefining builtin macro");
+        } else if (!macro_equals(macro, new)) {
+            report_warning(ctx->report, ident.Loc, "'%S' macro redefined", ident.lexeme);
+        }
     }
+
+    macro_put(ctx, new);
 }
 
 void pp_parser_undef(struct pp_parser *ctx, struct pp_token *directive)

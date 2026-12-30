@@ -94,7 +94,7 @@ struct pp_parser {
     DECLARE_HASHTABLE(macros, 14);
 };
 
-struct macro *macro_put(struct pp_parser *ctx, struct macro *m);
+void macro_put(struct pp_parser *ctx, struct macro *m);
 
 struct macro *macro_get(struct pp_parser *ctx, const char *name);
 

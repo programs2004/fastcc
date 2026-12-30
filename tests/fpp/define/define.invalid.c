@@ -47,6 +47,14 @@
 #define B(a, b) a + b
 #define B(a, b) b + a
 
+// CHECK: warning: 'C' macro redefined
+#define C(a) a
+#define C(b) b
+
+// CHECK: warning: 'D' macro redefined
+#define D(a) a + 1
+#define D(a) a + 2
+
 // CHECK: warning: keyword is hidden by macro definition
 #define true
 

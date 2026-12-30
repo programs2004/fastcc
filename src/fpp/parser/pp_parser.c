@@ -170,16 +170,13 @@ bool fn_macro_exist(struct fn_macro *fn, const char *name)
     return false;
 }
 
-struct macro *macro_put(struct pp_parser *ctx, struct macro *m)
+void macro_put(struct pp_parser *ctx, struct macro *m)
 {
-    struct macro *it;
-    hash_for_each_possible (ctx->macros, it, node, (uintptr_t)m->name) {
-        if (it->name == m->name)
-            return it;
-    }
+    struct macro *old = macro_get(ctx, m->name);
+    if (old)
+        hash_del(&old->node);
 
     hash_add(ctx->macros, &m->node, (uintptr_t)m->name);
-    return nullptr;
 }
 
 struct macro *macro_get(struct pp_parser *ctx, const char *name)
@@ -193,51 +190,20 @@ struct macro *macro_get(struct pp_parser *ctx, const char *name)
     return nullptr;
 }
 
-static int fn_macro_indexof(struct fn_macro *fn, const char *name)
-{
-    size_t i = 0;
-    struct pp_token *it;
-
-    list_for_each_entry (it, &fn->params, node) {
-        if (it->lexeme.data == name)
-            return i;
-
-        i++;
-    }
-
-    return i;
-}
-
-static bool fn_macro_equals(struct fn_macro *a, struct fn_macro *b)
-{
-    if (list_count_nodes(&a->params) != list_count_nodes(&b->params))
-        return false;
-
-    auto i = list_first_entry(&a->tokens, struct pp_token, node);
-    auto j = list_first_entry(&b->tokens, struct pp_token, node);
-
-    while (!list_entry_is_head(i, &a->tokens, node) && !list_entry_is_head(j, &b->tokens, node)) {
-        if (fn_macro_indexof(a, i->lexeme.data) != fn_macro_indexof(b, j->lexeme.data))
-            return false;
-
-        i = list_next_entry(i, node);
-        j = list_next_entry(j, node);
-    }
-
-    return list_entry_is_head(i, &a->tokens, node) && list_entry_is_head(j, &b->tokens, node);
-}
-
 bool macro_equals(struct macro *a, struct macro *b)
 {
     if (a->kind != b->kind)
         return false;
 
-    if (a->kind != MACRO_FUNCTION)
-        return pp_tokens_equals(&a->tokens, &b->tokens);
+    if (a->kind == MACRO_FUNCTION) {
+        auto fa = container_of(a, struct fn_macro, macro);
+        auto fb = container_of(b, struct fn_macro, macro);
 
-    auto fa = container_of(a, struct fn_macro, macro);
-    auto fb = container_of(b, struct fn_macro, macro);
-    return fn_macro_equals(fa, fb);
+        if (fa->va_args != fb->va_args || !pp_tokens_equals(&fa->params, &fb->params))
+            return false;
+    }
+
+    return pp_tokens_equals(&a->tokens, &b->tokens);
 }
 
 struct macro_arg *macro_arg_new(struct arena *arena, const char *name)
