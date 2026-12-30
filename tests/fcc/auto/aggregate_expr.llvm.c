@@ -119,3 +119,9 @@ struct Sparse initialize_conditional_list(int cond)
     struct Sparse value = cond ? (struct Sparse){{1}} : (struct Sparse){{2}};
     return value;
 }
+
+long initialize_array_tail(int value)
+{
+    long array[3][3] = {{value, 1, 1}};
+    return array[2][2];
+}

@@ -115,7 +115,8 @@ static void codegen_array_tail(struct codegen *ctx, struct AggValueSlot *dst, st
         codegen_zero_init(ctx, lvalue_new(result, nullptr));
     }
 
-    struct HirValue *next = codegen_gep_imm(ctx, result, 1);
+    struct HirValue *one = codegen_iconst(ctx, GetIntPtrType(ctx->ast)->base, u64_to_mpi(1));
+    struct HirValue *next = hir_emit_ptr_stride(&ctx->builder, result, one);
     struct HirValue *cond = hir_emit_eq(&ctx->builder, next, end);
 
     struct HirBlock *body_pred = ctx->builder.current;
