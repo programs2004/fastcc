@@ -202,13 +202,13 @@ struct DeclGroup *parse_decl_impl(struct parser *ctx, struct list_head *attrs)
         list_add_tail(&decl->node, &decls);
     }
 
-    if (lexer_is(ctx->lexer, LeftBraceToken)) {
-        if (is_typedef) {
-            lexer_error(ctx->lexer, "function definition declared 'typedef'");
-            parser_skip(ctx, StopAtSemi | StopAtBrace);
-            return CreateDeclGroup(ctx->ast, &decls);
-        }
+    if (is_typedef && lexer_is(ctx->lexer, LeftBraceToken)) {
+        lexer_error(ctx->lexer, "function definition declared 'typedef'");
+        parser_skip(ctx, StopAtSemi | StopAtBrace);
+        return CreateDeclGroup(ctx->ast, &decls);
+    }
 
+    if (!decl_invalid(decl) && decl->kind == FunctionDecl && lexer_is(ctx->lexer, LeftBraceToken)) {
         auto fn_decl = container_of(decl, struct FunctionDecl, decl);
 
         parser_push(ctx);
