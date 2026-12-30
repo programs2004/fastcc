@@ -122,12 +122,12 @@ struct HirFunctionType *codegen_function_type(struct codegen *ctx, struct Functi
 
     size_t index = 0;
     struct QualType *it = nullptr;
-    while ((it = proto_next(ctx->ast, it, type))) {
+    while ((it = proto_next(it, type))) {
         params[index++] = codegen_type(ctx, it->base);
     }
 
-    struct HirType *result = codegen_type(ctx, type->return_ty->base);
-    struct HirType *new = hir_type_function(ctx->module, result, params, count, type->is_vararg);
+    struct HirType *result = codegen_type(ctx, type->result->base);
+    struct HirType *new = hir_type_function(ctx->module, result, params, count, type->variadic);
     return container_of(new, struct HirFunctionType, type);
 }
 
@@ -178,9 +178,7 @@ struct HirType *codegen_type(struct codegen *ctx, struct Type *type)
 
     case EnumType: {
         auto derived = container_of(canon, struct EnumType, type);
-        struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
-
-        auto decl = container_of(redecl, struct EnumDecl, redecl);
+        struct EnumDecl *decl = type_enum_decl(derived);
         return codegen_type(ctx, decl->compatible->base);
     }
 

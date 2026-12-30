@@ -58,11 +58,8 @@ struct AlignedAttr {
     };
 
     bool gnu;
-    bool is_invalid;
-
-    size_t align;
-    struct Expr *expr;
-    struct QualType *type;
+    bool invalid;
+    size_t alignment;
 };
 
 struct AlignedAttr *attrs_max_aligned(struct list_head *attrs);
@@ -148,7 +145,6 @@ struct ValueDecl {
     bool is_static;
     bool is_extern;
     bool is_register;
-    bool is_referenced;
     bool is_file_scope;
 
     struct QualType *type;
@@ -247,7 +243,7 @@ struct ParmVarDecl {
 struct Decl *CreateParmVarDecl(struct ASTContext *ctx, struct SrcLoc Loc, const char *symbol, struct QualType *type,
                                struct list_head *attrs, bool is_register);
 
-struct ParmVarDecl *params_next(struct ASTContext *ctx, struct ParmVarDecl *param, struct FunctionDecl *decl);
+struct ParmVarDecl *params_next(struct ParmVarDecl *param, struct FunctionDecl *decl);
 
 struct LabelDecl {
     union {
@@ -267,7 +263,6 @@ struct EnumDecl {
     };
 
     struct list_head enums;
-    struct RecordDecl *parent;
 
     struct QualType *compatible;
     struct QualType *underlying;
@@ -311,7 +306,6 @@ struct RecordDecl {
 
     size_t num_fields;
     struct list_head fields;
-    struct RecordDecl *parent;
     struct ASTRecordLayout *layout;
 };
 
@@ -319,13 +313,13 @@ bool record_compatible(struct ASTContext *ctx, struct list_head *a, struct list_
 
 struct FieldDecl *record_indexof(struct RecordDecl *record, size_t index);
 
-size_t record_offset(struct ASTContext *ctx, struct RecordDecl *record, struct ValueDecl *member);
+size_t record_offset(struct RecordDecl *record, struct ValueDecl *member);
 
 struct ValueDecl *record_next(struct ValueDecl *field, struct RecordDecl *record);
 
 struct ValueDecl *record_prev(struct ValueDecl *field, struct RecordDecl *record);
 
-struct ValueDecl *record_lookup(struct RecordDecl *ctx, const char *sym_field);
+struct ValueDecl *record_lookup(struct RecordDecl *decl, const char *field);
 
 struct ValueDecl *record_lookup_const_member(struct ASTContext *ctx, struct RecordDecl *record);
 

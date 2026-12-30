@@ -1017,17 +1017,6 @@ struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *expr)
     case MemberExpr: {
         auto derived = container_of(expr, struct MemberExpr, expr);
 
-        struct QualType *type = derived->base->type;
-        if (derived->IsArrow) {
-            type = GetPointeeType(type->base);
-        }
-
-        struct Type *canon = type_canonical(type->base);
-        assert(IsRecordType(canon));
-
-        auto record_ty = container_of(canon, struct RecordType, type);
-        struct RecordDecl *record = type_record_decl(record_ty);
-
         struct HirValue *addr;
         if (derived->IsArrow) {
             addr = codegen_expr(ctx, derived->base);
@@ -1035,8 +1024,7 @@ struct LValue codegen_lvalue(struct codegen *ctx, struct Expr *expr)
             addr = codegen_lvalue(ctx, derived->base).addr;
         }
 
-        struct ValueDecl *member = record_lookup(record, derived->member->symbol);
-        return codegen_member(ctx, member, addr);
+        return codegen_member(ctx, derived->member, addr);
     }
 
     case ArraySubscriptExpr: {

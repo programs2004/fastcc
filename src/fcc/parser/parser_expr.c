@@ -320,23 +320,12 @@ struct Assoc *parse_generic_assoc(struct parser *ctx)
      *     type-name : assignment-expression
      */
 
-    if (lexer_match(ctx->lexer, DefaultToken)) {
-        if (!lexer_match(ctx->lexer, ColonToken)) {
-            lexer_error(ctx->lexer, "expected ':'");
-            parser_skip(ctx, StopAtSemi | StopAtBrace);
+    struct QualType *type = nullptr;
+    if (!lexer_match(ctx->lexer, DefaultToken)) {
+        type = parse_type_name(ctx);
+        if (type_invalid(type))
             return nullptr;
-        }
-
-        struct Expr *expr = parse_assign_expr(ctx);
-        if (expr_invalid(expr))
-            return nullptr;
-
-        return CreateDefaultAssoc(ctx->ast, expr);
     }
-
-    struct QualType *type = parse_type_name(ctx);
-    if (type_invalid(type))
-        return nullptr;
 
     if (!lexer_match(ctx->lexer, ColonToken)) {
         lexer_error(ctx->lexer, "expected ':'");
@@ -674,10 +663,8 @@ struct Expr *parse_primary_expr(struct parser *ctx)
     case StringToken: {
         lexer_advance(ctx->lexer);
         struct sv value = sv_string_literal(tt.lexeme);
-        if (tt.lexeme.data[0] == 'L')
-            return CreateWideStringLiteral(ctx->ast, tt.Loc, value);
-
-        return CreateStringLiteral(ctx->ast, tt.Loc, value);
+        struct QualType *elem = tt.lexeme.data[0] == 'L' ? GetWCharType(ctx->ast) : GetCharType(ctx->ast);
+        return CreateStringLiteral(ctx->ast, tt.Loc, elem, value);
     }
 
     case IdentToken: {

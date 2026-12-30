@@ -352,50 +352,42 @@ static struct ExprConstant *eval_init_record(struct ASTContext *ctx, struct Init
     auto type = container_of(canon, struct RecordType, type);
 
     struct RecordDecl *record = type_record_decl(type);
-    struct ExprConstant *result = CreateZeroConstant(ctx, init->type->base);
+    struct ExprConstant *result = CreateZeroConstant(ctx, canon);
 
     if (record->is_union) {
-        auto derived = container_of(result, struct UnionConstant, constant);
-
         auto it = list_first_entry_or_null(&init->inits, struct Expr, node);
-        if (it && it->kind != ImplicitValueInitExpr) {
-            struct ExprConstant *constant = expr_evaluate(ctx, it);
-            if (IsInvalidConstant(constant))
-                return constant;
+        if (!it || it->kind == ImplicitValueInitExpr)
+            return result;
 
-            derived->field = init->field;
-            derived->member = constant;
-        }
-
-        return result;
-    } else {
-        auto derived = container_of(result, struct StructConstant, constant);
-
-        struct Expr *it;
-        struct ValueDecl *field = nullptr;
-
-        list_for_each_entry (it, &init->inits, node) {
-            while ((field = record_next(field, record))) {
-                if (field->kind == FieldDecl)
-                    break;
-            }
-
-            if (!field)
-                break;
-
-            if (it->kind == ImplicitValueInitExpr)
-                continue;
-
-            struct ExprConstant *constant = expr_evaluate(ctx, it);
-            if (IsInvalidConstant(constant))
-                return constant;
-
-            auto decl = container_of(field, struct FieldDecl, vdecl);
-            derived->fields[decl->index] = constant;
-        }
-
-        return result;
+        struct ExprConstant *constant = expr_evaluate(ctx, it);
+        return IsInvalidConstant(constant) ? constant : CreateUnionConstant(ctx, init->field, constant);
     }
+
+    auto derived = container_of(result, struct StructConstant, constant);
+    struct ValueDecl *field = nullptr;
+
+    struct Expr *it;
+    list_for_each_entry (it, &init->inits, node) {
+        while ((field = record_next(field, record))) {
+            if (field->kind == FieldDecl)
+                break;
+        }
+
+        if (!field)
+            break;
+
+        if (it->kind == ImplicitValueInitExpr)
+            continue;
+
+        struct ExprConstant *constant = expr_evaluate(ctx, it);
+        if (IsInvalidConstant(constant))
+            return constant;
+
+        auto decl = container_of(field, struct FieldDecl, vdecl);
+        derived->fields[decl->index] = constant;
+    }
+
+    return result;
 }
 
 static struct ExprConstant *eval_init_scalar(struct ASTContext *ctx, struct InitListExpr *init)
@@ -545,9 +537,7 @@ static struct ExprConstant *eval_lvalue_address(struct ASTContext *ctx, struct E
 
         auto record_ty = container_of(canon, struct RecordType, type);
         struct RecordDecl *record = type_record_decl(record_ty);
-
-        struct ValueDecl *decl = record_lookup(record, member->member->symbol);
-        return eval_address_offset(ctx, address, record_offset(ctx, record, decl));
+        return eval_address_offset(ctx, address, record_offset(record, member->member));
     }
 
     if (expr->kind == ArraySubscriptExpr) {
@@ -1137,10 +1127,8 @@ static struct ExprConstant *eval_decl_ref_expr(struct ASTContext *ctx, struct De
         return CreateInvalidConstant(ctx);
     }
 
-    if (decl->kind == FunctionDecl) {
-        auto derived = container_of(decl, struct FunctionDecl, vdecl);
-        return CreateLValueConstant(ctx, nullptr, &derived->vdecl, 0);
-    }
+    if (decl->kind == FunctionDecl)
+        return CreateLValueConstant(ctx, nullptr, decl, 0);
 
     if (decl->kind == EnumConstantDecl) {
         auto derived = container_of(decl, struct EnumConstantDecl, decl);
@@ -1152,28 +1140,19 @@ static struct ExprConstant *eval_decl_ref_expr(struct ASTContext *ctx, struct De
 
 static struct ExprConstant *eval_member_expr(struct ASTContext *ctx, struct MemberExpr *expr)
 {
-    struct QualType *type = expr->base->type;
     struct ExprConstant *constant = expr_evaluate(ctx, expr->base);
-
     if (expr->IsArrow) {
-        type = GetPointeeType(type->base);
-        constant = eval_deref_value(ctx, constant, type);
+        constant = eval_deref_value(ctx, constant, GetPointeeType(expr->base->type->base));
     }
-
-    struct Type *canon = type_canonical(type->base);
-    auto record_ty = container_of(canon, struct RecordType, type);
-
-    struct RecordDecl *record = type_record_decl(record_ty);
-    struct ValueDecl *member = record_lookup(record, expr->member->symbol);
 
     struct FieldDecl *field;
     struct FieldDecl **paths = &field;
 
     size_t num_paths = 1;
-    if (member->kind == FieldDecl) {
-        field = container_of(member, struct FieldDecl, vdecl);
+    if (expr->member->kind == FieldDecl) {
+        field = container_of(expr->member, struct FieldDecl, vdecl);
     } else {
-        auto indirect = container_of(member, struct IndirectFieldDecl, vdecl);
+        auto indirect = container_of(expr->member, struct IndirectFieldDecl, vdecl);
         paths = indirect->paths;
         num_paths = indirect->num_paths;
     }
@@ -3843,26 +3822,21 @@ static struct ExprConstant *eval_offsetof_expr(struct ASTContext *ctx, struct Of
             auto record_ty = container_of(canon, struct RecordType, type);
             struct RecordDecl *record = type_record_decl(record_ty);
 
-            offset += record_offset(ctx, record, &it->field->vdecl);
+            offset += record_offset(record, &it->field->vdecl);
             type = it->field->type;
             continue;
         }
 
-        if (it->index) {
-            assert(IsArrayType(canon));
-            auto array = container_of(canon, struct IncompleteArrayType, type);
+        assert(IsArrayType(canon));
+        auto array = container_of(canon, struct IncompleteArrayType, type);
 
-            struct ExprConstant *constant = expr_evaluate(ctx, it->index);
-            if (!IsIntegerConstant(constant))
-                return CreateInvalidConstant(ctx);
+        struct ExprConstant *constant = expr_evaluate(ctx, it->index);
+        if (!IsIntegerConstant(constant))
+            return CreateInvalidConstant(ctx);
 
-            auto integral = container_of(constant, struct IntegerConstant, constant);
-            offset += mps_to_s64(integral->value) * type_sizeof(ctx, array->elem->base);
-            type = array->elem;
-            continue;
-        }
-
-        return CreateInvalidConstant(ctx);
+        auto integral = container_of(constant, struct IntegerConstant, constant);
+        offset += mps_to_s64(integral->value) * type_sizeof(ctx, array->elem->base);
+        type = array->elem;
     }
 
     return CreateIntegerConstantAs(ctx, GetSizeType(ctx)->base, u64_to_mps(offset));
@@ -3952,13 +3926,9 @@ struct ExprConstant *expr_evaluate(struct ASTContext *ctx, struct Expr *expr)
         }
 
         if (IsVectorType(canon)) {
-            if (!list_empty(&derived->inits)) {
-                auto first = list_first_entry(&derived->inits, struct Expr, node);
-                struct Type *canon = type_canonical(first->type->base);
-
-                if (IsVectorType(canon))
-                    return expr_evaluate(ctx, first);
-            }
+            auto first = list_first_entry_or_null(&derived->inits, struct Expr, node);
+            if (first && IsVectorType(type_canonical(first->type->base)))
+                return expr_evaluate(ctx, first);
 
             struct ExprConstant *constant = CreateZeroConstant(ctx, canon);
             auto vector = container_of(constant, struct VectorConstant, constant);

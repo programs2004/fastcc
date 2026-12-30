@@ -64,12 +64,7 @@ bool IsSignedIntegerOrEnumerationType(struct ASTContext *ctx, struct Type *type)
 
     if (IsEnumType(canon)) {
         auto type = container_of(canon, struct EnumType, type);
-        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
-
-        auto decl = container_of(redecl, struct EnumDecl, redecl);
-        if (!decl->compatible)
-            return false;
-
+        struct EnumDecl *decl = type_enum_decl(type);
         return IsSignedIntegerOrEnumerationType(ctx, decl->compatible->base);
     }
 
@@ -91,24 +86,7 @@ bool IsUnsignedInteger(struct Type *type)
 bool IsUnsignedIntegerOrEnumerationType(struct ASTContext *ctx, struct Type *type)
 {
     struct Type *canon = type_canonical(type);
-    if (IsUnsignedInteger(canon))
-        return true;
-
-    if (IsBuiltinClass(canon, Char))
-        return ctx->driver->char_unsigned;
-
-    if (IsEnumType(canon)) {
-        auto type = container_of(canon, struct EnumType, type);
-        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
-
-        auto decl = container_of(redecl, struct EnumDecl, redecl);
-        if (!decl->compatible)
-            return false;
-
-        return IsUnsignedIntegerOrEnumerationType(ctx, decl->compatible->base);
-    }
-
-    return false;
+    return IsIntegralType(canon) && !IsSignedIntegerOrEnumerationType(ctx, canon);
 }
 
 bool IsFloatingType(struct Type *type)
@@ -140,7 +118,7 @@ bool IsComplexFloatingType(struct Type *type)
     return IsFloatingType(complex->elem->base);
 }
 
-bool IsObjectType(struct ASTContext *ctx, struct Type *type)
+bool IsObjectType(struct Type *type)
 {
     struct Type *canon = type_canonical(type);
     return !IsVoidType(canon) && !IsFunctionProtoType(canon);
@@ -151,10 +129,6 @@ bool IsCompleteType(struct ASTContext *ctx, struct Type *type)
     struct Type *canon = type_canonical(type);
 
     switch (canon->kind) {
-    case PointerType:
-    case FunctionProto:
-        return true;
-
     case IncompleteArray:
         return false;
 
@@ -165,16 +139,12 @@ bool IsCompleteType(struct ASTContext *ctx, struct Type *type)
 
     case EnumType: {
         auto derived = container_of(canon, struct EnumType, type);
-        struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
-
-        auto decl = container_of(redecl, struct EnumDecl, redecl);
-        return decl->is_definition;
+        return type_enum_decl(derived)->is_definition;
     }
 
     case RecordType: {
         auto derived = container_of(canon, struct RecordType, type);
-        struct RecordDecl *record = type_record_decl(derived);
-        return record->is_definition;
+        return type_record_decl(derived)->is_definition;
     }
 
     case ConstantArray:
@@ -233,7 +203,7 @@ bool IsTriviallyRelocatableType(struct ASTContext *ctx, struct Type *type)
     return IsScalarType(elem) || IsVectorType(elem);
 }
 
-bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type)
+bool IsVariablyModifiedType(struct Type *type)
 {
     struct Type *canon = type_canonical(type);
     while (true) {
@@ -260,7 +230,7 @@ bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type)
 
         if (IsFunctionProtoType(canon)) {
             auto type = container_of(canon, struct FunctionProtoType, type);
-            canon = type_canonical(type->return_ty->base);
+            canon = type_canonical(type->result->base);
             continue;
         }
 
@@ -469,12 +439,7 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
 
     case BitIntType: {
         auto derived = type_container_of(type, struct BitIntType);
-        if (derived->is_unsigned) {
-            fcc_putf(ctx, "unsigned _BitInt(%zu)", derived->bit_width);
-        } else {
-            fcc_putf(ctx, "_BitInt(%zu)", derived->bit_width);
-        }
-
+        fcc_putf(ctx, derived->is_unsigned ? "unsigned _BitInt(%zu)" : "_BitInt(%zu)", derived->bit_width);
         type_space(ctx, empty);
         return;
     }
@@ -522,9 +487,8 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
 
     case EnumType: {
         auto derived = type_container_of(type, struct EnumType);
-        struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
+        struct EnumDecl *decl = type_enum_decl(derived);
 
-        auto decl = container_of(redecl, struct EnumDecl, redecl);
         if (decl->symbol) {
             fcc_putf(ctx, "enum %s", decl->symbol);
         } else {
@@ -560,18 +524,8 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
         return;
     }
 
-    case ConstantArray: {
-        auto derived = type_container_of(type, struct ConstantArrayType);
-        type_prefix(ctx, derived->elem, empty);
-        return;
-    }
-
-    case VariableArray: {
-        auto derived = type_container_of(type, struct VariableArrayType);
-        type_prefix(ctx, derived->elem, empty);
-        return;
-    }
-
+    case ConstantArray:
+    case VariableArray:
     case IncompleteArray: {
         auto derived = type_container_of(type, struct IncompleteArrayType);
         type_prefix(ctx, derived->elem, empty);
@@ -580,7 +534,7 @@ static void type_prefix(FFILE *ctx, struct QualType *type, bool empty)
 
     case FunctionProto: {
         auto derived = type_container_of(type, struct FunctionProtoType);
-        type_prefix(ctx, derived->return_ty, false);
+        type_prefix(ctx, derived->result, false);
         return;
     }
 
@@ -652,7 +606,7 @@ static void type_suffix(FFILE *ctx, struct QualType *type, bool empty)
         bool first = true;
         fcc_putc(ctx, '(');
 
-        if (!derived->is_vararg && list_empty(&derived->params)) {
+        if (!derived->variadic && list_empty(&derived->params)) {
             fcc_puts(ctx, "void");
         } else {
             struct QualType *it;
@@ -666,13 +620,13 @@ static void type_suffix(FFILE *ctx, struct QualType *type, bool empty)
                 type_suffix(ctx, it, true);
             }
 
-            if (derived->is_vararg) {
+            if (derived->variadic) {
                 fcc_puts(ctx, first ? "..." : ", ...");
             }
         }
 
         fcc_putc(ctx, ')');
-        type_suffix(ctx, derived->return_ty, false);
+        type_suffix(ctx, derived->result, false);
         return;
     }
 
@@ -696,57 +650,14 @@ size_t type_bitsof(struct ASTContext *ctx, struct Type *type)
         return derived->bit_width;
     }
 
-    if (IsBuiltinType(canon)) {
-        auto derived = container_of(canon, struct BuiltinType, type);
-        switch (derived->class) {
-        case Void:
-            return 0;
+    if (IsVoidType(canon))
+        return 0;
 
-        case Bool:
-            return 1;
+    if (IsBoolType(canon))
+        return 1;
 
-        case Char:
-        case SChar:
-        case UChar:
-            return 8;
-
-        case Short:
-        case UShort:
-            return 16;
-
-        case Int:
-        case UInt:
-            return 32;
-
-        case Long:
-        case ULong:
-        case LongLong:
-        case ULongLong:
-            return 64;
-
-        case Int128:
-        case UInt128:
-            return 128;
-
-        case Float16:
-            return 16;
-
-        case Float:
-            return 32;
-
-        case Double:
-            return 64;
-
-        case LongDouble:
-            return ctx->target->bits_long_double;
-
-        case Float128:
-            return 128;
-
-        case Nullptr:
-            return 64;
-        }
-    }
+    if (IsBuiltinClass(canon, LongDouble))
+        return ctx->target->bits_long_double;
 
     return type_sizeof(ctx, canon) * 8;
 }
@@ -782,11 +693,7 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
         auto derived = container_of(canon, struct BuiltinType, type);
         switch (derived->class) {
         case Void:
-            return 1;
-
         case Bool:
-            return 1;
-
         case Char:
         case SChar:
         case UChar:
@@ -794,39 +701,29 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
 
         case Short:
         case UShort:
+        case Float16:
             return 2;
 
         case Int:
         case UInt:
+        case Float:
             return 4;
 
         case Long:
         case ULong:
         case LongLong:
         case ULongLong:
+        case Double:
+        case Nullptr:
             return 8;
 
         case Int128:
         case UInt128:
-            return 16;
-
-        case Float16:
-            return 2;
-
-        case Float:
-            return 4;
-
-        case Double:
-            return 8;
-
-        case LongDouble:
-            return ctx->target->size_long_double;
-
         case Float128:
             return 16;
 
-        case Nullptr:
-            return 8;
+        case LongDouble:
+            return ctx->target->size_long_double;
         }
 
         unreachable();
@@ -848,10 +745,7 @@ size_t type_sizeof(struct ASTContext *ctx, struct Type *type)
 
     case EnumType: {
         auto derived = container_of(canon, struct EnumType, type);
-        struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
-
-        auto decl = container_of(redecl, struct EnumDecl, redecl);
-        return type_sizeof(ctx, decl->compatible->base);
+        return type_sizeof(ctx, type_enum_decl(derived)->compatible->base);
     }
 
     case FunctionProto:
@@ -914,8 +808,8 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
     case TypedefType: {
         auto derived = container_of(type, struct TypedefType, type);
         struct AlignedAttr *attr = attrs_max_aligned(&derived->decl->attrs);
-        if (attr && attr->align)
-            return attr->align;
+        if (attr && attr->alignment)
+            return attr->alignment;
 
         return type_alignof(ctx, derived->decl->type->base);
     }
@@ -947,10 +841,7 @@ size_t type_alignof(struct ASTContext *ctx, struct Type *type)
 
     case EnumType: {
         auto derived = container_of(type, struct EnumType, type);
-        struct Redecl *redecl = redecl_definition(&derived->decl->redecl);
-
-        auto decl = container_of(redecl, struct EnumDecl, redecl);
-        return type_alignof(ctx, decl->compatible->base);
+        return type_alignof(ctx, type_enum_decl(derived)->compatible->base);
     }
 
     case BitIntType: {
@@ -1074,21 +965,21 @@ bool type_equals(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
         auto ta = type_container_of(a, struct FunctionProtoType);
         auto tb = type_container_of(b, struct FunctionProtoType);
 
-        if (ta->is_vararg != tb->is_vararg)
+        if (ta->variadic != tb->variadic)
             return false;
 
         if (ta->num_params != tb->num_params)
             return false;
 
-        if (!type_equals(ctx, ta->return_ty, tb->return_ty))
+        if (!type_equals(ctx, ta->result, tb->result))
             return false;
 
         struct QualType *pa = nullptr;
         struct QualType *pb = nullptr;
 
         for (size_t i = 0; i < ta->num_params; i++) {
-            pa = proto_next(ctx, pa, ta);
-            pb = proto_next(ctx, pb, tb);
+            pa = proto_next(pa, ta);
+            pb = proto_next(pb, tb);
 
             if (!type_equals(ctx, pa, pb))
                 return false;
@@ -1176,7 +1067,7 @@ bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b)
     case EnumType: {
         auto ta = container_of(a, struct EnumType, type);
         auto tb = container_of(b, struct EnumType, type);
-        return redecl_definition(&ta->decl->redecl) == redecl_definition(&tb->decl->redecl);
+        return type_enum_decl(ta) == type_enum_decl(tb);
     }
 
     case RecordType: {
@@ -1189,21 +1080,21 @@ bool type_unqual_equals(struct ASTContext *ctx, struct Type *a, struct Type *b)
         auto ta = container_of(a, struct FunctionProtoType, type);
         auto tb = container_of(b, struct FunctionProtoType, type);
 
-        if (ta->is_vararg != tb->is_vararg)
+        if (ta->variadic != tb->variadic)
             return false;
 
         if (ta->num_params != tb->num_params)
             return false;
 
-        if (!type_unqual_equals(ctx, ta->return_ty->base, tb->return_ty->base))
+        if (!type_unqual_equals(ctx, ta->result->base, tb->result->base))
             return false;
 
         struct QualType *pa = nullptr;
         struct QualType *pb = nullptr;
 
         for (size_t i = 0; i < ta->num_params; i++) {
-            pa = proto_next(ctx, pa, ta);
-            pb = proto_next(ctx, pb, tb);
+            pa = proto_next(pa, ta);
+            pb = proto_next(pb, tb);
 
             if (!type_unqual_equals(ctx, pa->base, pb->base))
                 return false;
@@ -1253,14 +1144,12 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
         return true;
 
     if (IsEnumType(a->base) != IsEnumType(b->base)) {
-        struct QualType *enumeration = IsEnumType(a->base) ? a : b;
-        struct QualType *other = IsEnumType(a->base) ? b : a;
+        struct QualType *ET = IsEnumType(a->base) ? a : b;
+        struct QualType *OT = IsEnumType(a->base) ? b : a;
 
-        auto type = type_container_of(enumeration, struct EnumType);
-        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
-
-        auto decl = container_of(redecl, struct EnumDecl, redecl);
-        return type_unqual_equals(ctx, decl->compatible->base, other->base);
+        auto type = type_container_of(ET, struct EnumType);
+        struct EnumDecl *decl = type_enum_decl(type);
+        return type_unqual_equals(ctx, decl->compatible->base, OT->base);
     }
 
     if (IsVectorType(a->base) && IsVectorType(b->base)) {
@@ -1299,21 +1188,21 @@ bool type_compatible(struct ASTContext *ctx, struct QualType *a, struct QualType
         auto ta = type_container_of(a, struct FunctionProtoType);
         auto tb = type_container_of(b, struct FunctionProtoType);
 
-        if (ta->is_vararg != tb->is_vararg)
+        if (ta->variadic != tb->variadic)
             return false;
 
         if (ta->num_params != tb->num_params)
             return false;
 
-        if (!type_compatible(ctx, ta->return_ty, tb->return_ty))
+        if (!type_compatible(ctx, ta->result, tb->result))
             return false;
 
         struct QualType *pa = nullptr;
         struct QualType *pb = nullptr;
 
         for (size_t i = 0; i < ta->num_params; i++) {
-            pa = proto_next(ctx, pa, ta);
-            pb = proto_next(ctx, pb, tb);
+            pa = proto_next(pa, ta);
+            pb = proto_next(pb, tb);
 
             struct QualType *ua = type_desugar(ctx, pa);
             struct QualType *ub = type_desugar(ctx, pb);
@@ -1410,17 +1299,17 @@ struct QualType *type_composite(struct ASTContext *ctx, struct QualType *a, stru
         auto f1 = type_container_of(t1, struct FunctionProtoType);
         auto f2 = type_container_of(t2, struct FunctionProtoType);
 
-        struct QualType *result = type_composite(ctx, f1->return_ty, f2->return_ty);
-        bool is_a = result == f1->return_ty;
-        bool is_b = result == f2->return_ty;
+        struct QualType *result = type_composite(ctx, f1->result, f2->result);
+        bool is_a = result == f1->result;
+        bool is_b = result == f2->result;
 
         struct QualType *p1 = nullptr;
         struct QualType *p2 = nullptr;
 
         LIST_HEAD(params);
         for (size_t i = 0; i < f1->num_params; i++) {
-            p1 = proto_next(ctx, p1, f1);
-            p2 = proto_next(ctx, p2, f2);
+            p1 = proto_next(p1, f1);
+            p2 = proto_next(p2, f2);
 
             struct QualType *u1 = type_desugar(ctx, p1);
             struct QualType *u2 = type_desugar(ctx, p2);
@@ -1442,7 +1331,7 @@ struct QualType *type_composite(struct ASTContext *ctx, struct QualType *a, stru
         if (is_b)
             return b;
 
-        return CreateFunctionProtoType(ctx, result, &params, f1->is_vararg);
+        return CreateFunctionProtoType(ctx, result, &params, f1->variadic);
     }
 
     unreachable();
@@ -1578,11 +1467,14 @@ struct QualType *type_desugar(struct ASTContext *ctx, struct QualType *type)
 
 struct Type *type_promotion(struct ASTContext *ctx, struct Type *type)
 {
+    if (!target_x86_64(ctx->target))
+        return nullptr;
+
     struct Type *canon = type_canonical(type);
-    if (target_x86_64(ctx->target) && IsBuiltinClass(canon, Float16))
+    if (IsBuiltinClass(canon, Float16))
         return GetFloatType(ctx)->base;
 
-    if (target_x86_64(ctx->target) && IsComplexType(canon)) {
+    if (IsComplexType(canon)) {
         auto complex = container_of(canon, struct ComplexType, type);
         struct Type *canon = type_canonical(complex->elem->base);
 
@@ -1590,7 +1482,7 @@ struct Type *type_promotion(struct ASTContext *ctx, struct Type *type)
             return CreateComplexType(ctx, GetFloatType(ctx)->base)->base;
     }
 
-    if (target_x86_64(ctx->target) && IsVectorType(canon)) {
+    if (IsVectorType(canon)) {
         auto vector = container_of(canon, struct VectorType, type);
         struct Type *elem = type_canonical(vector->elem->base);
 
@@ -1622,9 +1514,7 @@ struct QualType *UsualUnaryConversions(struct ASTContext *ctx, struct QualType *
 
     if (IsEnumType(canon->base)) {
         auto type = type_container_of(canon, struct EnumType);
-        struct Redecl *redecl = redecl_definition(&type->decl->redecl);
-
-        auto decl = container_of(redecl, struct EnumDecl, redecl);
+        struct EnumDecl *decl = type_enum_decl(type);
         return UsualUnaryConversions(ctx, decl->compatible);
     }
 
@@ -1636,22 +1526,17 @@ struct QualType *UsualUnaryConversions(struct ASTContext *ctx, struct QualType *
     case Bool:
     case Char:
     case SChar:
-    case Short:
-        return GetIntType(ctx);
-
     case UChar:
-    case UShort: {
-        struct QualType *IntTy = GetIntType(ctx);
-        struct QualType *UIntTy = GetUIntType(ctx);
-        return type_sizeof(ctx, canon->base) < type_sizeof(ctx, IntTy->base) ? IntTy : UIntTy;
-    }
+    case Short:
+    case UShort:
+        return GetIntType(ctx);
 
     default:
         return canon;
     }
 }
 
-static int GetRealRank(struct ASTContext *ctx, struct Type *type)
+static int GetRealRank(struct Type *type)
 {
     struct Type *canon = type_canonical(type);
 
@@ -1674,14 +1559,14 @@ static int GetRealRank(struct ASTContext *ctx, struct Type *type)
     }
 }
 
-int GetFloatingTypeOrder(struct ASTContext *ctx, struct Type *a, struct Type *b)
+int GetFloatingTypeOrder(struct Type *a, struct Type *b)
 {
-    int ra = GetRealRank(ctx, a);
-    int rb = GetRealRank(ctx, b);
+    int ra = GetRealRank(a);
+    int rb = GetRealRank(b);
     return ra - rb;
 }
 
-static int GetIntegerRank(struct ASTContext *ctx, struct Type *type)
+static int GetIntegerRank(struct Type *type)
 {
     struct Type *canon = type_canonical(type);
     assert(IsBuiltinType(canon));
@@ -1724,9 +1609,7 @@ static int GetIntegerRank(struct ASTContext *ctx, struct Type *type)
 static struct Type *GetEnumIntegerType(struct Type *type)
 {
     auto enum_ty = container_of(type, struct EnumType, type);
-    struct Redecl *redecl = redecl_definition(&enum_ty->decl->redecl);
-
-    auto decl = container_of(redecl, struct EnumDecl, redecl);
+    struct EnumDecl *decl = type_enum_decl(enum_ty);
     return type_canonical(decl->compatible->base);
 }
 
@@ -1736,7 +1619,7 @@ static int GetIntegerConversionRank(struct ASTContext *ctx, struct Type *type)
     if (IsBitIntType(type))
         return width;
 
-    return width + GetIntegerRank(ctx, type);
+    return width + GetIntegerRank(type);
 }
 
 int GetIntegerTypeOrder(struct ASTContext *ctx, struct Type *a, struct Type *b)
@@ -1807,8 +1690,19 @@ static struct QualType *CommonIntegerType(struct ASTContext *ctx, struct QualTyp
     if (type_bitsof(ctx, st->base) > type_bitsof(ctx, ut->base))
         return st;
 
-    int rank = GetIntegerRank(ctx, st->base);
+    int rank = GetIntegerRank(st->base);
     return UnsignedIntegerForRank(ctx, rank);
+}
+
+static struct QualType *CommonRealType(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
+{
+    if (!IsFloatingType(a->base) && !IsFloatingType(b->base))
+        return CommonIntegerType(ctx, a, b);
+
+    if (IsFloatingType(a->base) && IsFloatingType(b->base))
+        return GetFloatingTypeOrder(a->base, b->base) >= 0 ? a : b;
+
+    return IsFloatingType(a->base) ? a : b;
 }
 
 struct QualType *ArithmeticConversions(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
@@ -1823,27 +1717,11 @@ struct QualType *ArithmeticConversions(struct ASTContext *ctx, struct QualType *
         struct QualType *ra = IsComplexType(a->base) ? GetElementType(ctx, a) : a;
         struct QualType *rb = IsComplexType(b->base) ? GetElementType(ctx, b) : b;
 
-        struct QualType *elem;
-        if (IsFloatingType(ra->base) || IsFloatingType(rb->base)) {
-            if (IsFloatingType(ra->base) && IsFloatingType(rb->base))
-                elem = GetFloatingTypeOrder(ctx, ra->base, rb->base) >= 0 ? ra : rb;
-            else
-                elem = IsFloatingType(ra->base) ? ra : rb;
-        } else {
-            elem = CommonIntegerType(ctx, ra, rb);
-        }
-
+        struct QualType *elem = CommonRealType(ctx, ra, rb);
         return CreateComplexType(ctx, elem->base);
     }
 
-    if (IsFloatingType(a->base) || IsFloatingType(b->base)) {
-        if (IsFloatingType(a->base) && IsFloatingType(b->base))
-            return GetFloatingTypeOrder(ctx, a->base, b->base) >= 0 ? a : b;
-
-        return IsFloatingType(a->base) ? a : b;
-    }
-
-    return CommonIntegerType(ctx, a, b);
+    return CommonRealType(ctx, a, b);
 }
 
 struct QualType *UsualArithmeticConversions(struct ASTContext *ctx, struct QualType *a, struct QualType *b)
@@ -1934,16 +1812,21 @@ struct QualType *CreateGNUVectorType(struct ASTContext *ctx, struct Type *elem, 
     return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
-struct QualType *GetSizeType(struct ASTContext *ctx)
+static struct QualType *CreateBuiltinTypedefType(struct ASTContext *ctx, struct sv name, struct QualType *type)
 {
     LIST_HEAD(empty);
 
-    struct QualType *ULongTy = GetULongType(ctx);
-    const char *symbol = intern_sv(&ctx->driver->intern, sv("__size_t"));
-    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, symbol, ULongTy, &empty);
+    const char *symbol = intern_sv(&ctx->driver->intern, name);
+    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, symbol, type, &empty);
 
     auto typedef_decl = container_of(decl, struct TypedefDecl, decl);
     return CreateTypedefType(ctx, typedef_decl);
+}
+
+struct QualType *GetSizeType(struct ASTContext *ctx)
+{
+    struct QualType *type = GetULongType(ctx);
+    return CreateBuiltinTypedefType(ctx, sv("__size_t"), type);
 }
 
 struct QualType *GetWCharType(struct ASTContext *ctx)
@@ -1951,70 +1834,53 @@ struct QualType *GetWCharType(struct ASTContext *ctx)
     return target_abi_aapcs64(ctx->target) ? GetUIntType(ctx) : GetIntType(ctx);
 }
 
-static struct QualType *GetVaListTagTypeSysvAmd64(struct ASTContext *ctx)
+static void va_list_add_field(struct ASTContext *ctx, struct list_head *fields, struct sv name, struct QualType *type)
 {
     LIST_HEAD(attrs);
+
+    const char *symbol = intern_sv(&ctx->driver->intern, name);
+    struct Decl *field = CreateFieldDecl(ctx, BuiltinLoc, symbol, type, &attrs, nullptr);
+    list_add_tail(&field->node, fields);
+}
+
+static struct QualType *va_list_record_type(struct ASTContext *ctx, struct list_head *fields, struct sv name)
+{
+    LIST_HEAD(attrs);
+
+    const char *symbol = intern_sv(&ctx->driver->intern, name);
+    struct Decl *decl = CreateRecordDecl(ctx, BuiltinLoc, symbol, fields, &attrs, false, true);
+
+    auto record = container_of(decl, struct RecordDecl, decl);
+    return CreateRecordType(ctx, record);
+}
+
+static struct QualType *GetVaListTagTypeSysvAmd64(struct ASTContext *ctx)
+{
+    struct QualType *UIntTy = GetUIntType(ctx);
+    struct QualType *VPtrTy = CreatePointerType(ctx, GetVoidType(ctx));
+
     LIST_HEAD(fields);
+    va_list_add_field(ctx, &fields, sv("gp_offset"), UIntTy);
+    va_list_add_field(ctx, &fields, sv("fp_offset"), UIntTy);
+    va_list_add_field(ctx, &fields, sv("overflow_arg_area"), VPtrTy);
+    va_list_add_field(ctx, &fields, sv("reg_save_area"), VPtrTy);
 
-    struct QualType *uint_ty = GetUIntType(ctx);
-    struct QualType *vptr_ty = CreatePointerType(ctx, GetVoidType(ctx));
-
-    const char *gp_offset_symbol = intern_sv(&ctx->driver->intern, sv("gp_offset"));
-    struct Decl *gp_offset = CreateFieldDecl(ctx, BuiltinLoc, gp_offset_symbol, uint_ty, &attrs, nullptr);
-    list_add_tail(&gp_offset->node, &fields);
-
-    const char *fp_offset_symbol = intern_sv(&ctx->driver->intern, sv("fp_offset"));
-    struct Decl *fp_offset = CreateFieldDecl(ctx, BuiltinLoc, fp_offset_symbol, uint_ty, &attrs, nullptr);
-    list_add_tail(&fp_offset->node, &fields);
-
-    const char *overflow_area_symbol = intern_sv(&ctx->driver->intern, sv("overflow_arg_area"));
-    struct Decl *overflow_area = CreateFieldDecl(ctx, BuiltinLoc, overflow_area_symbol, vptr_ty, &attrs, nullptr);
-    list_add_tail(&overflow_area->node, &fields);
-
-    const char *register_area_symbol = intern_sv(&ctx->driver->intern, sv("reg_save_area"));
-    struct Decl *register_area = CreateFieldDecl(ctx, BuiltinLoc, register_area_symbol, vptr_ty, &attrs, nullptr);
-    list_add_tail(&register_area->node, &fields);
-
-    const char *record_symbol = intern_sv(&ctx->driver->intern, sv("__va_list_tag"));
-    struct Decl *record = CreateRecordDecl(ctx, BuiltinLoc, record_symbol, &fields, &attrs, false, true);
-    auto record_ty = container_of(record, struct RecordDecl, decl);
-
-    return CreateRecordType(ctx, record_ty);
+    return va_list_record_type(ctx, &fields, sv("__va_list_tag"));
 }
 
 static struct QualType *GetVaListTagTypeAapcs64(struct ASTContext *ctx)
 {
-    LIST_HEAD(attrs);
+    struct QualType *IntTy = GetIntType(ctx);
+    struct QualType *VPtrTy = CreatePointerType(ctx, GetVoidType(ctx));
+
     LIST_HEAD(fields);
+    va_list_add_field(ctx, &fields, sv("__stack"), VPtrTy);
+    va_list_add_field(ctx, &fields, sv("__gr_top"), VPtrTy);
+    va_list_add_field(ctx, &fields, sv("__vr_top"), VPtrTy);
+    va_list_add_field(ctx, &fields, sv("__gr_offs"), IntTy);
+    va_list_add_field(ctx, &fields, sv("__vr_offs"), IntTy);
 
-    struct QualType *int_ty = GetIntType(ctx);
-    struct QualType *vptr_ty = CreatePointerType(ctx, GetVoidType(ctx));
-
-    const char *stack_symbol = intern_sv(&ctx->driver->intern, sv("__stack"));
-    struct Decl *stack = CreateFieldDecl(ctx, BuiltinLoc, stack_symbol, vptr_ty, &attrs, nullptr);
-    list_add_tail(&stack->node, &fields);
-
-    const char *gr_top_symbol = intern_sv(&ctx->driver->intern, sv("__gr_top"));
-    struct Decl *gr_top = CreateFieldDecl(ctx, BuiltinLoc, gr_top_symbol, vptr_ty, &attrs, nullptr);
-    list_add_tail(&gr_top->node, &fields);
-
-    const char *vr_top_symbol = intern_sv(&ctx->driver->intern, sv("__vr_top"));
-    struct Decl *vr_top = CreateFieldDecl(ctx, BuiltinLoc, vr_top_symbol, vptr_ty, &attrs, nullptr);
-    list_add_tail(&vr_top->node, &fields);
-
-    const char *gr_offs_symbol = intern_sv(&ctx->driver->intern, sv("__gr_offs"));
-    struct Decl *gr_offs = CreateFieldDecl(ctx, BuiltinLoc, gr_offs_symbol, int_ty, &attrs, nullptr);
-    list_add_tail(&gr_offs->node, &fields);
-
-    const char *vr_offs_symbol = intern_sv(&ctx->driver->intern, sv("__vr_offs"));
-    struct Decl *vr_offs = CreateFieldDecl(ctx, BuiltinLoc, vr_offs_symbol, int_ty, &attrs, nullptr);
-    list_add_tail(&vr_offs->node, &fields);
-
-    const char *record_symbol = intern_sv(&ctx->driver->intern, sv("__va_list"));
-    struct Decl *record = CreateRecordDecl(ctx, BuiltinLoc, record_symbol, &fields, &attrs, false, true);
-    auto record_ty = container_of(record, struct RecordDecl, decl);
-
-    return CreateRecordType(ctx, record_ty);
+    return va_list_record_type(ctx, &fields, sv("__va_list"));
 }
 
 struct QualType *GetVaListType(struct ASTContext *ctx)
@@ -2036,38 +1902,20 @@ struct QualType *GetVaListType(struct ASTContext *ctx)
 
 struct QualType *GetIntPtrType(struct ASTContext *ctx)
 {
-    LIST_HEAD(empty);
-
-    struct QualType *LongTy = GetLongType(ctx);
-    const char *symbol = intern_sv(&ctx->driver->intern, sv("intptr_t"));
-    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, symbol, LongTy, &empty);
-
-    auto typedef_decl = container_of(decl, struct TypedefDecl, decl);
-    return CreateTypedefType(ctx, typedef_decl);
+    struct QualType *type = GetLongType(ctx);
+    return CreateBuiltinTypedefType(ctx, sv("intptr_t"), type);
 }
 
 struct QualType *GetUIntPtrType(struct ASTContext *ctx)
 {
-    LIST_HEAD(empty);
-
-    struct QualType *ULongTy = GetULongType(ctx);
-    const char *symbol = intern_sv(&ctx->driver->intern, sv("uintptr_t"));
-    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, symbol, ULongTy, &empty);
-
-    auto typedef_decl = container_of(decl, struct TypedefDecl, decl);
-    return CreateTypedefType(ctx, typedef_decl);
+    struct QualType *type = GetULongType(ctx);
+    return CreateBuiltinTypedefType(ctx, sv("uintptr_t"), type);
 }
 
 struct QualType *GetPtrdiffType(struct ASTContext *ctx)
 {
-    LIST_HEAD(empty);
-
-    struct QualType *LongTy = GetLongType(ctx);
-    const char *symbol = intern_sv(&ctx->driver->intern, sv("ptrdiff_t"));
-    struct Decl *decl = CreateTypedefDecl(ctx, BuiltinLoc, symbol, LongTy, &empty);
-
-    auto typedef_decl = container_of(decl, struct TypedefDecl, decl);
-    return CreateTypedefType(ctx, typedef_decl);
+    struct QualType *type = GetLongType(ctx);
+    return CreateBuiltinTypedefType(ctx, sv("ptrdiff_t"), type);
 }
 
 struct QualType *CreateBuiltinType(struct ASTContext *ctx, enum BuiltinClass class)
@@ -2090,6 +1938,12 @@ struct QualType *CreatePointerType(struct ASTContext *ctx, struct QualType *Poin
     type_init(&new->type, PointerType);
     new->pointee = PointeeTy;
     return CreateQualType(ctx, &new->type, TQ_NONE);
+}
+
+struct EnumDecl *type_enum_decl(struct EnumType *type)
+{
+    struct Redecl *redecl = redecl_definition(&type->decl->redecl);
+    return container_of(redecl, struct EnumDecl, redecl);
 }
 
 struct QualType *CreateEnumType(struct ASTContext *ctx, struct EnumDecl *Decl)
@@ -2146,10 +2000,10 @@ struct QualType *CreateTypeOfExprType(struct ASTContext *ctx, struct Expr *expr,
     return CreateQualType(ctx, &new->type, TQ_NONE);
 }
 
-struct QualType *proto_next(struct ASTContext *ctx, struct QualType *param, struct FunctionProtoType *proto_ty)
+struct QualType *proto_next(struct QualType *param, struct FunctionProtoType *prototype)
 {
-    struct QualType *it = list_prepare_entry(param, &proto_ty->params, node);
-    list_for_each_entry_continue (it, &proto_ty->params, node) {
+    struct QualType *it = list_prepare_entry(param, &prototype->params, node);
+    list_for_each_entry_continue (it, &prototype->params, node) {
         if (!IsVoidType(it->base))
             return it;
     }
@@ -2157,15 +2011,15 @@ struct QualType *proto_next(struct ASTContext *ctx, struct QualType *param, stru
     return nullptr;
 }
 
-struct QualType *CreateFunctionProtoType(struct ASTContext *ctx, struct QualType *return_ty, struct list_head *params,
-                                         bool is_vararg)
+struct QualType *CreateFunctionProtoType(struct ASTContext *ctx, struct QualType *result, struct list_head *params,
+                                         bool variadic)
 {
     struct FunctionProtoType *new = arena_bump(&ctx->arena, sizeof *new);
     type_init(&new->type, FunctionProto);
 
     new->num_params = 0;
-    new->is_vararg = is_vararg;
-    new->return_ty = return_ty;
+    new->result = result;
+    new->variadic = variadic;
     list_cut_before(&new->params, params, params);
 
     struct QualType *it, *next;

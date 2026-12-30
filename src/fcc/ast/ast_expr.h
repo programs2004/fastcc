@@ -195,9 +195,7 @@ static inline bool IsStringLiteralExpr(struct Expr *expr)
     return expr->kind == StringLiteral || expr->kind == PredefinedExpr;
 }
 
-struct Expr *CreateStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct sv value);
-
-struct Expr *CreateWideStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct sv value);
+struct Expr *CreateStringLiteral(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *elem, struct sv value);
 
 struct PredefinedExpr {
     union {
@@ -356,18 +354,12 @@ struct Expr *CreateConditionalExpr(struct ASTContext *ctx, struct SrcLoc Loc, st
 struct Expr *CreateBinaryConditionalExpr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *LHS, struct Expr *RHS);
 
 struct Assoc {
-    bool IsSelected;
     struct Expr *expr;
     struct QualType *type;
     struct list_head node;
 };
 
 struct Assoc *CreateAssoc(struct ASTContext *ctx, struct QualType *type, struct Expr *expr);
-
-static inline struct Assoc *CreateDefaultAssoc(struct ASTContext *ctx, struct Expr *expr)
-{
-    return CreateAssoc(ctx, nullptr, expr);
-}
 
 struct GenericExpr {
     union {
@@ -493,7 +485,7 @@ struct MemberExpr {
 
     bool IsArrow;
     struct Expr *base;
-    struct FieldDecl *member;
+    struct ValueDecl *member;
 };
 
 struct Expr *CreateMemberExpr(struct ASTContext *ctx, struct SrcLoc Loc, bool IsArrow, struct Expr *base,

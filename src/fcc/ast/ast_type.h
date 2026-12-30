@@ -20,7 +20,6 @@ struct Type {
         FunctionProto,
         GNUVectorType,
         IncompleteArray,
-        NullptrType,
         ParenType,
         PointerType,
         RecordType,
@@ -60,17 +59,17 @@ bool IsArithmeticType(struct Type *type);
 
 bool IsPODType(struct ASTContext *ctx, struct Type *type);
 
-bool IsObjectType(struct ASTContext *ctx, struct Type *type);
+bool IsObjectType(struct Type *type);
 
 bool IsCompleteType(struct ASTContext *ctx, struct Type *type);
 
 bool IsTriviallyRelocatableType(struct ASTContext *ctx, struct Type *type);
 
-bool IsVariablyModifiedType(struct ASTContext *ctx, struct Type *type);
+bool IsVariablyModifiedType(struct Type *type);
 
 int GetIntegerTypeOrder(struct ASTContext *ctx, struct Type *a, struct Type *b);
 
-int GetFloatingTypeOrder(struct ASTContext *ctx, struct Type *a, struct Type *b);
+int GetFloatingTypeOrder(struct Type *a, struct Type *b);
 
 struct Type *type_canonicalize(struct Type *type);
 
@@ -111,20 +110,18 @@ struct mps type_normalize_integer(struct ASTContext *ctx, struct Type *type, str
 struct QualType {
     enum typequal {
         TQ_NONE = 0,
-        TQ_SIGNED = 1 << 0,
-        TQ_UNSIGNED = 1 << 1,
-        TQ_INLINE = 1 << 2,
-        TQ_NORETURN = 1 << 3,
-        TQ_CONST = 1 << 4,
-        TQ_RESTRICT = 1 << 5,
-        TQ_VOLATILE = 1 << 6,
-        TQ_AUTO = 1 << 7,
-        TQ_EXTERN = 1 << 8,
-        TQ_STATIC = 1 << 9,
-        TQ_TYPEDEF = 1 << 10,
-        TQ_REGISTER = 1 << 11,
-        TQ_CONSTEXPR = 1 << 12,
-        TQ_ATOMIC = 1 << 13,
+        TQ_INLINE = 1 << 0,
+        TQ_NORETURN = 1 << 1,
+        TQ_CONST = 1 << 2,
+        TQ_RESTRICT = 1 << 3,
+        TQ_VOLATILE = 1 << 4,
+        TQ_AUTO = 1 << 5,
+        TQ_EXTERN = 1 << 6,
+        TQ_STATIC = 1 << 7,
+        TQ_TYPEDEF = 1 << 8,
+        TQ_REGISTER = 1 << 9,
+        TQ_CONSTEXPR = 1 << 10,
+        TQ_ATOMIC = 1 << 11,
     } quals;
 
     struct Type *base;
@@ -292,11 +289,10 @@ static inline bool IsBuiltinType(struct Type *type)
 
 static inline bool IsBuiltinClass(struct Type *type, enum BuiltinClass class)
 {
-    if (IsBuiltinType(type)) {
-        auto builtin = container_of(type, struct BuiltinType, type);
-        return builtin->class == class;
-    }
-    return false;
+    if (!IsBuiltinType(type))
+        return false;
+
+    return container_of(type, struct BuiltinType, type)->class == class;
 }
 
 static inline bool IsVoidType(struct Type *type)
@@ -492,6 +488,8 @@ struct EnumType {
     struct EnumDecl *decl;
 };
 
+struct EnumDecl *type_enum_decl(struct EnumType *type);
+
 struct QualType *CreateEnumType(struct ASTContext *ctx, struct EnumDecl *decl);
 
 static inline bool IsEnumType(struct Type *type)
@@ -573,16 +571,16 @@ struct FunctionProtoType {
         struct Type type;
     };
 
-    bool is_vararg;
+    bool variadic;
     size_t num_params;
     struct list_head params;
-    struct QualType *return_ty;
+    struct QualType *result;
 };
 
-struct QualType *proto_next(struct ASTContext *ctx, struct QualType *param, struct FunctionProtoType *proto_ty);
+struct QualType *proto_next(struct QualType *param, struct FunctionProtoType *prototype);
 
-struct QualType *CreateFunctionProtoType(struct ASTContext *ctx, struct QualType *return_ty, struct list_head *params,
-                                         bool is_vararg);
+struct QualType *CreateFunctionProtoType(struct ASTContext *ctx, struct QualType *result, struct list_head *params,
+                                         bool variadic);
 
 static inline bool IsFunctionProtoType(struct Type *type)
 {
@@ -645,16 +643,6 @@ static inline bool IsVariableArrayType(struct Type *type)
 static inline bool IsArrayType(struct Type *type)
 {
     return IsConstantArrayType(type) || IsVariableArrayType(type) || IsIncompleteArrayType(type);
-}
-
-static inline bool IsCharArrayType(struct Type *type)
-{
-    struct Type *canon = type_canonical(type);
-    if (!IsConstantArrayType(canon) && !IsIncompleteArrayType(canon))
-        return false;
-
-    auto array = container_of(canon, struct IncompleteArrayType, type);
-    return IsCharType(array->elem->base);
 }
 
 static inline bool IsAggregateType(struct Type *type)

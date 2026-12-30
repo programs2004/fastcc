@@ -104,7 +104,7 @@ struct Decl *decl_from_declarator(struct parser *ctx, struct declarator *decl)
         bool is_file_scope = !ctx->fn_scope.fn_decl;
         if (is_file_scope && IsVariableArrayType(canon)) {
             report_error(ctx->report, decl->Loc, "variable length array declaration not allowed at file scope");
-        } else if (is_file_scope && IsVariablyModifiedType(ctx->ast, canon)) {
+        } else if (is_file_scope && IsVariablyModifiedType(canon)) {
             report_error(ctx->report, decl->Loc, "variably modified type declaration not allowed at file scope");
         }
 
@@ -339,7 +339,7 @@ struct Decl *parse_static_assert_decl(struct parser *ctx)
             return nullptr;
         }
 
-        diag = CreateStringLiteral(ctx->ast, lit.Loc, sv_string_literal(lit.lexeme));
+        diag = CreateStringLiteral(ctx->ast, lit.Loc, GetCharType(ctx->ast), sv_string_literal(lit.lexeme));
     }
 
     if (!lexer_match(ctx->lexer, RightParenToken)) {
@@ -603,9 +603,10 @@ static void parse_asm_label(struct parser *ctx, struct declarator *decl)
         return;
     }
 
-    struct Expr *expr = CreateStringLiteral(ctx->ast, label.Loc, sv_string_literal(label.lexeme));
-    auto literal = container_of(expr, struct StringLiteral, expr);
+    struct sv value = sv_string_literal(label.lexeme);
+    struct Expr *expr = CreateStringLiteral(ctx->ast, label.Loc, GetCharType(ctx->ast), value);
 
+    auto literal = container_of(expr, struct StringLiteral, expr);
     const char *name = intern_sv(&ctx->ast->driver->intern, literal->value);
 
     struct Attr *found = attrs_lookup(&decl->attrs, AsmLabelAttr);

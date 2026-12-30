@@ -5,6 +5,7 @@
 #include "ast_type.h"
 
 #include "linux/align.h"
+#include "linux/ilog2.h"
 #include "linux/math.h"
 #include "linux/minmax.h"
 #include "linux/overflow.h"
@@ -12,62 +13,48 @@
 #include <assert.h>
 #include <string.h>
 
-static struct FieldDecl *record_flexible(struct ASTContext *ctx, struct RecordDecl *record);
+static struct FieldDecl *record_flexible(struct RecordDecl *record);
 
-static bool is_char_pointer_pointer(struct ASTContext *ctx, struct Type *type)
+static bool is_char_pointer_pointer(struct Type *type)
 {
     struct Type *canon = type_canonical(type);
     if (!IsPointerType(canon))
         return false;
 
-    auto ptr_ty = container_of(canon, struct PointerType, type);
-    struct Type *pointee = type_canonical(ptr_ty->pointee->base);
+    struct Type *pointee = type_canonical(GetPointeeType(canon)->base);
     if (!IsPointerType(pointee))
         return false;
 
-    ptr_ty = container_of(pointee, struct PointerType, type);
-    struct Type *elem = type_canonical(ptr_ty->pointee->base);
-
+    struct Type *elem = type_canonical(GetPointeeType(pointee)->base);
     return IsBuiltinClass(elem, Char);
+}
+
+static size_t attr_sizeof(enum AttrClass kind)
+{
+    switch (kind) {
+    case AlignedAttr:
+        return sizeof(struct AlignedAttr);
+    case AsmLabelAttr:
+        return sizeof(struct AsmLabelAttr);
+    case BuiltinAttr:
+        return sizeof(struct BuiltinAttr);
+    case ExtVectorTypeAttr:
+        return sizeof(struct ExtVectorTypeAttr);
+    case MaxFieldAlignmentAttr:
+        return sizeof(struct MaxFieldAlignmentAttr);
+    case VectorSizeAttr:
+        return sizeof(struct VectorSizeAttr);
+    default:
+        return sizeof(struct Attr);
+    }
 }
 
 struct Attr *CloneAttr(struct ASTContext *ctx, struct Attr *attr)
 {
-    if (attr->kind == VectorSizeAttr) {
-        auto vector = container_of(attr, struct VectorSizeAttr, attr);
-        return CreateVectorSizeAttr(ctx, attr->Loc, vector->size);
-    }
-
-    if (attr->kind == ExtVectorTypeAttr) {
-        auto vector = container_of(attr, struct ExtVectorTypeAttr, attr);
-        return CreateExtVectorTypeAttr(ctx, attr->Loc, vector->count);
-    }
-
-    if (attr->kind == AlignedAttr) {
-        struct AlignedAttr *new = arena_bump(&ctx->arena, sizeof *new);
-        memcpy(new, attr, sizeof *new);
-        return &new->attr;
-    }
-
-    if (attr->kind == AsmLabelAttr) {
-        struct AsmLabelAttr *new = arena_bump(&ctx->arena, sizeof *new);
-        memcpy(new, attr, sizeof *new);
-        return &new->attr;
-    }
-
-    if (attr->kind == BuiltinAttr) {
-        struct BuiltinAttr *new = arena_bump(&ctx->arena, sizeof *new);
-        memcpy(new, attr, sizeof *new);
-        return &new->attr;
-    }
-
-    if (attr->kind == MaxFieldAlignmentAttr) {
-        struct MaxFieldAlignmentAttr *new = arena_bump(&ctx->arena, sizeof *new);
-        memcpy(new, attr, sizeof *new);
-        return &new->attr;
-    }
-
-    return CreateAttr(ctx, attr->kind, attr->Loc);
+    size_t size = attr_sizeof(attr->kind);
+    struct Attr *new = arena_bump(&ctx->arena, size);
+    memcpy(new, attr, size);
+    return new;
 }
 
 static void attr_init(struct Attr *attr, enum AttrClass kind, struct SrcLoc Loc)
@@ -129,75 +116,53 @@ struct AlignedAttr *attrs_max_aligned(struct list_head *attrs)
             continue;
 
         auto attr = container_of(it, struct AlignedAttr, attr);
-        if (attr->is_invalid)
+        if (attr->invalid)
             continue;
 
-        if (!found || attr->align > found->align)
+        if (!found || attr->alignment > found->alignment)
             found = attr;
     }
 
     return found;
 }
 
-static void InitAlignedAttr(struct AlignedAttr *new, struct SrcLoc Loc, bool gnu)
-{
-    attr_init(&new->attr, AlignedAttr, Loc);
-    new->gnu = gnu;
-    new->expr = nullptr;
-    new->type = nullptr;
-    new->align = 0;
-    new->is_invalid = false;
-}
-
-static bool ispow2(size_t n)
-{
-    return n != 0 && (n & (n - 1)) == 0;
-}
-
 struct Attr *CreateAlignedExprAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *expr, bool gnu)
 {
     struct AlignedAttr *new = arena_bump(&ctx->arena, sizeof *new);
-    InitAlignedAttr(new, Loc, false);
+    attr_init(&new->attr, AlignedAttr, Loc);
     new->gnu = gnu;
-    new->expr = expr;
+    new->invalid = true;
+    new->alignment = 0;
 
     struct ExprConstant *constant = expr_evaluate(ctx, expr);
     if (!IsIntegerConstant(constant)) {
-        new->is_invalid = true;
         report_error(ctx->report, expr->Loc, "'aligned' attribute requires integer constant");
         return &new->attr;
     }
 
-    auto integral = container_of(constant, struct IntegerConstant, constant);
-    if (mps_sign(integral->value) < 0) {
-        new->is_invalid = true;
-        report_error(ctx->report, Loc, "requested alignment is not a power of 2");
-        return &new->attr;
-    }
-
-    if (zu(mps_log2(integral->value)) >= sizeof(size_t) * 8) {
-        new->is_invalid = true;
+    struct mps value = container_of(constant, struct IntegerConstant, constant)->value;
+    if (mps_sign(value) >= 0 && zu(mps_log2(value)) >= sizeof(size_t) * 8) {
         report_error(ctx->report, Loc, "requested alignment must be 4294967296 bytes or smaller");
         return &new->attr;
     }
 
-    size_t align = mps_to_u64(integral->value);
-    if (align > 0 && !ispow2(align)) {
-        new->is_invalid = true;
+    if (mps_sign(value) < 0 || (mps_sign(value) && !is_power_of_2(mps_to_u64(value)))) {
         report_error(ctx->report, Loc, "requested alignment is not a power of 2");
         return &new->attr;
     }
 
-    new->align = align;
+    new->invalid = false;
+    new->alignment = mps_to_u64(value);
     return &new->attr;
 }
 
 struct Attr *CreateAlignedTypeAttr(struct ASTContext *ctx, struct SrcLoc Loc, struct QualType *type)
 {
     struct AlignedAttr *new = arena_bump(&ctx->arena, sizeof *new);
-    InitAlignedAttr(new, Loc, false);
-    new->type = type;
-    new->align = type_alignof(ctx, type->base);
+    attr_init(&new->attr, AlignedAttr, Loc);
+    new->gnu = false;
+    new->invalid = false;
+    new->alignment = type_alignof(ctx, type->base);
     return &new->attr;
 }
 
@@ -219,13 +184,13 @@ struct Attr *CreateMaxFieldAlignmentAttr(struct ASTContext *ctx, struct SrcLoc L
 
 size_t decl_alignof(struct ASTContext *ctx, struct ValueDecl *decl)
 {
-    size_t align = type_alignof(ctx, decl->type->base);
+    size_t alignment = type_alignof(ctx, decl->type->base);
 
     struct AlignedAttr *attr = attrs_max_aligned(&decl->attrs);
-    if (!attr || attr->is_invalid)
-        return align;
+    if (!attr)
+        return alignment;
 
-    return max(align, attr->align);
+    return max(alignment, attr->alignment);
 }
 
 bool decl_equal(struct ASTContext *ctx, struct Decl *da, struct Decl *db)
@@ -253,9 +218,6 @@ bool decl_equal(struct ASTContext *ctx, struct Decl *da, struct Decl *db)
     }
 
     case EnumDecl:
-        // note: only forward declaration can be allowed
-        return true;
-
     case RecordDecl:
         // note: only forward declaration can be allowed
         return true;
@@ -298,7 +260,6 @@ static void InitValueDecl(struct ValueDecl *vdecl, struct SrcLoc Loc, enum DeclC
     vdecl->is_static = false;
     vdecl->is_extern = false;
     vdecl->is_register = false;
-    vdecl->is_referenced = false;
     vdecl->is_file_scope = false;
 }
 
@@ -331,21 +292,6 @@ struct Redecl *redecl_definition(struct Redecl *redecl)
     return redecl;
 }
 
-static bool apvalue_is_zero(struct ExprConstant *constant)
-{
-    if (IsIntegerConstant(constant)) {
-        auto integral = container_of(constant, struct IntegerConstant, constant);
-        return !mps_sign(integral->value);
-    }
-
-    if (IsFloatingConstant(constant)) {
-        auto floating = container_of(constant, struct FloatingConstant, constant);
-        return !mpf_sign(floating->value);
-    }
-
-    return false;
-}
-
 struct Decl *CreateStaticAssertDecl(struct ASTContext *ctx, struct SrcLoc Loc, struct Expr *cond, struct Expr *message)
 {
     struct QualType *type = cond->type;
@@ -365,7 +311,8 @@ struct Decl *CreateStaticAssertDecl(struct ASTContext *ctx, struct SrcLoc Loc, s
     if (!IsIntegerConstant(constant))
         report_warning(ctx->report, cond->Loc, "expression is not an integer constant expression");
 
-    if (apvalue_is_zero(constant)) {
+    struct Type *canon = type_canonical(type->base);
+    if (IsScalarType(canon) && IsZeroConstant(constant)) {
         if (IsNullptrType(type->base)) {
             report_error(ctx->report, cond->Loc, "static assertion failed due to requirement 'nullptr'");
             return &new->decl;
@@ -398,11 +345,11 @@ static void diagnose_main_signature(struct ASTContext *ctx, struct FunctionDecl 
         report_warning(ctx->report, decl->Loc, "'main' is not allowed to be declared _Noreturn");
     }
 
-    if (prototype->is_vararg) {
+    if (prototype->variadic) {
         report_warning(ctx->report, decl->Loc, "'main' is not allowed to be declared variadic");
     }
 
-    struct Type *return_ty = type_canonical(prototype->return_ty->base);
+    struct Type *return_ty = type_canonical(prototype->result->base);
     if (IsBuiltinClass(return_ty, Int)) {
         decl->has_implicit_return_zero = true;
     } else {
@@ -410,36 +357,26 @@ static void diagnose_main_signature(struct ASTContext *ctx, struct FunctionDecl 
         report_error(ctx->report, decl->Loc, "'main' must return 'int'");
     }
 
+    size_t index = 0;
     struct QualType *it = nullptr;
-    it = proto_next(ctx, it, prototype);
 
-    if (it != nullptr) {
-        struct Type *canon = type_canonical(it->base);
-        if (!IsBuiltinClass(canon, Int)) {
+    while ((it = proto_next(it, prototype))) {
+        index++;
+
+        if (index == 1 && !IsBuiltinClass(type_canonical(it->base), Int)) {
             decl->is_invalid = true;
             report_error(ctx->report, decl->Loc, "first parameter of 'main' (argument count) must be of type 'int'");
-        }
-    }
-
-    it = it ? proto_next(ctx, it, prototype) : nullptr;
-    if (it != nullptr) {
-        if (!is_char_pointer_pointer(ctx, it->base)) {
+        } else if (index == 2 && !is_char_pointer_pointer(it->base)) {
             decl->is_invalid = true;
             report_error(ctx->report, decl->Loc,
                          "second parameter of 'main' (argument array) must be of type 'char **'");
-        }
-    }
-
-    it = it ? proto_next(ctx, it, prototype) : nullptr;
-    if (it != nullptr) {
-        if (!is_char_pointer_pointer(ctx, it->base)) {
+        } else if (index == 3 && !is_char_pointer_pointer(it->base)) {
             decl->is_invalid = true;
             report_error(ctx->report, decl->Loc, "third parameter of 'main' (environment) must be of type 'char **'");
         }
     }
 
-    it = it ? proto_next(ctx, it, prototype) : nullptr;
-    if (it != nullptr) {
+    if (prototype->num_params > 3) {
         decl->is_invalid = true;
         report_error(ctx->report, decl->Loc, "too many parameters (%zu) for 'main': must be 0, 2, or 3",
                      prototype->num_params);
@@ -517,23 +454,23 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, const
     struct Type *canon = type_canonical(type->base);
     auto prototype = container_of(canon, struct FunctionProtoType, type);
 
-    if (IsAutoType(prototype->return_ty->base)) {
+    if (IsAutoType(prototype->result->base)) {
         report_error(ctx->report, Loc, "'auto' not allowed in function return type");
     }
 
-    struct Type *result = type_canonical(prototype->return_ty->base);
+    struct Type *result = type_canonical(prototype->result->base);
     if (IsArrayType(result)) {
         new->is_invalid = true;
-        report_error(ctx->report, Loc, "function cannot return array type '%T'", prototype->return_ty);
+        report_error(ctx->report, Loc, "function cannot return array type '%T'", prototype->result);
     }
 
     if (IsFunctionProtoType(result)) {
         new->is_invalid = true;
-        report_error(ctx->report, Loc, "function cannot return function type '%T'", prototype->return_ty);
+        report_error(ctx->report, Loc, "function cannot return function type '%T'", prototype->result);
     }
 
     // 6.7.7.3p2: functions have linkage, so they cannot have a variably modified type.
-    if (!new->is_invalid && IsVariablyModifiedType(ctx, result)) {
+    if (!new->is_invalid && IsVariablyModifiedType(result)) {
         new->is_invalid = true;
         report_error(ctx->report, Loc, "function declaration cannot have variably modified type");
     }
@@ -543,7 +480,7 @@ struct Decl *CreateFunctionDecl(struct ASTContext *ctx, struct SrcLoc Loc, const
         if (!IsVoidType(it->type->base))
             continue;
 
-        if (prototype->num_params > 0 || prototype->is_vararg) {
+        if (prototype->num_params > 0 || prototype->variadic) {
             report_error(ctx->report, it->Loc, "'void' must be the first and only parameter if specified");
         }
     }
@@ -578,8 +515,8 @@ static void diagnose_array_type(struct ASTContext *ctx, struct SrcLoc Loc, const
     }
 
     if (IsRecordType(elem->base)) {
-        auto record_ty = type_container_of(elem, struct RecordType);
-        if (record_flexible(ctx, record_ty->decl)) {
+        auto record = type_container_of(elem, struct RecordType);
+        if (record_flexible(record->decl)) {
             report_warning(ctx->report, Loc, "'%T' may not be used as an array element due to flexible array member",
                            elem);
         }
@@ -589,11 +526,11 @@ static void diagnose_array_type(struct ASTContext *ctx, struct SrcLoc Loc, const
 static void diagnose_decl_alignment(struct ASTContext *ctx, struct QualType *type, struct list_head *attrs)
 {
     struct AlignedAttr *attr = attrs_max_aligned(attrs);
-    if (!attr || attr->is_invalid)
+    if (!attr)
         return;
 
     size_t minimum = type_alignof(ctx, type->base);
-    if (attr->align != 0 && attr->align < minimum) {
+    if (attr->alignment != 0 && attr->alignment < minimum) {
         report_error(ctx->report, attr->Loc, "requested alignment is less than minimum alignment of %zu for type '%T'",
                      minimum, type);
     }
@@ -637,7 +574,7 @@ struct Decl *CreateVarDecl(struct ASTContext *ctx, struct FunctionDecl *decl, st
         } else {
             report_error(ctx->report, Loc, "variable length array declaration cannot have 'extern' linkage");
         }
-    } else if (has_linkage && IsVariablyModifiedType(ctx, canon)) {
+    } else if (has_linkage && IsVariablyModifiedType(canon)) {
         new->is_invalid = true;
         if (!decl) {
             report_error(ctx->report, Loc, "variably modified type declaration not allowed at file scope");
@@ -696,7 +633,7 @@ static void complete_incomplete_array(struct ASTContext *ctx, struct VarDecl *de
     decl->type = expr->type;
 }
 
-void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *expr)
+static void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct Expr *expr)
 {
     if (!expr) {
         if (decl->is_constexpr) {
@@ -771,22 +708,12 @@ void complete_initializer(struct ASTContext *ctx, struct VarDecl *decl, struct E
     if (decl->is_constexpr) {
         decl->constant = expr_evaluate(ctx, expr);
         if (IsPointerType(canon)) {
-            if (!IsIntegerConstant(decl->constant)) {
+            if (!IsZeroConstant(decl->constant)) {
                 report_error(ctx->report, decl->Loc, "constexpr pointer initializer is not null");
-                return;
             }
-
-            auto integral = container_of(decl->constant, struct IntegerConstant, constant);
-            if (mps_sign(integral->value)) {
-                report_error(ctx->report, decl->Loc, "constexpr pointer initializer is not null");
-                return;
-            }
-        }
-
-        if (IsLValueConstant(decl->constant) || IsInvalidConstant(decl->constant)) {
+        } else if (IsLValueConstant(decl->constant) || IsInvalidConstant(decl->constant)) {
             report_error(ctx->report, expr->Loc, "constexpr variable '%s' must be initialized by a constant expression",
                          decl->symbol);
-            return;
         }
     }
 }
@@ -841,7 +768,7 @@ struct Decl *CreateParmVarDecl(struct ASTContext *ctx, struct SrcLoc Loc, const 
     return &new->decl;
 }
 
-struct ParmVarDecl *params_next(struct ASTContext *ctx, struct ParmVarDecl *param, struct FunctionDecl *decl)
+struct ParmVarDecl *params_next(struct ParmVarDecl *param, struct FunctionDecl *decl)
 {
     struct ParmVarDecl *it = list_prepare_entry(param, &decl->params, node);
 
@@ -867,28 +794,17 @@ bool enum_compatible(struct ASTContext *ctx, struct EnumDecl *decl, struct list_
     if (list_empty(enums) || list_empty(decl_enums))
         return true;
 
-    auto a = list_first_entry(enums, struct Decl, node);
-    auto b = list_first_entry(decl_enums, struct Decl, node);
+    auto prev = list_first_entry(decl_enums, struct Decl, node);
 
-    while (!list_entry_is_head(a, enums, node) && !list_entry_is_head(b, decl_enums, node)) {
-        if (a->kind != EnumConstantDecl) {
-            a = list_next_entry(a, node);
-            continue;
-        }
-
-        if (b->kind != EnumConstantDecl) {
-            b = list_next_entry(b, node);
-            continue;
-        }
-
-        if (!decl_equal(ctx, a, b))
+    struct Decl *it;
+    list_for_each_entry (it, enums, node) {
+        if (list_entry_is_head(prev, decl_enums, node) || !decl_equal(ctx, it, prev))
             return false;
 
-        a = list_next_entry(a, node);
-        b = list_next_entry(b, node);
+        prev = list_next_entry(prev, node);
     }
 
-    return list_entry_is_head(a, enums, node) && list_entry_is_head(b, decl_enums, node);
+    return list_entry_is_head(prev, decl_enums, node);
 }
 
 static void enum_required_bits(struct list_head *enums, size_t *positive_bits, size_t *negative_bits)
@@ -898,9 +814,6 @@ static void enum_required_bits(struct list_head *enums, size_t *positive_bits, s
 
     struct Decl *it;
     list_for_each_entry (it, enums, node) {
-        if (it->kind != EnumConstantDecl)
-            continue;
-
         auto item = container_of(it, struct EnumConstantDecl, decl);
         struct mps value = item->constant->value;
 
@@ -1004,9 +917,6 @@ static void enum_complete(struct ASTContext *ctx, struct SrcLoc Loc, struct Enum
 
     struct Decl *it;
     list_for_each_entry (it, &decl->enums, node) {
-        if (it->kind != EnumConstantDecl)
-            continue;
-
         auto item = container_of(it, struct EnumConstantDecl, decl);
         item->type = type;
 
@@ -1023,7 +933,6 @@ struct Decl *CreateEnumDecl(struct ASTContext *ctx, struct SrcLoc Loc, const cha
     struct EnumDecl *new = arena_bump(&ctx->arena, sizeof *new);
     InitRedecl(&new->redecl, Loc, EnumDecl, is_definition);
 
-    new->parent = nullptr;
     new->symbol = symbol;
     new->compatible = enum_compatible_type(ctx, Loc, underlying, enums);
     new->underlying = underlying;
@@ -1150,7 +1059,7 @@ static size_t record_named_members(struct RecordDecl *record)
     return num_members;
 }
 
-static struct FieldDecl *record_flexible(struct ASTContext *ctx, struct RecordDecl *record)
+static struct FieldDecl *record_flexible(struct RecordDecl *record)
 {
     struct Redecl *redecl = redecl_definition(&record->redecl);
     record = container_of(redecl, struct RecordDecl, redecl);
@@ -1224,8 +1133,8 @@ static void record_layout(struct ASTContext *ctx, struct RecordDecl *record)
     }
 
     struct AlignedAttr *attr = attrs_max_aligned(&record->attrs);
-    if (attr && !attr->is_invalid) {
-        alignment = max(alignment, attr->align);
+    if (attr) {
+        alignment = max(alignment, attr->alignment);
     }
 
     new->size = ALIGN(DIV_ROUND_UP(size, 8), alignment);
@@ -1235,21 +1144,12 @@ static void record_layout(struct ASTContext *ctx, struct RecordDecl *record)
 
 static void record_complete(struct ASTContext *ctx, struct RecordDecl *record)
 {
-    struct FieldDecl *flexible = record_flexible(ctx, record);
+    struct FieldDecl *flexible = record_flexible(record);
 
     struct Decl *it;
     list_for_each_entry (it, &record->fields, node) {
-        if (it->kind == RecordDecl) {
-            auto derived = container_of(it, struct RecordDecl, decl);
-            derived->parent = record;
+        if (it->kind != FieldDecl && it->kind != IndirectFieldDecl)
             continue;
-        }
-
-        if (it->kind == EnumDecl) {
-            auto derived = container_of(it, struct EnumDecl, decl);
-            derived->parent = record;
-            continue;
-        }
 
         if (it->symbol) {
             struct ValueDecl *found = record_lookup(record, it->symbol);
@@ -1270,8 +1170,8 @@ static void record_complete(struct ASTContext *ctx, struct RecordDecl *record)
             struct Type *canon = type_canonical(field->type->base);
 
             if (!record->is_union && IsRecordType(canon)) {
-                auto record_ty = container_of(canon, struct RecordType, type);
-                if (record_flexible(ctx, record_ty->decl)) {
+                auto record = container_of(canon, struct RecordType, type);
+                if (record_flexible(record->decl)) {
                     report_warning(ctx->report, field->Loc,
                                    "'%s' may not be nested in a struct due to flexible array member", field->symbol);
                 }
@@ -1355,7 +1255,7 @@ struct FieldDecl *record_indexof(struct RecordDecl *record, size_t index)
     return nullptr;
 }
 
-size_t record_offset(struct ASTContext *ctx, struct RecordDecl *record, struct ValueDecl *member)
+size_t record_offset(struct RecordDecl *record, struct ValueDecl *member)
 {
     if (member->kind == FieldDecl) {
         auto field = container_of(member, struct FieldDecl, vdecl);
@@ -1456,12 +1356,11 @@ struct Decl *CreateRecordDecl(struct ASTContext *ctx, struct SrcLoc Loc, const c
     InitRedecl(&new->redecl, Loc, RecordDecl, is_definition);
 
     new->layout = nullptr;
-    new->parent = nullptr;
     new->num_fields = 0;
 
     new->symbol = symbol;
-    new->is_invalid = false;
     new->is_union = is_union;
+    new->is_invalid = false;
 
     list_cut_before(&new->attrs, attrs, attrs);
     list_cut_before(&new->fields, fields, fields);
@@ -1498,7 +1397,7 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, const ch
     new->is_invalid = false;
     list_cut_before(&new->attrs, attrs, attrs);
 
-    if (IsVariablyModifiedType(ctx, type->base)) {
+    if (IsVariablyModifiedType(type->base)) {
         new->is_invalid = true;
         report_error(
             ctx->report, Loc,
@@ -1511,11 +1410,11 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, const ch
         report_error(ctx->report, Loc, "field has incomplete type '%T'", type);
     }
 
-    struct AlignedAttr *aligned = attrs_max_aligned(&new->attrs);
     diagnose_decl_alignment(ctx, type, &new->attrs);
 
-    if (bits != nullptr) {
-        if (aligned != nullptr) {
+    if (bits) {
+        struct AlignedAttr *aligned = attrs_max_aligned(&new->attrs);
+        if (aligned) {
             new->is_invalid = true;
             report_error(ctx->report, aligned->Loc, "'%s' attribute cannot be applied to a bit-field",
                          aligned->gnu ? "aligned" : "alignas");
@@ -1564,7 +1463,7 @@ struct Decl *CreateFieldDecl(struct ASTContext *ctx, struct SrcLoc Loc, const ch
         }
 
         size_t max_bits = type_bitsof(ctx, canon);
-        if (mps_gt_imm_u(integral->value, max_bits)) {
+        if (bits > max_bits) {
             new->is_invalid = true;
             if (!symbol) {
                 report_error(ctx->report, Loc,

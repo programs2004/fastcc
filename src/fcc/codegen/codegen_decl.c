@@ -54,7 +54,7 @@ static void codegen_store_params(struct codegen *ctx, struct FunctionDecl *decl)
     struct HirValue **params = hir_function_params(&ctx->builder);
 
     struct ParmVarDecl *it = nullptr;
-    while ((it = params_next(ctx->ast, it, decl))) {
+    while ((it = params_next(it, decl))) {
         codegen_put_value(ctx, &it->decl, params[index++]);
     }
 }

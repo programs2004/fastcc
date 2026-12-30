@@ -176,7 +176,6 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *decl,
     struct ReturnStmt *new = arena_bump(&ctx->arena, sizeof *new);
     stmt_init(&new->stmt, Loc, ReturnStmt);
 
-    new->nrvo = nullptr;
     new->result = result;
     new->nrvo = return_nrvo_candidate(ctx, result);
 
@@ -186,7 +185,7 @@ struct Stmt *CreateReturnStmt(struct ASTContext *ctx, struct FunctionDecl *decl,
     struct Type *function = type_canonical(decl->type->base);
     auto prototype = container_of(function, struct FunctionProtoType, type);
 
-    struct QualType *return_ty = prototype->return_ty;
+    struct QualType *return_ty = prototype->result;
     struct Type *canon = type_canonical(return_ty->base);
 
     if (IsVoidType(canon)) {

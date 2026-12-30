@@ -98,3 +98,14 @@ void void_conditional(int cond)
 {
     cond ? (void)0 : (void)0;
 }
+
+struct Pair {
+    int first;
+    int second;
+};
+
+int initialize_nested_designator(int value)
+{
+    struct Pair pairs[2] = {[1].first = scalar_select(value)};
+    return pairs[1].first;
+}
