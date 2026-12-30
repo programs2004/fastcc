@@ -4,7 +4,6 @@
 #include "source.h"
 
 #include <assert.h>
-#include <string.h>
 
 enum pp_token_kind {
     PP_AMP_AMP,
@@ -147,7 +146,7 @@ static inline bool pp_token_is(struct pp_token *token, enum pp_token_kind kind)
 static inline struct pp_token *pp_token_dup(struct arena *ctx, struct pp_token *token)
 {
     struct pp_token *new = arena_bump(ctx, sizeof *new);
-    memcpy(new, token, sizeof *new);
+    *new = *token;
     return new;
 }
 
@@ -180,9 +179,6 @@ void pp_buffer_init(struct pp_buffer *ctx, struct list_head *tokens);
 
 static inline bool pp_buffer_eof(struct pp_buffer *ctx)
 {
-    if (!ctx->current)
-        return true;
-
     return list_entry_is_head(ctx->current, &ctx->tokens, node);
 }
 

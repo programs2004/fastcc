@@ -56,18 +56,12 @@ struct pp_embed {
     size_t read_bytes;
     const unsigned char *source;
 
-    struct arena arena;
     struct driver *driver;
-    struct report *report;
-    struct pp_embed_params *params;
-
     struct pp_buffer empty;
     struct pp_buffer prefix;
     struct pp_buffer suffix;
 };
 
 void pp_embed_init(struct pp_embed *ctx, struct driver *driver, struct source *source, struct pp_embed_params *params);
-
-bool pp_embed_next(struct pp_embed *ctx, struct pp_token *token);
 
 #endif
