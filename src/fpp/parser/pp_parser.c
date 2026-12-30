@@ -717,7 +717,6 @@ void pp_parser_init(struct pp_parser *ctx, struct driver *driver, struct pp_lexe
     ctx->source_map = &driver->source_map;
 
     arena_init(&ctx->arena);
-    pp_parser_init_time(ctx);
     pp_parser_init_macro(ctx);
 }
 
