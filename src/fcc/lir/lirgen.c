@@ -11,7 +11,6 @@
 #include "linux/minmax.h"
 #include "linux/overflow.h"
 
-#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -47,25 +46,15 @@ static void lirgen_put(struct LirGenModule *ctx, const void *key, void *value)
     hash_add(ctx->entries, &new->node, (uintptr_t)key);
 }
 
-static void *lirgen_lookup(struct LirGenModule *ctx, const void *key)
-{
-    struct hlist_node *node = ctx->entries[hash_min((uintptr_t)key, HASH_BITS(ctx->entries))].first;
-    while (node) {
-        auto entry = hlist_entry(node, struct LirGenEntry, node);
-        if (entry->key == key)
-            return entry->value;
-
-        node = node->next;
-    }
-
-    return nullptr;
-}
-
 static void *lirgen_get(struct LirGenModule *ctx, const void *key)
 {
-    void *value = lirgen_lookup(ctx, key);
-    assert(value);
-    return value;
+    struct LirGenEntry *it;
+    hash_for_each_possible (ctx->entries, it, node, (uintptr_t)key) {
+        if (it->key == key)
+            return it->value;
+    }
+
+    unreachable();
 }
 
 struct LirGenBuilder {
@@ -1522,12 +1511,11 @@ static struct LirGenValues *lirgen_emit_call(struct LirGenBuilder *ctx, struct C
     size_t num_args = list_count_nodes(&signature->params);
     struct LirValue **args = arena_bump(&ctx->arena, num_args * sizeof(struct LirValue *));
 
-    struct MirValue **src = inst->args;
     struct LirValue **dst = args;
-
     for (size_t i = 0; i < inst->count; i++) {
-        struct MirValue *arg = *src++;
+        struct MirValue *arg = inst->args[i];
         struct MirAbiType param = i < type->count ? type->params[i] : inst->varargs[i - type->count];
+
         if (param.kind == MIR_ABI_SEXT) {
             *dst++ = lirgen_sext(ctx, arg->type, lirgen_value(ctx, arg));
         } else if (param.kind == MIR_ABI_UEXT) {
@@ -1737,11 +1725,7 @@ static struct LirValue *lirgen_lane_address(struct LirGenBuilder *ctx, struct Li
                                             struct MirVectorType *type, struct MirValue *index)
 {
     struct LirValue *value = lirgen_zext(ctx, index->type, lirgen_value(ctx, index));
-    if (value->type.size > 8) {
-        value = lir_emit_ireduce(&ctx->builder, value, lir_type_i64());
-    } else {
-        value = lir_emit_uextend(&ctx->builder, value, lir_type_i64());
-    }
+    value = lirgen_integral_cast(ctx, value, lir_type_i64());
 
     struct mpi limit = u64_to_mpi(type->count - 1);
     if (is_power_of_2(type->count)) {
@@ -2542,7 +2526,7 @@ static struct LirValue *lirgen_emit_gep(struct LirGenBuilder *ctx, struct GetEle
             size = mir_type_sizeof(type);
         }
 
-        if (!size || mir_value_is_zero(index))
+        if (!size)
             continue;
 
         if (index->kind == MIR_VALUE_INTEGER) {
@@ -3009,7 +2993,7 @@ static struct LirGenValues *lirgen_emit_ldexp(struct LirGenBuilder *ctx, struct 
             exp = lir_emit_smax_imm(&ctx->builder, exp, min);
             exp = lir_emit_smin_imm(&ctx->builder, exp, max);
             exp = lir_emit_ireduce(&ctx->builder, exp, lir_type_i32());
-        } else if (bits < 32) {
+        } else {
             exp = lir_emit_sextend(&ctx->builder, exp, lir_type_i32());
         }
 
